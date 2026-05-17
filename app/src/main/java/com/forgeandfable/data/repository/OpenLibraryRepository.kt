@@ -1,5 +1,6 @@
 package com.forgeandfable.data.repository
 
+import android.text.Html
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.OpenLibraryApi
 import com.forgeandfable.domain.model.ContentSource
@@ -41,7 +42,7 @@ class OpenLibraryRepository(
             LibraryItemEntity(
                 title = result.title,
                 author = result.author ?: "Unknown Author",
-                description = description ?: "",
+                description = description?.stripHtml() ?: "",
                 coverUrl = result.coverUrl,
                 mediaType = MediaType.EBOOK,
                 format = MediaFormat.EPUB,
@@ -53,4 +54,8 @@ class OpenLibraryRepository(
             )
         }
     }
+}
+
+private fun String.stripHtml(): String {
+    return Html.fromHtml(this, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 }

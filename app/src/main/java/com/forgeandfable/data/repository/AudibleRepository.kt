@@ -1,5 +1,6 @@
 package com.forgeandfable.data.repository
 
+import android.text.Html
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.AudibleApi
 import com.forgeandfable.domain.model.ContentSource
@@ -48,7 +49,7 @@ class AudibleRepository(
         LibraryItemEntity(
             title = title,
             author = author ?: "Unknown Author",
-            description = description ?: "",
+            description = description?.stripHtml() ?: "",
             coverUrl = coverUrl,
             mediaType = MediaType.AUDIOBOOK,
             format = MediaFormat.M4B,
@@ -57,4 +58,8 @@ class AudibleRepository(
             durationMs = (durationMin ?: 0) * 60_000L,
             remoteUrl = coverUrl,
         )
+}
+
+private fun String.stripHtml(): String {
+    return Html.fromHtml(this, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 }
