@@ -71,19 +71,33 @@ class TorBoxRepository(
 
     // ── Private ─────────────────────────────────────────────────
 
+    companion object {
+        // Supported content extensions (ebooks + audiobooks only, no video)
+        private val AUDIO_EXTS = setOf(".mp3", ".m4b", ".aac", ".ogg", ".wav", ".flac")
+        private val EBOOK_EXTS = setOf(".epub", ".pdf", ".mobi", ".cbr", ".cbz", ".azw3")
+        private val VIDEO_EXTS = setOf(".mkv", ".mp4", ".avi", ".mov", ".wmv", ".flv",
+            ".webm", ".m4v", ".ts", ".iso", ".bdmv", ".m2ts")
+
+        private fun isAllowedFile(name: String): Boolean {
+            val lower = name.lowercase()
+            return AUDIO_EXTS.any { lower.endsWith(it) } ||
+                   EBOOK_EXTS.any { lower.endsWith(it) }
+        }
+
+        private fun isVideoFile(name: String): Boolean {
+            val lower = name.lowercase()
+            return VIDEO_EXTS.any { lower.endsWith(it) }
+        }
+    }
+
     private fun mapTorrent(torrent: TorBoxTorrent): List<LibraryItemEntity> {
-        val baseName = torrent.name.removeSuffix(".mobi")
-            .removeSuffix(".epub").removeSuffix(".pdf")
-            .removeSuffix(".mp3").removeSuffix(".m4b")
-            .trim()
-
-        // Try to split "Title - Author" or "Title by Author" pattern
-        val (title, author) = parseTitleAuthor(baseName)
-
-        // If there are files inside, create one item per audio/ebook file
+        // Skip torrents that are clearly video — no files listed but name looks like video
         val files = torrent.files ?: emptyList()
         if (files.isEmpty()) {
+            if (isVideoFile(torrent.name)) return emptyList()
             // No files listed — create a single item from torrent name
+            val baseName = stripExt(torrent.name)
+            val (title, author) = parseTitleAuthor(baseName)
             return listOf(
                 LibraryItemEntity(
                     title = title,
@@ -99,18 +113,8 @@ class TorBoxRepository(
             )
         }
 
-        return files.filter { file ->
-            // Only include ebook and audio files
-            val name = file.name.lowercase()
-            name.endsWith(".epub") || name.endsWith(".pdf") ||
-            name.endsWith(".mp3") || name.endsWith(".m4b") ||
-            name.endsWith(".mobi") || name.endsWith(".aac") ||
-            name.endsWith(".ogg")
-        }.map { file ->
-            val fileBase = file.name.removeSuffix(".mobi")
-                .removeSuffix(".epub").removeSuffix(".pdf")
-                .removeSuffix(".mp3").removeSuffix(".m4b")
-                .trim()
+        return files.filter { file -> isAllowedFile(file.name) }.map { file ->
+            val fileBase = stripExt(file.name)
             val (fileTitle, fileAuthor) = parseTitleAuthor(fileBase)
 
             LibraryItemEntity(
@@ -125,6 +129,15 @@ class TorBoxRepository(
                 remoteUrl = file.downloadUrl,
             )
         }
+    }
+
+    private fun stripExt(name: String): String {
+        val allExts = AUDIO_EXTS + EBOOK_EXTS + VIDEO_EXTS
+        var result = name
+        for (ext in allExts) {
+            result = result.removeSuffix(ext)
+        }
+        return result.trim()
     }
 
     private fun parseTitleAuthor(name: String): Pair<String, String> {

@@ -43,7 +43,7 @@ fun AppNavigation(
             val libraryViewModel: LibraryViewModel = hiltViewModel()
             LibraryScreen(
                 viewModel = libraryViewModel,
-                onItemClick = { itemId ->
+                onNavigateToReader = { itemId ->
                     navController.navigate("reader/$itemId")
                 },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },

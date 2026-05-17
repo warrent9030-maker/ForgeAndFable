@@ -58,7 +58,7 @@ import com.forgeandfable.ui.theme.SurfaceDim
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
-    onItemClick: (Long) -> Unit,
+    onNavigateToReader: (Long) -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToDiscover: () -> Unit,
     onNavigateToSources: () -> Unit,
@@ -108,7 +108,7 @@ fun LibraryScreen(
                         ContinueReadingRow(
                             item = wp.item,
                             progress = wp.progress?.progress ?: 0.0,
-                            onClick = { onItemClick(wp.item.id) },
+                            onClick = { viewModel.onItemTap(wp.item, onNavigateToReader) },
                         )
                         Spacer(Modifier.height(8.dp))
                     }
@@ -173,7 +173,7 @@ fun LibraryScreen(
                                 LibraryGridItem(
                                     item = wp.item,
                                     progress = wp.progress?.progress ?: 0.0,
-                                    onClick = { onItemClick(wp.item.id) },
+                                    onClick = { viewModel.onItemTap(wp.item, onNavigateToReader) },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -188,6 +188,27 @@ fun LibraryScreen(
                 }
 
                 Spacer(Modifier.height(24.dp))
+            }
+        }
+
+        // ── Live MiniPlayer ──────────────────────────────────
+        val playerState by viewModel.playerManager.playbackState.collectAsState()
+        if (playerState.isPlaying || playerState.durationMs > 0L) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+            ) {
+                MiniPlayer(
+                    title = playerState.currentTitle.ifBlank { "Nothing playing" },
+                    subtitle = if (playerState.currentChapter.isNotBlank())
+                        playerState.currentChapter else playerState.currentAuthor,
+                    progressFraction = playerState.progressFraction,
+                    isPlaying = playerState.isPlaying,
+                    coverUrl = playerState.coverUrl,
+                    onPlayPauseClick = { viewModel.togglePlayPause() },
+                    onReplay10Click = { viewModel.seekBy(-10_000L) },
+                )
             }
         }
 
