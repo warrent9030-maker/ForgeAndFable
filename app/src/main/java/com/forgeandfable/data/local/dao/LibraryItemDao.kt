@@ -2,9 +2,11 @@ package com.forgeandfable.data.local.dao
 
 import androidx.room.Dao
 import androidx.room.Delete
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Update
 import com.forgeandfable.data.local.entity.LibraryItemEntity
@@ -64,6 +66,10 @@ interface LibraryItemDao {
 
 /** Result wrapper that joins an item with its progress row. */
 data class LibraryWithProgress(
-    val item: LibraryItemEntity,
+    @Embedded val item: LibraryItemEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "library_item_id",
+    )
     val progress: ProgressEntity?,
 )
