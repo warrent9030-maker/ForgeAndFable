@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -158,10 +162,11 @@ fun DiscoverScreen(
                     .fillMaxSize()
                     .verticalScroll(scrollState),
             ) {
-                // ── Search bar (inline for discover) ───────────────
+                // ── Search bar (press Enter to search) ───────────────
+                val focusManager = LocalFocusManager.current
                 OutlinedTextField(
                     value = uiState.searchQuery,
-                    onValueChange = { viewModel.searchScrapers(it) },
+                    onValueChange = { viewModel.onSearchQueryChanged(it) },
                     placeholder = {
                         Text(
                             "Search books, audiobooks…",
@@ -174,6 +179,13 @@ fun DiscoverScreen(
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            focusManager.clearFocus()
+                            viewModel.submitSearch()
+                        }
+                    ),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Primary,
                         unfocusedBorderColor = SurfaceContainerHighest,
@@ -198,21 +210,29 @@ fun DiscoverScreen(
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
                     Spacer(Modifier.height(8.dp))
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
-                    ) {
-                        items(uiState.searchResults) { item ->
-                            SearchResultCard(
-                                title = item.title,
-                                author = item.author,
-                                coverUrl = item.coverUrl,
-                                badge = item.source.name,
-                                onClick = { viewModel.selectSearchResult(item) },
-                            )
+                    // 2-column tile grid
+                    uiState.searchResults.chunked(2).forEach { row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            row.forEach { item ->
+                                SearchResultCard(
+                                    title = item.title,
+                                    author = item.author,
+                                    coverUrl = item.coverUrl,
+                                    badge = item.source.name,
+                                    onClick = { viewModel.selectSearchResult(item) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (row.size < 2) Spacer(Modifier.weight(1f))
                         }
+                        Spacer(Modifier.height(16.dp))
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
 
                 Spacer(Modifier.height(8.dp))

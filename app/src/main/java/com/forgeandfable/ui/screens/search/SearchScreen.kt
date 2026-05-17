@@ -197,9 +197,10 @@ fun SearchResultCard(
     coverUrl: String?,
     badge: String?,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
     ) {

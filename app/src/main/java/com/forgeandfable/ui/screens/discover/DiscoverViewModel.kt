@@ -126,9 +126,18 @@ class DiscoverViewModel @Inject constructor(
         }
     }
 
-    /** Search via active custom scrapers, then Audible, then OpenLibrary. */
-    fun searchScrapers(query: String) {
+    /** Update the search query without triggering a search. */
+    fun onSearchQueryChanged(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
+    }
+
+    /** Submit the current search query — triggers search on Enter. */
+    fun submitSearch() {
+        searchScrapers(_uiState.value.searchQuery)
+    }
+
+    /** Search via active custom scrapers, then Audible, then OpenLibrary. */
+    private fun searchScrapers(query: String) {
         if (query.length < 3) {
             _uiState.value = _uiState.value.copy(searchResults = emptyList())
             return
