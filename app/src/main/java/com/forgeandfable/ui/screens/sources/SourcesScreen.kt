@@ -112,26 +112,6 @@ fun SourcesScreen(
                     isChecked = uiState.isTorBoxEnabled,
                     onCheckedChange = { viewModel.toggleTorBox(it) },
                 )
-                Spacer(Modifier.height(8.dp))
-
-                // ── Audible toggle (via Audnexus) ─────────────────
-                ToggleCard(
-                    icon = Icons.Filled.CloudDownload,
-                    title = "Audible Metadata",
-                    subtitle = "Search Audible catalog for book metadata",
-                    isChecked = uiState.isAudibleEnabled,
-                    onCheckedChange = { viewModel.toggleAudible(it) },
-                )
-                Spacer(Modifier.height(8.dp))
-
-                // ── OpenLibrary toggle ────────────────────────────
-                ToggleCard(
-                    icon = Icons.Filled.Language,
-                    title = "OpenLibrary Metadata",
-                    subtitle = "Search OpenLibrary for book metadata & covers",
-                    isChecked = uiState.isOpenLibraryEnabled,
-                    onCheckedChange = { viewModel.toggleOpenLibrary(it) },
-                )
                 Spacer(Modifier.height(24.dp))
 
                 // ── Add Custom Scraper ──────────────────────────

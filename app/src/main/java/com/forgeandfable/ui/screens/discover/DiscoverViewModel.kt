@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.data.remote.model.TorBoxTorrent
+import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
@@ -23,8 +25,6 @@ data class DiscoverUiState(
     val torBoxItems: List<TorBoxTorrent> = emptyList(),
     val torBoxLoading: Boolean = false,
     val torBoxEnabled: Boolean = false,
-    val audibleEnabled: Boolean = false,
-    val openLibraryEnabled: Boolean = false,
     val searchQuery: String = "",
     val searchResults: List<LibraryItemEntity> = emptyList(),
     val searchLoading: Boolean = false,
@@ -41,6 +41,7 @@ class DiscoverViewModel @Inject constructor(
     private val scraperEngine: ScraperEngine,
     private val audibleRepository: AudibleRepository,
     private val openLibraryRepository: OpenLibraryRepository,
+    private val userSettingsDao: UserSettingsDao,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiscoverUiState())
@@ -52,6 +53,14 @@ class DiscoverViewModel @Inject constructor(
             scraperConfigRepository.observeActive().collect { scrapers ->
                 _uiState.value = _uiState.value.copy(activeScrapers = scrapers)
             }
+        }
+        // Load persisted TorBox setting
+        viewModelScope.launch {
+            val settings = userSettingsDao.get() ?: UserSettingsEntity()
+            _uiState.value = _uiState.value.copy(
+                torBoxEnabled = settings.torBoxEnabled,
+            )
+            if (settings.torBoxEnabled) fetchTorBoxTorrents()
         }
     }
 
@@ -134,18 +143,14 @@ class DiscoverViewModel @Inject constructor(
                 scraperResult.onSuccess { items -> results.addAll(items) }
             }
 
-            // 2. Audible (if enabled)
-            if (_uiState.value.audibleEnabled) {
-                audibleRepository.search(query).onSuccess { items ->
-                    results.addAll(items)
-                }
+            // 2. Audible (always-on)
+            audibleRepository.search(query).onSuccess { items ->
+                results.addAll(items)
             }
 
-            // 3. OpenLibrary (if enabled)
-            if (_uiState.value.openLibraryEnabled) {
-                openLibraryRepository.search(query).onSuccess { items ->
-                    results.addAll(items)
-                }
+            // 3. OpenLibrary (always-on)
+            openLibraryRepository.search(query).onSuccess { items ->
+                results.addAll(items)
             }
 
             _uiState.value = _uiState.value.copy(
@@ -190,19 +195,13 @@ class DiscoverViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(selectedItemId = null)
     }
 
-    /** Toggle whether TorBox items are shown. */
+    /** Toggle whether TorBox items are shown (persisted). */
     fun setTorBoxEnabled(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(torBoxEnabled = enabled)
+        viewModelScope.launch {
+            val existing = userSettingsDao.get() ?: UserSettingsEntity()
+            userSettingsDao.upsert(existing.copy(torBoxEnabled = enabled))
+        }
         if (enabled) fetchTorBoxTorrents()
-    }
-
-    /** Toggle whether Audible search is active. */
-    fun setAudibleEnabled(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(audibleEnabled = enabled)
-    }
-
-    /** Toggle whether OpenLibrary search is active. */
-    fun setOpenLibraryEnabled(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(openLibraryEnabled = enabled)
     }
 }
