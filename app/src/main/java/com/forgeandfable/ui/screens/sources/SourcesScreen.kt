@@ -35,24 +35,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.size
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.domain.model.ScraperStatus
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeTopAppBar
-import com.forgeandfable.ui.components.MiniPlayer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Rocket
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Source
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import com.forgeandfable.ui.components.ProviderCard
 import com.forgeandfable.ui.components.ProviderStatus
 import com.forgeandfable.ui.components.ToggleCard
@@ -61,7 +56,6 @@ import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
-import com.forgeandfable.ui.theme.Error
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceDim
 
@@ -114,75 +108,10 @@ fun SourcesScreen(
                 ToggleCard(
                     icon = Icons.Filled.Cloud,
                     title = "TorBox Connection",
-                    subtitle = "Sync via external gateway",
+                    subtitle = "Browse & add from your TorBox in Discover",
                     isChecked = uiState.isTorBoxEnabled,
                     onCheckedChange = { viewModel.toggleTorBox(it) },
                 )
-
-                // Sync status / button
-                if (uiState.isTorBoxEnabled) {
-                    Spacer(Modifier.height(12.dp))
-
-                    if (uiState.isSyncing) {
-                        androidx.compose.material3.LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = Primary,
-                            trackColor = SurfaceContainerHighest,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Syncing your TorBox library…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant,
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { viewModel.syncTorBox() }
-                                .background(Primary.copy(alpha = 0.1f))
-                                .padding(vertical = 10.dp, horizontal = 16.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CloudDownload,
-                                    contentDescription = "Sync",
-                                    tint = Primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    "Sync Now",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Primary,
-                                )
-                            }
-                        }
-                    }
-
-                    uiState.syncResult?.let { msg ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Primary,
-                        )
-                    }
-                    uiState.error?.let { err ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = com.forgeandfable.ui.theme.Error,
-                        )
-                    }
-                }
-
                 Spacer(Modifier.height(24.dp))
 
                 // ── Add Custom Scraper ──────────────────────────

@@ -24,6 +24,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,7 +54,14 @@ import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
+import com.forgeandfable.ui.theme.SurfaceVariant
 import com.forgeandfable.ui.theme.Tertiary
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import com.forgeandfable.data.remote.model.TorBoxTorrent
+import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.SurfaceContainerLow
+import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.WhiteOverlay10
 import com.forgeandfable.ui.theme.WhiteOverlay5
 
@@ -70,11 +79,13 @@ import com.forgeandfable.ui.theme.WhiteOverlay5
  */
 @Composable
 fun DiscoverScreen(
+    viewModel: DiscoverViewModel,
     onNavigateToLibrary: () -> Unit,
     onNavigateToSources: () -> Unit,
     onNavigateToStats: () -> Unit,
     onNavigateToSearch: () -> Unit = {},
 ) {
+    val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
 
     Box(
@@ -151,6 +162,33 @@ fun DiscoverScreen(
 
                 // 5. New Arrivals
                 NewArrivalsSection()
+
+                // ── From Your TorBox ────────────────────────────
+                if (uiState.torBoxLoading) {
+                    Text(
+                        "Loading TorBox content…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    )
+                } else if (uiState.torBoxItems.isNotEmpty()) {
+                    Spacer(Modifier.height(24.dp))
+                    Text(
+                        "From Your TorBox",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = OnSurface,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    uiState.torBoxItems.forEach { torrent ->
+                        TorBoxBrowseRow(
+                            torrent = torrent,
+                            added = uiState.addedItemId == "${torrent.id}",
+                            onAdd = { viewModel.addTorrentToLibrary(torrent) },
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
+                }
 
                 Spacer(Modifier.height(32.dp))
             }
@@ -551,4 +589,64 @@ private fun NewArrivalCard(arrival: NewArrival, modifier: Modifier = Modifier) {
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+@Composable
+private fun TorBoxBrowseRow(
+    torrent: TorBoxTorrent,
+    added: Boolean,
+    onAdd: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(SurfaceContainerLow)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                torrent.name,
+                style = MaterialTheme.typography.labelLarge,
+                color = OnSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (torrent.size != null) {
+                Text(
+                    formatSize(torrent.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (added) PrimaryContainer else SurfaceVariant)
+                .clickable(enabled = !added, onClick = onAdd)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Text(
+                if (added) "✓ Added" else "+ Add",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (added) SurfaceDim else OnSurface,
+            )
+        }
+    }
+}
+
+private fun formatSize(bytes: Long?): String {
+    if (bytes == null) return ""
+    val units = listOf("B", "KB", "MB", "GB", "TB")
+    var size = bytes.toDouble()
+    var unitIndex = 0
+    while (size >= 1024 && unitIndex < units.size - 1) {
+        size /= 1024
+        unitIndex++
+    }
+    return "%.1f %s".format(size, units[unitIndex])
 }

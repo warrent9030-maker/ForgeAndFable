@@ -8,6 +8,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.forgeandfable.ui.screens.discover.DiscoverScreen
+import com.forgeandfable.ui.screens.discover.DiscoverViewModel
 import com.forgeandfable.ui.screens.home.LibraryScreen
 import com.forgeandfable.ui.screens.home.LibraryViewModel
 import com.forgeandfable.ui.screens.sources.SourcesScreen
@@ -56,7 +57,9 @@ fun AppNavigation(
 
         // ── Discover ────────────────────────────────────────────
         composable(Routes.DISCOVER) {
+            val discoverViewModel: DiscoverViewModel = hiltViewModel()
             DiscoverScreen(
+                viewModel = discoverViewModel,
                 onNavigateToLibrary = { navController.navigate(Routes.HOME) },
                 onNavigateToSources = { navController.navigate(Routes.SOURCES) },
                 onNavigateToStats = { navController.navigate(Routes.STATS) },

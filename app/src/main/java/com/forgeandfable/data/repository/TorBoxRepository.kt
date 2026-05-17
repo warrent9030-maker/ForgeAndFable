@@ -69,6 +69,18 @@ class TorBoxRepository(
         response.isSuccessful
     }
 
+    /** Fetch raw torrent list for browsing (no auto-import). */
+    suspend fun fetchRawTorrents(): Result<List<TorBoxTorrent>> = runCatching {
+        val response = torBoxApi.myDownloads()
+        if (!response.success || response.data == null) {
+            throw Exception(response.detail ?: "Failed to fetch TorBox library")
+        }
+        response.data
+    }
+
+    /** Map a single TorBox torrent to library item entities (public for discover). */
+    fun mapTorrentToItems(torrent: TorBoxTorrent): List<LibraryItemEntity> = mapTorrent(torrent)
+
     // ── Private ─────────────────────────────────────────────────
 
     companion object {
