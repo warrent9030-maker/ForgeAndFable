@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,6 +33,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeCoverImage
@@ -86,6 +90,7 @@ fun DiscoverScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .background(SurfaceDim.copy(alpha = 0.8f))
                     .padding(horizontal = 20.dp)
                     .height(64.dp),
@@ -93,15 +98,16 @@ fun DiscoverScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 // Avatar
-                Box(
+                Icon(
+                    imageVector = Icons.Filled.Person,
+                    contentDescription = "Profile",
+                    tint = Primary,
                     modifier = Modifier
                         .size(32.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(SurfaceContainerHigh),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("👤", fontSize = 16.sp)
-                }
+                        .background(SurfaceContainerHigh)
+                        .padding(4.dp),
+                )
 
                 Text(
                     text = "Forge & Fable",
@@ -110,14 +116,15 @@ fun DiscoverScreen(
                     fontWeight = FontWeight.Bold,
                 )
 
-                Box(
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = "Search",
+                    tint = Primary,
                     modifier = Modifier
                         .size(32.dp)
-                        .clickable { onNavigateToSearch() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("🔍", fontSize = 18.sp)
-                }
+                        .clickable { onNavigateToSearch() }
+                        .padding(4.dp),
+                )
             }
 
             // Scrollable content
