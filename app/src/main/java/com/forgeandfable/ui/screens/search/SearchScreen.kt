@@ -44,7 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.data.remote.model.TorBoxSearchResult
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface

@@ -2,7 +2,7 @@ package com.forgeandfable.data.remote
 
 import com.forgeandfable.data.remote.model.TorBoxCacheResponse
 import com.forgeandfable.data.remote.model.TorBoxDownloadResponse
-import com.forgeandfable.data.remote.model.TorBoxSearchResponse
+import com.forgeandfable.data.remote.model.TorBoxMyListResponse
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Query
@@ -24,7 +24,7 @@ interface TorBoxApi {
         @Query("offset") offset: Int = 0,
         @Query("limit") limit: Int = 1000,
         @Query("bypass_cache") bypassCache: Boolean = false,
-    ): TorBoxSearchResponse
+    ): TorBoxMyListResponse
 
     /** Check whether a hash is cached. */
     @GET("torrents/checkcached")
