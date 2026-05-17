@@ -15,6 +15,7 @@ import com.forgeandfable.domain.model.ScraperStatus
 import com.forgeandfable.domain.scraper.ScraperEngine
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /**

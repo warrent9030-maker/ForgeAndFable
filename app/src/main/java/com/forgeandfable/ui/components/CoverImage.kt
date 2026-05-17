@@ -12,10 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
@@ -37,7 +38,7 @@ fun ForgeCoverImage(
 ) {
     if (!url.isNullOrBlank()) {
         SubcomposeAsyncImage(
-            model = ImageRequest.Builder(coil.compose.LocalPlatformContext.current)
+            model = ImageRequest.Builder(LocalContext.current)
                 .data(url)
                 .crossfade(300)
                 .build(),
@@ -90,6 +91,6 @@ private fun FallbackPlaceholder(
             .clip(shape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(emoji, fontSize = androidx.compose.ui.unit.sp(24))
+        Text(emoji, fontSize = 24.sp)
     }
 }

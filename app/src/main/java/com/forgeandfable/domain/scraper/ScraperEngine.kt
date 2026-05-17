@@ -13,6 +13,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.int
 
 /**
  * The core engine that:
@@ -169,8 +171,8 @@ class ScraperEngine(
             else -> MediaFormat.EPUB
         }
 
-        val duration = mapping.durationPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.longOrNull } ?: 0L
-        val pages = mapping.pageCountPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.intOrNull } ?: 0
+        val duration = mapping.durationPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content?.toLongOrNull() } ?: 0L
+        val pages = mapping.pageCountPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content?.toIntOrNull() } ?: 0
 
         return LibraryItemEntity(
             title = title,
