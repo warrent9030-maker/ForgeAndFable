@@ -153,7 +153,62 @@ class AudibleApi(
         return json.decodeFromString<AudnexusChaptersResponse>(body)
     }
 
+    // ── Trending / New Releases ────────────────────────────────────
+
+    /**
+     * Fetch trending audiobooks (sorted by MostRated).
+     */
+    suspend fun fetchTrending(
+        limit: Int = 10,
+        region: String = "us",
+    ): Result<List<AudibleSearchResult>> = runCatching {
+        val asins = fetchCatalogProducts(
+            sortBy = "MostRated",
+            limit = limit,
+            region = region,
+        )
+        enrichAsins(asins, region)
+    }
+
+    /**
+     * Fetch new release audiobooks (sorted by ReleaseDate).
+     */
+    suspend fun fetchNewReleases(
+        limit: Int = 10,
+        region: String = "us",
+    ): Result<List<AudibleSearchResult>> = runCatching {
+        val asins = fetchCatalogProducts(
+            sortBy = "ReleaseDate",
+            limit = limit,
+            region = region,
+        )
+        enrichAsins(asins, region)
+    }
+
     // ── Internal helpers ───────────────────────────────────────────
+
+    /**
+     * Fetch ASINs from the Audible catalog with a given sort order.
+     */
+    private suspend fun fetchCatalogProducts(
+        sortBy: String,
+        limit: Int,
+        region: String,
+        categoryLadder: String? = null,
+    ): List<String> {
+        val tld = REGION_TLD[region] ?: ".com"
+        val params = mutableMapOf(
+            "num_results" to limit.toString(),
+            "products_sort_by" to sortBy,
+        )
+        categoryLadder?.let { params["category_ladder"] = it }
+        val queryString = params.entries.joinToString("&") { "${it.key}=${it.value.encodeUrl()}" }
+        val url = "https://api.audible$tld/1.0/catalog/products?$queryString"
+
+        val body = httpGet(url) ?: return emptyList()
+        val response = json.decodeFromString<AudibleCatalogResponse>(body)
+        return response.products?.map { it.asin }?.filter { isValidASIN(it) } ?: emptyList()
+    }
 
     /**
      * Search the Audible public catalog for ASINs matching [title].
@@ -178,6 +233,20 @@ class AudibleApi(
         val body = httpGet(url) ?: return emptyList()
         val response = json.decodeFromString<AudibleCatalogResponse>(body)
         return response.products?.map { it.asin }?.filter { isValidASIN(it) } ?: emptyList()
+    }
+
+    /**
+     * Enrich a list of ASINs via Audnexus, with rate limiting.
+     */
+    private suspend fun enrichAsins(asins: List<String>, region: String): List<AudibleSearchResult> {
+        val results = mutableListOf<AudibleSearchResult>()
+        for ((i, asin) in asins.withIndex()) {
+            if (i > 0) kotlinx.coroutines.delay(RATE_LIMIT_MS)
+            val book = fetchBookByAsin(asin, region)
+            if (book != null) results.add(book)
+        }
+        return results
+    }
     }
 
     private fun mapToSearchResult(response: AudnexusBookResponse): AudibleSearchResult {

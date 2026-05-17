@@ -9,6 +9,7 @@ import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.remote.AudibleApi
 import com.forgeandfable.data.remote.OpenLibraryApi
+import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.auth.EncryptedTokenProvider
 import com.forgeandfable.data.remote.auth.TokenInterceptor
@@ -146,6 +147,13 @@ object AppModule {
     @Singleton
     fun provideOpenLibraryRepository(openLibraryApi: OpenLibraryApi): OpenLibraryRepository =
         OpenLibraryRepository(openLibraryApi)
+
+    // ── Shared state ─────────────────────────────────────────────
+
+    @Provides
+    @Singleton
+    fun provideSelectedItemHolder(): SelectedItemHolder =
+        SelectedItemHolder()
 }
 
 // toMediaType() is provided by OkHttp 4.x as a String extension — no helper needed.

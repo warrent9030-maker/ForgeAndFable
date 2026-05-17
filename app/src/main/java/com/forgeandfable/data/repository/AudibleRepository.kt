@@ -33,6 +33,22 @@ class AudibleRepository(
     }
 
     /**
+     * Fetch trending audiobooks from Audible.
+     */
+    suspend fun fetchTrending(limit: Int = 10): Result<List<LibraryItemEntity>> = runCatching {
+        val results = audibleApi.fetchTrending(limit = limit).getOrThrow()
+        results.map { it.toLibraryItemEntity() }
+    }
+
+    /**
+     * Fetch new release audiobooks from Audible.
+     */
+    suspend fun fetchNewReleases(limit: Int = 10): Result<List<LibraryItemEntity>> = runCatching {
+        val results = audibleApi.fetchNewReleases(limit = limit).getOrThrow()
+        results.map { it.toLibraryItemEntity() }
+    }
+
+    /**
      * Direct ASIN lookup — fetch a single book by its Audible ASIN.
      */
     suspend fun lookupByAsin(

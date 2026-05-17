@@ -8,6 +8,7 @@ import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.AudibleRepository
+import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
@@ -31,6 +32,11 @@ data class DiscoverUiState(
     val addedItemId: String? = null,       // flash feedback
     val activeScrapers: List<ScraperConfigEntity> = emptyList(),
     val selectedItemId: Long? = null,      // for navigation to detail
+    val recentlyViewed: List<LibraryItemEntity> = emptyList(),
+    val trending: List<LibraryItemEntity> = emptyList(),
+    val trendingLoading: Boolean = false,
+    val newReleases: List<LibraryItemEntity> = emptyList(),
+    val newReleasesLoading: Boolean = false,
 )
 
 @HiltViewModel
@@ -42,6 +48,7 @@ class DiscoverViewModel @Inject constructor(
     private val audibleRepository: AudibleRepository,
     private val openLibraryRepository: OpenLibraryRepository,
     private val userSettingsDao: UserSettingsDao,
+    private val selectedItemHolder: SelectedItemHolder,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiscoverUiState())
@@ -61,6 +68,31 @@ class DiscoverViewModel @Inject constructor(
                 torBoxEnabled = settings.torBoxEnabled,
             )
             if (settings.torBoxEnabled) fetchTorBoxTorrents()
+        }
+        // Load trending and new releases from Audible
+        loadTrending()
+        loadNewReleases()
+    }
+
+    /** Load trending audiobooks from Audible. */
+    private fun loadTrending() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(trendingLoading = true)
+            audibleRepository.fetchTrending().onSuccess { items ->
+                _uiState.value = _uiState.value.copy(trending = items)
+            }
+            _uiState.value = _uiState.value.copy(trendingLoading = false)
+        }
+    }
+
+    /** Load new releases from Audible. */
+    private fun loadNewReleases() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(newReleasesLoading = true)
+            audibleRepository.fetchNewReleases().onSuccess { items ->
+                _uiState.value = _uiState.value.copy(newReleases = items)
+            }
+            _uiState.value = _uiState.value.copy(newReleasesLoading = false)
         }
     }
 
@@ -184,22 +216,29 @@ class DiscoverViewModel @Inject constructor(
         }
     }
 
-    /** Insert a search result into the library and flag for navigation. */
+    /** Add a result to recently viewed and navigate to its detail page. */
     fun selectSearchResult(item: LibraryItemEntity) {
-        viewModelScope.launch {
-            val existing = libraryRepository.findBySource(
-                item.source.name, item.sourceId
-            )
-            if (existing != null) {
-                _uiState.value = _uiState.value.copy(selectedItemId = existing.id)
-            } else {
-                val newId = libraryRepository.insert(item)
-                _uiState.value = _uiState.value.copy(selectedItemId = newId)
-            }
+        // Store in the shared holder so BookDetailScreen can show it
+        selectedItemHolder.item = item
+        // Add to recently viewed (avoid duplicates by sourceId)
+        val existing = _uiState.value.recentlyViewed.indexOfFirst {
+            it.source == item.source && it.sourceId == item.sourceId
         }
+        val updatedList = if (existing >= 0) {
+            _uiState.value.recentlyViewed.toMutableList().apply {
+                removeAt(existing)
+                add(0, item)
+            }
+        } else {
+            listOf(item) + _uiState.value.recentlyViewed.take(19)
+        }
+        _uiState.value = _uiState.value.copy(
+            recentlyViewed = updatedList,
+            selectedItemId = item.id.takeIf { it > 0 } ?: existing.hashCode().toLong(),
+        )
     }
 
-    /** Clear the navigation flag after the UI has consumed it. */
+    /** Clear the navigation flag but keep the selected item in the holder. */
     fun clearSelectedItem() {
         _uiState.value = _uiState.value.copy(selectedItemId = null)
     }

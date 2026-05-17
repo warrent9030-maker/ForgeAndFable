@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
+import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.domain.scraper.ScraperEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,7 @@ class BookDetailViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val scraperConfigRepository: ScraperConfigRepository,
     private val scraperEngine: ScraperEngine,
+    private val selectedItemHolder: SelectedItemHolder,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BookDetailUiState())
@@ -45,19 +47,31 @@ class BookDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = BookDetailUiState(isLoading = true)
 
+            // 1. Try loading from library (it's a saved item)
             val item = libraryRepository.getById(itemId)
-            if (item == null) {
-                _uiState.value = BookDetailUiState(isLoading = false)
+            if (item != null) {
+                _uiState.value = _uiState.value.copy(
+                    item = item,
+                    isLoading = false,
+                )
+                searchSources(item)
                 return@launch
             }
 
-            _uiState.value = _uiState.value.copy(
-                item = item,
-                isLoading = false,
-            )
+            // 2. Fall back to the shared holder (search result, not yet in library)
+            val pendingItem = selectedItemHolder.item
+            if (pendingItem != null) {
+                selectedItemHolder.item = null // consume
+                _uiState.value = _uiState.value.copy(
+                    item = pendingItem,
+                    isLoading = false,
+                )
+                searchSources(pendingItem)
+                return@launch
+            }
 
-            // Now search scrapers for this book
-            searchSources(item)
+            // 3. Nothing found
+            _uiState.value = BookDetailUiState(isLoading = false)
         }
     }
 

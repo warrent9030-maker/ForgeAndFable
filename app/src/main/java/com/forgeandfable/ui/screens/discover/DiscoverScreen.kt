@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalFocusManager
@@ -237,23 +239,101 @@ fun DiscoverScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                // 2. Featured horizontal scroll
-                FeaturedSection()
+                // ── Recently Viewed ────────────────────────────────
+                if (uiState.recentlyViewed.isNotEmpty()) {
+                    Text(
+                        "Recently Viewed",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = OnSurface,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                    ) {
+                        items(uiState.recentlyViewed) { item ->
+                            SearchResultCard(
+                                title = item.title,
+                                author = item.author,
+                                coverUrl = item.coverUrl,
+                                badge = item.source.name,
+                                onClick = { viewModel.selectSearchResult(item) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
 
-                Spacer(Modifier.height(24.dp))
+                // ── Trending Now (from Audible) ─────────────────────
+                if (uiState.trendingLoading) {
+                    Text(
+                        "Loading trending…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                } else if (uiState.trending.isNotEmpty()) {
+                    Text(
+                        "Trending Now",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = OnSurface,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                    ) {
+                        items(uiState.trending) { item ->
+                            Box(Modifier.width(140.dp)) {
+                                SearchResultCard(
+                                    title = item.title,
+                                    author = item.author,
+                                    coverUrl = item.coverUrl,
+                                    badge = item.source.name,
+                                    onClick = { viewModel.selectSearchResult(item) },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
 
-                // 3. Explore Genres
-                ExploreGenresSection()
-
-                Spacer(Modifier.height(24.dp))
-
-                // 4. Trending Now
-                TrendingNowSection()
-
-                Spacer(Modifier.height(24.dp))
-
-                // 5. New Arrivals
-                NewArrivalsSection()
+                // ── New Releases (from Audible) ─────────────────────
+                if (uiState.newReleasesLoading) {
+                    Text(
+                        "Loading new releases…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                } else if (uiState.newReleases.isNotEmpty()) {
+                    Text(
+                        "New Arrivals",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = OnSurface,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                    ) {
+                        items(uiState.newReleases) { item ->
+                            Box(Modifier.width(140.dp)) {
+                                SearchResultCard(
+                                    title = item.title,
+                                    author = item.author,
+                                    coverUrl = item.coverUrl,
+                                    badge = item.source.name,
+                                    onClick = { viewModel.selectSearchResult(item) },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
 
                 // ── From Your TorBox ────────────────────────────
                 if (uiState.torBoxLoading) {
