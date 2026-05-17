@@ -142,8 +142,8 @@ fun BookDetailScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 ForgeCoverImage(
-                    coverUrl = item.coverUrl,
-                    title = item.title,
+                    url = item.coverUrl,
+                    fallbackLabel = item.title,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

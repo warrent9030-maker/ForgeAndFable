@@ -191,7 +191,7 @@ fun SearchScreen(
 }
 
 @Composable
-private fun SearchResultCard(
+fun SearchResultCard(
     title: String,
     author: String,
     coverUrl: String?,
