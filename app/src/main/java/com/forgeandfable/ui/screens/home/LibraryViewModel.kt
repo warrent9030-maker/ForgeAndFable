@@ -24,7 +24,7 @@ data class LibraryUiState(
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
-    private val playerManager: ForgePlayerManager,
+    val playerManager: ForgePlayerManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LibraryUiState())
