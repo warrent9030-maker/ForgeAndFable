@@ -34,6 +34,15 @@ object Routes {
     const val BOOK_DETAIL = "bookdetail/{itemId}"
 }
 
+/** Navigate between bottom-nav tabs with state preservation. */
+private fun NavHostController.navigateToTab(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
 @Composable
 fun AppNavigation(
     navController: NavHostController,
@@ -51,9 +60,9 @@ fun AppNavigation(
                     navController.navigate("reader/$itemId")
                 },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
-                onNavigateToDiscover = { navController.navigate(Routes.DISCOVER) },
-                onNavigateToSources = { navController.navigate(Routes.SOURCES) },
-                onNavigateToStats = { navController.navigate(Routes.STATS) },
+                onNavigateToDiscover = { navController.navigateToTab(Routes.DISCOVER) },
+                onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },
+                onNavigateToStats = { navController.navigateToTab(Routes.STATS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
             )
         }
@@ -63,9 +72,9 @@ fun AppNavigation(
             val discoverViewModel: DiscoverViewModel = hiltViewModel()
             DiscoverScreen(
                 viewModel = discoverViewModel,
-                onNavigateToLibrary = { navController.navigate(Routes.HOME) },
-                onNavigateToSources = { navController.navigate(Routes.SOURCES) },
-                onNavigateToStats = { navController.navigate(Routes.STATS) },
+                onNavigateToLibrary = { navController.navigateToTab(Routes.HOME) },
+                onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },
+                onNavigateToStats = { navController.navigateToTab(Routes.STATS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                 onNavigateToBookDetail = { itemId ->
                     navController.navigate("bookdetail/$itemId")
@@ -79,18 +88,18 @@ fun AppNavigation(
             SourcesScreen(
                 viewModel = sourcesViewModel,
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
-                onNavigateToLibrary = { navController.navigate(Routes.HOME) },
-                onNavigateToDiscover = { navController.navigate(Routes.DISCOVER) },
-                onNavigateToStats = { navController.navigate(Routes.STATS) },
+                onNavigateToLibrary = { navController.navigateToTab(Routes.HOME) },
+                onNavigateToDiscover = { navController.navigateToTab(Routes.DISCOVER) },
+                onNavigateToStats = { navController.navigateToTab(Routes.STATS) },
             )
         }
 
         // ── Stats ───────────────────────────────────────────────
         composable(Routes.STATS) {
             StatsScreen(
-                onNavigateToLibrary = { navController.navigate(Routes.HOME) },
-                onNavigateToDiscover = { navController.navigate(Routes.DISCOVER) },
-                onNavigateToSources = { navController.navigate(Routes.SOURCES) },
+                onNavigateToLibrary = { navController.navigateToTab(Routes.HOME) },
+                onNavigateToDiscover = { navController.navigateToTab(Routes.DISCOVER) },
+                onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },
             )
         }
 
