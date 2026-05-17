@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
+import com.forgeandfable.data.remote.auth.TokenProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,7 @@ data class SettingsUiState(
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val userSettingsDao: UserSettingsDao,
+    private val tokenProvider: TokenProvider,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -92,6 +94,12 @@ class SettingsViewModel @Inject constructor(
                     downloadQuality = state.downloadQuality,
                 )
                 userSettingsDao.upsert(entity)
+                // Also save the API key to the encrypted token provider
+                if (state.torBoxApiKey.isNotBlank()) {
+                    tokenProvider.saveToken(state.torBoxApiKey)
+                } else {
+                    tokenProvider.clearToken()
+                }
                 _uiState.value = _uiState.value.copy(isSaving = false, saveSuccess = true)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(

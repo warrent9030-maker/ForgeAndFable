@@ -1,8 +1,12 @@
 package com.forgeandfable.data.repository
 
+import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.model.TorBoxDownloadRequest
 import com.forgeandfable.data.remote.model.TorBoxSearchResult
+import com.forgeandfable.domain.model.ContentSource
+import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.model.MediaType
 
 /**
  * Thin wrapper around the TorBox Retrofit API.
@@ -29,6 +33,38 @@ class TorBoxRepository(
             response.data?.cached ?: false
         } else {
             throw Exception(response.error ?: "Cache check failed")
+        }
+    }
+
+    /** Fetch the user's TorBox library and map to local entities. */
+    suspend fun fetchMyLibrary(): Result<List<LibraryItemEntity>> = runCatching {
+        val response = torBoxApi.myDownloads()
+        if (!response.success || response.data == null) {
+            throw Exception(response.error ?: "Failed to fetch TorBox library")
+        }
+        response.data.map { result ->
+            LibraryItemEntity(
+                title = result.title,
+                author = result.author ?: "Unknown",
+                description = result.description ?: "",
+                coverUrl = result.coverUrl,
+                mediaType = when (result.mediaType?.lowercase()) {
+                    "audiobook" -> MediaType.AUDIOBOOK
+                    else -> MediaType.EBOOK
+                },
+                format = when (result.format?.lowercase()) {
+                    "epub" -> MediaFormat.EPUB
+                    "pdf" -> MediaFormat.PDF
+                    "mp3" -> MediaFormat.MP3
+                    "m4b" -> MediaFormat.M4B
+                    else -> MediaFormat.UNKNOWN
+                },
+                source = ContentSource.TORBOX,
+                sourceId = result.id,
+                fileSize = result.fileSize ?: 0L,
+                durationMs = result.durationMs ?: 0L,
+                pageCount = result.pageCount ?: 0,
+            )
         }
     }
 
