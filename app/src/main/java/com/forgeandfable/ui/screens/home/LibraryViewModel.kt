@@ -7,6 +7,8 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.domain.player.ForgePlayerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +32,8 @@ class LibraryViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
+    private var progressSaveJob: Job? = null
+
     init {
         viewModelScope.launch {
             libraryRepository.observeAll().collect { items ->
@@ -44,12 +48,15 @@ class LibraryViewModel @Inject constructor(
             }
         }
 
-        // Observe player state for mini-player sync
+        // Observe player state — start/stop periodic save when playing changes
         viewModelScope.launch {
             playerManager.playbackState.collect { state ->
-                _uiState.value = _uiState.value.copy(
-                    isPlaying = state.isPlaying,
-                )
+                _uiState.value = _uiState.value.copy(isPlaying = state.isPlaying)
+
+                // Save progress when playback is paused (not on every position tick)
+                if (!state.isPlaying && _uiState.value.nowPlayingItemId != null) {
+                    saveCurrentProgress()
+                }
             }
         }
     }
@@ -68,16 +75,27 @@ class LibraryViewModel @Inject constructor(
         val url = item.remoteUrl ?: item.localFilePath
         if (url.isNullOrBlank()) return
 
+        val existingProgress = _uiState.value.items
+            .find { wp -> wp.item.id == item.id }
+            ?.progress
+
         playerManager.loadAndPlay(
             url = url,
             title = item.title,
             author = item.author,
             coverUrl = item.coverUrl,
-            seekToMs = (_uiState.value.items
-                .find { wp -> wp.item.id == item.id }
-                ?.progress?.positionMs) ?: 0L,
+            seekToMs = existingProgress?.positionMs ?: 0L,
         )
         _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id)
+
+        // Start periodic progress saving every 10 seconds
+        progressSaveJob?.cancel()
+        progressSaveJob = viewModelScope.launch {
+            while (true) {
+                delay(10_000L)
+                saveCurrentProgress()
+            }
+        }
     }
 
     fun togglePlayPause() {
@@ -86,5 +104,39 @@ class LibraryViewModel @Inject constructor(
 
     fun seekBy(offsetMs: Long) {
         playerManager.seekBy(offsetMs)
+    }
+
+    /** Persist current playback position to Room. */
+    private fun saveCurrentProgress() {
+        val itemId = _uiState.value.nowPlayingItemId ?: return
+        val state = playerManager.playbackState.value
+        if (state.durationMs <= 0L) return
+        val fraction = if (state.durationMs > 0L) {
+            state.positionMs.toDouble() / state.durationMs
+        } else 0.0
+        viewModelScope.launch {
+            libraryRepository.saveProgress(itemId, fraction, state.positionMs)
+        }
+    }
+
+    /** Synchronous version for final save in onCleared. */
+    private suspend fun saveCurrentProgressSuspend() {
+        val itemId = _uiState.value.nowPlayingItemId ?: return
+        val state = playerManager.playbackState.value
+        if (state.durationMs <= 0L) return
+        val fraction = if (state.durationMs > 0L) {
+            state.positionMs.toDouble() / state.durationMs
+        } else 0.0
+        libraryRepository.saveProgress(itemId, fraction, state.positionMs)
+    }
+
+    override fun onCleared() {
+        progressSaveJob?.cancel()
+        // Final save — must complete before the player releases
+        kotlinx.coroutines.runBlocking {
+            saveCurrentProgressSuspend()
+        }
+        playerManager.release()
+        super.onCleared()
     }
 }
