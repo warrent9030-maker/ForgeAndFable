@@ -41,6 +41,14 @@ import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.components.MiniPlayer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Rocket
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Source
+import androidx.compose.material.icons.filled.CloudDownload
 import com.forgeandfable.ui.components.ProviderCard
 import com.forgeandfable.ui.components.ProviderStatus
 import com.forgeandfable.ui.components.ToggleCard
@@ -99,7 +107,7 @@ fun SourcesScreen(
 
                 // ── TorBox toggle ─────────────────────────────────
                 ToggleCard(
-                    icon = "☁️",
+                    icon = Icons.Filled.Cloud,
                     title = "TorBox Connection",
                     subtitle = "Sync via external gateway",
                     isChecked = uiState.isTorBoxEnabled,
@@ -218,12 +226,12 @@ fun SourcesScreen(
     }
 }
 
-private fun providerIcon(name: String): String = when {
-    name.contains("standard", ignoreCase = true) -> "🌐"
-    name.contains("fantasy", ignoreCase = true) -> "📖"
-    name.contains("academic", ignoreCase = true) -> "🔬"
-    name.contains("scraper", ignoreCase = true) -> "🕸️"
-    else -> "📦"
+private fun providerIcon(name: String) = when {
+    name.contains("standard", ignoreCase = true) -> Icons.Filled.Language
+    name.contains("fantasy", ignoreCase = true) -> Icons.Filled.Source
+    name.contains("academic", ignoreCase = true) -> Icons.Filled.Science
+    name.contains("scraper", ignoreCase = true) -> Icons.Filled.CloudDownload
+    else -> Icons.Filled.Rocket
 }
 
 private fun metaString(provider: ScraperConfigEntity): String {

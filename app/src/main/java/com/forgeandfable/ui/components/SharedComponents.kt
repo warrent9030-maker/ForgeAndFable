@@ -12,11 +12,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.LibraryBooks
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -41,18 +57,19 @@ import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.WhiteOverlay10
 import com.forgeandfable.ui.theme.WhiteOverlay5
 import com.forgeandfable.ui.components.ForgeCoverImage
+import androidx.compose.ui.graphics.vector.ImageVector
 
 // ─── Navigation Destination ──────────────────────────────────────
 
 enum class BottomNavDestination(
     val label: String,
-    val icon: String,       // Material icon name — use via ImageVector or resource
+    val icon: ImageVector,
     val route: String,
 ) {
-    LIBRARY("Library", "library_books", "library"),
-    DISCOVER("Discover", "explore", "discover"),
-    SOURCES("Sources", "auto_stories", "sources"),
-    STATS("Stats", "leaderboard", "stats"),
+    LIBRARY("Library", Icons.Filled.LibraryBooks, "library"),
+    DISCOVER("Discover", Icons.Filled.Explore, "discover"),
+    SOURCES("Sources", Icons.Filled.AutoStories, "sources"),
+    STATS("Stats", Icons.Filled.BarChart, "stats"),
 }
 
 // ─── Bottom Navigation Bar ───────────────────────────────────────
@@ -102,15 +119,11 @@ fun ForgeBottomNavBar(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Material icon placeholder — replace with actual icon composable
-                    Text(
-                        text = when (dest) {
-                            BottomNavDestination.LIBRARY -> "📚"
-                            BottomNavDestination.DISCOVER -> "🔍"
-                            BottomNavDestination.SOURCES -> "📖"
-                            BottomNavDestination.STATS -> "📊"
-                        },
-                        fontSize = 20.sp,
+                    Icon(
+                        imageVector = dest.icon,
+                        contentDescription = dest.label,
+                        tint = tint,
+                        modifier = Modifier.size(24.dp),
                     )
                 }
                 Spacer(Modifier.height(2.dp))
@@ -139,21 +152,23 @@ fun ForgeTopAppBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .background(SurfaceDim.copy(alpha = 0.8f))
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Avatar placeholder
-        Box(
+        // Avatar
+        Icon(
+            imageVector = Icons.Filled.Person,
+            contentDescription = "Profile",
+            tint = Primary,
             modifier = Modifier
                 .size(32.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(SurfaceContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("👤", fontSize = 16.sp)
-        }
+                .background(SurfaceContainer)
+                .padding(4.dp),
+        )
 
         Text(
             text = title,
@@ -170,7 +185,12 @@ fun ForgeTopAppBar(
                 .clickable(onClick = onSettingsClick),
             contentAlignment = Alignment.Center,
         ) {
-            Text("⚙️", fontSize = 20.sp)
+            Icon(
+                imageVector = Icons.Filled.Settings,
+                contentDescription = "Settings",
+                tint = Primary,
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }
@@ -179,7 +199,7 @@ fun ForgeTopAppBar(
 
 @Composable
 fun ToggleCard(
-    icon: String,
+    icon: ImageVector,
     title: String,
     subtitle: String,
     isChecked: Boolean,
@@ -202,7 +222,12 @@ fun ToggleCard(
                 .padding(4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(icon, fontSize = 24.sp)
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = Primary,
+                modifier = Modifier.size(24.dp),
+            )
         }
 
         Spacer(Modifier.width(16.dp))
@@ -245,7 +270,7 @@ fun ToggleCard(
 
 @Composable
 fun ProviderCard(
-    icon: String,
+    icon: ImageVector,
     name: String,
     meta: String,
     status: ProviderStatus,
@@ -274,7 +299,12 @@ fun ProviderCard(
                 .background(SurfaceContainer),
             contentAlignment = Alignment.Center,
         ) {
-            Text(icon, fontSize = 20.sp)
+            Icon(
+                imageVector = icon,
+                contentDescription = name,
+                tint = OnSurface,
+                modifier = Modifier.size(20.dp),
+            )
         }
 
         Spacer(Modifier.width(12.dp))
@@ -300,7 +330,12 @@ fun ProviderCard(
                     .clickable(onClick = onRefreshClick),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("🔄", fontSize = 16.sp)
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = "Refresh",
+                    tint = OnSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
 
@@ -311,7 +346,12 @@ fun ProviderCard(
                 .clickable(onClick = onDeleteClick),
             contentAlignment = Alignment.Center,
         ) {
-            Text("🗑️", fontSize = 16.sp)
+            Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = "Delete",
+                tint = OnSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -396,7 +436,12 @@ fun MiniPlayer(
                         .clickable(onClick = onReplay10Click),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("⏪", fontSize = 16.sp)
+                    Icon(
+                        imageVector = Icons.Filled.Replay,
+                        contentDescription = "Replay 10s",
+                        tint = OnSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
 
                 Spacer(Modifier.width(4.dp))
@@ -410,9 +455,11 @@ fun MiniPlayer(
                         .clickable(onClick = onPlayPauseClick),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        if (isPlaying) "⏸️" else "▶️",
-                        fontSize = 20.sp,
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = Primary,
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
