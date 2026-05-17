@@ -181,6 +181,7 @@ class AudibleApi(
             sortBy = "ReleaseDate",
             limit = limit,
             region = region,
+            keywords = "new+releases+audiobooks",
         )
         enrichAsins(asins, region)
     }
@@ -194,6 +195,7 @@ class AudibleApi(
         sortBy: String,
         limit: Int,
         region: String,
+        keywords: String? = "popular+audiobooks",
         categoryLadder: String? = null,
     ): List<String> {
         val tld = REGION_TLD[region] ?: ".com"
@@ -201,6 +203,7 @@ class AudibleApi(
             "num_results" to limit.toString(),
             "products_sort_by" to sortBy,
         )
+        if (!keywords.isNullOrBlank()) params["keywords"] = keywords
         categoryLadder?.let { params["category_ladder"] = it }
         val queryString = params.entries.joinToString("&") { "${it.key}=${it.value.encodeUrl()}" }
         val url = "https://api.audible$tld/1.0/catalog/products?$queryString"
