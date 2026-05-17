@@ -247,7 +247,6 @@ class AudibleApi(
         }
         return results
     }
-    }
 
     private fun mapToSearchResult(response: AudnexusBookResponse): AudibleSearchResult {
         val author = response.authors
@@ -317,5 +316,4 @@ class AudibleApi(
             }
         })
     }
-
 }
