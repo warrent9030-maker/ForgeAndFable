@@ -20,6 +20,8 @@ import com.forgeandfable.ui.screens.reader.ReaderViewModel
 import com.forgeandfable.ui.screens.search.SearchScreen
 import com.forgeandfable.ui.screens.search.SearchViewModel
 import com.forgeandfable.ui.screens.stats.StatsScreen
+import com.forgeandfable.ui.screens.detail.BookDetailScreen
+import com.forgeandfable.ui.screens.detail.BookDetailViewModel
 
 object Routes {
     const val HOME = "home"
@@ -29,6 +31,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val SEARCH = "search"
     const val READER = "reader/{itemId}"
+    const val BOOK_DETAIL = "bookdetail/{itemId}"
 }
 
 @Composable
@@ -64,6 +67,9 @@ fun AppNavigation(
                 onNavigateToSources = { navController.navigate(Routes.SOURCES) },
                 onNavigateToStats = { navController.navigate(Routes.STATS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
+                onNavigateToBookDetail = { itemId ->
+                    navController.navigate("bookdetail/$itemId")
+                },
             )
         }
 
@@ -104,7 +110,7 @@ fun AppNavigation(
                 viewModel = searchViewModel,
                 onNavigateBack = { navController.popBackStack() },
                 onItemClick = { itemId ->
-                    navController.navigate("reader/$itemId")
+                    navController.navigate("bookdetail/$itemId")
                 },
             )
         }
@@ -118,6 +124,23 @@ fun AppNavigation(
             ReaderScreen(
                 viewModel = readerViewModel,
                 onNavigateBack = { navController.popBackStack() },
+            )
+        }
+
+        // ── Book Detail ─────────────────────────────────────────
+        composable(
+            route = Routes.BOOK_DETAIL,
+            arguments = listOf(navArgument("itemId") { type = NavType.LongType }),
+        ) { backStackEntry ->
+            val detailViewModel: BookDetailViewModel = hiltViewModel()
+            val itemId = backStackEntry.arguments?.getLong("itemId") ?: return@composable
+            BookDetailScreen(
+                viewModel = detailViewModel,
+                itemId = itemId,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToReader = { id ->
+                    navController.navigate("reader/$id")
+                },
             )
         }
     }

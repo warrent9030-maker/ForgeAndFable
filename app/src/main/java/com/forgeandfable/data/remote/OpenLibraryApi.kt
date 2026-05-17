@@ -1,0 +1,127 @@
+package com.forgeandfable.data.remote
+
+import com.forgeandfable.data.remote.model.OpenLibrarySearchResponse
+import com.forgeandfable.data.remote.model.OpenLibrarySearchResult
+import com.forgeandfable.data.remote.model.OpenLibraryWorksResponse
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okio.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+
+/**
+ * OkHttp-based client for the Open Library public API.
+ *
+ * Endpoints used:
+ *   - SEARCH:  https://openlibrary.org/search.json?title=...&author=...
+ *   - WORKS:   https://openlibrary.org/{workKey}.json
+ *   - COVERS:  https://covers.openlibrary.org/b/OLID/{olid}-L.jpg
+ *              https://covers.openlibrary.org/b/id/{coverId}-L.jpg
+ *
+ * No authentication required. Generous rate limits.
+ */
+class OpenLibraryApi(
+    private val httpClient: OkHttpClient,
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    companion object {
+        private const val BASE_URL = "https://openlibrary.org"
+        private const val COVERS_URL = "https://covers.openlibrary.org"
+        private const val TIMEOUT_MS = 10_000L
+    }
+
+    /**
+     * Search Open Library for books by title and optionally author.
+     */
+    suspend fun search(
+        title: String,
+        author: String? = null,
+    ): Result<List<OpenLibrarySearchResult>> = runCatching {
+        val params = mutableMapOf("title" to title)
+        if (!author.isNullOrBlank()) params["author"] = author
+
+        val queryString = params.entries.joinToString("&") {
+            "${it.key}=${it.value.encodeUrl()}"
+        }
+        val url = "$BASE_URL/search.json?$queryString"
+        val body = httpGet(url) ?: return@runCatching emptyList()
+
+        val response = json.decodeFromString<OpenLibrarySearchResponse>(body)
+        if (response.docs.isNullOrEmpty()) return@runCatching emptyList()
+
+        response.docs.mapNotNull { doc ->
+            val coverUrl = when {
+                !doc.coverEditionKey.isNullOrBlank() ->
+                    "$COVERS_URL/b/OLID/${doc.coverEditionKey}-L.jpg"
+                doc.coverI != null && doc.coverI > 0 ->
+                    "$COVERS_URL/b/id/${doc.coverI}-L.jpg"
+                else -> null
+            }
+
+            val authorStr = doc.authorName
+                ?.filter { it.isNotBlank() }
+                ?.joinToString(", ")
+            val publishedYear = doc.firstPublishYear?.toString()
+            val isbnStr = doc.isbn?.firstOrNull { it.length >= 10 }
+
+            OpenLibrarySearchResult(
+                title = doc.title,
+                author = authorStr,
+                publishedYear = publishedYear,
+                coverUrl = coverUrl,
+                editionKey = doc.coverEditionKey,
+                workKey = doc.key,
+                isbn = isbnStr,
+                publisher = doc.publisher?.firstOrNull(),
+                description = null, // Fetched separately if needed
+            )
+        }
+    }
+
+    /**
+     * Fetch the works page for a given work key to get the description.
+     * e.g. key = "/works/OL123456W"
+     */
+    suspend fun fetchDescription(workKey: String): String? {
+        if (workKey.isBlank()) return null
+        val url = "$BASE_URL${workKey}.json"
+        val body = httpGet(url) ?: return null
+
+        val response = json.decodeFromString<OpenLibraryWorksResponse>(body)
+        return when {
+            response.description?.value != null -> response.description.value
+            else -> null
+        }
+    }
+
+    // ── HTTP helpers ───────────────────────────────────────────────
+
+    private suspend fun httpGet(url: String): String? = suspendCoroutine { continuation ->
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "ForgeAndFable/1.0")
+            .get()
+            .build()
+
+        httpClient.newCall(request).enqueue(object : okhttp3.Callback {
+            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                response.use {
+                    if (response.isSuccessful) {
+                        continuation.resume(response.body?.string())
+                    } else {
+                        continuation.resume(null)
+                    }
+                }
+            }
+
+            override fun onFailure(call: okhttp3.Call, e: IOException) {
+                continuation.resume(null)
+            }
+        })
+    }
+
+    private fun String.encodeUrl(): String =
+        java.net.URLEncoder.encode(this, "UTF-8")
+}

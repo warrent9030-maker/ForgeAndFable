@@ -22,8 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -84,9 +87,18 @@ fun DiscoverScreen(
     onNavigateToSources: () -> Unit,
     onNavigateToStats: () -> Unit,
     onNavigateToSearch: () -> Unit = {},
+    onNavigateToBookDetail: (Long) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
+
+    // Navigate when a search result is selected
+    LaunchedEffect(uiState.selectedItemId) {
+        uiState.selectedItemId?.let { id ->
+            viewModel.clearSelectedItem()
+            onNavigateToBookDetail(id)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -145,6 +157,65 @@ fun DiscoverScreen(
                     .fillMaxSize()
                     .verticalScroll(scrollState),
             ) {
+                // ── Search bar (inline for discover) ───────────────
+                OutlinedTextField(
+                    value = uiState.searchQuery,
+                    onValueChange = { viewModel.searchScrapers(it) },
+                    placeholder = {
+                        Text(
+                            "Search books, audiobooks…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = OnSurfaceVariant.copy(alpha = 0.5f),
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Primary,
+                        unfocusedBorderColor = SurfaceContainerHighest,
+                        cursorColor = Primary,
+                    ),
+                )
+
+                // ── Search results ───────────────────────────────
+                if (uiState.searchLoading) {
+                    Text(
+                        "Searching…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                } else if (uiState.searchResults.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Search Results",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = OnSurface,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+                    ) {
+                        items(uiState.searchResults) { item ->
+                            SearchResultCard(
+                                title = item.title,
+                                author = item.author,
+                                coverUrl = item.coverUrl,
+                                badge = item.source.name,
+                                onClick = { viewModel.selectSearchResult(item) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                Spacer(Modifier.height(8.dp))
+
                 // 2. Featured horizontal scroll
                 FeaturedSection()
 

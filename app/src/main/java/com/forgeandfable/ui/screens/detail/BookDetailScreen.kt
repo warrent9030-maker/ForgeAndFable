@@ -1,0 +1,345 @@
+package com.forgeandfable.ui.screens.detail
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.ui.components.ForgeCoverImage
+import com.forgeandfable.ui.theme.Background
+import com.forgeandfable.ui.theme.OnSurface
+import com.forgeandfable.ui.theme.OnSurfaceVariant
+import com.forgeandfable.ui.theme.OutlineVariant
+import com.forgeandfable.ui.theme.Primary
+import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.SurfaceContainer
+import com.forgeandfable.ui.theme.SurfaceContainerHigh
+import com.forgeandfable.ui.theme.SurfaceContainerHighest
+import com.forgeandfable.ui.theme.SurfaceDim
+import com.forgeandfable.ui.theme.SurfaceVariant
+
+@Composable
+fun BookDetailScreen(
+    viewModel: BookDetailViewModel,
+    itemId: Long,
+    onNavigateBack: () -> Unit,
+    onNavigateToReader: (Long) -> Unit,
+) {
+    val uiState by viewModel.uiState.collectAsState()
+
+    LaunchedEffect(itemId) {
+        viewModel.loadItem(itemId)
+    }
+
+    val scrollState = rememberScrollState()
+
+    Box(modifier = Modifier.fillMaxSize().background(Background)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(bottom = 80.dp),
+        ) {
+            // ── Top Bar ────────────────────────────────────────
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(SurfaceContainerHigh)
+                        .clickable { onNavigateBack() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("←", fontSize = 20.sp, color = Primary)
+                }
+                Spacer(Modifier.weight(1f))
+
+                // Read button
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Primary)
+                        .clickable { onNavigateToReader(itemId) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = "Read",
+                            tint = SurfaceDim,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "Read",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SurfaceDim,
+                        )
+                    }
+                }
+            }
+
+            if (uiState.isLoading) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Loading…", color = OnSurfaceVariant)
+                }
+            } else {
+                val item = uiState.item
+                if (item == null) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Book not found", color = OnSurfaceVariant)
+                    }
+                } else {
+                    // ── Cover ──────────────────────────────────
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                ForgeCoverImage(
+                    coverUrl = item.coverUrl,
+                    title = item.title,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            // ── Title + Author ─────────────────────────────────
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = OnSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = item.author,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = OnSurfaceVariant,
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // ── Metadata Chips ────────────────────────────────
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val chips = buildList {
+                    add(item.format.name)
+                    if (item.mediaType == MediaType.AUDIOBOOK && item.durationMs > 0) {
+                        add(formatDuration(item.durationMs))
+                    }
+                    add(item.source.name.replace("_", " "))
+                }
+                chips.forEach { label ->
+                    MetadataChip(label = label)
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            // ── Description ────────────────────────────────────
+            if (item.description.isNotBlank()) {
+                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Text(
+                        "Synopsis",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = OnSurface,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = item.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OnSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+
+            // ── Sources Section ────────────────────────────────
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Text(
+                    "Sources",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = OnSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(12.dp))
+
+                if (uiState.sourcesLoading) {
+                    Text(
+                        "Searching sources…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                    )
+                } else if (uiState.sources.isEmpty()) {
+                    Text(
+                        "No sources configured. Add scrapers in the Sources tab.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant.copy(alpha = 0.6f),
+                    )
+                } else {
+                    uiState.sources.forEach { source ->
+                        SourceResultCard(source = source)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(32.dp))
+                }
+            }
+        }
+    }
+}
+
+// ── Sub-composables ─────────────────────────────────────────────
+
+@Composable
+private fun MetadataChip(label: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(SurfaceContainerHigh)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = OnSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SourceResultCard(source: SourceResult) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainer)
+            .padding(16.dp),
+    ) {
+        // Header: scraper name + status
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = source.scraperName,
+                style = MaterialTheme.typography.labelLarge,
+                color = OnSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = if (source.error != null) "Error" else "${source.items.size} results",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (source.error != null) Color(0xFFFF6B6B) else Primary,
+            )
+        }
+
+        if (source.error != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = source.error,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFFF6B6B),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        source.items.take(3).forEach { item ->
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(SurfaceContainerHigh)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OnSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = item.author,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                MetadataChip(label = item.format.name)
+            }
+        }
+    }
+}
+
+// ── Helpers ──────────────────────────────────────────────────────
+
+private fun formatDuration(ms: Long): String {
+    val totalMinutes = ms / 60_000
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
+}

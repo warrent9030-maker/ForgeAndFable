@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.data.remote.model.TorBoxTorrent
+import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.OpenLibraryRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.domain.scraper.ScraperEngine
@@ -21,11 +23,14 @@ data class DiscoverUiState(
     val torBoxItems: List<TorBoxTorrent> = emptyList(),
     val torBoxLoading: Boolean = false,
     val torBoxEnabled: Boolean = false,
+    val audibleEnabled: Boolean = false,
+    val openLibraryEnabled: Boolean = false,
     val searchQuery: String = "",
     val searchResults: List<LibraryItemEntity> = emptyList(),
     val searchLoading: Boolean = false,
     val addedItemId: String? = null,       // flash feedback
     val activeScrapers: List<ScraperConfigEntity> = emptyList(),
+    val selectedItemId: Long? = null,      // for navigation to detail
 )
 
 @HiltViewModel
@@ -34,6 +39,8 @@ class DiscoverViewModel @Inject constructor(
     private val scraperConfigRepository: ScraperConfigRepository,
     private val libraryRepository: LibraryRepository,
     private val scraperEngine: ScraperEngine,
+    private val audibleRepository: AudibleRepository,
+    private val openLibraryRepository: OpenLibraryRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiscoverUiState())
@@ -110,7 +117,7 @@ class DiscoverViewModel @Inject constructor(
         }
     }
 
-    /** Search via active custom scrapers. */
+    /** Search via active custom scrapers, then Audible, then OpenLibrary. */
     fun searchScrapers(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
         if (query.length < 3) {
@@ -120,12 +127,27 @@ class DiscoverViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(searchLoading = true)
             val results = mutableListOf<LibraryItemEntity>()
+
+            // 1. Custom scrapers
             for (scraper in _uiState.value.activeScrapers) {
                 val scraperResult = scraperEngine.search(scraper, query)
-                scraperResult.onSuccess { items ->
+                scraperResult.onSuccess { items -> results.addAll(items) }
+            }
+
+            // 2. Audible (if enabled)
+            if (_uiState.value.audibleEnabled) {
+                audibleRepository.search(query).onSuccess { items ->
                     results.addAll(items)
                 }
             }
+
+            // 3. OpenLibrary (if enabled)
+            if (_uiState.value.openLibraryEnabled) {
+                openLibraryRepository.search(query).onSuccess { items ->
+                    results.addAll(items)
+                }
+            }
+
             _uiState.value = _uiState.value.copy(
                 searchResults = results,
                 searchLoading = false,
@@ -148,9 +170,39 @@ class DiscoverViewModel @Inject constructor(
         }
     }
 
+    /** Insert a search result into the library and flag for navigation. */
+    fun selectSearchResult(item: LibraryItemEntity) {
+        viewModelScope.launch {
+            val existing = libraryRepository.findBySource(
+                item.source.name, item.sourceId
+            )
+            if (existing != null) {
+                _uiState.value = _uiState.value.copy(selectedItemId = existing.id)
+            } else {
+                val newId = libraryRepository.insert(item)
+                _uiState.value = _uiState.value.copy(selectedItemId = newId)
+            }
+        }
+    }
+
+    /** Clear the navigation flag after the UI has consumed it. */
+    fun clearSelectedItem() {
+        _uiState.value = _uiState.value.copy(selectedItemId = null)
+    }
+
     /** Toggle whether TorBox items are shown. */
     fun setTorBoxEnabled(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(torBoxEnabled = enabled)
         if (enabled) fetchTorBoxTorrents()
+    }
+
+    /** Toggle whether Audible search is active. */
+    fun setAudibleEnabled(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(audibleEnabled = enabled)
+    }
+
+    /** Toggle whether OpenLibrary search is active. */
+    fun setOpenLibraryEnabled(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(openLibraryEnabled = enabled)
     }
 }

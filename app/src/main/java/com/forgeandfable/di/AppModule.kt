@@ -7,12 +7,16 @@ import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.remote.AudibleApi
+import com.forgeandfable.data.remote.OpenLibraryApi
 import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.auth.EncryptedTokenProvider
 import com.forgeandfable.data.remote.auth.TokenInterceptor
 import com.forgeandfable.data.remote.auth.TokenProvider
 import okhttp3.MediaType.Companion.toMediaType
+import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.OpenLibraryRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.domain.player.ForgePlayerManager
@@ -118,6 +122,30 @@ object AppModule {
     @Singleton
     fun provideScraperEngine(okHttpClient: OkHttpClient): ScraperEngine =
         ScraperEngine(okHttpClient)
+
+    // ── Audible API ───────────────────────────────────────────────
+
+    @Provides
+    @Singleton
+    fun provideAudibleApi(okHttpClient: OkHttpClient): AudibleApi =
+        AudibleApi(okHttpClient)
+
+    @Provides
+    @Singleton
+    fun provideAudibleRepository(audibleApi: AudibleApi): AudibleRepository =
+        AudibleRepository(audibleApi)
+
+    // ── OpenLibrary API ───────────────────────────────────────────
+
+    @Provides
+    @Singleton
+    fun provideOpenLibraryApi(okHttpClient: OkHttpClient): OpenLibraryApi =
+        OpenLibraryApi(okHttpClient)
+
+    @Provides
+    @Singleton
+    fun provideOpenLibraryRepository(openLibraryApi: OpenLibraryApi): OpenLibraryRepository =
+        OpenLibraryRepository(openLibraryApi)
 }
 
 // toMediaType() is provided by OkHttp 4.x as a String extension — no helper needed.

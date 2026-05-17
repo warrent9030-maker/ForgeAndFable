@@ -32,5 +32,5 @@ enum class MediaFormat {
 }
 
 enum class ContentSource {
-    TORBOX, CUSTOM_SCRAPER, LOCAL
+    TORBOX, CUSTOM_SCRAPER, AUDIBLE, OPEN_LIBRARY, LOCAL
 }

@@ -16,6 +16,8 @@ data class SourcesUiState(
     val isLoading: Boolean = true,
     val providers: List<ScraperConfigEntity> = emptyList(),
     val isTorBoxEnabled: Boolean = false,
+    val isAudibleEnabled: Boolean = false,
+    val isOpenLibraryEnabled: Boolean = false,
     val error: String? = null,
 )
 
@@ -40,6 +42,14 @@ class SourcesViewModel @Inject constructor(
 
     fun toggleTorBox(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(isTorBoxEnabled = enabled)
+    }
+
+    fun toggleAudible(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(isAudibleEnabled = enabled)
+    }
+
+    fun toggleOpenLibrary(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(isOpenLibraryEnabled = enabled)
     }
 
     fun deleteProvider(providerId: Long) {
