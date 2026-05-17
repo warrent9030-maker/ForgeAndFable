@@ -1,0 +1,327 @@
+package com.forgeandfable.ui.screens.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.forgeandfable.data.local.dao.LibraryWithProgress
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.ui.components.BottomNavDestination
+import com.forgeandfable.ui.components.ForgeBottomNavBar
+import com.forgeandfable.ui.components.ForgeCoverImage
+import com.forgeandfable.ui.components.ForgeTopAppBar
+import com.forgeandfable.ui.components.MiniPlayer
+import com.forgeandfable.ui.theme.Background
+import com.forgeandfable.ui.theme.OnSurface
+import com.forgeandfable.ui.theme.OnSurfaceVariant
+import com.forgeandfable.ui.theme.Primary
+import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.Secondary
+import com.forgeandfable.ui.theme.SurfaceContainer
+import com.forgeandfable.ui.theme.SurfaceContainerHigh
+import com.forgeandfable.ui.theme.SurfaceContainerHighest
+import com.forgeandfable.ui.theme.SurfaceContainerLow
+import com.forgeandfable.ui.theme.SurfaceDim
+
+@Composable
+fun LibraryScreen(
+    viewModel: LibraryViewModel,
+    onItemClick: (Long) -> Unit,
+    onNavigateToSettings: () -> Unit,
+    onNavigateToDiscover: () -> Unit,
+    onNavigateToSources: () -> Unit,
+    onNavigateToStats: () -> Unit,
+    onNavigateToSearch: () -> Unit,
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val scrollState = rememberScrollState()
+
+    Box(modifier = Modifier.fillMaxSize().background(Background)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 80.dp),
+        ) {
+            // TopAppBar
+            ForgeTopAppBar(
+                title = "Forge & Fable",
+                onSettingsClick = onNavigateToSettings,
+            )
+
+            if (uiState.isLoading) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Loading library…", color = OnSurfaceVariant)
+                }
+                return@Column
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 20.dp),
+            ) {
+                Spacer(Modifier.height(12.dp))
+
+                // ── Continue Reading (horizontal row) ──────────
+                if (uiState.inProgressItems.isNotEmpty()) {
+                    Text(
+                        "Continue Reading",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = OnSurface,
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    uiState.inProgressItems.take(4).forEach { wp ->
+                        ContinueReadingRow(
+                            item = wp.item,
+                            progress = wp.progress?.progress ?: 0.0,
+                            onClick = { onItemClick(wp.item.id) },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+
+                    Spacer(Modifier.height(24.dp))
+                } else {
+                    // Empty state prompt
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceContainerLow)
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("📚", fontSize = 48.sp)
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                "Your library is empty",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = OnSurface,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Add content via Sources or Discover",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                // ── All Library Items ───────────────────────────
+                Text(
+                    "My Library",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = OnSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${uiState.items.size} items",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+
+                if (uiState.items.isEmpty()) {
+                    Spacer(Modifier.height(24.dp))
+                } else {
+                    // 3-column grid
+                    val columns = 3
+                    val chunked = uiState.items.chunked(columns)
+                    chunked.forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            row.forEach { wp ->
+                                LibraryGridItem(
+                                    item = wp.item,
+                                    progress = wp.progress?.progress ?: 0.0,
+                                    onClick = { onItemClick(wp.item.id) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (row.size < columns) {
+                                repeat(columns - row.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+
+        // Bottom nav
+        ForgeBottomNavBar(
+            selected = BottomNavDestination.LIBRARY,
+            onSelect = { dest ->
+                when (dest) {
+                    BottomNavDestination.DISCOVER -> onNavigateToDiscover()
+                    BottomNavDestination.SOURCES -> onNavigateToSources()
+                    BottomNavDestination.STATS -> onNavigateToStats()
+                    else -> { }
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+@Composable
+private fun ContinueReadingRow(
+    item: LibraryItemEntity,
+    progress: Double,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainerLow)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ForgeCoverImage(
+            url = item.coverUrl,
+            fallbackEmoji = if (item.mediaType.name == "AUDIOBOOK") "🎧" else "📖",
+            fallbackLabel = item.title,
+            modifier = Modifier.size(width = 48.dp, height = 64.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.title,
+                style = MaterialTheme.typography.labelLarge,
+                color = OnSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                item.author,
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(6.dp))
+            // Progress bar
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(SurfaceContainerHighest),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.toFloat())
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(PrimaryContainer),
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "${(progress * 100).toInt()}%",
+                style = MaterialTheme.typography.labelSmall,
+                color = Primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibraryGridItem(
+    item: LibraryItemEntity,
+    progress: Double,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Box {
+            ForgeCoverImage(
+                url = item.coverUrl,
+                fallbackEmoji = if (item.mediaType.name == "AUDIOBOOK") "🎧" else "📖",
+                fallbackLabel = item.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f),
+                shape = RoundedCornerShape(8.dp),
+            )
+            if (progress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(SurfaceContainerHighest),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.toFloat())
+                            .height(3.dp)
+                            .background(PrimaryContainer),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            item.title,
+            style = MaterialTheme.typography.labelMedium,
+            color = OnSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            item.author,
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

@@ -8,14 +8,17 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.forgeandfable.ui.screens.discover.DiscoverScreen
-import com.forgeandfable.ui.screens.home.HomeScreen
-import com.forgeandfable.ui.screens.home.HomeViewModel
+import com.forgeandfable.ui.screens.home.LibraryScreen
+import com.forgeandfable.ui.screens.home.LibraryViewModel
+import com.forgeandfable.ui.screens.sources.SourcesScreen
+import com.forgeandfable.ui.screens.sources.SourcesViewModel
 import com.forgeandfable.ui.screens.settings.SettingsScreen
 import com.forgeandfable.ui.screens.settings.SettingsViewModel
 import com.forgeandfable.ui.screens.reader.ReaderScreen
 import com.forgeandfable.ui.screens.reader.ReaderViewModel
 import com.forgeandfable.ui.screens.search.SearchScreen
 import com.forgeandfable.ui.screens.search.SearchViewModel
+import com.forgeandfable.ui.screens.stats.StatsScreen
 
 object Routes {
     const val HOME = "home"
@@ -30,22 +33,28 @@ object Routes {
 @Composable
 fun AppNavigation(
     navController: NavHostController,
-    homeViewModel: HomeViewModel,
 ) {
     NavHost(
         navController = navController,
         startDestination = Routes.HOME,
     ) {
+        // ── Library (Home) ──────────────────────────────────────
         composable(Routes.HOME) {
-            HomeScreen(
-                viewModel = homeViewModel,
+            val libraryViewModel: LibraryViewModel = hiltViewModel()
+            LibraryScreen(
+                viewModel = libraryViewModel,
+                onItemClick = { itemId ->
+                    navController.navigate("reader/$itemId")
+                },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToDiscover = { navController.navigate(Routes.DISCOVER) },
                 onNavigateToSources = { navController.navigate(Routes.SOURCES) },
                 onNavigateToStats = { navController.navigate(Routes.STATS) },
+                onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
             )
         }
 
+        // ── Discover ────────────────────────────────────────────
         composable(Routes.DISCOVER) {
             DiscoverScreen(
                 onNavigateToLibrary = { navController.navigate(Routes.HOME) },
@@ -55,26 +64,28 @@ fun AppNavigation(
             )
         }
 
+        // ── Sources Management ───────────────────────────────────
         composable(Routes.SOURCES) {
-            // Placeholder — would be a SourcesScreen similar to Home
-            HomeScreen(
-                viewModel = homeViewModel,
+            val sourcesViewModel: SourcesViewModel = hiltViewModel()
+            SourcesScreen(
+                viewModel = sourcesViewModel,
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
+                onNavigateToLibrary = { navController.navigate(Routes.HOME) },
                 onNavigateToDiscover = { navController.navigate(Routes.DISCOVER) },
-                onNavigateToSources = { /* already here */ },
                 onNavigateToStats = { navController.navigate(Routes.STATS) },
             )
         }
 
+        // ── Stats ───────────────────────────────────────────────
         composable(Routes.STATS) {
-            // Placeholder
-            com.forgeandfable.ui.screens.stats.StatsScreen(
+            StatsScreen(
                 onNavigateToLibrary = { navController.navigate(Routes.HOME) },
                 onNavigateToDiscover = { navController.navigate(Routes.DISCOVER) },
                 onNavigateToSources = { navController.navigate(Routes.SOURCES) },
             )
         }
 
+        // ── Settings ────────────────────────────────────────────
         composable(Routes.SETTINGS) {
             val settingsViewModel: SettingsViewModel = hiltViewModel()
             SettingsScreen(
@@ -83,6 +94,7 @@ fun AppNavigation(
             )
         }
 
+        // ── Search ──────────────────────────────────────────────
         composable(Routes.SEARCH) {
             val searchViewModel: SearchViewModel = hiltViewModel()
             SearchScreen(
@@ -94,6 +106,7 @@ fun AppNavigation(
             )
         }
 
+        // ── Reader ──────────────────────────────────────────────
         composable(
             route = Routes.READER,
             arguments = listOf(navArgument("itemId") { type = NavType.LongType }),
