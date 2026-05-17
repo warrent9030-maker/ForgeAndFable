@@ -161,22 +161,9 @@ fun SearchScreen(
                         )
                     }
 
-                    // TorBox results
-                    items(
-                        items = uiState.torBoxResults,
-                        key = { "tb_${it.id}" },
-                    ) { result ->
-                        SearchResultCard(
-                            title = result.title,
-                            author = result.author ?: "Unknown",
-                            coverUrl = result.coverUrl,
-                            badge = "TorBox",
-                            onClick = { /* add to library flow */ },
-                        )
-                    }
                 }
 
-                if (uiState.localResults.isEmpty() && uiState.torBoxResults.isEmpty()) {
+                if (uiState.localResults.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
@@ -194,7 +181,7 @@ fun SearchScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "Search your library or TorBox",
+                        "Search your library",
                         style = MaterialTheme.typography.bodyMedium,
                         color = OnSurfaceVariant.copy(alpha = 0.6f),
                     )

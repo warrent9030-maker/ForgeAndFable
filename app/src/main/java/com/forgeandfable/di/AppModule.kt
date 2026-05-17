@@ -81,7 +81,7 @@ object AppModule {
     fun provideTorBoxApi(okHttpClient: OkHttpClient): TorBoxApi {
         val json = Json { ignoreUnknownKeys = true }
         return Retrofit.Builder()
-            .baseUrl("https://api.torbox.app/v1/")
+            .baseUrl("https://api.torbox.app/v1/api/")
             .client(okHttpClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()

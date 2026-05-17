@@ -2,80 +2,160 @@ package com.forgeandfable.data.repository
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.TorBoxApi
-import com.forgeandfable.data.remote.model.TorBoxDownloadRequest
-import com.forgeandfable.data.remote.model.TorBoxSearchResult
+import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 
 /**
  * Thin wrapper around the TorBox Retrofit API.
- * Business logic (caching, retries, token refresh) lives here.
+ * TorBox is a torrent/debrid service — it returns torrent/file data,
+ * not book metadata. We infer book info from filenames.
  */
 class TorBoxRepository(
     private val torBoxApi: TorBoxApi,
 ) {
 
-    /** Search for content on TorBox. */
-    suspend fun search(query: String, type: String = "all"): Result<List<TorBoxSearchResult>> = runCatching {
-        val response = torBoxApi.search(query, type)
-        if (response.success && response.data != null) {
-            response.data
-        } else {
-            throw Exception(response.error ?: "TorBox search failed")
+    /** Fetch the user's TorBox torrent list and map to local library entities. */
+    suspend fun fetchMyLibrary(): Result<List<LibraryItemEntity>> = runCatching {
+        val response = torBoxApi.myDownloads()
+        if (!response.success || response.data == null) {
+            throw Exception(response.detail ?: "Failed to fetch TorBox library")
         }
+        response.data.flatMap { torrent -> mapTorrent(torrent) }
     }
 
-    /** Check if a hash is cached. */
+    /** Check if a hash is cached on TorBox. */
     suspend fun checkCached(hash: String): Result<Boolean> = runCatching {
         val response = torBoxApi.checkCached(hash)
         if (response.success) {
             response.data?.cached ?: false
         } else {
-            throw Exception(response.error ?: "Cache check failed")
+            throw Exception(response.detail ?: "Cache check failed")
         }
     }
 
-    /** Fetch the user's TorBox library and map to local entities. */
-    suspend fun fetchMyLibrary(): Result<List<LibraryItemEntity>> = runCatching {
-        val response = torBoxApi.myDownloads()
-        if (!response.success || response.data == null) {
-            throw Exception(response.error ?: "Failed to fetch TorBox library")
+    /** Submit a magnet link to TorBox. */
+    suspend fun createTorrent(magnet: String): Result<Int> = runCatching {
+        val response = torBoxApi.createTorrent(magnet)
+        if (response.success && response.data != null) {
+            response.data.url?.hashCode() ?: 0
+        } else {
+            throw Exception(response.detail ?: "Failed to create torrent")
         }
-        response.data.map { result ->
+    }
+
+    /** Request a download URL for a specific torrent file. */
+    suspend fun requestDownloadUrl(
+        token: String,
+        torrentId: Int,
+        fileId: Int = 0,
+    ): Result<String> = runCatching {
+        val response = torBoxApi.requestDownload(
+            token = token,
+            torrentId = torrentId,
+            fileId = fileId,
+        )
+        if (response.success && response.data != null) {
+            response.data.url ?: throw Exception("No download URL returned")
+        } else {
+            throw Exception(response.detail ?: "Download request failed")
+        }
+    }
+
+    /** Quick auth check — verifies the API key is valid. */
+    suspend fun checkAuth(): Result<Boolean> = runCatching {
+        val response = torBoxApi.getUser()
+        response.isSuccessful
+    }
+
+    // ── Private ─────────────────────────────────────────────────
+
+    private fun mapTorrent(torrent: TorBoxTorrent): List<LibraryItemEntity> {
+        val baseName = torrent.name.removeSuffix(".mobi")
+            .removeSuffix(".epub").removeSuffix(".pdf")
+            .removeSuffix(".mp3").removeSuffix(".m4b")
+            .trim()
+
+        // Try to split "Title - Author" or "Title by Author" pattern
+        val (title, author) = parseTitleAuthor(baseName)
+
+        // If there are files inside, create one item per audio/ebook file
+        val files = torrent.files ?: emptyList()
+        if (files.isEmpty()) {
+            // No files listed — create a single item from torrent name
+            return listOf(
+                LibraryItemEntity(
+                    title = title,
+                    author = author,
+                    description = "",
+                    mediaType = inferMediaType(torrent.name),
+                    format = inferFormat(torrent.name),
+                    source = ContentSource.TORBOX,
+                    sourceId = torrent.id.toString(),
+                    fileSize = torrent.size ?: 0L,
+                    remoteUrl = torrent.downloadUrl,
+                )
+            )
+        }
+
+        return files.filter { file ->
+            // Only include ebook and audio files
+            val name = file.name.lowercase()
+            name.endsWith(".epub") || name.endsWith(".pdf") ||
+            name.endsWith(".mp3") || name.endsWith(".m4b") ||
+            name.endsWith(".mobi") || name.endsWith(".aac") ||
+            name.endsWith(".ogg")
+        }.map { file ->
+            val fileBase = file.name.removeSuffix(".mobi")
+                .removeSuffix(".epub").removeSuffix(".pdf")
+                .removeSuffix(".mp3").removeSuffix(".m4b")
+                .trim()
+            val (fileTitle, fileAuthor) = parseTitleAuthor(fileBase)
+
             LibraryItemEntity(
-                title = result.title,
-                author = result.author ?: "Unknown",
-                description = result.description ?: "",
-                coverUrl = result.coverUrl,
-                mediaType = when (result.mediaType?.lowercase()) {
-                    "audiobook" -> MediaType.AUDIOBOOK
-                    else -> MediaType.EBOOK
-                },
-                format = when (result.format?.lowercase()) {
-                    "epub" -> MediaFormat.EPUB
-                    "pdf" -> MediaFormat.PDF
-                    "mp3" -> MediaFormat.MP3
-                    "m4b" -> MediaFormat.M4B
-                    else -> MediaFormat.UNKNOWN
-                },
+                title = fileTitle,
+                author = fileAuthor,
+                description = "",
+                mediaType = inferMediaType(file.name),
+                format = inferFormat(file.name),
                 source = ContentSource.TORBOX,
-                sourceId = result.id,
-                fileSize = result.fileSize ?: 0L,
-                durationMs = result.durationMs ?: 0L,
-                pageCount = result.pageCount ?: 0,
+                sourceId = "${torrent.id}_${file.id}",
+                fileSize = file.size ?: 0L,
+                remoteUrl = file.downloadUrl,
             )
         }
     }
 
-    /** Request a direct download URL. */
-    suspend fun requestDownload(url: String): Result<String> = runCatching {
-        val response = torBoxApi.directDownload(TorBoxDownloadRequest(url = url))
-        if (response.success && response.data != null) {
-            response.data.directDownloadUrl
-                ?: throw Exception("No direct download URL returned")
-        } else {
-            throw Exception(response.error ?: "Download request failed")
+    private fun parseTitleAuthor(name: String): Pair<String, String> {
+        val byMatch = Regex("""^(.+?)\s+by\s+(.+)$""", RegexOption.IGNORE_CASE)
+            .find(name.trim())
+        if (byMatch != null) {
+            return byMatch.destructured.let { (t, a) -> t.trim() to a.trim() }
         }
+        val dashMatch = Regex("""^(.+?)\s*[–—-]\s*(.+)$""")
+            .find(name.trim())
+        if (dashMatch != null) {
+            return dashMatch.destructured.let { (t, a) -> t.trim() to a.trim() }
+        }
+        return name.trim() to "Unknown"
+    }
+
+    private fun inferMediaType(filename: String): MediaType {
+        val lower = filename.lowercase()
+        return if (lower.endsWith(".mp3") || lower.endsWith(".m4b") ||
+            lower.endsWith(".aac") || lower.endsWith(".ogg")
+        ) MediaType.AUDIOBOOK else MediaType.EBOOK
+    }
+
+    private fun inferFormat(filename: String): MediaFormat = when {
+        filename.endsWith(".epub", ignoreCase = true) -> MediaFormat.EPUB
+        filename.endsWith(".pdf", ignoreCase = true) -> MediaFormat.PDF
+        filename.endsWith(".mp3", ignoreCase = true) -> MediaFormat.MP3
+        filename.endsWith(".m4b", ignoreCase = true) -> MediaFormat.M4B
+        filename.endsWith(".mobi", ignoreCase = true) -> MediaFormat.UNKNOWN
+        filename.endsWith(".aac", ignoreCase = true) -> MediaFormat.AAC
+        filename.endsWith(".ogg", ignoreCase = true) -> MediaFormat.OGG
+        else -> MediaFormat.UNKNOWN
     }
 }

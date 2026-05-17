@@ -1,53 +1,54 @@
 package com.forgeandfable.data.remote
 
 import com.forgeandfable.data.remote.model.TorBoxCacheResponse
-import com.forgeandfable.data.remote.model.TorBoxDownloadRequest
 import com.forgeandfable.data.remote.model.TorBoxDownloadResponse
 import com.forgeandfable.data.remote.model.TorBoxSearchResponse
-import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Query
 
 /**
- * Retrofit service interface for api.torbox.app/v1
+ * Retrofit service interface for api.torbox.app/v1/api
  *
- * Base URL: https://api.torbox.app/v1
+ * Base URL: https://api.torbox.app/v1/api
  * Auth:     Bearer token injected by [TokenInterceptor]
+ *
+ * Endpoints sourced from the TorBox OpenAPI spec:
+ *   https://api.torbox.app/openapi.json
  */
 interface TorBoxApi {
 
-    /** Search for books and audiobooks. */
-    @GET("torrents/search")
-    suspend fun search(
-        @Query("query") query: String,
-        @Query("type") type: String = "all",
-        @Query("page") page: Int = 1,
-        @Query("per_page") perPage: Int = 20,
+    /** List the user's torrents. */
+    @GET("torrents/mylist")
+    suspend fun myDownloads(
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+        @Query("bypass_cache") bypassCache: Boolean = false,
     ): TorBoxSearchResponse
 
-    /** Check whether a given hash is cached and available for direct download. */
+    /** Check whether a hash is cached. */
     @GET("torrents/checkcached")
     suspend fun checkCached(
         @Query("hash") hash: String,
     ): TorBoxCacheResponse
 
-    /** Submit a URL / magnet for download. */
-    @POST("torrents/directdl")
-    suspend fun directDownload(
-        @Body request: TorBoxDownloadRequest,
+    /** Request a download URL for a torrent file. */
+    @GET("torrents/requestdl")
+    suspend fun requestDownload(
+        @Query("token") token: String,
+        @Query("torrent_id") torrentId: Int,
+        @Query("file_id") fileId: Int = 0,
+        @Query("zip_link") zipLink: Boolean = false,
+        @Query("redirect") redirect: Boolean = false,
     ): TorBoxDownloadResponse
 
-    /** List current downloads (user's queue). */
-    @GET("torrents/mylist")
-    suspend fun myDownloads(
-        @Query("page") page: Int = 1,
-        @Query("per_page") perPage: Int = 20,
-    ): TorBoxSearchResponse
-
-    /** Delete a download by its ID. */
-    @POST("torrents/delete")
-    suspend fun deleteDownload(
-        @Query("download_id") downloadId: String,
+    /** Submit a magnet link to create a torrent. */
+    @POST("torrents/createtorrent")
+    suspend fun createTorrent(
+        @retrofit2.http.Query("magnet") magnet: String,
     ): TorBoxDownloadResponse
+
+    /** Get the current user's info (lightweight auth check). */
+    @GET("user/me")
+    suspend fun getUser(): retrofit2.Response<Map<String, @kotlinx.serialization.Serializable Any?>>
 }

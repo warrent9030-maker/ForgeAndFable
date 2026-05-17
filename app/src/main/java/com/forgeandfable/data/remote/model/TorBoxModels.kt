@@ -3,99 +3,85 @@ package com.forgeandfable.data.remote.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// ─── TorBox Search ───────────────────────────────────────────────
+// ─── TorBox My List (torrents/mylist) ──────────────────────────
 
 @Serializable
-data class TorBoxSearchRequest(
-    val query: String,
-    val type: String = "all",          // book, audiobook, all
-    val page: Int = 1,
-    @SerialName("per_page")
-    val perPage: Int = 20,
-)
-
-@Serializable
-data class TorBoxSearchResponse(
+data class TorBoxMyListResponse(
     val success: Boolean,
-    val data: List<TorBoxSearchResult>? = null,
-    val error: String? = null,
+    val data: List<TorBoxTorrent>? = null,
+    val detail: String? = null,
 )
 
 @Serializable
-data class TorBoxSearchResult(
-    val id: String,
-    val title: String,
-    val author: String? = null,
-    val description: String? = null,
-    @SerialName("cover_url")
-    val coverUrl: String? = null,
-    @SerialName("media_type")
-    val mediaType: String? = null,       // "audiobook" | "ebook"
-    val format: String? = null,           // "epub", "pdf", "mp3", "m4b"
-    @SerialName("file_size")
-    val fileSize: Long? = null,
-    @SerialName("duration_ms")
-    val durationMs: Long? = null,
-    @SerialName("page_count")
-    val pageCount: Int? = null,
+data class TorBoxTorrent(
+    val id: Int,
+    val name: String,
+    val hash: String? = null,
+    val size: Long? = null,
+    @SerialName("magnet")
+    val magnet: String? = null,
+    val status: String? = null,
+    @SerialName("created_at")
+    val createdAt: String? = null,
+    @SerialName("updated_at")
+    val updatedAt: String? = null,
+    val files: List<TorBoxFile>? = null,
+    @SerialName("download_present")
+    val downloadPresent: Boolean? = null,
+    @SerialName("download_url")
+    val downloadUrl: String? = null,
+    @SerialName("seeders")
+    val seeders: Int? = null,
+    @SerialName("leechers")
+    val leechers: Int? = null,
+)
+
+@Serializable
+data class TorBoxFile(
+    val id: Int,
+    val name: String,
+    val path: String? = null,
+    val size: Long? = null,
+    @SerialName("mime_type")
+    val mimeType: String? = null,
+    @SerialName("md5")
+    val md5: String? = null,
+    @SerialName("download_url")
+    val downloadUrl: String? = null,
 )
 
 // ─── TorBox Cache Check ──────────────────────────────────────────
 
 @Serializable
-data class TorBoxCacheRequest(
-    val hash: String,                     // torrent / file hash
-)
-
-@Serializable
 data class TorBoxCacheResponse(
     val success: Boolean,
     val data: TorBoxCacheData? = null,
-    val error: String? = null,
+    val detail: String? = null,
 )
 
 @Serializable
 data class TorBoxCacheData(
-    val hash: String,
-    val cached: Boolean,
+    val hash: String? = null,
+    val cached: Boolean = false,
     @SerialName("download_url")
     val downloadUrl: String? = null,
     @SerialName("expires_at")
     val expiresAt: String? = null,
 )
 
-// ─── TorBox Direct Download ──────────────────────────────────────
-
-@Serializable
-data class TorBoxDownloadRequest(
-    val url: String,                       // magnet / web URL
-    val type: String = "direct",
-)
+// ─── TorBox Download Request ────────────────────────────────────
 
 @Serializable
 data class TorBoxDownloadResponse(
     val success: Boolean,
     val data: TorBoxDownloadData? = null,
-    val error: String? = null,
+    val detail: String? = null,
 )
 
 @Serializable
 data class TorBoxDownloadData(
-    @SerialName("download_id")
-    val downloadId: String,
-    val url: String,
-    @SerialName("direct_download_url")
-    val directDownloadUrl: String? = null,
+    val url: String? = null,
     val filename: String? = null,
     val size: Long? = null,
-    val status: String? = null,            // "downloading", "ready", "error"
-)
-
-// ─── Generic TorBox Error Response ──────────────────────────────
-
-@Serializable
-data class TorBoxErrorResponse(
-    val success: Boolean = false,
-    val error: String? = null,
-    val detail: String? = null,
+    val status: String? = null,
 )
