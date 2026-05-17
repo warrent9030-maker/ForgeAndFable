@@ -45,7 +45,7 @@ class SyncWorker @AssistedInject constructor(
             var successCount = 0
             var failCount = 0
 
-            kotlinx.coroutines.flow.first(activeConfigs).forEach { config ->
+            activeConfigs.first().forEach { config ->
                 try {
                     val items = scraperEngine.search(config, "")
                     items.fold(

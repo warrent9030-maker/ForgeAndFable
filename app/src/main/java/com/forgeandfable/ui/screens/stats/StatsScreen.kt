@@ -227,7 +227,7 @@ private fun StreakCard(days: Int) {
                     color = OnSurfaceVariant,
                 )
                 Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.Baseline) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "$days",
                         style = MaterialTheme.typography.displayLarge,

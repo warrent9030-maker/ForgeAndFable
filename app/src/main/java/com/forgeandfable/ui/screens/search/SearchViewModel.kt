@@ -54,7 +54,7 @@ class SearchViewModel @Inject constructor(
         // Local search (always available, instant)
         try {
             val local = libraryRepository.search(query)
-            kotlinx.coroutines.flow.first(local).let { results ->
+            local.first().let { results ->
                 _uiState.value = _uiState.value.copy(localResults = results)
             }
         } catch (_: Exception) { }
