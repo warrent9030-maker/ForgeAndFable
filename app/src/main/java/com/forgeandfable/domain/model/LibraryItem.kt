@@ -1,0 +1,36 @@
+package com.forgeandfable.domain.model
+
+/**
+ * Pure domain representation of a library item — a book or audiobook
+ * owned or imported by the user.  Decoupled from the Room entity.
+ */
+data class LibraryItem(
+    val id: Long = 0L,
+    val title: String,
+    val author: String,
+    val description: String = "",
+    val coverUrl: String? = null,
+    val mediaType: MediaType,
+    val format: MediaFormat,
+    val source: ContentSource,
+    val sourceId: String = "",
+    val fileSize: Long = 0L,
+    val durationMs: Long = 0L,       // audiobook total length
+    val pageCount: Int = 0,           // ebook page count
+    val addedAt: Long = System.currentTimeMillis(),
+    val lastOpenedAt: Long? = null,
+    val isFinished: Boolean = false,
+    val remoteUrl: String? = null,
+    val localFilePath: String? = null,
+    val progress: Double = 0.0,      // 0.0 … 1.0
+)
+
+enum class MediaType { AUDIOBOOK, EBOOK }
+
+enum class MediaFormat {
+    EPUB, PDF, MP3, M4B, OGG, AAC, UNKNOWN
+}
+
+enum class ContentSource {
+    TORBOX, CUSTOM_SCRAPER, LOCAL
+}

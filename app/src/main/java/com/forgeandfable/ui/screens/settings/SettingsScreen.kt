@@ -1,0 +1,391 @@
+package com.forgeandfable.ui.screens.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.forgeandfable.ui.theme.Background
+import com.forgeandfable.ui.theme.OnSurface
+import com.forgeandfable.ui.theme.OnSurfaceVariant
+import com.forgeandfable.ui.theme.Primary
+import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.SurfaceContainer
+import com.forgeandfable.ui.theme.SurfaceContainerHigh
+import com.forgeandfable.ui.theme.SurfaceContainerHighest
+import com.forgeandfable.ui.theme.SurfaceContainerLow
+import com.forgeandfable.ui.theme.SurfaceDim
+import com.forgeandfable.ui.theme.WhiteOverlay10
+
+@Composable
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    onNavigateBack: () -> Unit,
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(uiState.saveSuccess) {
+        if (uiState.saveSuccess) {
+            kotlinx.coroutines.delay(2000)
+            viewModel.clearSaveConfirmation()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(Background)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+
+            // ── Top bar ─────────────────────────────────────────
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SurfaceDim.copy(alpha = 0.8f))
+                    .padding(horizontal = 16.dp)
+                    .height(56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onNavigateBack() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("←", fontSize = 20.sp, color = Primary)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Settings",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Primary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            // ── Scrollable sections ─────────────────────────────
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 16.dp, bottom = 32.dp),
+            ) {
+
+                // ── Section: TorBox ─────────────────────────────
+                SectionHeader("TorBox Integration")
+
+                // API Key
+                Text(
+                    "API Key",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                OutlinedTextField(
+                    value = uiState.torBoxApiKey,
+                    onValueChange = { viewModel.updateApiKey(it) },
+                    placeholder = {
+                        Text("Enter your TorBox API key", color = OnSurfaceVariant.copy(alpha = 0.5f))
+                    },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Next,
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Primary,
+                        unfocusedBorderColor = SurfaceContainerHighest,
+                        cursorColor = Primary,
+                    ),
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                // Enabled toggle
+                ToggleSetting(
+                    label = "Enable TorBox",
+                    subtitle = "Sync content via TorBox gateway",
+                    checked = uiState.torBoxEnabled,
+                    onCheckedChange = { viewModel.toggleTorBox(it) },
+                )
+
+                Spacer(Modifier.height(24.dp))
+
+                // ── Section: Playback ───────────────────────────
+                SectionHeader("Playback")
+
+                // Playback speed
+                Text(
+                    text = "Speed: ${String.format("%.1f", uiState.playbackSpeed)}x",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurfaceVariant,
+                )
+                Slider(
+                    value = uiState.playbackSpeed,
+                    onValueChange = { viewModel.updatePlaybackSpeed(it) },
+                    valueRange = 0.5f..3.0f,
+                    steps = 9, // 0.5, 0.75, 1.0, … 3.0
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Primary,
+                        activeTrackColor = Primary,
+                        inactiveTrackColor = SurfaceContainerHighest,
+                    ),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("0.5x", style = MaterialTheme.typography.labelSmall, color = OnSurfaceVariant)
+                    Text("3.0x", style = MaterialTheme.typography.labelSmall, color = OnSurfaceVariant)
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                // ── Section: Reading ────────────────────────────
+                SectionHeader("Reading")
+
+                // Font size
+                Text(
+                    text = "Font Size: ${uiState.fontSize}sp",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurfaceVariant,
+                )
+                Slider(
+                    value = uiState.fontSize.toFloat(),
+                    onValueChange = { viewModel.updateFontSize(it.toInt()) },
+                    valueRange = 12f..24f,
+                    steps = 12,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Primary,
+                        activeTrackColor = Primary,
+                        inactiveTrackColor = SurfaceContainerHighest,
+                    ),
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                // Font family picker (simplified)
+                Text(
+                    "Font Family",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("Inter", "Literata", "Roboto", "Merriweather").forEach { font ->
+                        val isSelected = font == uiState.fontFamily
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isSelected) PrimaryContainer else SurfaceContainer
+                                )
+                                .clickable { viewModel.updateFontFamily(font) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                font,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isSelected) SurfaceDim else OnSurface,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                // ── Section: Downloads ──────────────────────────
+                SectionHeader("Downloads")
+
+                ToggleSetting(
+                    label = "Auto-download on WiFi",
+                    subtitle = "Queue downloads automatically when connected",
+                    checked = uiState.autoDownload,
+                    onCheckedChange = { viewModel.toggleAutoDownload(it) },
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                // Quality picker
+                Text(
+                    "Download Quality",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("low" to "Low", "medium" to "Med", "high" to "High").forEach { (id, label) ->
+                        val isSelected = id == uiState.downloadQuality
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isSelected) PrimaryContainer else SurfaceContainer
+                                )
+                                .clickable { viewModel.updateDownloadQuality(id) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isSelected) SurfaceDim else OnSurface,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(32.dp))
+
+                // ── Save button ─────────────────────────────────
+                Button(
+                    onClick = { viewModel.saveSettings() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    enabled = !uiState.isSaving,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PrimaryContainer,
+                        contentColor = SurfaceDim,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        if (uiState.isSaving) "Saving…" else "Save Settings",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+
+        // ── Save success snackbar ───────────────────────────────
+        if (uiState.saveSuccess) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(16.dp),
+            ) {
+                Snackbar(
+                    modifier = Modifier.padding(bottom = 64.dp),
+                    containerColor = SurfaceContainer,
+                    contentColor = Primary,
+                ) {
+                    Text("✓ Settings saved successfully")
+                }
+            }
+        }
+    }
+}
+
+// ─── Reusable section header ─────────────────────────────────────
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = OnSurfaceVariant,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+}
+
+// ─── Reusable toggle row ─────────────────────────────────────────
+
+@Composable
+private fun ToggleSetting(
+    label: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = OnSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            modifier = Modifier
+                .width(44.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (checked) PrimaryContainer else SurfaceContainerHighest)
+                .clickable { onCheckedChange(!checked) }
+                .padding(2.dp),
+            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (checked) SurfaceDim else OnSurface),
+            )
+        }
+    }
+}

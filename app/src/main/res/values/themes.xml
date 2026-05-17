@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-only theme matching the app's design system -->
+    <style name="Theme.ForgeAndFable" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorBackground">#0B1326</item>
+        <item name="android:statusBarColor">#0B1326</item>
+        <item name="android:navigationBarColor">#0B1326</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

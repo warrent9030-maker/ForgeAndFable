@@ -1,0 +1,63 @@
+package com.forgeandfable.data.local.entity
+
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import com.forgeandfable.domain.model.ContentSource
+import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.model.MediaType
+
+@Entity(
+    tableName = "library_items",
+    indices = [
+        Index(value = ["title", "author"]),
+        Index(value = ["source", "source_id"], unique = true),
+    ],
+)
+data class LibraryItemEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+
+    val title: String,
+    val author: String,
+    val description: String = "",
+
+    @ColumnInfo(name = "cover_url")
+    val coverUrl: String? = null,
+
+    @ColumnInfo(name = "media_type")
+    val mediaType: MediaType,
+
+    val format: MediaFormat,
+
+    val source: ContentSource,
+
+    @ColumnInfo(name = "source_id")
+    val sourceId: String = "",
+
+    @ColumnInfo(name = "file_size")
+    val fileSize: Long = 0L,
+
+    @ColumnInfo(name = "duration_ms")
+    val durationMs: Long = 0L,
+
+    @ColumnInfo(name = "page_count")
+    val pageCount: Int = 0,
+
+    @ColumnInfo(name = "added_at")
+    val addedAt: Long = System.currentTimeMillis(),
+
+    @ColumnInfo(name = "last_opened_at")
+    val lastOpenedAt: Long? = null,
+
+    @ColumnInfo(name = "is_finished")
+    val isFinished: Boolean = false,
+
+    @ColumnInfo(name = "remote_url")
+    val remoteUrl: String? = null,
+
+    @ColumnInfo(name = "local_file_path")
+    val localFilePath: String? = null,
+)

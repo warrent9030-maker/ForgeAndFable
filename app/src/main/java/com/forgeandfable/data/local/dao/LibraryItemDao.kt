@@ -1,0 +1,69 @@
+package com.forgeandfable.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.ProgressEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface LibraryItemDao {
+
+    @Query("SELECT * FROM library_items ORDER BY last_opened_at DESC, added_at DESC")
+    fun observeAll(): Flow<List<LibraryItemEntity>>
+
+    @Query("SELECT * FROM library_items WHERE id = :id")
+    suspend fun getById(id: Long): LibraryItemEntity?
+
+    @Query("SELECT * FROM library_items WHERE source = :source AND source_id = :sourceId")
+    suspend fun getBySource(source: String, sourceId: String): LibraryItemEntity?
+
+    @Query("""
+        SELECT * FROM library_items 
+        WHERE title LIKE '%' || :query || '%' OR author LIKE '%' || :query || '%'
+        ORDER BY added_at DESC
+    """)
+    fun search(query: String): Flow<List<LibraryItemEntity>>
+
+    @Query("SELECT * FROM library_items WHERE media_type = :mediaType ORDER BY added_at DESC")
+    fun observeByType(mediaType: String): Flow<List<LibraryItemEntity>>
+
+    @Query("SELECT * FROM library_items WHERE is_finished = 0 ORDER BY last_opened_at DESC")
+    fun observeInProgress(): Flow<List<LibraryItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: LibraryItemEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<LibraryItemEntity>)
+
+    @Update
+    suspend fun update(item: LibraryItemEntity)
+
+    @Delete
+    suspend fun delete(item: LibraryItemEntity)
+
+    @Query("DELETE FROM library_items WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    // ── Progress (convenience, embedded in item queries) ──
+
+    @Transaction
+    @Query("SELECT * FROM library_items WHERE id = :id")
+    suspend fun getWithProgress(id: Long): LibraryWithProgress?
+
+    @Transaction
+    @Query("SELECT * FROM library_items ORDER BY last_opened_at DESC, added_at DESC")
+    fun observeAllWithProgress(): Flow<List<LibraryWithProgress>>
+}
+
+/** Result wrapper that joins an item with its progress row. */
+data class LibraryWithProgress(
+    val item: LibraryItemEntity,
+    val progress: ProgressEntity?,
+)

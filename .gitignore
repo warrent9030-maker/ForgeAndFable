@@ -1,0 +1,24 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# App build outputs
+app/build/
+app/release/
+
+# Misc
+*.log
+*.tmp
+*.swp
+*~
+~$*
+
+# Gradle wrapper jar (binary)
+# gradle/wrapper/gradle-wrapper.jar is intentionally tracked by some teams

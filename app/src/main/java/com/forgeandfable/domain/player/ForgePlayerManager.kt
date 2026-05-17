@@ -1,0 +1,157 @@
+package com.forgeandfable.domain.player
+
+import android.content.Context
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Thin wrapper around ExoPlayer with a reactive interface the
+ * ViewModels and Composables can observe.
+ */
+data class PlaybackState(
+    val isPlaying: Boolean = false,
+    val currentTitle: String = "",
+    val currentAuthor: String = "",
+    val currentChapter: String = "",
+    val coverUrl: String? = null,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val progressFraction: Float = 0f, // 0f … 1f
+)
+
+@OptIn(UnstableApi::class)
+class ForgePlayerManager(
+    private val context: Context,
+) {
+
+    private val _playbackState = MutableStateFlow(PlaybackState())
+    val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
+
+    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH) // audiobooks
+                .setUsage(C.USAGE_MEDIA)
+                .build(),
+            /* handleAudioFocus = */ true,
+        )
+        .build()
+
+    init {
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                _playbackState.value = _playbackState.value.copy(isPlaying = isPlaying)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                updateProgressIfReady()
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                updateProgressIfReady()
+            }
+        })
+    }
+
+    /**
+     * Load and start playing a remote or local audio file with metadata.
+     */
+    fun loadAndPlay(
+        url: String,
+        title: String,
+        author: String = "",
+        chapter: String = "",
+        coverUrl: String? = null,
+        seekToMs: Long = 0L,
+    ) {
+        val mediaItem = MediaItem.Builder()
+            .setUri(url)
+            .setMediaId(url)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(author)
+                    .setAlbumTitle(chapter)
+                    .setArtworkUri(if (coverUrl != null) android.net.Uri.parse(coverUrl) else null)
+                    .build()
+            )
+            .build()
+
+        exoPlayer.apply {
+            setMediaItem(mediaItem)
+            prepare()
+            play()
+            if (seekToMs > 0L) seekTo(seekToMs)
+        }
+
+        _playbackState.value = PlaybackState(
+            isPlaying = true,
+            currentTitle = title,
+            currentAuthor = author,
+            currentChapter = chapter,
+            coverUrl = coverUrl,
+        )
+    }
+
+    fun play() {
+        if (exoPlayer.playbackState == Player.STATE_READY ||
+            exoPlayer.playbackState == Player.STATE_ENDED
+        ) {
+            exoPlayer.play()
+        }
+    }
+
+    fun pause() {
+        exoPlayer.pause()
+    }
+
+    fun togglePlayPause() {
+        if (exoPlayer.isPlaying) pause() else play()
+    }
+
+    fun seekTo(positionMs: Long) {
+        exoPlayer.seekTo(positionMs)
+    }
+
+    fun seekBy(offsetMs: Long) {
+        val newPos = (exoPlayer.currentPosition + offsetMs).coerceIn(0L, exoPlayer.duration)
+        exoPlayer.seekTo(newPos)
+    }
+
+    fun playbackSpeed(speed: Float) {
+        exoPlayer.setPlaybackSpeed(speed)
+    }
+
+    fun release() {
+        exoPlayer.release()
+    }
+
+    // ── Private ─────────────────────────────────────────────────
+
+    private fun updateProgressIfReady() {
+        if (exoPlayer.playbackState == Player.STATE_READY) {
+            val dur = exoPlayer.duration
+            _playbackState.value = _playbackState.value.copy(
+                positionMs = exoPlayer.currentPosition,
+                durationMs = dur,
+                progressFraction = if (dur > 0L) exoPlayer.currentPosition.toFloat() / dur else 0f,
+            )
+        }
+    }
+}

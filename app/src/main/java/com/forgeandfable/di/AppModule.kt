@@ -1,0 +1,117 @@
+package com.forgeandfable.di
+
+import android.content.Context
+import androidx.room.Room
+import com.forgeandfable.data.local.AppDatabase
+import com.forgeandfable.data.local.dao.LibraryItemDao
+import com.forgeandfable.data.local.dao.ProgressDao
+import com.forgeandfable.data.local.dao.ScraperConfigDao
+import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.remote.TorBoxApi
+import com.forgeandfable.data.remote.auth.EncryptedTokenProvider
+import com.forgeandfable.data.remote.auth.TokenInterceptor
+import com.forgeandfable.data.remote.auth.TokenProvider
+import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.ScraperConfigRepository
+import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.domain.scraper.ScraperEngine
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.util.concurrent.TimeUnit
+import javax.inject.Singleton
+import kotlinx.serialization.json.Json
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+
+    // ── Database ─────────────────────────────────────────────────
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
+        return Room.databaseBuilder(
+            context,
+            AppDatabase::class.java,
+            AppDatabase.NAME,
+        ).fallbackToDestructiveMigration()
+            .build()
+    }
+
+    @Provides fun provideLibraryItemDao(db: AppDatabase): LibraryItemDao = db.libraryItemDao()
+    @Provides fun provideScraperConfigDao(db: AppDatabase): ScraperConfigDao = db.scraperConfigDao()
+    @Provides fun provideProgressDao(db: AppDatabase): ProgressDao = db.progressDao()
+    @Provides fun provideUserSettingsDao(db: AppDatabase): UserSettingsDao = db.userSettingsDao()
+
+    // ── Auth / Token ─────────────────────────────────────────────
+
+    @Provides
+    @Singleton
+    fun provideTokenProvider(@ApplicationContext context: Context): TokenProvider =
+        EncryptedTokenProvider(context)
+
+    // ── OkHttp ───────────────────────────────────────────────────
+
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(tokenProvider: TokenProvider): OkHttpClient {
+        val logging = HttpLoggingInterceptor().apply {
+            level = HttpLoggingInterceptor.Level.BODY
+        }
+        return OkHttpClient.Builder()
+            .addInterceptor(TokenInterceptor(tokenProvider))
+            .addInterceptor(logging)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    // ── TorBox API (Retrofit) ────────────────────────────────────
+
+    @Provides
+    @Singleton
+    fun provideTorBoxApi(okHttpClient: OkHttpClient): TorBoxApi {
+        val json = Json { ignoreUnknownKeys = true }
+        return Retrofit.Builder()
+            .baseUrl("https://api.torbox.app/v1/")
+            .client(okHttpClient)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(TorBoxApi::class.java)
+    }
+
+    // ── Repositories ─────────────────────────────────────────────
+
+    @Provides
+    @Singleton
+    fun provideLibraryRepository(
+        libraryItemDao: LibraryItemDao,
+        progressDao: ProgressDao,
+    ): LibraryRepository = LibraryRepository(libraryItemDao, progressDao)
+
+    @Provides
+    @Singleton
+    fun provideScraperConfigRepository(
+        scraperConfigDao: ScraperConfigDao,
+    ): ScraperConfigRepository = ScraperConfigRepository(scraperConfigDao)
+
+    @Provides
+    @Singleton
+    fun provideTorBoxRepository(torBoxApi: TorBoxApi): TorBoxRepository =
+        TorBoxRepository(torBoxApi)
+
+    @Provides
+    @Singleton
+    fun provideScraperEngine(okHttpClient: OkHttpClient): ScraperEngine =
+        ScraperEngine(okHttpClient)
+}
+
+/** Extension to create a MediaType from a simple string. */
+private fun String.toMediaType() = okhttp3.MediaType.parse(this)

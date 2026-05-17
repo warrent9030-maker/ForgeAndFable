@@ -1,0 +1,200 @@
+package com.forgeandfable.domain.scraper
+
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.ScraperConfigEntity
+import com.forgeandfable.domain.model.ContentSource
+import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.model.MediaType
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * The core engine that:
+ * 1. Takes a [ScraperContract] (parsed from user-supplied JSON).
+ * 2. Fetches data from the configured endpoints via OkHttp.
+ * 3. Maps responses to [LibraryItemEntity] records using the contract's
+ *    [ResponseMapping].
+ * 4. Returns items ready for Room insertion.
+ */
+class ScraperEngine(
+    private val httpClient: okhttp3.OkHttpClient,
+) {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Execute a search against the given scraper configuration.
+     *
+     * @param config   The saved Room entity whose [configJson] holds the contract.
+     * @param query    The user's search term.
+     * @return         List of parsed library items (not yet persisted).
+     */
+    suspend fun search(
+        config: ScraperConfigEntity,
+        query: String,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val contract = JsonScraperParser.parse(config.configJson)
+            ?: return@runCatching Result.failure(IllegalArgumentException("Invalid scraper config JSON"))
+
+        val endpoint = contract.endpoints.search
+        val url = buildUrl(contract.baseUrl, endpoint.path, endpoint.params, query)
+        val request = buildRequest(contract, endpoint, url)
+
+        val response = httpClient.newCall(request).await()
+        if (!response.isSuccessful) {
+            throw Exception("HTTP ${response.code}: ${response.message}")
+        }
+
+        val body = response.body?.string() ?: throw Exception("Empty response body")
+        val rootJson = json.parseToJsonElement(body)
+
+        val items = resolveJsonPath(rootJson, endpoint.responseMapping.itemsPath)?.let {
+            it.jsonArray
+        } ?: throw Exception("Items path '${endpoint.responseMapping.itemsPath}' not found")
+
+        items.mapNotNull { element ->
+            mapToLibraryItem(element, endpoint.responseMapping, contract)
+        }
+    }
+
+    // ── Private helpers ──────────────────────────────────────────
+
+    private fun buildUrl(
+        baseUrl: String,
+        path: String,
+        params: Map<String, String>,
+        query: String,
+    ): String {
+        val substituted = params.mapValues { (_, v) ->
+            v.replace("{query}", query)
+        }
+        val queryString = if (substituted.isNotEmpty()) {
+            substituted.entries.joinToString("&") { "${it.key}=${it.value}" }
+        } else ""
+        val separator = if (path.contains("?")) "&" else "?"
+        return baseUrl.trimEnd('/') + "/" + path.trimStart('/') +
+                if (queryString.isNotEmpty()) "$separator$queryString" else ""
+    }
+
+    private fun buildRequest(
+        contract: ScraperContract,
+        endpoint: com.forgeandfable.domain.scraper.EndpointDef,
+        url: String,
+    ): okhttp3.Request {
+        val builder = okhttp3.Request.Builder().url(url)
+
+        // Global headers
+        contract.headers.forEach { (k, v) -> builder.addHeader(k, v) }
+        // Per-endpoint headers
+        endpoint.headers.forEach { (k, v) -> builder.addHeader(k, v) }
+        // Auth header
+        contract.auth?.let { auth ->
+            when (auth.type) {
+                com.forgeandfable.domain.scraper.AuthType.API_KEY -> {
+                    builder.addHeader(auth.headerName, auth.key)
+                }
+                com.forgeandfable.domain.scraper.AuthType.BEARER -> {
+                    builder.addHeader(auth.headerName, "${auth.tokenPrefix}${auth.key}")
+                }
+                com.forgeandfable.domain.scraper.AuthType.BASIC -> {
+                    builder.addHeader(auth.headerName, "Basic ${auth.key}")
+                }
+                com.forgeandfable.domain.scraper.AuthType.NONE -> { /* no-op */ }
+            }
+        }
+
+        when (endpoint.method) {
+            com.forgeandfable.domain.scraper.HttpMethod.GET -> builder.get()
+            com.forgeandfable.domain.scraper.HttpMethod.POST -> {
+                val body = endpoint.body?.replace("{query}", "")?.trim()
+                    ?: ""
+                builder.post(okhttp3.RequestBody.create(null, body))
+            }
+        }
+
+        return builder.build()
+    }
+
+    /** Naïve JSONPath resolver — only handles `$.key.subkey` and `$[index]`. */
+    private fun resolveJsonPath(element: JsonElement, path: String): JsonElement? {
+        if (path == "$" || path.isBlank()) return element
+        val parts = path.removePrefix("$").removePrefix(".").split(".")
+        var current: JsonElement = element
+        for (part in parts) {
+            current = when {
+                part.startsWith("[") && part.endsWith("]") -> {
+                    val idx = part.removeSurrounding("[", "]").toIntOrNull() ?: return null
+                    (current as? JsonArray)?.getOrNull(idx) ?: return null
+                }
+                else -> {
+                    (current as? JsonObject)?.get(part) ?: return null
+                }
+            }
+        }
+        return current
+    }
+
+    private fun mapToLibraryItem(
+        element: JsonElement,
+        mapping: com.forgeandfable.domain.scraper.ResponseMapping,
+        contract: ScraperContract,
+    ): LibraryItemEntity? {
+        val obj = element as? JsonObject ?: return null
+        val title = resolveJsonPath(obj, mapping.titlePath)?.jsonPrimitive?.content ?: return null
+
+        val author = resolveJsonPath(obj, mapping.authorPath)?.jsonPrimitive?.content ?: "Unknown"
+        val description = mapping.descriptionPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content } ?: ""
+        val coverUrl = mapping.coverUrlPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
+        val id = resolveJsonPath(obj, mapping.idPath)?.jsonPrimitive?.content ?: title.hashCode().toString()
+
+        val mediaTypeStr = mapping.mediaTypePath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
+        val formatStr = mapping.formatPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
+
+        val mediaType = when {
+            mediaTypeStr?.contains("audio", ignoreCase = true) == true -> MediaType.AUDIOBOOK
+            else -> MediaType.EBOOK
+        }
+        val format = when {
+            formatStr?.contains("epub", ignoreCase = true) == true -> MediaFormat.EPUB
+            formatStr?.contains("pdf", ignoreCase = true) == true -> MediaFormat.PDF
+            formatStr?.contains("mp3", ignoreCase = true) == true -> MediaFormat.MP3
+            formatStr?.contains("m4b", ignoreCase = true) == true -> MediaFormat.M4B
+            mediaType == MediaType.AUDIOBOOK -> MediaFormat.MP3
+            else -> MediaFormat.EPUB
+        }
+
+        val duration = mapping.durationPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.longOrNull } ?: 0L
+        val pages = mapping.pageCountPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.intOrNull } ?: 0
+
+        return LibraryItemEntity(
+            title = title,
+            author = author,
+            description = description,
+            coverUrl = coverUrl,
+            mediaType = mediaType,
+            format = format,
+            source = ContentSource.CUSTOM_SCRAPER,
+            sourceId = "$id",
+            durationMs = duration,
+            pageCount = pages,
+            remoteUrl = coverUrl,
+        )
+    }
+}
+
+/**
+ * Suspend-friendly wrapper for OkHttp's blocking execute().
+ * In production, use a proper async HTTP client; this is kept simple
+ * for the architecture sketch.
+ */
+private suspend fun okhttp3.Call.await(): okhttp3.Response {
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        execute()
+    }
+}

@@ -1,0 +1,133 @@
+package com.forgeandfable.domain.sync
+
+import android.content.Context
+import android.util.Log
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.forgeandfable.data.local.dao.ScraperConfigDao
+import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.ScraperConfigRepository
+import com.forgeandfable.domain.model.ScraperStatus
+import com.forgeandfable.domain.scraper.ScraperEngine
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import java.util.concurrent.TimeUnit
+
+/**
+ * Periodic WorkManager worker that runs all active scraper configs
+ * to pull fresh metadata and populate the local library.
+ *
+ * Schedule once at app startup:
+ * ```kotlin
+ * SyncWorker.schedule(context)
+ * ```
+ */
+@HiltWorker
+class SyncWorker @AssistedInject constructor(
+    @Assisted appContext: Context,
+    @Assisted workerParams: WorkerParameters,
+    private val scraperConfigDao: ScraperConfigDao,
+    private val scraperEngine: ScraperEngine,
+    private val libraryRepository: LibraryRepository,
+    private val scraperConfigRepository: ScraperConfigRepository,
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun doWork(): Result {
+        Log.d(TAG, "SyncWorker started")
+
+        return try {
+            val activeConfigs = scraperConfigDao.observeActive()
+            var successCount = 0
+            var failCount = 0
+
+            kotlinx.coroutines.flow.first(activeConfigs).forEach { config ->
+                try {
+                    val items = scraperEngine.search(config, "")
+                    items.fold(
+                        onSuccess = { libraryItems ->
+                            // Insert each item (skip duplicates by source + sourceId)
+                            libraryItems.forEach { item ->
+                                val existing = libraryRepository.findBySource(
+                                    item.source.name,
+                                    item.sourceId,
+                                )
+                                if (existing == null) {
+                                    libraryRepository.insert(item)
+                                }
+                            }
+                            scraperConfigRepository.setStatus(config.id, ScraperStatus.ACTIVE)
+                            successCount++
+                            Log.d(TAG, "Synced ${config.name}: ${libraryItems.size} items")
+                        },
+                        onFailure = { error ->
+                            scraperConfigRepository.setStatus(
+                                config.id,
+                                ScraperStatus.ERROR,
+                                error.message,
+                            )
+                            failCount++
+                            Log.e(TAG, "Failed ${config.name}: ${error.message}")
+                        },
+                    )
+                } catch (e: Exception) {
+                    scraperConfigRepository.setStatus(
+                        config.id,
+                        ScraperStatus.ERROR,
+                        e.message,
+                    )
+                    failCount++
+                    Log.e(TAG, "Exception syncing ${config.name}", e)
+                }
+            }
+
+            Log.d(TAG, "SyncWorker done: $successCount ok, $failCount failed")
+            Result.success()
+        } catch (e: Exception) {
+            Log.e(TAG, "SyncWorker failed", e)
+            Result.retry()
+        }
+    }
+
+    companion object {
+        private const val TAG = "ForgeSyncWorker"
+        private const val WORK_NAME = "forge_scraper_sync"
+
+        /**
+         * Schedule recurring sync every 6 hours with a 15-minute initial delay.
+         * Call this once — it enqueues a unique periodic work.
+         */
+        fun schedule(context: Context) {
+            val request = PeriodicWorkRequestBuilder<SyncWorker>(
+                repeatInterval = 6, TimeUnit.HOURS,
+                flexTimeInterval = 30, TimeUnit.MINUTES,
+            )
+                .addTag(TAG)
+                .setInitialDelay(15, TimeUnit.MINUTES)
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request,
+            )
+        }
+
+        /** One-shot manual sync — triggerable from the UI. */
+        fun enqueueOneShot(context: Context) {
+            val request = androidx.work.OneTimeWorkRequestBuilder<SyncWorker>()
+                .addTag(TAG)
+                .build()
+
+            WorkManager.getInstance(context).enqueue(request)
+        }
+
+        /** Cancel all scheduled syncs. */
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
+        }
+    }
+}

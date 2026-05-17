@@ -1,0 +1,117 @@
+package com.forgeandfable.domain.scraper
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * Contract/schema that a custom JSON scraper configuration MUST
+ * conform to.  Users paste raw JSON (or point to a URL) that matches
+ * this structure; the [JsonScraperParser] validates and deserialises it.
+ *
+ * --- Example ---
+ * ```json
+ * {
+ *   "name": "Fantasy Source",
+ *   "version": "1.0.0",
+ *   "baseUrl": "https://fantasy-api.example.com/v1",
+ *   "auth": { "type": "api-key", "key": "abc123" },
+ *   "endpoints": {
+ *     "search": {
+ *       "method": "GET",
+ *       "path": "/search",
+ *       "params": { "q": "{query}", "type": "book" },
+ *       "headers": {},
+ *       "responseMapping": {
+ *         "itemsPath": "$.results",
+ *         "titlePath": "$.title",
+ *         "authorPath": "$.author",
+ *         "coverUrlPath": "$.cover",
+ *         "mediaTypePath": "$.format",
+ *         "descriptionPath": "$.description"
+ *       }
+ *     },
+ *     "metadata": {
+ *       "method": "GET",
+ *       "path": "/books/{id}",
+ *       "params": {},
+ *       "headers": {},
+ *       "responseMapping": {
+ *         "titlePath": "$.title",
+ *         "authorPath": "$.author",
+ *         "coverUrlPath": "$.cover_image",
+ *         "mediaTypePath": "$.type",
+ *         "descriptionPath": "$.synopsis"
+ *       }
+ *     }
+ *   },
+ *   "headers": {
+ *     "User-Agent": "ForgeAndFable/1.0"
+ *   }
+ * }
+ * ```
+ */
+@Serializable
+data class ScraperContract(
+    val name: String,
+    val version: String = "1.0.0",
+    val description: String = "",
+    val baseUrl: String,
+    val auth: AuthConfig? = null,
+    val endpoints: EndpointsConfig,
+    val headers: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class AuthConfig(
+    val type: AuthType,
+    val key: String = "",
+    val headerName: String = "Authorization",
+    val tokenPrefix: String = "Bearer ",
+)
+
+@Serializable
+enum class AuthType {
+    @SerialName("api-key") API_KEY,
+    @SerialName("bearer") BEARER,
+    @SerialName("basic") BASIC,
+    @SerialName("none") NONE,
+}
+
+@Serializable
+data class EndpointsConfig(
+    val search: EndpointDef,
+    val metadata: EndpointDef? = null,
+    val trending: EndpointDef? = null,
+    val newReleases: EndpointDef? = null,
+)
+
+@Serializable
+data class EndpointDef(
+    val method: HttpMethod = HttpMethod.GET,
+    val path: String,
+    val params: Map<String, String> = emptyMap(),
+    val headers: Map<String, String> = emptyMap(),
+    val body: String? = null,                          // for POST bodies
+    val responseMapping: ResponseMapping,
+)
+
+@Serializable
+enum class HttpMethod {
+    @SerialName("GET") GET,
+    @SerialName("POST") POST,
+}
+
+@Serializable
+data class ResponseMapping(
+    /** JSONPath expression for the root array of results */
+    val itemsPath: String = "$",
+    val titlePath: String = "$.title",
+    val authorPath: String = "$.author",
+    val coverUrlPath: String? = null,
+    val mediaTypePath: String? = null,
+    val descriptionPath: String? = null,
+    val formatPath: String? = null,
+    val durationPath: String? = null,
+    val pageCountPath: String? = null,
+    val idPath: String = "$.id",
+)
