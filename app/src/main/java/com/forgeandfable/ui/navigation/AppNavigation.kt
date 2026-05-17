@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
+import androidx.navigation.NavGraph
+import androidx.navigation.NavOptions
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
@@ -36,11 +38,12 @@ object Routes {
 
 /** Navigate between bottom-nav tabs with state preservation. */
 private fun NavHostController.navigateToTab(route: String) {
-    navigate(route) {
-        popUpTo(graph.findStartDestination().id) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
-    }
+    val options = NavOptions.Builder()
+        .setPopUpTo(graph.findStartDestination().id, saveState = true)
+        .setLaunchSingleTop(true)
+        .setRestoreState(true)
+        .build()
+    navigate(route, options)
 }
 
 @Composable
