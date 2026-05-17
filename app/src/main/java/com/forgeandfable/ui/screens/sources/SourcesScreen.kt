@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.domain.model.ScraperStatus
 import com.forgeandfable.ui.components.BottomNavDestination
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.Rocket
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Source
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import com.forgeandfable.ui.components.ProviderCard
 import com.forgeandfable.ui.components.ProviderStatus
