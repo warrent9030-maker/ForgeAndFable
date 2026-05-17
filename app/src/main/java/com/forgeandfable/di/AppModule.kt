@@ -11,6 +11,7 @@ import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.auth.EncryptedTokenProvider
 import com.forgeandfable.data.remote.auth.TokenInterceptor
 import com.forgeandfable.data.remote.auth.TokenProvider
+import okhttp3.MediaType.Companion.toMediaType
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxRepository
@@ -113,5 +114,4 @@ object AppModule {
         ScraperEngine(okHttpClient)
 }
 
-/** Extension to create a MediaType from a simple string. */
-private fun String.toMediaType() = okhttp3.MediaType.parse(this)
+// toMediaType() is provided by OkHttp 4.x as a String extension — no helper needed.

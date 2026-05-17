@@ -42,7 +42,7 @@ class ScraperEngine(
         query: String,
     ): Result<List<LibraryItemEntity>> = runCatching {
         val contract = JsonScraperParser.parse(config.configJson)
-            ?: return@runCatching Result.failure(IllegalArgumentException("Invalid scraper config JSON"))
+            ?: throw IllegalArgumentException("Invalid scraper config JSON")
 
         val endpoint = contract.endpoints.search
         val url = buildUrl(contract.baseUrl, endpoint.path, endpoint.params, query)
