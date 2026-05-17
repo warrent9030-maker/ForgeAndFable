@@ -30,9 +30,47 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Upload Debug APK
+      - name: Upload Debug APK (workflow artifact)
         uses: actions/upload-artifact@v4
         with:
           name: forge-and-fable-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-and-fable-debug
+          path: ./apk
+
+      - name: Generate release tag
+        id: tag
+        run: |
+          DATE_TAG=$(date +'%Y%m%d')
+          echo "tag=v0.1.0-alpha.$DATE_TAG.${{ github.run_number }}" >> $GITHUB_OUTPUT
+          echo "release_name=Forge & Fable v0.1.0-alpha.$DATE_TAG.${{ github.run_number }}" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: ${{ steps.tag.outputs.release_name }}
+          body: |
+            Automated debug build from commit ${{ github.sha }}.
+            
+            ## Changes in this build
+            ${{ github.event.head_commit.message }}
+            
+            ## How to install
+            Download the APK below and sideload on your Android device.
+          files: ./apk/app-debug.apk
+          generate_release_notes: false
+          make_latest: true
