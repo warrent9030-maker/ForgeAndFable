@@ -210,29 +210,31 @@ fun DiscoverScreen(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
                         items(uiState.recentlyViewed) { item ->
-                            SearchResultCard(
-                                title = item.title,
-                                author = item.author,
-                                coverUrl = item.coverUrl,
-                                badge = item.source.name,
-                                onClick = { viewModel.selectSearchResult(item) },
-                            )
+                            Box(Modifier.width(112.dp)) {
+                                SearchResultCard(
+                                    title = item.title,
+                                    author = item.author,
+                                    coverUrl = item.coverUrl,
+                                    badge = item.source.name,
+                                    onClick = { viewModel.selectSearchResult(item) },
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(24.dp))
                 }
 
-                // ── Audible Top 10 ──────────────────────────────────
+                // ── Audible Popular ─────────────────────────────────
                 if (uiState.topAudiobooksLoading) {
                     Text(
-                        "Loading Audible Top 10…",
+                        "Loading popular audiobooks…",
                         style = MaterialTheme.typography.bodySmall,
                         color = OnSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     )
                 } else if (uiState.topAudiobooks.isNotEmpty()) {
                     Text(
-                        "Audible Top 10",
+                        "Popular Audiobooks",
                         style = MaterialTheme.typography.headlineSmall,
                         color = OnSurface,
                         modifier = Modifier.padding(horizontal = 20.dp),

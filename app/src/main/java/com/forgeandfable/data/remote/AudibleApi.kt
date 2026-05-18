@@ -1,6 +1,7 @@
 package com.forgeandfable.data.remote
 
 import com.forgeandfable.data.remote.model.AudibleCatalogResponse
+import com.forgeandfable.data.remote.model.AudibleCatalogProduct
 import com.forgeandfable.data.remote.model.AudibleSearchResult
 import com.forgeandfable.data.remote.model.AudnexusAuthorResponse
 import com.forgeandfable.data.remote.model.AudnexusAuthorSearchItem
@@ -162,13 +163,12 @@ class AudibleApi(
         limit: Int = 10,
         region: String = "us",
     ): Result<List<AudibleSearchResult>> = runCatching {
-        val asins = fetchCatalogProducts(
+        fetchCatalogResults(
             sortBy = "BestSellers",
             limit = limit,
             region = region,
             keywords = "popular audiobooks",
         )
-        enrichAsins(asins, region)
     }
 
     /**
@@ -178,13 +178,12 @@ class AudibleApi(
         limit: Int = 10,
         region: String = "us",
     ): Result<List<AudibleSearchResult>> = runCatching {
-        val asins = fetchCatalogProducts(
+        fetchCatalogResults(
             sortBy = "-ReleaseDate",
             limit = limit,
             region = region,
             keywords = "new releases audiobooks",
         )
-        enrichAsins(asins, region)
     }
 
     // ── Internal helpers ───────────────────────────────────────────
@@ -212,6 +211,33 @@ class AudibleApi(
         val body = httpGet(url) ?: return emptyList()
         val response = json.decodeFromString<AudibleCatalogResponse>(body)
         return response.products?.map { it.asin }?.filter { isValidASIN(it) } ?: emptyList()
+    }
+
+    /**
+     * Fetch rich product rows directly from Audible for fast browse feeds.
+     */
+    private suspend fun fetchCatalogResults(
+        sortBy: String,
+        limit: Int,
+        region: String,
+        keywords: String? = "popular audiobooks",
+    ): List<AudibleSearchResult> {
+        val tld = REGION_TLD[region] ?: ".com"
+        val params = mutableMapOf(
+            "num_results" to limit.toString(),
+            "products_sort_by" to sortBy,
+            "response_groups" to "product_desc,contributors,product_attrs,product_extended_attrs,media",
+        )
+        if (!keywords.isNullOrBlank()) params["keywords"] = keywords
+        val queryString = params.entries.joinToString("&") { "${it.key}=${it.value.encodeUrl()}" }
+        val url = "https://api.audible$tld/1.0/catalog/products?$queryString"
+
+        val body = httpGet(url) ?: return emptyList()
+        val response = json.decodeFromString<AudibleCatalogResponse>(body)
+        return response.products
+            ?.filter { isValidASIN(it.asin) && !it.title.isNullOrBlank() }
+            ?.map { it.toSearchResult() }
+            ?: emptyList()
     }
 
     /**
@@ -289,6 +315,36 @@ class AudibleApi(
             seriesPosition = seriesPosition,
             genres = genres,
             publisher = response.publisherName,
+            publishedYear = publishedYear,
+        )
+    }
+
+    private fun AudibleCatalogProduct.toSearchResult(): AudibleSearchResult {
+        val author = authors
+            ?.map { it.name }
+            ?.filter { it.isNotBlank() }
+            ?.joinToString(", ")
+        val narrator = narrators
+            ?.map { it.name }
+            ?.filter { it.isNotBlank() }
+            ?.joinToString(", ")
+        val publishedYear = (releaseDate ?: publicationDatetime)
+            ?.takeIf { it.length >= 4 }
+            ?.substring(0, 4)
+
+        return AudibleSearchResult(
+            asin = asin,
+            title = title.orEmpty(),
+            subtitle = subtitle,
+            author = author,
+            narrator = narrator,
+            description = publisherSummary ?: merchandisingSummary,
+            coverUrl = productImages?.get("500")
+                ?: productImages?.get("882")
+                ?: productImages?.values?.firstOrNull(),
+            durationMin = runtimeLengthMin,
+            language = language,
+            publisher = publisherName,
             publishedYear = publishedYear,
         )
     }

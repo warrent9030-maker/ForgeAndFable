@@ -69,19 +69,19 @@ class DiscoverViewModel @Inject constructor(
             )
             if (settings.torBoxEnabled) fetchTorBoxTorrents()
         }
-        // Load popular and new releases from Audible
+        // Load popular first so Discover has useful content before secondary rows.
         loadTopAudiobooks()
-        loadNewReleases()
     }
 
     /** Load popular audiobooks from Audible. */
     private fun loadTopAudiobooks() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(topAudiobooksLoading = true)
-            audibleRepository.fetchTrending().onSuccess { items ->
-                _uiState.value = _uiState.value.copy(topAudiobooks = items.take(10))
+            audibleRepository.fetchTrending(limit = 20).onSuccess { items ->
+                _uiState.value = _uiState.value.copy(topAudiobooks = items)
             }
             _uiState.value = _uiState.value.copy(topAudiobooksLoading = false)
+            loadNewReleases()
         }
     }
 
@@ -89,7 +89,7 @@ class DiscoverViewModel @Inject constructor(
     private fun loadNewReleases() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(newReleasesLoading = true)
-            audibleRepository.fetchNewReleases().onSuccess { items ->
+            audibleRepository.fetchNewReleases(limit = 12).onSuccess { items ->
                 _uiState.value = _uiState.value.copy(newReleases = items)
             }
             _uiState.value = _uiState.value.copy(newReleasesLoading = false)

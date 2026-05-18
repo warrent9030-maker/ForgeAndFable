@@ -100,7 +100,24 @@ data class AudibleCatalogResponse(
 data class AudibleCatalogProduct(
     val asin: String = "",
     val title: String? = null,
-    // We only need ASIN — the full metadata comes from Audnexus
+    val subtitle: String? = null,
+    val authors: List<AudnexusPerson>? = null,
+    val narrators: List<AudnexusPerson>? = null,
+    @SerialName("publisher_name")
+    val publisherName: String? = null,
+    @SerialName("publisher_summary")
+    val publisherSummary: String? = null,
+    @SerialName("merchandising_summary")
+    val merchandisingSummary: String? = null,
+    @SerialName("product_images")
+    val productImages: Map<String, String>? = null,
+    @SerialName("release_date")
+    val releaseDate: String? = null,
+    @SerialName("publication_datetime")
+    val publicationDatetime: String? = null,
+    @SerialName("runtime_length_min")
+    val runtimeLengthMin: Int? = null,
+    val language: String? = null,
 )
 
 // ─── Unified result returned by the repository ────────────────────

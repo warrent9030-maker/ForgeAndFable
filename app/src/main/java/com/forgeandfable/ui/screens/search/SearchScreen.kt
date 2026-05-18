@@ -259,10 +259,11 @@ fun SearchResultCard(
         )
         Text(
             text = author,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
             color = OnSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(bottom = 1.dp),
         )
     }
 }
