@@ -33,7 +33,7 @@ class AudibleRepository(
     }
 
     /**
-     * Fetch trending audiobooks from Audible.
+     * Fetch popular audiobooks from Audible.
      */
     suspend fun fetchTrending(limit: Int = 10): Result<List<LibraryItemEntity>> = runCatching {
         val results = audibleApi.fetchTrending(limit = limit).getOrThrow()

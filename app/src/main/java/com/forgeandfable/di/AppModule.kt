@@ -2,6 +2,7 @@ package com.forgeandfable.di
 
 import android.content.Context
 import androidx.room.Room
+import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.AppDatabase
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.ProgressDao
@@ -70,7 +71,12 @@ object AppModule {
     @Singleton
     fun provideOkHttpClient(tokenProvider: TokenProvider): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = if (BuildConfig.DEBUG) {
+                redactHeader("Authorization")
+                HttpLoggingInterceptor.Level.BASIC
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
         }
         return OkHttpClient.Builder()
             .addInterceptor(TokenInterceptor(tokenProvider))

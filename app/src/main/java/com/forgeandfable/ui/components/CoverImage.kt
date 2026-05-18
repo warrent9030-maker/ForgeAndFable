@@ -55,7 +55,6 @@ fun ForgeCoverImage(
             error = {
                 FallbackPlaceholder(
                     emoji = fallbackEmoji,
-                    label = fallbackLabel,
                     shape = shape,
                 )
             },
@@ -71,7 +70,6 @@ fun ForgeCoverImage(
     } else {
         FallbackPlaceholder(
             emoji = fallbackEmoji,
-            label = fallbackLabel,
             shape = shape,
             modifier = modifier,
         )
@@ -81,7 +79,6 @@ fun ForgeCoverImage(
 @Composable
 private fun FallbackPlaceholder(
     emoji: String,
-    label: String,
     shape: RoundedCornerShape,
     modifier: Modifier = Modifier,
 ) {

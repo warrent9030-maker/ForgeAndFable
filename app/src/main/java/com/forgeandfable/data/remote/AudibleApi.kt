@@ -153,19 +153,20 @@ class AudibleApi(
         return json.decodeFromString<AudnexusChaptersResponse>(body)
     }
 
-    // ── Trending / New Releases ────────────────────────────────────
+    // ── Popular / New Releases ─────────────────────────────────────
 
     /**
-     * Fetch trending audiobooks (sorted by MostRated).
+     * Fetch popular audiobooks from Audible's best-seller catalog sort.
      */
     suspend fun fetchTrending(
         limit: Int = 10,
         region: String = "us",
     ): Result<List<AudibleSearchResult>> = runCatching {
         val asins = fetchCatalogProducts(
-            sortBy = "MostRated",
+            sortBy = "BestSellers",
             limit = limit,
             region = region,
+            keywords = "popular audiobooks",
         )
         enrichAsins(asins, region)
     }
@@ -178,10 +179,10 @@ class AudibleApi(
         region: String = "us",
     ): Result<List<AudibleSearchResult>> = runCatching {
         val asins = fetchCatalogProducts(
-            sortBy = "ReleaseDate",
+            sortBy = "-ReleaseDate",
             limit = limit,
             region = region,
-            keywords = "new+releases+audiobooks",
+            keywords = "new releases audiobooks",
         )
         enrichAsins(asins, region)
     }
@@ -195,7 +196,7 @@ class AudibleApi(
         sortBy: String,
         limit: Int,
         region: String,
-        keywords: String? = "popular+audiobooks",
+        keywords: String? = "popular audiobooks",
         categoryLadder: String? = null,
     ): List<String> {
         val tld = REGION_TLD[region] ?: ".com"

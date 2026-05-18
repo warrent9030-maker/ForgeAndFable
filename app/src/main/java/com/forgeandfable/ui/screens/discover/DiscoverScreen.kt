@@ -19,8 +19,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -45,13 +43,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import com.forgeandfable.ui.screens.search.SearchResultCard
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeCoverImage
+import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.components.MiniPlayer
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
@@ -66,12 +62,7 @@ import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.SurfaceVariant
 import com.forgeandfable.ui.theme.Tertiary
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
 import com.forgeandfable.data.remote.model.TorBoxTorrent
-import com.forgeandfable.ui.theme.PrimaryContainer
-import com.forgeandfable.ui.theme.SurfaceContainerLow
-import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.WhiteOverlay10
 import com.forgeandfable.ui.theme.WhiteOverlay5
 
@@ -93,6 +84,7 @@ fun DiscoverScreen(
     onNavigateToLibrary: () -> Unit,
     onNavigateToSources: () -> Unit,
     onNavigateToStats: () -> Unit,
+    onNavigateToSettings: () -> Unit,
     onNavigateToSearch: () -> Unit = {},
     onNavigateToBookDetail: (Long) -> Unit = {},
 ) {
@@ -117,46 +109,11 @@ fun DiscoverScreen(
                 .fillMaxSize()
                 .padding(bottom = 80.dp),
         ) {
-            // 1. TopAppBar (inline, different style from Home)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .background(SurfaceDim.copy(alpha = 0.8f))
-                    .padding(horizontal = 20.dp)
-                    .height(64.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                // Avatar
-                Icon(
-                    imageVector = Icons.Filled.Person,
-                    contentDescription = "Profile",
-                    tint = Primary,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SurfaceContainerHigh)
-                        .padding(4.dp),
-                )
-
-                Text(
-                    text = "Forge & Fable",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Primary,
-                    fontWeight = FontWeight.Bold,
-                )
-
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = "Search",
-                    tint = Primary,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clickable { onNavigateToSearch() }
-                        .padding(4.dp),
-                )
-            }
+            ForgeTopAppBar(
+                title = "Forge & Fable",
+                onSettingsClick = onNavigateToSettings,
+                onSearchClick = onNavigateToSearch,
+            )
 
             // Scrollable content
             Column(
@@ -265,17 +222,17 @@ fun DiscoverScreen(
                     Spacer(Modifier.height(24.dp))
                 }
 
-                // ── Trending Now (from Audible) ─────────────────────
-                if (uiState.trendingLoading) {
+                // ── Audible Top 10 ──────────────────────────────────
+                if (uiState.topAudiobooksLoading) {
                     Text(
-                        "Loading trending…",
+                        "Loading Audible Top 10…",
                         style = MaterialTheme.typography.bodySmall,
                         color = OnSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     )
-                } else if (uiState.trending.isNotEmpty()) {
+                } else if (uiState.topAudiobooks.isNotEmpty()) {
                     Text(
-                        "Trending Now",
+                        "Audible Top 10",
                         style = MaterialTheme.typography.headlineSmall,
                         color = OnSurface,
                         modifier = Modifier.padding(horizontal = 20.dp),
@@ -285,7 +242,7 @@ fun DiscoverScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
-                        items(uiState.trending) { item ->
+                        items(uiState.topAudiobooks) { item ->
                             Box(Modifier.width(140.dp)) {
                                 SearchResultCard(
                                     title = item.title,

@@ -1,6 +1,5 @@
 package com.forgeandfable.data.remote.auth
 
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.Response

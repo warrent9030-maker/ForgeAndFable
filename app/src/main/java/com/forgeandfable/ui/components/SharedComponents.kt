@@ -19,13 +19,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -66,7 +66,7 @@ enum class BottomNavDestination(
     val icon: ImageVector,
     val route: String,
 ) {
-    LIBRARY("Library", Icons.Filled.LibraryBooks, "library"),
+    LIBRARY("Library", Icons.AutoMirrored.Filled.LibraryBooks, "library"),
     DISCOVER("Discover", Icons.Filled.Explore, "discover"),
     SOURCES("Sources", Icons.Filled.AutoStories, "sources"),
     STATS("Stats", Icons.Filled.BarChart, "stats"),
@@ -148,6 +148,7 @@ fun ForgeTopAppBar(
     title: String,
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onSearchClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -158,16 +159,10 @@ fun ForgeTopAppBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Avatar
-        Icon(
+        TopBarIcon(
             imageVector = Icons.Filled.Person,
             contentDescription = "Profile",
-            tint = Primary,
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(SurfaceContainer)
-                .padding(4.dp),
+            background = SurfaceContainerHigh,
         )
 
         Text(
@@ -177,21 +172,57 @@ fun ForgeTopAppBar(
             fontWeight = FontWeight.Bold,
         )
 
-        // Settings button
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(onClick = onSettingsClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (onSearchClick != null) {
+                TopBarIconButton(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = "Search",
+                    onClick = onSearchClick,
+                )
+            }
+
+            TopBarIconButton(
                 imageVector = Icons.Filled.Settings,
                 contentDescription = "Settings",
-                tint = Primary,
-                modifier = Modifier.size(24.dp),
+                onClick = onSettingsClick,
             )
         }
+    }
+}
+
+@Composable
+private fun TopBarIconButton(
+    imageVector: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    TopBarIcon(
+        imageVector = imageVector,
+        contentDescription = contentDescription,
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+@Composable
+private fun TopBarIcon(
+    imageVector: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    background: Color = PrimaryContainer.copy(alpha = 0.2f),
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(background),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            tint = Primary,
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
 

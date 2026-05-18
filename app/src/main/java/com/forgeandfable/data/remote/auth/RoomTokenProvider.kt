@@ -1,31 +1,15 @@
 package com.forgeandfable.data.remote.auth
 
-import com.forgeandfable.data.local.dao.UserSettingsDao
-
 /**
- * Reads the TorBox API key from Room (UserSettings).  In production
- * the key should be encrypted-at-rest; this is a minimal implementation.
+ * Legacy no-op token provider retained for tests or old call sites.
+ *
+ * Production uses [EncryptedTokenProvider]; API keys must not be stored in Room.
  */
-class RoomTokenProvider(
-    private val userSettingsDao: UserSettingsDao,
-) : TokenProvider {
+class RoomTokenProvider : TokenProvider {
 
-    override suspend fun getToken(): String? {
-        val settings = userSettingsDao.get() ?: return null
-        return settings.torBoxApiKey.ifBlank { null }
-    }
+    override suspend fun getToken(): String? = null
 
-    override suspend fun saveToken(token: String) {
-        val settings = userSettingsDao.get()
-        if (settings != null) {
-            userSettingsDao.upsert(settings.copy(torBoxApiKey = token))
-        }
-    }
+    override suspend fun saveToken(token: String) = Unit
 
-    override suspend fun clearToken() {
-        val settings = userSettingsDao.get()
-        if (settings != null) {
-            userSettingsDao.upsert(settings.copy(torBoxApiKey = ""))
-        }
-    }
+    override suspend fun clearToken() = Unit
 }

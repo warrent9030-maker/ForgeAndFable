@@ -76,7 +76,14 @@ class ReaderViewModel @Inject constructor(
     private suspend fun loadEpub(item: LibraryItemEntity) {
         // In production: use epublib or similar to parse the EPUB file
         // and extract chapters as HTML strings.
-        val path = item.localFilePath ?: return
+        val path = item.localFilePath
+        if (path == null) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                error = "EPUB file is not downloaded yet",
+            )
+            return
+        }
         try {
             // val epubBook = EpubReader().read(FileInputStream(path))
             // val chapters = epubBook.contents.map { it.reader }
@@ -97,7 +104,14 @@ class ReaderViewModel @Inject constructor(
     }
 
     private suspend fun loadPdf(item: LibraryItemEntity) {
-        val path = item.localFilePath ?: return
+        val path = item.localFilePath
+        if (path == null) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                error = "PDF file is not downloaded yet",
+            )
+            return
+        }
         try {
             // val file = File(path)
             // val parcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -134,7 +148,7 @@ class ReaderViewModel @Inject constructor(
 
     private fun saveProgress() {
         viewModelScope.launch {
-            val item = _uiState.value.item ?: return@launch
+            _uiState.value.item ?: return@launch
             val fraction = if (_uiState.value.totalPages > 0) {
                 _uiState.value.currentPage.toDouble() / _uiState.value.totalPages
             } else 0.0

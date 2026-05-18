@@ -9,7 +9,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -39,7 +38,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val settings = userSettingsDao.get() ?: UserSettingsEntity()
             _uiState.value = SettingsUiState(
-                torBoxApiKey = settings.torBoxApiKey,
+                torBoxApiKey = tokenProvider.getToken().orEmpty(),
                 torBoxEnabled = settings.torBoxEnabled,
                 playbackSpeed = settings.playbackSpeed,
                 fontSize = settings.fontSize,
@@ -85,7 +84,6 @@ class SettingsViewModel @Inject constructor(
             try {
                 val existing = userSettingsDao.get()
                 val entity = (existing ?: UserSettingsEntity()).copy(
-                    torBoxApiKey = state.torBoxApiKey,
                     torBoxEnabled = state.torBoxEnabled,
                     playbackSpeed = state.playbackSpeed,
                     fontSize = state.fontSize,

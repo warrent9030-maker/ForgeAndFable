@@ -3,6 +3,7 @@ package com.forgeandfable.data.remote
 import com.forgeandfable.data.remote.model.TorBoxCacheResponse
 import com.forgeandfable.data.remote.model.TorBoxDownloadResponse
 import com.forgeandfable.data.remote.model.TorBoxMyListResponse
+import okhttp3.ResponseBody
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Query
@@ -50,5 +51,5 @@ interface TorBoxApi {
 
     /** Get the current user's info (lightweight auth check). */
     @GET("user/me")
-    suspend fun getUser(): retrofit2.Response<Map<String, @kotlinx.serialization.Serializable Any?>>
+    suspend fun getUser(): retrofit2.Response<ResponseBody>
 }

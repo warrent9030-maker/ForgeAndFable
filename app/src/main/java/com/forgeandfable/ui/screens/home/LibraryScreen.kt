@@ -78,6 +78,7 @@ fun LibraryScreen(
             ForgeTopAppBar(
                 title = "Forge & Fable",
                 onSettingsClick = onNavigateToSettings,
+                onSearchClick = onNavigateToSearch,
             )
 
             if (uiState.isLoading) {

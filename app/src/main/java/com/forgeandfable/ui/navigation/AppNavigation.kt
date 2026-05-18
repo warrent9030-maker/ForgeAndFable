@@ -4,10 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
-import androidx.navigation.NavGraph
 import androidx.navigation.NavOptions
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.navArgument
 import com.forgeandfable.ui.screens.discover.DiscoverScreen
 import com.forgeandfable.ui.screens.discover.DiscoverViewModel
@@ -39,11 +39,11 @@ object Routes {
 /** Navigate between bottom-nav tabs with state preservation. */
 private fun NavHostController.navigateToTab(route: String) {
     val options = NavOptions.Builder()
-        .setPopUpTo(graph.findStartDestination().id, saveState = true)
+        .setPopUpTo(graph.findStartDestination().id, inclusive = false, saveState = true)
         .setLaunchSingleTop(true)
         .setRestoreState(true)
         .build()
-    navigate(route, options)
+    navigate(route = route, navOptions = options)
 }
 
 @Composable
@@ -78,6 +78,7 @@ fun AppNavigation(
                 onNavigateToLibrary = { navController.navigateToTab(Routes.HOME) },
                 onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },
                 onNavigateToStats = { navController.navigateToTab(Routes.STATS) },
+                onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                 onNavigateToBookDetail = { itemId ->
                     navController.navigate("bookdetail/$itemId")

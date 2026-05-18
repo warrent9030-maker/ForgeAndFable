@@ -8,10 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -130,7 +127,14 @@ class ForgePlayerManager(
     }
 
     fun seekBy(offsetMs: Long) {
-        val newPos = (exoPlayer.currentPosition + offsetMs).coerceIn(0L, exoPlayer.duration)
+        val currentPosition = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val requestedPosition = currentPosition + offsetMs
+        val duration = exoPlayer.duration
+        val newPos = if (duration > 0L) {
+            requestedPosition.coerceIn(0L, duration)
+        } else {
+            requestedPosition.coerceAtLeast(0L)
+        }
         exoPlayer.seekTo(newPos)
     }
 

@@ -13,9 +13,6 @@ data class UserSettingsEntity(
     @PrimaryKey
     val id: Long = 1L,
 
-    @ColumnInfo(name = "tor_box_api_key")
-    val torBoxApiKey: String = "",
-
     @ColumnInfo(name = "tor_box_enabled")
     val torBoxEnabled: Boolean = false,
 

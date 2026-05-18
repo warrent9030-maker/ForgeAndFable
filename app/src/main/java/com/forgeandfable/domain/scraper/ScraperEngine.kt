@@ -13,8 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
-import kotlinx.serialization.json.int
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * The core engine that:
@@ -61,7 +60,7 @@ class ScraperEngine(
         } ?: throw Exception("Items path '${endpoint.responseMapping.itemsPath}' not found")
 
         items.mapNotNull { element ->
-            mapToLibraryItem(element, endpoint.responseMapping, contract)
+            mapToLibraryItem(element, endpoint.responseMapping)
         }
     }
 
@@ -116,7 +115,7 @@ class ScraperEngine(
             com.forgeandfable.domain.scraper.HttpMethod.POST -> {
                 val body = endpoint.body?.replace("{query}", "")?.trim()
                     ?: ""
-                builder.post(okhttp3.RequestBody.create(null, body))
+                builder.post(body.toRequestBody(null))
             }
         }
 
@@ -145,7 +144,6 @@ class ScraperEngine(
     private fun mapToLibraryItem(
         element: JsonElement,
         mapping: com.forgeandfable.domain.scraper.ResponseMapping,
-        contract: ScraperContract,
     ): LibraryItemEntity? {
         val obj = element as? JsonObject ?: return null
         val title = resolveJsonPath(obj, mapping.titlePath)?.jsonPrimitive?.content ?: return null

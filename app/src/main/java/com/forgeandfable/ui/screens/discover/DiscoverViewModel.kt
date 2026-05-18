@@ -33,8 +33,8 @@ data class DiscoverUiState(
     val activeScrapers: List<ScraperConfigEntity> = emptyList(),
     val selectedItemId: Long? = null,      // for navigation to detail
     val recentlyViewed: List<LibraryItemEntity> = emptyList(),
-    val trending: List<LibraryItemEntity> = emptyList(),
-    val trendingLoading: Boolean = false,
+    val topAudiobooks: List<LibraryItemEntity> = emptyList(),
+    val topAudiobooksLoading: Boolean = false,
     val newReleases: List<LibraryItemEntity> = emptyList(),
     val newReleasesLoading: Boolean = false,
 )
@@ -69,19 +69,19 @@ class DiscoverViewModel @Inject constructor(
             )
             if (settings.torBoxEnabled) fetchTorBoxTorrents()
         }
-        // Load trending and new releases from Audible
-        loadTrending()
+        // Load popular and new releases from Audible
+        loadTopAudiobooks()
         loadNewReleases()
     }
 
-    /** Load trending audiobooks from Audible. */
-    private fun loadTrending() {
+    /** Load popular audiobooks from Audible. */
+    private fun loadTopAudiobooks() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(trendingLoading = true)
+            _uiState.value = _uiState.value.copy(topAudiobooksLoading = true)
             audibleRepository.fetchTrending().onSuccess { items ->
-                _uiState.value = _uiState.value.copy(trending = items)
+                _uiState.value = _uiState.value.copy(topAudiobooks = items.take(10))
             }
-            _uiState.value = _uiState.value.copy(trendingLoading = false)
+            _uiState.value = _uiState.value.copy(topAudiobooksLoading = false)
         }
     }
 
