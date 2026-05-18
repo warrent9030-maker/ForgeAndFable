@@ -27,6 +27,15 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("keystores/forgeandfable-debug.jks")
+            storePassword = "forgeandfable"
+            keyAlias = "forgeandfable-debug"
+            keyPassword = "forgeandfable"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -39,6 +48,7 @@ android {
         debug {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
