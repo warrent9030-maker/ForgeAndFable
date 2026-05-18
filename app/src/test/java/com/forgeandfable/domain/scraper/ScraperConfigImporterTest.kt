@@ -40,6 +40,55 @@ class ScraperConfigImporterTest {
         )
     }
 
+    @Test
+    fun buildConfigStoresSourceUrlForDownloadedJson() {
+        val result = ScraperConfigImporter.buildConfig(
+            validConfig(),
+            sourceUrl = "https://example.com/provider.json",
+        )
+
+        assertTrue(result is ScraperConfigImporter.ImportResult.Valid)
+        val config = (result as ScraperConfigImporter.ImportResult.Valid).config
+        assertEquals(ScraperSourceType.URL, config.sourceType)
+        assertEquals("https://example.com/provider.json", config.sourceUrl)
+    }
+
+    @Test
+    fun buildConfigAcceptsInkAndEchoAdapterSchema() {
+        val result = ScraperConfigImporter.buildConfig(inkAndEchoConfig())
+
+        assertTrue(result is ScraperConfigImporter.ImportResult.Valid)
+        val config = (result as ScraperConfigImporter.ImportResult.Valid).config
+        assertEquals("Ink & Echo Usenet (Audiobooks)", config.name)
+        assertEquals("1.0.0", config.version)
+        assertTrue(config.configJson.contains("\"baseUrl\":\"https://usenet-proxy.16drewk.workers.dev\""))
+        assertTrue(config.configJson.contains("\"path\":\"/audiobook/search\""))
+        assertTrue(config.configJson.contains("\"mediaTypeValue\":\"audiobook\""))
+
+        val parsed = JsonScraperParser.validate(config.configJson)
+        assertTrue(parsed is JsonScraperParser.ValidationResult.Valid)
+    }
+
+    @Test
+    fun buildConfigAcceptsInkAndEchoDocsSearchSchema() {
+        val result = ScraperConfigImporter.buildConfig(inkAndEchoDocsSearchConfig())
+
+        if (result is ScraperConfigImporter.ImportResult.Invalid) {
+            org.junit.Assert.fail(result.reason)
+        }
+        assertTrue(result is ScraperConfigImporter.ImportResult.Valid)
+        val config = (result as ScraperConfigImporter.ImportResult.Valid).config
+        assertEquals("Public Audio Example", config.name)
+
+        val parsed = JsonScraperParser.validate(config.configJson)
+        assertTrue(parsed is JsonScraperParser.ValidationResult.Valid)
+        val contract = (parsed as JsonScraperParser.ValidationResult.Valid).contract
+        assertEquals("https://api.example.com", contract.baseUrl)
+        assertEquals("/public-audio?q={query}", contract.endpoints.search.path)
+        assertEquals("$.coverUrl", contract.endpoints.search.responseMapping.coverUrlPath)
+        assertEquals("audiobook", contract.endpoints.search.responseMapping.mediaTypeValue)
+    }
+
     private fun validConfig(): String =
         """
         {
@@ -56,6 +105,90 @@ class ScraperConfigImporterTest {
                 "titlePath":"$.title",
                 "authorPath":"$.author",
                 "idPath":"$.id"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun inkAndEchoConfig(): String =
+        """
+        {
+          "schemaVersion": "1.0.0",
+          "id": "inkandecho-usenet-audiobooks",
+          "name": "Ink & Echo Usenet (Audiobooks)",
+          "version": "1.0.0",
+          "description": "Exclusive TorBox Pro Usenet search for Audiobooks.",
+          "provides": ["source"],
+          "contentType": "audiobook",
+          "adapters": {
+            "source": {
+              "cacheNotifyUrl": "https://usenet-proxy.16drewk.workers.dev/audiobook/debrid-notify",
+              "request": {
+                "method": "POST",
+                "url": "https://usenet-proxy.16drewk.workers.dev/audiobook/search",
+                "timeout": 30000,
+                "headers": {
+                  "Accept": "application/json",
+                  "Content-Type": "application/json"
+                },
+                "body": {
+                  "title": "{TITLE}",
+                  "author": "{AUTHOR}",
+                  "limit": 500
+                }
+              },
+              "response": {
+                "type": "json",
+                "resultsPath": "results",
+                "mapping": {
+                  "title": "title",
+                  "author": "author",
+                  "url": "url",
+                  "sizeBytes": "sizeBytes",
+                  "seeders": "seeders",
+                  "format": "format",
+                  "date": "posted",
+                  "debridCache": "debridCache"
+                }
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun inkAndEchoDocsSearchConfig(): String =
+        """
+        {
+          "kind": "search",
+          "id": "public-audio-example",
+          "name": "Public Audio Example",
+          "description": "Fictional public-domain audio API.",
+          "trustLabel": "Public Catalog",
+          "lawfulNote": "Only returns public-domain media from this fictional API.",
+          "capabilities": {
+            "search": true,
+            "acquire": true
+          },
+          "search": {
+            "request": {
+              "method": "GET",
+              "url": "https://api.example.com/public-audio?q={QUERY}",
+              "headers": {
+                "Accept": "application/json"
+              },
+              "timeout": 15000
+            },
+            "response": {
+              "type": "json",
+              "resultsPath": "items",
+              "mapping": {
+                "title": "title",
+                "author": "author",
+                "audioUrl": "audio.downloadUrl",
+                "cover": "coverUrl",
+                "fileType": "audio.format",
+                "runtimeMinutes": "durationMinutes"
               }
             }
           }

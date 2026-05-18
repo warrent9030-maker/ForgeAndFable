@@ -1,0 +1,166 @@
+package com.forgeandfable.domain.scraper
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+
+object AdapterScraperConverter {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+    }
+
+    fun convert(rawJson: String): ConversionResult {
+        val providerConfig = runCatching {
+            json.decodeFromString<InkAndEchoProviderConfig>(rawJson)
+        }.getOrNull() ?: return ConversionResult.NotAdapterSchema
+
+        val source = when {
+            providerConfig.kind == "search" && providerConfig.search != null -> providerConfig.search
+            providerConfig.adapters?.source != null -> providerConfig.adapters.source
+            else -> return ConversionResult.NotAdapterSchema
+        }
+        val requestUrl = source.request.url.trim()
+        if (requestUrl.isBlank()) {
+            return ConversionResult.Invalid("search.request.url is required")
+        }
+
+        val uri = runCatching { java.net.URI(requestUrl.replace("{QUERY}", "query")) }.getOrNull()
+            ?: return ConversionResult.Invalid("source.request.url is not a valid URL")
+        val scheme = uri.scheme ?: return ConversionResult.Invalid("source.request.url requires a scheme")
+        val host = uri.host ?: return ConversionResult.Invalid("source.request.url requires a host")
+        val baseUrl = "$scheme://$host${if (uri.port >= 0) ":${uri.port}" else ""}"
+        val rawPath = uri.rawPath.takeUnless { it.isNullOrBlank() } ?: "/"
+        val path = uri.rawQuery?.let { "$rawPath?$it" }?.replace("query", "{query}") ?: rawPath
+
+        val body = source.request.body?.let { element ->
+            json.encodeToString(element)
+                .replace("{QUERY}", "{query}")
+                .replace("{TITLE}", "{query}")
+                .replace("{title}", "{query}")
+                .replace("{AUTHOR}", "")
+                .replace("{author}", "")
+        }
+
+        val mapping = source.response.mapping
+        val formatPath = (mapping.fileType ?: mapping.format)?.toPath()
+        val mediaTypeValue = providerConfig.contentType
+            ?: when {
+                mapping.audioUrl != null -> "audiobook"
+                mapping.ebookUrl != null -> "ebook"
+                else -> null
+            }
+        val idPath = listOfNotNull(
+            mapping.audioUrl,
+            mapping.ebookUrl,
+            mapping.archiveUrl,
+            mapping.magnet,
+            mapping.infoHash,
+            mapping.url,
+            mapping.magnetUrl,
+            mapping.title,
+        ).first()
+        val contract = ScraperContract(
+            name = providerConfig.name ?: providerConfig.label ?: providerConfig.id ?: "Ink & Echo Provider",
+            version = providerConfig.version,
+            description = providerConfig.description,
+            baseUrl = baseUrl,
+            endpoints = EndpointsConfig(
+                search = EndpointDef(
+                    method = source.request.method.toHttpMethod(),
+                    path = path,
+                    headers = source.request.headers,
+                    body = body,
+                    responseMapping = ResponseMapping(
+                        itemsPath = source.response.resultsPath.toPath(),
+                        titlePath = mapping.title.toPath(),
+                        authorPath = mapping.author?.toPath() ?: "$.author",
+                        coverUrlPath = (mapping.cover ?: mapping.coverUrl)?.toPath(),
+                        mediaTypeValue = mediaTypeValue,
+                        formatPath = formatPath,
+                        idPath = idPath.toPath(),
+                    ),
+                ),
+            ),
+        )
+
+        return ConversionResult.Converted(
+            contract = contract,
+            configJson = json.encodeToString(contract),
+        )
+    }
+
+    private fun String.toPath(): String = if (startsWith("$")) this else "$.$this"
+
+    private fun String.toHttpMethod(): HttpMethod = when (uppercase()) {
+        "POST" -> HttpMethod.POST
+        else -> HttpMethod.GET
+    }
+
+    sealed interface ConversionResult {
+        data object NotAdapterSchema : ConversionResult
+        data class Invalid(val reason: String) : ConversionResult
+        data class Converted(
+            val contract: ScraperContract,
+            val configJson: String,
+        ) : ConversionResult
+    }
+}
+
+@Serializable
+private data class InkAndEchoProviderConfig(
+    val kind: String? = null,
+    val id: String? = null,
+    val name: String? = null,
+    val label: String? = null,
+    val version: String = "1.0.0",
+    val description: String = "",
+    val contentType: String? = null,
+    val search: SourceAdapter? = null,
+    val adapters: AdapterCollection? = null,
+)
+
+@Serializable
+private data class AdapterCollection(
+    val source: SourceAdapter? = null,
+)
+
+@Serializable
+private data class SourceAdapter(
+    val request: AdapterRequest,
+    val response: AdapterResponse,
+)
+
+@Serializable
+private data class AdapterRequest(
+    val method: String = "GET",
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val body: JsonElement? = null,
+)
+
+@Serializable
+private data class AdapterResponse(
+    val resultsPath: String,
+    val mapping: AdapterMapping,
+)
+
+@Serializable
+private data class AdapterMapping(
+    val title: String,
+    val author: String? = null,
+    val audioUrl: String? = null,
+    val ebookUrl: String? = null,
+    val archiveUrl: String? = null,
+    val magnet: String? = null,
+    val infoHash: String? = null,
+    val url: String? = null,
+    val magnetUrl: String? = null,
+    val format: String? = null,
+    val fileType: String? = null,
+    val cover: String? = null,
+    val coverUrl: String? = null,
+)

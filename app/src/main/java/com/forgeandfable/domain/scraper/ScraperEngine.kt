@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
@@ -45,7 +46,7 @@ class ScraperEngine(
 
         val endpoint = contract.endpoints.search
         val url = buildUrl(contract.baseUrl, endpoint.path, endpoint.params, query)
-        val request = buildRequest(contract, endpoint, url)
+        val request = buildRequest(contract, endpoint, url, query)
 
         val response = httpClient.newCall(request).await()
         if (!response.isSuccessful) {
@@ -73,13 +74,14 @@ class ScraperEngine(
         query: String,
     ): String {
         val substituted = params.mapValues { (_, v) ->
-            v.replace("{query}", query)
+            substituteTemplate(v, query)
         }
         val queryString = if (substituted.isNotEmpty()) {
             substituted.entries.joinToString("&") { "${it.key}=${it.value}" }
         } else ""
         val separator = if (path.contains("?")) "&" else "?"
-        return baseUrl.trimEnd('/') + "/" + path.trimStart('/') +
+        val templatedPath = substituteTemplate(path, query)
+        return baseUrl.trimEnd('/') + "/" + templatedPath.trimStart('/') +
                 if (queryString.isNotEmpty()) "$separator$queryString" else ""
     }
 
@@ -87,6 +89,7 @@ class ScraperEngine(
         contract: ScraperContract,
         endpoint: com.forgeandfable.domain.scraper.EndpointDef,
         url: String,
+        query: String,
     ): okhttp3.Request {
         val builder = okhttp3.Request.Builder().url(url)
 
@@ -113,14 +116,21 @@ class ScraperEngine(
         when (endpoint.method) {
             com.forgeandfable.domain.scraper.HttpMethod.GET -> builder.get()
             com.forgeandfable.domain.scraper.HttpMethod.POST -> {
-                val body = endpoint.body?.replace("{query}", "")?.trim()
+                val body = endpoint.body?.let { substituteTemplate(it, query) }?.trim()
                     ?: ""
-                builder.post(body.toRequestBody(null))
+                val mediaType = builderHeadersContentType(endpoint.headers)
+                    ?.toMediaTypeOrNull()
+                builder.post(body.toRequestBody(mediaType))
             }
         }
 
         return builder.build()
     }
+
+    private fun builderHeadersContentType(headers: Map<String, String>): String? =
+        headers.entries.firstOrNull { (key, _) ->
+            key.equals("Content-Type", ignoreCase = true)
+        }?.value
 
     /** Naïve JSONPath resolver — only handles `$.key.subkey` and `$[index]`. */
     private fun resolveJsonPath(element: JsonElement, path: String): JsonElement? {
@@ -154,6 +164,7 @@ class ScraperEngine(
         val id = resolveJsonPath(obj, mapping.idPath)?.jsonPrimitive?.content ?: title.hashCode().toString()
 
         val mediaTypeStr = mapping.mediaTypePath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
+            ?: mapping.mediaTypeValue
         val formatStr = mapping.formatPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
 
         val mediaType = when {
@@ -183,9 +194,18 @@ class ScraperEngine(
             sourceId = "$id",
             durationMs = duration,
             pageCount = pages,
-            remoteUrl = coverUrl,
+            remoteUrl = mapping.coverUrlPath?.let { coverUrl }
+                ?: runCatching { resolveJsonPath(obj, mapping.idPath)?.jsonPrimitive?.content }.getOrNull(),
         )
     }
+
+    private fun substituteTemplate(value: String, query: String): String =
+        value.replace("{query}", query)
+            .replace("{QUERY}", query)
+            .replace("{TITLE}", query)
+            .replace("{title}", query)
+            .replace("{AUTHOR}", "")
+            .replace("{author}", "")
 }
 
 /**

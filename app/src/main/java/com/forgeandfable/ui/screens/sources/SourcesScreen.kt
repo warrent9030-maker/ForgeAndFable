@@ -182,7 +182,7 @@ fun SourcesScreen(
                         .height(48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(PrimaryContainer)
-                        .clickable {
+                        .clickable(enabled = !uiState.isAddingProvider) {
                             focusManager.clearFocus()
                             val accepted = viewModel.addProvider(scraperInput)
                             if (accepted) scraperInput = ""
@@ -197,7 +197,7 @@ fun SourcesScreen(
                         Text("➕", fontSize = 20.sp)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Add Provider",
+                            if (uiState.isAddingProvider) "Adding Provider…" else "Add Provider",
                             style = MaterialTheme.typography.labelLarge,
                             color = SurfaceDim,
                             fontWeight = FontWeight.SemiBold,

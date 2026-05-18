@@ -109,6 +109,7 @@ data class ResponseMapping(
     val authorPath: String = "$.author",
     val coverUrlPath: String? = null,
     val mediaTypePath: String? = null,
+    val mediaTypeValue: String? = null,
     val descriptionPath: String? = null,
     val formatPath: String? = null,
     val durationPath: String? = null,
