@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
+import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.components.MiniPlayer
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
@@ -61,6 +61,8 @@ fun StatsScreen(
     onNavigateToLibrary: () -> Unit,
     onNavigateToDiscover: () -> Unit,
     onNavigateToSources: () -> Unit,
+    onNavigateToSettings: () -> Unit,
+    onNavigateToSearch: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
 
@@ -74,35 +76,11 @@ fun StatsScreen(
                 .fillMaxSize()
                 .padding(bottom = 80.dp),
         ) {
-            // TopAppBar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .background(SurfaceDim.copy(alpha = 0.8f))
-                    .padding(horizontal = 20.dp)
-                    .height(64.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SurfaceContainerHigh),
-                    contentAlignment = Alignment.Center,
-                ) { Text("👤", fontSize = 16.sp) }
-                Text(
-                    "Forge & Fable",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Primary,
-                    fontWeight = FontWeight.Bold,
-                )
-                Box(
-                    modifier = Modifier.size(32.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text("🔍", fontSize = 18.sp) }
-            }
+            ForgeTopAppBar(
+                title = "Forge & Fable",
+                onSettingsClick = onNavigateToSettings,
+                onSearchClick = onNavigateToSearch,
+            )
 
             Column(
                 modifier = Modifier

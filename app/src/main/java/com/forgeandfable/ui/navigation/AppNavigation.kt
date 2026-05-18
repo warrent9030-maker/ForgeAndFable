@@ -104,6 +104,8 @@ fun AppNavigation(
                 onNavigateToLibrary = { navController.navigateToTab(Routes.HOME) },
                 onNavigateToDiscover = { navController.navigateToTab(Routes.DISCOVER) },
                 onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },
+                onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
+                onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
             )
         }
 
