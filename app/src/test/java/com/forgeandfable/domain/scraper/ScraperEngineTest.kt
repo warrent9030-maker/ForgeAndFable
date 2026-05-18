@@ -93,6 +93,7 @@ class ScraperEngineTest {
                 "titlePath": "$.title",
                 "authorPath": "$.author",
                 "idPath": "$.url",
+                "mediaUrlPath": "$.url",
                 "formatPath": "$.format",
                 "mediaTypeValue": "audiobook"
               }

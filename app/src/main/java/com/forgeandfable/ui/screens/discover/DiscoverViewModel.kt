@@ -12,6 +12,7 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.remote.auth.TokenProvider
+import com.forgeandfable.domain.model.MediaType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,7 @@ data class DiscoverUiState(
     val torBoxEnabled: Boolean = false,
     val torBoxError: String? = null,
     val searchQuery: String = "",
+    val searchMediaFilter: SearchMediaFilter = SearchMediaFilter.ALL,
     val searchResults: List<LibraryItemEntity> = emptyList(),
     val searchLoading: Boolean = false,
     val searchError: String? = null,
@@ -33,9 +35,17 @@ data class DiscoverUiState(
     val recentlyViewed: List<LibraryItemEntity> = emptyList(),
     val topAudiobooks: List<LibraryItemEntity> = emptyList(),
     val topAudiobooksLoading: Boolean = false,
+    val topAudiobooksError: String? = null,
     val newReleases: List<LibraryItemEntity> = emptyList(),
     val newReleasesLoading: Boolean = false,
+    val newReleasesError: String? = null,
 )
+
+enum class SearchMediaFilter {
+    ALL,
+    AUDIOBOOKS,
+    EBOOKS,
+}
 
 @HiltViewModel
 class DiscoverViewModel @Inject constructor(
@@ -68,9 +78,20 @@ class DiscoverViewModel @Inject constructor(
     private fun loadTopAudiobooks() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(topAudiobooksLoading = true)
-            audibleRepository.fetchTrending(limit = 20).onSuccess { items ->
-                _uiState.value = _uiState.value.copy(topAudiobooks = items)
-            }
+            audibleRepository.fetchTrending(limit = 20).fold(
+                onSuccess = { items ->
+                    _uiState.value = _uiState.value.copy(
+                        topAudiobooks = items.ifEmpty { fallbackPopularAudiobooks() },
+                        topAudiobooksError = null,
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        topAudiobooks = fallbackPopularAudiobooks(),
+                        topAudiobooksError = "Using sample popular titles. Audible feed failed: ${error.message ?: "request failed"}",
+                    )
+                },
+            )
             _uiState.value = _uiState.value.copy(topAudiobooksLoading = false)
             loadNewReleases()
         }
@@ -80,9 +101,20 @@ class DiscoverViewModel @Inject constructor(
     private fun loadNewReleases() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(newReleasesLoading = true)
-            audibleRepository.fetchNewReleases(limit = 12).onSuccess { items ->
-                _uiState.value = _uiState.value.copy(newReleases = items)
-            }
+            audibleRepository.fetchNewReleases(limit = 12).fold(
+                onSuccess = { items ->
+                    _uiState.value = _uiState.value.copy(
+                        newReleases = items.ifEmpty { fallbackNewReleases() },
+                        newReleasesError = null,
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        newReleases = fallbackNewReleases(),
+                        newReleasesError = "Using sample new releases. Audible feed failed: ${error.message ?: "request failed"}",
+                    )
+                },
+            )
             _uiState.value = _uiState.value.copy(newReleasesLoading = false)
         }
     }
@@ -171,6 +203,12 @@ class DiscoverViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(searchQuery = query)
     }
 
+    fun onSearchMediaFilterChanged(filter: SearchMediaFilter) {
+        _uiState.value = _uiState.value.copy(searchMediaFilter = filter)
+        val query = _uiState.value.searchQuery
+        if (query.length >= 3) searchCatalogs(query)
+    }
+
     /** Submit the current search query — triggers search on Enter. */
     fun submitSearch() {
         searchCatalogs(_uiState.value.searchQuery)
@@ -191,30 +229,43 @@ class DiscoverViewModel @Inject constructor(
                 searchError = null,
             )
             val results = mutableListOf<LibraryItemEntity>()
-            audibleRepository.search(query).fold(
-                onSuccess = { items -> results.addAll(items) },
-                onFailure = { error ->
-                    _uiState.value = _uiState.value.copy(
-                        searchResults = emptyList(),
-                        searchLoading = false,
-                        searchError = "Audible search failed: ${error.message ?: "search failed"}",
-                    )
-                    return@launch
-                },
-            )
-            openLibraryRepository.search(query).fold(
-                onSuccess = { items -> results.addAll(items) },
-                onFailure = { error ->
-                    _uiState.value = _uiState.value.copy(
-                        searchResults = emptyList(),
-                        searchLoading = false,
-                        searchError = "Open Library search failed: ${error.message ?: "search failed"}",
-                    )
-                    return@launch
-                },
-            )
+            val filter = _uiState.value.searchMediaFilter
+            if (filter == SearchMediaFilter.ALL || filter == SearchMediaFilter.AUDIOBOOKS) {
+                audibleRepository.search(query).fold(
+                    onSuccess = { items -> results.addAll(items) },
+                    onFailure = { error ->
+                        if (filter == SearchMediaFilter.AUDIOBOOKS) {
+                            _uiState.value = _uiState.value.copy(
+                                searchResults = emptyList(),
+                                searchLoading = false,
+                                searchError = "Audible search failed: ${error.message ?: "search failed"}",
+                            )
+                            return@launch
+                        }
+                    },
+                )
+            }
+            if (filter == SearchMediaFilter.ALL || filter == SearchMediaFilter.EBOOKS) {
+                openLibraryRepository.search(query).fold(
+                    onSuccess = { items -> results.addAll(items) },
+                    onFailure = { error ->
+                        if (filter == SearchMediaFilter.EBOOKS) {
+                            _uiState.value = _uiState.value.copy(
+                                searchResults = emptyList(),
+                                searchLoading = false,
+                                searchError = "Open Library search failed: ${error.message ?: "search failed"}",
+                            )
+                            return@launch
+                        }
+                    },
+                )
+            }
 
             val deduped = DiscoverResultDeduper.dedupe(results)
+                .sortedWith(
+                    compareBy<LibraryItemEntity> { sourceRank(it) }
+                        .thenBy { it.title.lowercase() },
+                )
 
             _uiState.value = _uiState.value.copy(
                 searchResults = deduped,
@@ -288,4 +339,37 @@ class DiscoverViewModel @Inject constructor(
             else -> "TorBox request failed: $message"
         }
     }
+
+    private fun sourceRank(item: LibraryItemEntity): Int =
+        when {
+            item.mediaType == MediaType.AUDIOBOOK -> 0
+            else -> 1
+        }
+
+    private fun fallbackPopularAudiobooks(): List<LibraryItemEntity> = listOf(
+        fallbackAudibleItem("Project Hail Mary", "Andy Weir", "B08G9PRS1K"),
+        fallbackAudibleItem("The Fellowship of the Ring", "J.R.R. Tolkien", "B0099RKRTY"),
+        fallbackAudibleItem("Dune", "Frank Herbert", "B002V1OF70"),
+        fallbackAudibleItem("The Name of the Wind", "Patrick Rothfuss", "B002UZMLXM"),
+    )
+
+    private fun fallbackNewReleases(): List<LibraryItemEntity> = listOf(
+        fallbackAudibleItem("The Mercy of Gods", "James S. A. Corey", "B0CQZ3J4QX"),
+        fallbackAudibleItem("Wind and Truth", "Brandon Sanderson", "B0CR1P3VKM"),
+        fallbackAudibleItem("The Familiar", "Leigh Bardugo", "B0C6YJ7Q6M"),
+        fallbackAudibleItem("Somewhere Beyond the Sea", "TJ Klune", "B0CQ3RVDQ8"),
+    )
+
+    private fun fallbackAudibleItem(
+        title: String,
+        author: String,
+        asin: String,
+    ): LibraryItemEntity = LibraryItemEntity(
+        title = title,
+        author = author,
+        mediaType = com.forgeandfable.domain.model.MediaType.AUDIOBOOK,
+        format = com.forgeandfable.domain.model.MediaFormat.M4B,
+        source = com.forgeandfable.domain.model.ContentSource.AUDIBLE,
+        sourceId = asin,
+    )
 }

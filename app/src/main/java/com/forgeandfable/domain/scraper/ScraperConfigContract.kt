@@ -115,4 +115,5 @@ data class ResponseMapping(
     val durationPath: String? = null,
     val pageCountPath: String? = null,
     val idPath: String = "$.id",
+    val mediaUrlPath: String? = null,
 )

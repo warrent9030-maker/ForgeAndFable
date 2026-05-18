@@ -17,6 +17,7 @@ import com.forgeandfable.data.remote.auth.TokenInterceptor
 import com.forgeandfable.data.remote.auth.TokenProvider
 import okhttp3.MediaType.Companion.toMediaType
 import com.forgeandfable.data.repository.AudibleRepository
+import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
@@ -124,6 +125,13 @@ object AppModule {
     @Singleton
     fun provideForgePlayerManager(@ApplicationContext context: Context): ForgePlayerManager =
         ForgePlayerManager(context)
+
+    @Provides
+    @Singleton
+    fun provideAppStorageDownloader(
+        @ApplicationContext context: Context,
+        okHttpClient: OkHttpClient,
+    ): AppStorageDownloader = AppStorageDownloader(context, okHttpClient)
 
     @Provides
     @Singleton

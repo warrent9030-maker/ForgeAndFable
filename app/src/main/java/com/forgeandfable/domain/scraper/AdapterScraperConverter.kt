@@ -87,6 +87,7 @@ object AdapterScraperConverter {
                         mediaTypeValue = mediaTypeValue,
                         formatPath = formatPath,
                         idPath = idPath.toPath(),
+                        mediaUrlPath = idPath.toPath(),
                     ),
                 ),
             ),

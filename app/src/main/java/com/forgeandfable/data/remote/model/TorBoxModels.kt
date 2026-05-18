@@ -84,4 +84,8 @@ data class TorBoxDownloadData(
     val filename: String? = null,
     val size: Long? = null,
     val status: String? = null,
+    @SerialName("torrent_id")
+    val torrentId: Int? = null,
+    val hash: String? = null,
+    val name: String? = null,
 )

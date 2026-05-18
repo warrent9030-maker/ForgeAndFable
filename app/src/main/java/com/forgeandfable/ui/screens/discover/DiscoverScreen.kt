@@ -153,6 +153,11 @@ fun DiscoverScreen(
                     ),
                 )
 
+                SearchMediaFilterRow(
+                    selected = uiState.searchMediaFilter,
+                    onSelect = viewModel::onSearchMediaFilterChanged,
+                )
+
                 // ── Search results ───────────────────────────────
                 if (uiState.searchError != null) {
                     FeedbackMessage(
@@ -248,6 +253,14 @@ fun DiscoverScreen(
                         color = OnSurface,
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
+                    uiState.topAudiobooksError?.let { message ->
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -283,6 +296,14 @@ fun DiscoverScreen(
                         color = OnSurface,
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
+                    uiState.newReleasesError?.let { message ->
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -377,6 +398,40 @@ fun DiscoverScreen(
             },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
+}
+
+@Composable
+private fun SearchMediaFilterRow(
+    selected: SearchMediaFilter,
+    onSelect: (SearchMediaFilter) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SearchMediaFilter.entries.forEach { filter ->
+            val active = selected == filter
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (active) Primary else SurfaceContainerLow)
+                    .clickable { onSelect(filter) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    text = when (filter) {
+                        SearchMediaFilter.ALL -> "All"
+                        SearchMediaFilter.AUDIOBOOKS -> "Audiobooks"
+                        SearchMediaFilter.EBOOKS -> "Ebooks"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (active) SurfaceDim else OnSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

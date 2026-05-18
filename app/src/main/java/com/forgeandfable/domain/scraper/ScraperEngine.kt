@@ -162,6 +162,7 @@ class ScraperEngine(
         val description = mapping.descriptionPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content } ?: ""
         val coverUrl = mapping.coverUrlPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
         val id = resolveJsonPath(obj, mapping.idPath)?.jsonPrimitive?.content ?: title.hashCode().toString()
+        val mediaUrl = mapping.mediaUrlPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
 
         val mediaTypeStr = mapping.mediaTypePath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
             ?: mapping.mediaTypeValue
@@ -194,8 +195,7 @@ class ScraperEngine(
             sourceId = "$id",
             durationMs = duration,
             pageCount = pages,
-            remoteUrl = mapping.coverUrlPath?.let { coverUrl }
-                ?: runCatching { resolveJsonPath(obj, mapping.idPath)?.jsonPrimitive?.content }.getOrNull(),
+            remoteUrl = mediaUrl ?: coverUrl,
         )
     }
 

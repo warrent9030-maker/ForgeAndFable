@@ -3,10 +3,13 @@ package com.forgeandfable.ui.screens.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.domain.scraper.ScraperEngine
+import com.forgeandfable.data.remote.auth.TokenProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +29,9 @@ data class BookDetailUiState(
     val isLoading: Boolean = true,
     val sources: List<SourceResult> = emptyList(),
     val sourcesLoading: Boolean = false,
+    val sourceAddingId: String? = null,
+    val sourceActionMessage: String? = null,
+    val sourceActionError: String? = null,
 )
 
 @HiltViewModel
@@ -33,6 +39,9 @@ class BookDetailViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val scraperConfigRepository: ScraperConfigRepository,
     private val scraperEngine: ScraperEngine,
+    private val torBoxRepository: TorBoxRepository,
+    private val tokenProvider: TokenProvider,
+    private val appStorageDownloader: AppStorageDownloader,
     private val selectedItemHolder: SelectedItemHolder,
 ) : ViewModel() {
 
@@ -108,5 +117,76 @@ class BookDetailViewModel @Inject constructor(
             sources = sourceResults,
             sourcesLoading = false,
         )
+    }
+
+    fun addSource(target: LibraryItemEntity) {
+        viewModelScope.launch {
+            val remote = target.remoteUrl
+            if (remote.isNullOrBlank()) {
+                _uiState.value = _uiState.value.copy(
+                    sourceActionError = "This source has no downloadable URL.",
+                    sourceActionMessage = null,
+                )
+                return@launch
+            }
+
+            _uiState.value = _uiState.value.copy(
+                sourceAddingId = target.sourceId,
+                sourceActionError = null,
+                sourceActionMessage = null,
+            )
+
+            val result = when {
+                remote.startsWith("magnet:", ignoreCase = true) -> {
+                    val torrentId = torBoxRepository.createTorrent(remote).getOrNull()
+                    if (torrentId == null || torrentId == 0) {
+                        Result.failure<String>(IllegalStateException("Failed to queue magnet in TorBox"))
+                    } else {
+                        val token = tokenProvider.getToken().orEmpty()
+                        if (token.isBlank()) {
+                            Result.failure<String>(IllegalStateException("Add your TorBox API key in Settings first"))
+                        } else {
+                            val downloadUrl = torBoxRepository.requestDownloadUrl(token, torrentId).getOrThrow()
+                            appStorageDownloader.downloadToAppStorage(downloadUrl, downloadFileName(target))
+                        }
+                    }
+                }
+                else -> appStorageDownloader.downloadToAppStorage(remote, downloadFileName(target))
+            }
+
+            result.fold(
+                onSuccess = { path ->
+                    libraryRepository.insert(
+                        target.copy(
+                            localFilePath = path,
+                            remoteUrl = remote,
+                        )
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        sourceAddingId = null,
+                        sourceActionMessage = "Saved to app storage",
+                        sourceActionError = null,
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        sourceAddingId = null,
+                        sourceActionError = error.message ?: "Failed to add source",
+                        sourceActionMessage = null,
+                    )
+                },
+            )
+        }
+    }
+
+    private fun downloadFileName(item: LibraryItemEntity): String {
+        val ext = when (item.format.name.uppercase()) {
+            "EPUB" -> ".epub"
+            "PDF" -> ".pdf"
+            "MP3" -> ".mp3"
+            "M4B" -> ".m4b"
+            else -> ""
+        }
+        return "${item.title}_${item.author}$ext"
     }
 }

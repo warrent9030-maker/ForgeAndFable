@@ -232,9 +232,29 @@ fun BookDetailScreen(
                     )
                 } else {
                     uiState.sources.forEach { source ->
-                        SourceResultCard(source = source)
+                        SourceResultCard(
+                            source = source,
+                            addingSourceId = uiState.sourceAddingId,
+                            onAdd = viewModel::addSource,
+                        )
                         Spacer(Modifier.height(8.dp))
                     }
+                }
+                uiState.sourceActionMessage?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Primary,
+                    )
+                }
+                uiState.sourceActionError?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFF6B6B),
+                    )
                 }
             }
 
@@ -264,7 +284,11 @@ private fun MetadataChip(label: String) {
 }
 
 @Composable
-private fun SourceResultCard(source: SourceResult) {
+private fun SourceResultCard(
+    source: SourceResult,
+    addingSourceId: String?,
+    onAdd: (LibraryItemEntity) -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -330,6 +354,23 @@ private fun SourceResultCard(source: SourceResult) {
                 }
                 Spacer(Modifier.width(8.dp))
                 MetadataChip(label = item.format.name)
+                Spacer(Modifier.width(8.dp))
+                val isAdding = addingSourceId == item.sourceId
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (item.remoteUrl.isNullOrBlank()) SurfaceContainerHighest else Primary)
+                        .clickable(enabled = !isAdding && !item.remoteUrl.isNullOrBlank()) {
+                            onAdd(item)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = if (isAdding) "Adding…" else "Add",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (item.remoteUrl.isNullOrBlank()) OnSurfaceVariant else SurfaceDim,
+                    )
+                }
             }
         }
     }
