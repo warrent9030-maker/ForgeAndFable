@@ -132,11 +132,10 @@ class LibraryViewModel @Inject constructor(
 
     override fun onCleared() {
         progressSaveJob?.cancel()
-        // Final save — must complete before the player releases
+        // Final save; the singleton player is app/service-owned and may continue across screens.
         kotlinx.coroutines.runBlocking {
             saveCurrentProgressSuspend()
         }
-        playerManager.release()
         super.onCleared()
     }
 }

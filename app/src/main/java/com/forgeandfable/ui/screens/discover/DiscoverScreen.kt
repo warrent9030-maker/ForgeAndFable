@@ -50,6 +50,7 @@ import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.components.MiniPlayer
 import com.forgeandfable.ui.theme.Background
+import com.forgeandfable.ui.theme.Error
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.OutlineVariant
@@ -153,6 +154,22 @@ fun DiscoverScreen(
                 )
 
                 // ── Search results ───────────────────────────────
+                if (uiState.searchError != null) {
+                    FeedbackMessage(
+                        message = uiState.searchError!!,
+                        isError = uiState.searchResults.isEmpty(),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    )
+                    uiState.sourceErrors.take(3).forEach { sourceError ->
+                        Text(
+                            text = sourceError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+
                 if (uiState.searchLoading) {
                     Text(
                         "Searching…",
@@ -302,6 +319,20 @@ fun DiscoverScreen(
                         color = OnSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                     )
+                } else if (uiState.torBoxError != null) {
+                    Spacer(Modifier.height(24.dp))
+                    Text(
+                        "From Your TorBox",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = OnSurface,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    FeedbackMessage(
+                        message = uiState.torBoxError!!,
+                        isError = true,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
                 } else if (uiState.torBoxItems.isNotEmpty()) {
                     Spacer(Modifier.height(24.dp))
                     Text(
@@ -353,6 +384,27 @@ fun DiscoverScreen(
                 }
             },
             modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+@Composable
+private fun FeedbackMessage(
+    message: String,
+    isError: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isError) Error.copy(alpha = 0.14f) else SurfaceContainerLow)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isError) Error else Primary,
         )
     }
 }

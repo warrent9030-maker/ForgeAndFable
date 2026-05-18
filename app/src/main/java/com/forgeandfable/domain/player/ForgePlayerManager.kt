@@ -9,9 +9,15 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Thin wrapper around ExoPlayer with a reactive interface the
@@ -35,6 +41,8 @@ class ForgePlayerManager(
 
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var progressTicker: Job? = null
 
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
         .setAudioAttributes(
@@ -50,6 +58,10 @@ class ForgePlayerManager(
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _playbackState.value = _playbackState.value.copy(isPlaying = isPlaying)
+                if (isPlaying) startProgressTicker() else {
+                    updateProgressIfReady()
+                    stopProgressTicker()
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -104,6 +116,7 @@ class ForgePlayerManager(
             currentChapter = chapter,
             coverUrl = coverUrl,
         )
+        startProgressTicker()
     }
 
     fun play() {
@@ -143,13 +156,16 @@ class ForgePlayerManager(
     }
 
     fun release() {
+        stopProgressTicker()
         exoPlayer.release()
     }
 
     // ── Private ─────────────────────────────────────────────────
 
     private fun updateProgressIfReady() {
-        if (exoPlayer.playbackState == Player.STATE_READY) {
+        if (exoPlayer.playbackState == Player.STATE_READY ||
+            exoPlayer.playbackState == Player.STATE_BUFFERING
+        ) {
             val dur = exoPlayer.duration
             _playbackState.value = _playbackState.value.copy(
                 positionMs = exoPlayer.currentPosition,
@@ -157,5 +173,20 @@ class ForgePlayerManager(
                 progressFraction = if (dur > 0L) exoPlayer.currentPosition.toFloat() / dur else 0f,
             )
         }
+    }
+
+    private fun startProgressTicker() {
+        if (progressTicker?.isActive == true) return
+        progressTicker = scope.launch {
+            while (true) {
+                updateProgressIfReady()
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun stopProgressTicker() {
+        progressTicker?.cancel()
+        progressTicker = null
     }
 }

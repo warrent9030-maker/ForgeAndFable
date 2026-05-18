@@ -90,7 +90,7 @@ class ReaderViewModel @Inject constructor(
             // Placeholder:
             _uiState.value = _uiState.value.copy(
                 chapterTitle = item.title,
-                chapterContent = "<h2>${item.title}</h2><p>By ${item.author}</p><p>EPUB content rendering placeholder — integrate epublib or similar.</p>",
+                chapterContent = "<h2>${item.title}</h2><p>By ${item.author}</p><p>EPUB rendering is not implemented yet. This pass keeps reader support tracked as a follow-up instead of showing incomplete book content.</p>",
                 totalChapters = 1,
                 totalPages = 1,
                 isLoading = false,

@@ -1,6 +1,7 @@
 package com.forgeandfable.ui.screens.sources
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,13 +24,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -43,7 +44,6 @@ import com.forgeandfable.ui.components.ForgeTopAppBar
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Rocket
 import androidx.compose.material.icons.filled.Science
@@ -56,7 +56,9 @@ import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.Error
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
+import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
 
 @Composable
@@ -71,6 +73,17 @@ fun SourcesScreen(
     val scrollState = rememberScrollState()
     val focusManager = LocalFocusManager.current
     var scraperInput by remember { mutableStateOf("") }
+
+    LaunchedEffect(uiState.successMessage, uiState.error, uiState.inputError, uiState.deletedProviderMessage) {
+        if (uiState.successMessage != null ||
+            uiState.error != null ||
+            uiState.inputError != null ||
+            uiState.deletedProviderMessage != null
+        ) {
+            kotlinx.coroutines.delay(4000)
+            viewModel.clearMessages()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
         Column(
@@ -114,6 +127,18 @@ fun SourcesScreen(
                 )
                 Spacer(Modifier.height(24.dp))
 
+                SourcesFeedback(
+                    error = uiState.error ?: uiState.inputError,
+                    success = uiState.successMessage ?: uiState.deletedProviderMessage,
+                )
+                if (uiState.error != null ||
+                    uiState.inputError != null ||
+                    uiState.successMessage != null ||
+                    uiState.deletedProviderMessage != null
+                ) {
+                    Spacer(Modifier.height(16.dp))
+                }
+
                 // ── Add Custom Scraper ──────────────────────────
                 Text(
                     "Add Custom Scraper",
@@ -125,7 +150,10 @@ fun SourcesScreen(
 
                 OutlinedTextField(
                     value = scraperInput,
-                    onValueChange = { scraperInput = it },
+                    onValueChange = {
+                        scraperInput = it
+                        if (uiState.inputError != null) viewModel.clearMessages()
+                    },
                     placeholder = {
                         Text(
                             "Enter URL or raw JSON",
@@ -135,6 +163,7 @@ fun SourcesScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    isError = uiState.inputError != null,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
@@ -153,6 +182,11 @@ fun SourcesScreen(
                         .height(48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(PrimaryContainer)
+                        .clickable {
+                            focusManager.clearFocus()
+                            val accepted = viewModel.addProvider(scraperInput)
+                            if (accepted) scraperInput = ""
+                        }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -221,6 +255,28 @@ fun SourcesScreen(
                 }
             },
             modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+@Composable
+private fun SourcesFeedback(
+    error: String?,
+    success: String?,
+) {
+    val message = error ?: success ?: return
+    val isError = error != null
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isError) Error.copy(alpha = 0.14f) else SurfaceContainerLow)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isError) Error else Primary,
         )
     }
 }

@@ -198,7 +198,7 @@ fun ReaderScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Tap left / right to navigate",
+                            "PDF rendering is tracked as a follow-up",
                             style = MaterialTheme.typography.bodySmall,
                             color = OnSurfaceVariant,
                         )

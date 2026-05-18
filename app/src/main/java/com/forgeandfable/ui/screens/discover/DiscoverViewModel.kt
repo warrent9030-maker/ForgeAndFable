@@ -13,6 +13,7 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.domain.scraper.ScraperEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,9 +27,12 @@ data class DiscoverUiState(
     val torBoxItems: List<TorBoxTorrent> = emptyList(),
     val torBoxLoading: Boolean = false,
     val torBoxEnabled: Boolean = false,
+    val torBoxError: String? = null,
     val searchQuery: String = "",
     val searchResults: List<LibraryItemEntity> = emptyList(),
     val searchLoading: Boolean = false,
+    val searchError: String? = null,
+    val sourceErrors: List<String> = emptyList(),
     val addedItemId: String? = null,       // flash feedback
     val activeScrapers: List<ScraperConfigEntity> = emptyList(),
     val selectedItemId: Long? = null,      // for navigation to detail
@@ -48,6 +52,7 @@ class DiscoverViewModel @Inject constructor(
     private val audibleRepository: AudibleRepository,
     private val openLibraryRepository: OpenLibraryRepository,
     private val userSettingsDao: UserSettingsDao,
+    private val tokenProvider: TokenProvider,
     private val selectedItemHolder: SelectedItemHolder,
 ) : ViewModel() {
 
@@ -99,12 +104,16 @@ class DiscoverViewModel @Inject constructor(
     /** Load TorBox torrents into the browseable list. */
     fun loadTorBoxItems() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(torBoxLoading = true)
+            _uiState.value = _uiState.value.copy(torBoxLoading = true, torBoxError = null)
             val result = torBoxRepository.fetchMyLibrary()
             // We fetch the raw torrent list for display, not auto-import
             result.fold(
                 onSuccess = { /* already handled via raw torrent list */ },
-                onFailure = { /* silently fail - TorBox may not be configured */ },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        torBoxError = torBoxFailureMessage(error),
+                    )
+                },
             )
             _uiState.value = _uiState.value.copy(
                 torBoxEnabled = true,
@@ -116,17 +125,30 @@ class DiscoverViewModel @Inject constructor(
     /** Actually fetch raw TorBox torrent list via the API directly. */
     fun fetchTorBoxTorrents() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(torBoxLoading = true)
+            val token = tokenProvider.getToken()
+            if (token.isNullOrBlank()) {
+                _uiState.value = _uiState.value.copy(
+                    torBoxLoading = false,
+                    torBoxItems = emptyList(),
+                    torBoxError = "Add your TorBox API key in Settings before browsing TorBox.",
+                )
+                return@launch
+            }
+            _uiState.value = _uiState.value.copy(torBoxLoading = true, torBoxError = null)
             val torrents = torBoxRepository.fetchRawTorrents()
             torrents.fold(
                 onSuccess = { list ->
                     _uiState.value = _uiState.value.copy(
                         torBoxItems = list,
                         torBoxLoading = false,
+                        torBoxError = if (list.isEmpty()) "No TorBox torrents found." else null,
                     )
                 },
-                onFailure = {
-                    _uiState.value = _uiState.value.copy(torBoxLoading = false)
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        torBoxLoading = false,
+                        torBoxError = torBoxFailureMessage(error),
+                    )
                 },
             )
         }
@@ -171,32 +193,62 @@ class DiscoverViewModel @Inject constructor(
     /** Search via active custom scrapers, then Audible, then OpenLibrary. */
     private fun searchScrapers(query: String) {
         if (query.length < 3) {
-            _uiState.value = _uiState.value.copy(searchResults = emptyList())
+            _uiState.value = _uiState.value.copy(
+                searchResults = emptyList(),
+                searchError = null,
+                sourceErrors = emptyList(),
+            )
             return
         }
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(searchLoading = true)
+            _uiState.value = _uiState.value.copy(
+                searchLoading = true,
+                searchError = null,
+                sourceErrors = emptyList(),
+            )
             val results = mutableListOf<LibraryItemEntity>()
+            val sourceErrors = mutableListOf<String>()
 
             // 1. Custom scrapers
             for (scraper in _uiState.value.activeScrapers) {
                 val scraperResult = scraperEngine.search(scraper, query)
-                scraperResult.onSuccess { items -> results.addAll(items) }
+                scraperResult.fold(
+                    onSuccess = { items -> results.addAll(items) },
+                    onFailure = { error ->
+                        sourceErrors.add("${scraper.name}: ${error.message ?: "search failed"}")
+                    },
+                )
             }
 
             // 2. Audible (always-on)
-            audibleRepository.search(query).onSuccess { items ->
-                results.addAll(items)
-            }
+            audibleRepository.search(query).fold(
+                onSuccess = { items -> results.addAll(items) },
+                onFailure = { error ->
+                    sourceErrors.add("Audible: ${error.message ?: "search failed"}")
+                },
+            )
 
             // 3. OpenLibrary (always-on)
-            openLibraryRepository.search(query).onSuccess { items ->
-                results.addAll(items)
-            }
+            openLibraryRepository.search(query).fold(
+                onSuccess = { items -> results.addAll(items) },
+                onFailure = { error ->
+                    sourceErrors.add("Open Library: ${error.message ?: "search failed"}")
+                },
+            )
+
+            val deduped = DiscoverResultDeduper.dedupe(results)
 
             _uiState.value = _uiState.value.copy(
-                searchResults = results,
+                searchResults = deduped,
                 searchLoading = false,
+                searchError = when {
+                    deduped.isEmpty() && sourceErrors.isNotEmpty() ->
+                        "Search failed across all sources."
+                    deduped.isEmpty() -> "No results found."
+                    sourceErrors.isNotEmpty() -> "Some sources could not be searched."
+                    else -> null
+                },
+                sourceErrors = sourceErrors,
             )
         }
     }
@@ -245,11 +297,24 @@ class DiscoverViewModel @Inject constructor(
 
     /** Toggle whether TorBox items are shown (persisted). */
     fun setTorBoxEnabled(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(torBoxEnabled = enabled)
+        _uiState.value = _uiState.value.copy(
+            torBoxEnabled = enabled,
+            torBoxError = if (enabled) null else null,
+        )
         viewModelScope.launch {
             val existing = userSettingsDao.get() ?: UserSettingsEntity()
             userSettingsDao.upsert(existing.copy(torBoxEnabled = enabled))
         }
         if (enabled) fetchTorBoxTorrents()
+    }
+
+    private fun torBoxFailureMessage(error: Throwable): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("401") || message.contains("403", ignoreCase = true) ->
+                "TorBox rejected the API key. Check it in Settings."
+            message.isBlank() -> "TorBox request failed. Check your connection and try again."
+            else -> "TorBox request failed: $message"
+        }
     }
 }
