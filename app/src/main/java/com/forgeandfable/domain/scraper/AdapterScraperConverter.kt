@@ -21,6 +21,8 @@ object AdapterScraperConverter {
         val source = when {
             providerConfig.kind == "search" && providerConfig.search != null -> providerConfig.search
             providerConfig.adapters?.source != null -> providerConfig.adapters.source
+            providerConfig.request != null && providerConfig.response != null ->
+                SourceAdapter(providerConfig.request, providerConfig.response)
             else -> return ConversionResult.NotAdapterSchema
         }
         val requestUrl = source.request.url.trim()
@@ -48,8 +50,11 @@ object AdapterScraperConverter {
         val mapping = source.response.mapping
         val formatPath = (mapping.fileType ?: mapping.format)?.toPath()
         val mediaTypeValue = providerConfig.contentType
+            ?: providerConfig.type?.takeIf { it.equals("torrent", ignoreCase = true) }?.let { "audiobook" }
             ?: when {
                 mapping.audioUrl != null -> "audiobook"
+                mapping.magnetUrl != null -> "audiobook"
+                mapping.magnet != null -> "audiobook"
                 mapping.ebookUrl != null -> "ebook"
                 else -> null
             }
@@ -119,7 +124,10 @@ private data class InkAndEchoProviderConfig(
     val version: String = "1.0.0",
     val description: String = "",
     val contentType: String? = null,
+    val type: String? = null,
     val search: SourceAdapter? = null,
+    val request: AdapterRequest? = null,
+    val response: AdapterResponse? = null,
     val adapters: AdapterCollection? = null,
 )
 

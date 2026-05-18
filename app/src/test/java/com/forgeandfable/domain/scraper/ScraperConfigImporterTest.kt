@@ -89,6 +89,27 @@ class ScraperConfigImporterTest {
         assertEquals("audiobook", contract.endpoints.search.responseMapping.mediaTypeValue)
     }
 
+    @Test
+    fun buildConfigAcceptsKnabenRootRequestResponseSchema() {
+        val result = ScraperConfigImporter.buildConfig(knabenConfig())
+
+        if (result is ScraperConfigImporter.ImportResult.Invalid) {
+            org.junit.Assert.fail(result.reason)
+        }
+        assertTrue(result is ScraperConfigImporter.ImportResult.Valid)
+        val config = (result as ScraperConfigImporter.ImportResult.Valid).config
+        assertEquals("Knaben", config.name)
+
+        val parsed = JsonScraperParser.validate(config.configJson)
+        assertTrue(parsed is JsonScraperParser.ValidationResult.Valid)
+        val contract = (parsed as JsonScraperParser.ValidationResult.Valid).contract
+        assertEquals("https://api.knaben.org", contract.baseUrl)
+        assertEquals("/v1", contract.endpoints.search.path)
+        assertEquals("$.hits", contract.endpoints.search.responseMapping.itemsPath)
+        assertEquals("$.magnetUrl", contract.endpoints.search.responseMapping.idPath)
+        assertEquals("audiobook", contract.endpoints.search.responseMapping.mediaTypeValue)
+    }
+
     private fun validConfig(): String =
         """
         {
@@ -191,6 +212,45 @@ class ScraperConfigImporterTest {
                 "runtimeMinutes": "durationMinutes"
               }
             }
+          }
+        }
+        """.trimIndent()
+
+    private fun knabenConfig(): String =
+        """
+        {
+          "id": "knaben",
+          "name": "Knaben",
+          "version": "1.0.0",
+          "type": "torrent",
+          "description": "Knaben audiobook search",
+          "request": {
+            "method": "POST",
+            "url": "https://api.knaben.org/v1",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "body": {
+              "query": "{TITLE}",
+              "search_field": "title",
+              "size": 50,
+              "categories": [1003000]
+            }
+          },
+          "response": {
+            "type": "json",
+            "resultsPath": "hits",
+            "mapping": {
+              "title": "title",
+              "magnetUrl": "magnetUrl",
+              "size": "bytes",
+              "seeders": "seeders"
+            }
+          },
+          "matching": {
+            "field": "title",
+            "threshold": 0.6,
+            "algorithm": "fuzzy"
           }
         }
         """.trimIndent()
