@@ -81,21 +81,12 @@ class AudibleApi(
             return@runCatching results
         }
 
-        // Step 1: Search Audible catalog for ASINs
-        val asins = searchAudibleCatalog(query, author, region)
-        if (asins.isEmpty()) return@runCatching results
-
-        // Step 2: Enrich each ASIN via Audnexus
-        for ((i, asin) in asins.withIndex()) {
-            // Rate limit: small delay between calls
-            if (i > 0) {
-                kotlinx.coroutines.delay(RATE_LIMIT_MS)
-            }
-            val book = fetchBookByAsin(asin, region)
-            if (book != null) results.add(book)
-        }
-
-        results
+        fetchCatalogResults(
+            sortBy = "Relevance",
+            limit = 12,
+            region = region,
+            keywords = listOfNotNull(query, author).joinToString(" "),
+        )
     }
 
     /**

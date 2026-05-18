@@ -17,6 +17,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -60,6 +62,7 @@ class DiscoverViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(DiscoverUiState())
     val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
+    private var searchJob: Job? = null
 
     init {
         // Load persisted TorBox setting
@@ -201,6 +204,11 @@ class DiscoverViewModel @Inject constructor(
     /** Update the search query without triggering a search. */
     fun onSearchQueryChanged(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(450)
+            searchCatalogs(query)
+        }
     }
 
     fun onSearchMediaFilterChanged(filter: SearchMediaFilter) {
@@ -211,6 +219,7 @@ class DiscoverViewModel @Inject constructor(
 
     /** Submit the current search query — triggers search on Enter. */
     fun submitSearch() {
+        searchJob?.cancel()
         searchCatalogs(_uiState.value.searchQuery)
     }
 
@@ -354,10 +363,10 @@ class DiscoverViewModel @Inject constructor(
     )
 
     private fun fallbackNewReleases(): List<LibraryItemEntity> = listOf(
-        fallbackAudibleItem("The Mercy of Gods", "James S. A. Corey", "B0CQZ3J4QX"),
-        fallbackAudibleItem("Wind and Truth", "Brandon Sanderson", "B0CR1P3VKM"),
-        fallbackAudibleItem("The Familiar", "Leigh Bardugo", "B0C6YJ7Q6M"),
-        fallbackAudibleItem("Somewhere Beyond the Sea", "TJ Klune", "B0CQ3RVDQ8"),
+        fallbackAudibleItem("The Mercy of Gods", "James S. A. Corey", "B0CQZ5167B"),
+        fallbackAudibleItem("Wind and Truth", "Brandon Sanderson", "B0CQDHTSFJ"),
+        fallbackAudibleItem("The Familiar", "Leigh Bardugo", "B0CJFPF655"),
+        fallbackAudibleItem("Somewhere Beyond the Sea", "TJ Klune", "B0CMXWMTPQ"),
     )
 
     private fun fallbackAudibleItem(
@@ -371,5 +380,21 @@ class DiscoverViewModel @Inject constructor(
         format = com.forgeandfable.domain.model.MediaFormat.M4B,
         source = com.forgeandfable.domain.model.ContentSource.AUDIBLE,
         sourceId = asin,
+        coverUrl = fallbackAudibleCoverUrl(asin),
+        remoteUrl = fallbackAudibleCoverUrl(asin),
+    )
+
+    private fun fallbackAudibleCoverUrl(asin: String): String? =
+        fallbackAudibleCoverUrls[asin]
+
+    private val fallbackAudibleCoverUrls = mapOf(
+        "B08G9PRS1K" to "https://m.media-amazon.com/images/I/51POf8gOyLL._SL500_.jpg",
+        "B0099RKRTY" to "https://m.media-amazon.com/images/I/51eVNlqfveL._SL500_.jpg",
+        "B002V1OF70" to "https://m.media-amazon.com/images/I/41rrXYM-wHL._SL500_.jpg",
+        "B002UZMLXM" to "https://m.media-amazon.com/images/I/61Csiq-T2hL._SL500_.jpg",
+        "B0CQZ5167B" to "https://m.media-amazon.com/images/I/51n1QX6rs9L._SL500_.jpg",
+        "B0CQDHTSFJ" to "https://m.media-amazon.com/images/I/41-RjGC9YyL._SL500_.jpg",
+        "B0CJFPF655" to "https://m.media-amazon.com/images/I/41qnm-2NsGL._SL500_.jpg",
+        "B0CMXWMTPQ" to "https://m.media-amazon.com/images/I/5109rtm8orL._SL500_.jpg",
     )
 }
