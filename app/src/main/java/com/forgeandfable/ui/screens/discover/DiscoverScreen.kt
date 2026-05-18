@@ -160,14 +160,6 @@ fun DiscoverScreen(
                         isError = uiState.searchResults.isEmpty(),
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                     )
-                    uiState.sourceErrors.take(3).forEach { sourceError ->
-                        Text(
-                            text = sourceError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                        )
-                    }
                 }
 
                 if (uiState.searchLoading) {

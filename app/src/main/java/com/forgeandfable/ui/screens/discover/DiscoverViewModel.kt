@@ -3,7 +3,6 @@ package com.forgeandfable.ui.screens.discover
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
@@ -11,15 +10,12 @@ import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
-import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.remote.auth.TokenProvider
-import com.forgeandfable.domain.scraper.ScraperEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -32,9 +28,7 @@ data class DiscoverUiState(
     val searchResults: List<LibraryItemEntity> = emptyList(),
     val searchLoading: Boolean = false,
     val searchError: String? = null,
-    val sourceErrors: List<String> = emptyList(),
     val addedItemId: String? = null,       // flash feedback
-    val activeScrapers: List<ScraperConfigEntity> = emptyList(),
     val selectedItemId: Long? = null,      // for navigation to detail
     val recentlyViewed: List<LibraryItemEntity> = emptyList(),
     val topAudiobooks: List<LibraryItemEntity> = emptyList(),
@@ -46,9 +40,7 @@ data class DiscoverUiState(
 @HiltViewModel
 class DiscoverViewModel @Inject constructor(
     private val torBoxRepository: TorBoxRepository,
-    private val scraperConfigRepository: ScraperConfigRepository,
     private val libraryRepository: LibraryRepository,
-    private val scraperEngine: ScraperEngine,
     private val audibleRepository: AudibleRepository,
     private val openLibraryRepository: OpenLibraryRepository,
     private val userSettingsDao: UserSettingsDao,
@@ -60,12 +52,6 @@ class DiscoverViewModel @Inject constructor(
     val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
 
     init {
-        // Observe active scrapers
-        viewModelScope.launch {
-            scraperConfigRepository.observeActive().collect { scrapers ->
-                _uiState.value = _uiState.value.copy(activeScrapers = scrapers)
-            }
-        }
         // Load persisted TorBox setting
         viewModelScope.launch {
             val settings = userSettingsDao.get() ?: UserSettingsEntity()
@@ -187,16 +173,15 @@ class DiscoverViewModel @Inject constructor(
 
     /** Submit the current search query — triggers search on Enter. */
     fun submitSearch() {
-        searchScrapers(_uiState.value.searchQuery)
+        searchCatalogs(_uiState.value.searchQuery)
     }
 
-    /** Search via active custom scrapers, then Audible, then OpenLibrary. */
-    private fun searchScrapers(query: String) {
+    /** Search via Audible and OpenLibrary only. Scraper lookup happens on book detail pages. */
+    private fun searchCatalogs(query: String) {
         if (query.length < 3) {
             _uiState.value = _uiState.value.copy(
                 searchResults = emptyList(),
                 searchError = null,
-                sourceErrors = emptyList(),
             )
             return
         }
@@ -204,35 +189,28 @@ class DiscoverViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 searchLoading = true,
                 searchError = null,
-                sourceErrors = emptyList(),
             )
             val results = mutableListOf<LibraryItemEntity>()
-            val sourceErrors = mutableListOf<String>()
-
-            // 1. Custom scrapers
-            for (scraper in _uiState.value.activeScrapers) {
-                val scraperResult = scraperEngine.search(scraper, query)
-                scraperResult.fold(
-                    onSuccess = { items -> results.addAll(items) },
-                    onFailure = { error ->
-                        sourceErrors.add("${scraper.name}: ${error.message ?: "search failed"}")
-                    },
-                )
-            }
-
-            // 2. Audible (always-on)
             audibleRepository.search(query).fold(
                 onSuccess = { items -> results.addAll(items) },
                 onFailure = { error ->
-                    sourceErrors.add("Audible: ${error.message ?: "search failed"}")
+                    _uiState.value = _uiState.value.copy(
+                        searchResults = emptyList(),
+                        searchLoading = false,
+                        searchError = "Audible search failed: ${error.message ?: "search failed"}",
+                    )
+                    return@launch
                 },
             )
-
-            // 3. OpenLibrary (always-on)
             openLibraryRepository.search(query).fold(
                 onSuccess = { items -> results.addAll(items) },
                 onFailure = { error ->
-                    sourceErrors.add("Open Library: ${error.message ?: "search failed"}")
+                    _uiState.value = _uiState.value.copy(
+                        searchResults = emptyList(),
+                        searchLoading = false,
+                        searchError = "Open Library search failed: ${error.message ?: "search failed"}",
+                    )
+                    return@launch
                 },
             )
 
@@ -241,14 +219,7 @@ class DiscoverViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 searchResults = deduped,
                 searchLoading = false,
-                searchError = when {
-                    deduped.isEmpty() && sourceErrors.isNotEmpty() ->
-                        "Search failed across all sources."
-                    deduped.isEmpty() -> "No results found."
-                    sourceErrors.isNotEmpty() -> "Some sources could not be searched."
-                    else -> null
-                },
-                sourceErrors = sourceErrors,
+                searchError = if (deduped.isEmpty()) "No results found." else null,
             )
         }
     }
