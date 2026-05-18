@@ -10,11 +10,15 @@ android {
     namespace = "com.forgeandfable"
     compileSdk = 34
 
+    val ciVersionCode = providers.gradleProperty("versionCode")
+        .map(String::toInt)
+        .getOrElse(1)
+
     defaultConfig {
         applicationId = "com.forgeandfable"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
+        versionCode = ciVersionCode
         versionName = "0.1.0-alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
