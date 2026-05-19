@@ -24,6 +24,8 @@ import com.forgeandfable.ui.screens.search.SearchViewModel
 import com.forgeandfable.ui.screens.stats.StatsScreen
 import com.forgeandfable.ui.screens.detail.BookDetailScreen
 import com.forgeandfable.ui.screens.detail.BookDetailViewModel
+import com.forgeandfable.ui.screens.player.PlayerScreen
+import com.forgeandfable.ui.screens.player.PlayerViewModel
 
 object Routes {
     const val HOME = "home"
@@ -32,6 +34,7 @@ object Routes {
     const val STATS = "stats"
     const val SETTINGS = "settings"
     const val SEARCH = "search"
+    const val PLAYER = "player"
     const val READER = "reader/{itemId}"
     const val BOOK_DETAIL = "bookdetail/{itemId}"
 }
@@ -67,6 +70,7 @@ fun AppNavigation(
                 onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },
                 onNavigateToStats = { navController.navigateToTab(Routes.STATS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
+                onNavigateToPlayer = { navController.navigate(Routes.PLAYER) },
             )
         }
 
@@ -156,6 +160,15 @@ fun AppNavigation(
                 onNavigateToReader = { id ->
                     navController.navigate("reader/$id")
                 },
+                onNavigateToPlayer = { navController.navigate(Routes.PLAYER) },
+            )
+        }
+
+        composable(Routes.PLAYER) {
+            val playerViewModel: PlayerViewModel = hiltViewModel()
+            PlayerScreen(
+                viewModel = playerViewModel,
+                onNavigateBack = { navController.popBackStack() },
             )
         }
     }

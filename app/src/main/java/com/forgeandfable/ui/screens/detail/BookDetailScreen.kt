@@ -60,6 +60,7 @@ fun BookDetailScreen(
     itemId: Long,
     onNavigateBack: () -> Unit,
     onNavigateToReader: (Long) -> Unit,
+    onNavigateToPlayer: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val playerState by viewModel.playbackState.collectAsState()
@@ -285,6 +286,9 @@ fun BookDetailScreen(
                     coverUrl = playerState.coverUrl,
                     onPlayPauseClick = viewModel::togglePlayPause,
                     onReplay10Click = { viewModel.seekBy(-10_000L) },
+                    onForward10Click = { viewModel.seekBy(10_000L) },
+                    onStopClick = viewModel::stopPlayback,
+                    onClick = onNavigateToPlayer,
                 )
             }
         }

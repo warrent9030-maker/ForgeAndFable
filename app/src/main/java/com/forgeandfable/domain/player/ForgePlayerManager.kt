@@ -12,7 +12,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSessionService
-import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -148,6 +147,13 @@ class ForgePlayerManager @Inject constructor(
         exoPlayer.pause()
     }
 
+    fun stop() {
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        stopProgressTicker()
+        _playbackState.value = PlaybackState()
+    }
+
     fun togglePlayPause() {
         if (exoPlayer.isPlaying) pause() else play()
     }
@@ -211,6 +217,6 @@ class ForgePlayerManager @Inject constructor(
         val intent = Intent(context, PlaybackService::class.java).apply {
             action = MediaSessionService.SERVICE_INTERFACE
         }
-        ContextCompat.startForegroundService(context, intent)
+        context.startService(intent)
     }
 }

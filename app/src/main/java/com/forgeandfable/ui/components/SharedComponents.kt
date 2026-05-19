@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -400,12 +402,16 @@ fun MiniPlayer(
     coverUrl: String? = null,
     onPlayPauseClick: () -> Unit,
     onReplay10Click: () -> Unit,
+    onForward10Click: () -> Unit,
+    onStopClick: () -> Unit,
+    onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
             .background(SurfaceContainer.copy(alpha = 0.8f))
             .padding(4.dp),
     ) {
@@ -461,19 +467,11 @@ fun MiniPlayer(
                 Spacer(Modifier.width(8.dp))
 
                 // Replay 10s
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clickable(onClick = onReplay10Click),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Replay,
-                        contentDescription = "Replay 10s",
-                        tint = OnSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                MiniPlayerIconButton(
+                    icon = Icons.Filled.Replay,
+                    contentDescription = "Replay 10s",
+                    onClick = onReplay10Click,
+                )
 
                 Spacer(Modifier.width(4.dp))
 
@@ -493,7 +491,44 @@ fun MiniPlayer(
                         modifier = Modifier.size(24.dp),
                     )
                 }
+
+                Spacer(Modifier.width(4.dp))
+
+                MiniPlayerIconButton(
+                    icon = Icons.Filled.Forward10,
+                    contentDescription = "Forward 10s",
+                    onClick = onForward10Click,
+                )
+
+                Spacer(Modifier.width(4.dp))
+
+                MiniPlayerIconButton(
+                    icon = Icons.Filled.Stop,
+                    contentDescription = "Stop",
+                    onClick = onStopClick,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun MiniPlayerIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = OnSurface,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

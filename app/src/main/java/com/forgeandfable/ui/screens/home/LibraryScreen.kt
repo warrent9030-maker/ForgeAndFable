@@ -71,6 +71,7 @@ fun LibraryScreen(
     onNavigateToSources: () -> Unit,
     onNavigateToStats: () -> Unit,
     onNavigateToSearch: () -> Unit,
+    onNavigateToPlayer: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -191,6 +192,9 @@ fun LibraryScreen(
                     coverUrl = playerState.coverUrl,
                     onPlayPauseClick = { viewModel.togglePlayPause() },
                     onReplay10Click = { viewModel.seekBy(-10_000L) },
+                    onForward10Click = { viewModel.seekBy(10_000L) },
+                    onStopClick = viewModel::stopPlayback,
+                    onClick = onNavigateToPlayer,
                 )
             }
         }

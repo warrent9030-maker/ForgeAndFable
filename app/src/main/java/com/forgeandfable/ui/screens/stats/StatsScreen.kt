@@ -157,6 +157,8 @@ fun StatsScreen(
                 isPlaying = true,
                 onPlayPauseClick = { },
                 onReplay10Click = { },
+                onForward10Click = { },
+                onStopClick = { },
             )
         }
 

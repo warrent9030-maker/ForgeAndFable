@@ -382,6 +382,8 @@ fun DiscoverScreen(
                 isPlaying = true,
                 onPlayPauseClick = { },
                 onReplay10Click = { },
+                onForward10Click = { },
+                onStopClick = { },
             )
         }
 

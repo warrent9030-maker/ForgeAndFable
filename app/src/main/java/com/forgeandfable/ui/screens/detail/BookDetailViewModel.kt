@@ -182,6 +182,10 @@ class BookDetailViewModel @Inject constructor(
         playerManager.seekBy(offsetMs)
     }
 
+    fun stopPlayback() {
+        playerManager.stop()
+    }
+
     private suspend fun enrichCoverArt(sourceResults: List<SourceResult>) {
         val missingCoverItems = sourceResults.flatMap { sourceResult ->
             sourceResult.items

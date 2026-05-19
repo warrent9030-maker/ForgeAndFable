@@ -105,6 +105,12 @@ class LibraryViewModel @Inject constructor(
         playerManager.seekBy(offsetMs)
     }
 
+    fun stopPlayback() {
+        playerManager.stop()
+        progressSaveJob?.cancel()
+        _uiState.value = _uiState.value.copy(nowPlayingItemId = null)
+    }
+
     fun removeItem(item: LibraryItemEntity) {
         viewModelScope.launch {
             if (_uiState.value.nowPlayingItemId == item.id) {
