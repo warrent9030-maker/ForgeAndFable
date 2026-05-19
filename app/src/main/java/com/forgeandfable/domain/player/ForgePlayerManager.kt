@@ -1,6 +1,7 @@
 package com.forgeandfable.domain.player
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -10,6 +11,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSessionService
+import androidx.core.content.ContextCompat
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +23,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * Thin wrapper around ExoPlayer with a reactive interface the
@@ -36,7 +42,9 @@ data class PlaybackState(
 )
 
 @OptIn(UnstableApi::class)
-class ForgePlayerManager(
+@Singleton
+class ForgePlayerManager @Inject constructor(
+    @ApplicationContext
     private val context: Context,
 ) {
 
@@ -53,6 +61,7 @@ class ForgePlayerManager(
                 .build(),
             /* handleAudioFocus = */ true,
         )
+        .setHandleAudioBecomingNoisy(true)
         .build()
 
     init {
@@ -90,6 +99,7 @@ class ForgePlayerManager(
         coverUrl: String? = null,
         seekToMs: Long = 0L,
     ) {
+        ensurePlaybackService()
         val mediaUri = if (url.startsWith("/")) {
             Uri.fromFile(java.io.File(url))
         } else {
@@ -126,6 +136,7 @@ class ForgePlayerManager(
     }
 
     fun play() {
+        ensurePlaybackService()
         if (exoPlayer.playbackState == Player.STATE_READY ||
             exoPlayer.playbackState == Player.STATE_ENDED
         ) {
@@ -194,5 +205,12 @@ class ForgePlayerManager(
     private fun stopProgressTicker() {
         progressTicker?.cancel()
         progressTicker = null
+    }
+
+    private fun ensurePlaybackService() {
+        val intent = Intent(context, PlaybackService::class.java).apply {
+            action = MediaSessionService.SERVICE_INTERFACE
+        }
+        ContextCompat.startForegroundService(context, intent)
     }
 }

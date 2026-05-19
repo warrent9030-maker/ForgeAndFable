@@ -22,7 +22,6 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxRepository
-import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.scraper.ScraperEngine
 import dagger.Module
 import dagger.Provides
@@ -150,11 +149,6 @@ object AppModule {
     @Singleton
     fun provideTorBoxRepository(torBoxApi: TorBoxApi): TorBoxRepository =
         TorBoxRepository(torBoxApi)
-
-    @Provides
-    @Singleton
-    fun provideForgePlayerManager(@ApplicationContext context: Context): ForgePlayerManager =
-        ForgePlayerManager(context)
 
     @Provides
     @Singleton

@@ -2,13 +2,12 @@ package com.forgeandfable.domain.player
 
 import android.app.PendingIntent
 import android.content.Intent
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.forgeandfable.MainActivity
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /**
  * Foreground service that hosts the ExoPlayer via Media3 MediaSession.
@@ -25,23 +24,14 @@ import com.forgeandfable.MainActivity
  * </service>
  * ```
  */
+@AndroidEntryPoint
 class PlaybackService : MediaSessionService() {
 
     private lateinit var mediaSession: MediaSession
+    @Inject lateinit var playerManager: ForgePlayerManager
 
     override fun onCreate() {
         super.onCreate()
-
-        val exoPlayer = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .build()
 
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -51,7 +41,7 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        mediaSession = MediaSession.Builder(this, exoPlayer)
+        mediaSession = MediaSession.Builder(this, playerManager.exoPlayer)
             .setSessionActivity(pendingIntent)
             .setId("forge_and_fable_playback")
             .build()
@@ -71,7 +61,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        mediaSession.player.release()
         mediaSession.release()
         super.onDestroy()
     }
