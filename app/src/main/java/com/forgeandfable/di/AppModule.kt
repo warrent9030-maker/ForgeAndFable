@@ -42,6 +42,10 @@ import kotlinx.serialization.json.Json
 @Retention(AnnotationRetention.BINARY)
 annotation class PublicApiClient
 
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class TorBoxApiClient
+
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
@@ -75,6 +79,7 @@ object AppModule {
 
     @Provides
     @Singleton
+    @TorBoxApiClient
     fun provideOkHttpClient(tokenProvider: TokenProvider): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
             level = if (BuildConfig.DEBUG) {
@@ -114,7 +119,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideTorBoxApi(okHttpClient: OkHttpClient): TorBoxApi {
+    fun provideTorBoxApi(@TorBoxApiClient okHttpClient: OkHttpClient): TorBoxApi {
         val json = Json { ignoreUnknownKeys = true }
         return Retrofit.Builder()
             .baseUrl("https://api.torbox.app/v1/api/")
@@ -153,13 +158,13 @@ object AppModule {
     @Singleton
     fun provideAppStorageDownloader(
         @ApplicationContext context: Context,
-        okHttpClient: OkHttpClient,
-    ): AppStorageDownloader = AppStorageDownloader(context, okHttpClient)
+        @PublicApiClient publicOkHttpClient: OkHttpClient,
+    ): AppStorageDownloader = AppStorageDownloader(context, publicOkHttpClient)
 
     @Provides
     @Singleton
-    fun provideScraperEngine(okHttpClient: OkHttpClient): ScraperEngine =
-        ScraperEngine(okHttpClient)
+    fun provideScraperEngine(@PublicApiClient publicOkHttpClient: OkHttpClient): ScraperEngine =
+        ScraperEngine(publicOkHttpClient)
 
     // ── Audible API ───────────────────────────────────────────────
 
