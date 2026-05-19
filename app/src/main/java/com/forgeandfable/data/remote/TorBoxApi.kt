@@ -4,6 +4,7 @@ import com.forgeandfable.data.remote.model.TorBoxCacheResponse
 import com.forgeandfable.data.remote.model.TorBoxCreateTorrentResponse
 import com.forgeandfable.data.remote.model.TorBoxDownloadResponse
 import com.forgeandfable.data.remote.model.TorBoxMyListResponse
+import com.forgeandfable.data.remote.model.TorBoxQueuedResponse
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.Response
@@ -31,6 +32,13 @@ interface TorBoxApi {
         @Query("limit") limit: Int = 1000,
         @Query("bypass_cache") bypassCache: Boolean = false,
     ): TorBoxMyListResponse
+
+    @GET("queued/getqueued")
+    suspend fun queuedDownloads(
+        @Query("type") type: String = "torrent",
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+    ): TorBoxQueuedResponse
 
     /** Check whether a hash is cached. */
     @GET("torrents/checkcached")

@@ -3,6 +3,7 @@ package com.forgeandfable.data.remote
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -29,6 +30,28 @@ class TorBoxApiTest {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(TorBoxApi::class.java)
+    }
+
+    @Test
+    fun createTorrentCanSendAsQueuedFalse() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":{"torrent_id":123}}"""),
+        )
+
+        runBlocking {
+            api.createTorrent(
+                magnet = "magnet:?xt=urn:btih:abc123&dn=Book".plainTextBody(),
+                asQueued = "false".plainTextBody(),
+                seed = "1".plainTextBody(),
+            )
+        }
+
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body.contains("""name="as_queued""""))
+        assertTrue(body.contains("false"))
     }
 
     @After
@@ -87,3 +110,6 @@ class TorBoxApiTest {
         )
     }
 }
+
+private fun String.plainTextBody(): RequestBody =
+    toRequestBody("text/plain".toMediaType())

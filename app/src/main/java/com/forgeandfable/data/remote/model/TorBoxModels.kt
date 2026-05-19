@@ -67,6 +67,25 @@ data class TorBoxFile(
     val downloadUrl: String? = null,
 )
 
+@Serializable
+data class TorBoxQueuedResponse(
+    val success: Boolean,
+    val data: List<TorBoxQueuedTorrent>? = null,
+    val detail: String? = null,
+)
+
+@Serializable
+data class TorBoxQueuedTorrent(
+    val id: Int? = null,
+    val name: String? = null,
+    val hash: String? = null,
+    @SerialName("magnet")
+    val magnet: String? = null,
+    val status: String? = null,
+    @SerialName("created_at")
+    val createdAt: String? = null,
+)
+
 // ─── TorBox Cache Check ──────────────────────────────────────────
 
 @Serializable

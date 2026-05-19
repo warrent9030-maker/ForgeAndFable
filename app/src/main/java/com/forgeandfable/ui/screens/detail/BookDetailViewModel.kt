@@ -312,7 +312,15 @@ class BookDetailViewModel @Inject constructor(
             }
 
             if (torrent == null) {
-                currentItem = updateWaiting(currentItem, "Waiting for TorBox to show queued item")
+                val queued = torBoxRepository.isQueued(torrentId, hash).getOrDefault(false)
+                currentItem = updateWaiting(
+                    currentItem,
+                    if (queued) {
+                        "In TorBox queue. It will move to downloads when TorBox starts it."
+                    } else {
+                        "Waiting for TorBox to show queued item"
+                    },
+                )
             } else {
                 when (val readiness = torBoxRepository.readiness(torrent)) {
                     is TorBoxReadiness.Failed -> {
@@ -360,10 +368,20 @@ class BookDetailViewModel @Inject constructor(
             }
         }
 
-        markDownloadFailed(
-            currentItem,
-            "TorBox accepted the request, but the torrent did not appear in your TorBox list yet. Check TorBox, then retry.",
-        )
+        val torrentId = currentItem.torBoxTorrentId
+        val hash = fallbackHash ?: TorBoxRepository.extractInfoHash(currentItem.remoteUrl.orEmpty())
+        val stillQueued = torBoxRepository.isQueued(torrentId, hash).getOrDefault(false)
+        if (stillQueued) {
+            updateWaiting(
+                currentItem,
+                "Still in TorBox queue. Open TorBox queue or retry later.",
+            )
+        } else {
+            markDownloadFailed(
+                currentItem,
+                "TorBox accepted the request, but it is not visible in your queue or downloads yet. Check TorBox, then retry.",
+            )
+        }
     }
 
     private suspend fun updateWaiting(item: LibraryItemEntity, message: String): LibraryItemEntity {
@@ -587,7 +605,10 @@ class BookDetailViewModel @Inject constructor(
         targetAuthor.split(" ").filter { it.length > 2 }.forEach { token ->
             if (candidateTitle.contains(token) || candidateAuthor.contains(token)) score += 6
         }
-        if (candidate.format.name == "M4B") score += 8
+        if (candidateTitle.startsWith(targetTitle)) score += 40
+        if (candidate.format.name == "M4B") score += 20
+        if (candidate.title.contains("complete", ignoreCase = true)) score -= 15
+        if (candidate.title.contains("collection", ignoreCase = true)) score -= 20
         if (candidate.author.equals("Unknown", ignoreCase = true)) score -= 20
         return score
     }

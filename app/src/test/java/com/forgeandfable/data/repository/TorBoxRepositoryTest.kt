@@ -7,6 +7,8 @@ import com.forgeandfable.data.remote.model.TorBoxCreateTorrentResponse
 import com.forgeandfable.data.remote.model.TorBoxDownloadResponse
 import com.forgeandfable.data.remote.model.TorBoxFile
 import com.forgeandfable.data.remote.model.TorBoxMyListResponse
+import com.forgeandfable.data.remote.model.TorBoxQueuedResponse
+import com.forgeandfable.data.remote.model.TorBoxQueuedTorrent
 import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.domain.model.MediaFormat
 import kotlinx.coroutines.runBlocking
@@ -122,6 +124,23 @@ class TorBoxRepositoryTest {
     }
 
     @Test
+    fun isQueuedMatchesQueuedTorrentByHash() {
+        val repository = TorBoxRepository(
+            FakeTorBoxApi(
+                queuedResponse = TorBoxQueuedResponse(
+                    success = true,
+                    data = listOf(TorBoxQueuedTorrent(id = 7, name = "Project Hail Mary", hash = "abc123")),
+                ),
+            ),
+        )
+
+        val result = runBlocking { repository.isQueued(torrentId = null, hash = "ABC123") }
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrNull() == true)
+    }
+
+    @Test
     fun listDownloadableFilesKeepsOnlyBookAndAudioFiles() {
         val repository = TorBoxRepository(FakeTorBoxApi())
         val torrent = TorBoxTorrent(
@@ -184,12 +203,20 @@ class TorBoxRepositoryTest {
             Response.success(TorBoxDownloadResponse(success = true)),
         private val myDownloadsResponse: TorBoxMyListResponse =
             TorBoxMyListResponse(success = true, data = emptyList()),
+        private val queuedResponse: TorBoxQueuedResponse =
+            TorBoxQueuedResponse(success = true, data = emptyList()),
     ) : TorBoxApi {
         override suspend fun myDownloads(
             offset: Int,
             limit: Int,
             bypassCache: Boolean,
         ): TorBoxMyListResponse = myDownloadsResponse
+
+        override suspend fun queuedDownloads(
+            type: String,
+            offset: Int,
+            limit: Int,
+        ): TorBoxQueuedResponse = queuedResponse
 
         override suspend fun checkCached(hash: String): TorBoxCacheResponse = error("Not used")
 

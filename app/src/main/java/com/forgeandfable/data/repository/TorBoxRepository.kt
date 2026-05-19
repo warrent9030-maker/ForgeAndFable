@@ -56,7 +56,7 @@ class TorBoxRepository(
     suspend fun submitTorrent(magnet: String): Result<TorBoxCreateResult> = runCatching {
         val response = torBoxApi.createTorrent(
             magnet = magnet.toRequestBody("text/plain".toMediaType()),
-            asQueued = "true".toRequestBody("text/plain".toMediaType()),
+            asQueued = "false".toRequestBody("text/plain".toMediaType()),
             seed = "1".toRequestBody("text/plain".toMediaType()),
         ).bodyOrThrowAllowQueued("Create torrent", magnet)
         if (response.success) {
@@ -115,6 +115,18 @@ class TorBoxRepository(
         response.data.firstOrNull { torrent ->
             (torrentId != null && torrent.id == torrentId) ||
                 (!hash.isNullOrBlank() && torrent.hash.equals(hash, ignoreCase = true))
+        }
+    }
+
+    suspend fun isQueued(torrentId: Int?, hash: String?): Result<Boolean> = runCatching {
+        val response = torBoxApi.queuedDownloads()
+        if (!response.success || response.data == null) {
+            throw Exception(response.detail ?: "Failed to fetch TorBox queue")
+        }
+        response.data.any { queued ->
+            (torrentId != null && queued.id == torrentId) ||
+                (!hash.isNullOrBlank() && queued.hash.equals(hash, ignoreCase = true)) ||
+                (!hash.isNullOrBlank() && queued.magnet?.contains(hash, ignoreCase = true) == true)
         }
     }
 
