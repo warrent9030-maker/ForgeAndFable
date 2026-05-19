@@ -72,7 +72,7 @@ class AudibleRepository(
             source = ContentSource.AUDIBLE,
             sourceId = asin,
             durationMs = (durationMin ?: 0) * 60_000L,
-            remoteUrl = coverUrl,
+            remoteUrl = null,
         )
 }
 

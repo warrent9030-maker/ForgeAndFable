@@ -74,6 +74,43 @@ class ScraperEngineTest {
         assertEquals("https://example.com/book.nzb", item.remoteUrl)
     }
 
+    @Test
+    fun searchResolvesRelativeMediaUrlAgainstScraperBaseUrl() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "title": "The Relative Path",
+                          "author": "Elara Vance",
+                          "url": "/books/123/file.mp3",
+                          "format": "mp3"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val baseUrl = server.url("/api/").toString().trimEnd('/')
+        val config = ScraperConfigEntity(
+            name = "Relative Source",
+            configJson = internalPostConfig(baseUrl),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            ScraperEngine(OkHttpClient()).search(config, "Relative")
+        }
+
+        assertTrue(result.isSuccess)
+        val item = result.getOrThrow().single()
+        assertEquals(server.url("/books/123/file.mp3").toString(), item.remoteUrl)
+    }
+
     private fun internalPostConfig(baseUrl: String): String =
         """
         {

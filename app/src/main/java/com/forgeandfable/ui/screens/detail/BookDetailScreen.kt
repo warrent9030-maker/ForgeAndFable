@@ -326,7 +326,7 @@ private fun SourceResultCard(
             )
         }
 
-        source.items.take(3).forEach { item ->
+        source.items.forEach { item ->
             Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier

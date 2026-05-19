@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 
@@ -61,7 +62,7 @@ class ScraperEngine(
         } ?: throw Exception("Items path '${endpoint.responseMapping.itemsPath}' not found")
 
         items.mapNotNull { element ->
-            mapToLibraryItem(element, endpoint.responseMapping)
+            mapToLibraryItem(element, endpoint.responseMapping, contract.baseUrl)
         }
     }
 
@@ -154,15 +155,20 @@ class ScraperEngine(
     private fun mapToLibraryItem(
         element: JsonElement,
         mapping: com.forgeandfable.domain.scraper.ResponseMapping,
+        baseUrl: String,
     ): LibraryItemEntity? {
         val obj = element as? JsonObject ?: return null
         val title = resolveJsonPath(obj, mapping.titlePath)?.jsonPrimitive?.content ?: return null
 
         val author = resolveJsonPath(obj, mapping.authorPath)?.jsonPrimitive?.content ?: "Unknown"
         val description = mapping.descriptionPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content } ?: ""
-        val coverUrl = mapping.coverUrlPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
+        val coverUrl = mapping.coverUrlPath
+            ?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
+            ?.let { resolveAgainstBaseUrl(baseUrl, it) }
         val id = resolveJsonPath(obj, mapping.idPath)?.jsonPrimitive?.content ?: title.hashCode().toString()
-        val mediaUrl = mapping.mediaUrlPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
+        val mediaUrl = mapping.mediaUrlPath
+            ?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
+            ?.let { resolveAgainstBaseUrl(baseUrl, it) }
 
         val mediaTypeStr = mapping.mediaTypePath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
             ?: mapping.mediaTypeValue
@@ -197,6 +203,16 @@ class ScraperEngine(
             pageCount = pages,
             remoteUrl = mediaUrl ?: coverUrl,
         )
+    }
+
+    private fun resolveAgainstBaseUrl(baseUrl: String, url: String): String {
+        val trimmedUrl = url.trim()
+        if (trimmedUrl.toHttpUrlOrNull() != null) return trimmedUrl
+
+        return baseUrl.toHttpUrlOrNull()
+            ?.resolve(trimmedUrl)
+            ?.toString()
+            ?: trimmedUrl
     }
 
     private fun substituteTemplate(value: String, query: String): String =
