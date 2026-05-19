@@ -290,6 +290,11 @@ private fun PrimaryDetailAction(
     val label = when {
         hasLocalFile && isAudio -> "Play"
         hasLocalFile -> "Read"
+        item.downloadStatus == DownloadStatus.DOWNLOADING -> "Downloading"
+        item.downloadStatus == DownloadStatus.READY -> "Downloading"
+        item.downloadStatus == DownloadStatus.WAITING ||
+            item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
+        item.downloadStatus == DownloadStatus.FAILED -> "Retry in Sources"
         isAudio -> "Not downloaded"
         else -> "Read"
     }
@@ -452,7 +457,8 @@ private fun SourceResultCard(
                     label = actionLabel(item, isAdding),
                     enabled = !isAdding &&
                         !item.remoteUrl.isNullOrBlank() &&
-                        item.downloadStatus !in inactiveDownloadStatuses,
+                        item.downloadStatus !in inactiveDownloadStatuses &&
+                        item.downloadStatus != DownloadStatus.DOWNLOADED,
                     onClick = { onAdd(item) },
                 )
             }
@@ -546,8 +552,8 @@ private fun actionLabel(item: LibraryItemEntity, isAdding: Boolean): String {
         item.downloadStatus == DownloadStatus.FAILED -> "Retry"
         item.downloadStatus == DownloadStatus.WAITING ||
             item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
-        item.downloadStatus == DownloadStatus.DOWNLOADING -> "Downloading"
-        item.downloadStatus == DownloadStatus.READY -> "Ready"
+        item.downloadStatus == DownloadStatus.DOWNLOADING -> "Resume"
+        item.downloadStatus == DownloadStatus.READY -> "Download"
         item.remoteUrl?.startsWith("magnet:", ignoreCase = true) == true -> "Add to TorBox"
         item.remoteUrl.isNullOrBlank() -> "Unavailable"
         else -> "Download"
@@ -557,9 +563,6 @@ private fun actionLabel(item: LibraryItemEntity, isAdding: Boolean): String {
 private val inactiveDownloadStatuses = setOf(
     DownloadStatus.QUEUED,
     DownloadStatus.WAITING,
-    DownloadStatus.READY,
-    DownloadStatus.DOWNLOADING,
-    DownloadStatus.DOWNLOADED,
 )
 
 // ── Helpers ──────────────────────────────────────────────────────
