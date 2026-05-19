@@ -59,7 +59,9 @@ object AppModule {
             context,
             AppDatabase::class.java,
             AppDatabase.NAME,
-        ).fallbackToDestructiveMigration()
+        )
+            .addMigrations(AppDatabase.MIGRATION_2_3)
+            .fallbackToDestructiveMigration()
             .build()
     }
 

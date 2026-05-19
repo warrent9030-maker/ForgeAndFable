@@ -36,6 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.repository.TorBoxDownloadableFile
+import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.theme.Background
@@ -248,12 +250,25 @@ fun BookDetailScreen(
                         color = Primary,
                     )
                 }
+                if (uiState.pendingFiles.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    PendingFilePicker(
+                        files = uiState.pendingFiles,
+                        onSelect = viewModel::chooseTorBoxFile,
+                    )
+                }
                 uiState.sourceActionError?.let { message ->
                     Spacer(Modifier.height(8.dp))
                     Text(
                         message,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFFF6B6B),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ActionButton(
+                        label = "Retry",
+                        enabled = true,
+                        onClick = viewModel::retryPendingDownload,
                     )
                 }
             }
@@ -356,23 +371,104 @@ private fun SourceResultCard(
                 MetadataChip(label = item.format.name)
                 Spacer(Modifier.width(8.dp))
                 val isAdding = addingSourceId == item.sourceId
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (item.remoteUrl.isNullOrBlank()) SurfaceContainerHighest else Primary)
-                        .clickable(enabled = !isAdding && !item.remoteUrl.isNullOrBlank()) {
-                            onAdd(item)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = if (isAdding) "Adding…" else "Add",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (item.remoteUrl.isNullOrBlank()) OnSurfaceVariant else SurfaceDim,
-                    )
-                }
+                ActionButton(
+                    label = actionLabel(item, isAdding),
+                    enabled = !isAdding &&
+                        !item.remoteUrl.isNullOrBlank() &&
+                        item.downloadStatus != DownloadStatus.DOWNLOADED,
+                    onClick = { onAdd(item) },
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun PendingFilePicker(
+    files: List<TorBoxDownloadableFile>,
+    onSelect: (TorBoxDownloadableFile) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainer)
+            .padding(12.dp),
+    ) {
+        Text(
+            "Choose Source File",
+            style = MaterialTheme.typography.labelLarge,
+            color = OnSurface,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(8.dp))
+        files.forEach { file ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(SurfaceContainerHigh)
+                    .clickable { onSelect(file) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        file.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OnSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${file.format.name} • ${formatFileSize(file.size)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                ActionButton(label = "Download", enabled = true) { onSelect(file) }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun ActionButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (enabled) Primary else SurfaceContainerHighest)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) SurfaceDim else OnSurfaceVariant,
+        )
+    }
+}
+
+private fun actionLabel(item: LibraryItemEntity, isAdding: Boolean): String {
+    if (isAdding) {
+        return when (item.downloadStatus) {
+            DownloadStatus.WAITING,
+            DownloadStatus.QUEUED -> "Waiting"
+            DownloadStatus.DOWNLOADING -> "Downloading"
+            else -> "Adding"
+        }
+    }
+    return when {
+        item.downloadStatus == DownloadStatus.DOWNLOADED -> "Ready"
+        item.remoteUrl?.startsWith("magnet:", ignoreCase = true) == true -> "Add to TorBox"
+        item.remoteUrl.isNullOrBlank() -> "Unavailable"
+        else -> "Download"
     }
 }
 
@@ -383,4 +479,15 @@ private fun formatDuration(ms: Long): String {
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60
     return if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
+}
+
+private fun formatFileSize(bytes: Long): String {
+    if (bytes <= 0L) return "Unknown size"
+    val mb = bytes / (1024.0 * 1024.0)
+    val gb = mb / 1024.0
+    return if (gb >= 1.0) {
+        String.format("%.1f GB", gb)
+    } else {
+        String.format("%.0f MB", mb)
+    }
 }

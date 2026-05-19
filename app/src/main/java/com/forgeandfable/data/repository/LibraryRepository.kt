@@ -97,6 +97,10 @@ class LibraryRepository(
         isFinished = isFinished,
         remoteUrl = remoteUrl,
         localFilePath = localFilePath,
+        torBoxTorrentId = torBoxTorrentId,
+        torBoxFileId = torBoxFileId,
+        downloadStatus = downloadStatus,
+        downloadError = downloadError,
     )
 
     fun LibraryItemEntity.toDomainWithProgress(progress: ProgressEntity?): LibraryItem =

@@ -92,8 +92,49 @@ class TorBoxRepository(
         response.data
     }
 
+    suspend fun fetchTorrent(torrentId: Int): Result<TorBoxTorrent?> = runCatching {
+        val response = torBoxApi.myDownloads(bypassCache = true)
+        if (!response.success || response.data == null) {
+            throw Exception(response.detail ?: "Failed to fetch TorBox torrent")
+        }
+        response.data.firstOrNull { it.id == torrentId }
+    }
+
     /** Map a single TorBox torrent to library item entities (public for discover). */
     fun mapTorrentToItems(torrent: TorBoxTorrent): List<LibraryItemEntity> = mapTorrent(torrent)
+
+    fun listDownloadableFiles(torrent: TorBoxTorrent): List<TorBoxDownloadableFile> =
+        torrent.files.orEmpty()
+            .filter { file -> isAllowedFile(file.name) }
+            .map { file ->
+                TorBoxDownloadableFile(
+                    id = file.id,
+                    name = file.name,
+                    path = file.path,
+                    size = file.size ?: 0L,
+                    mediaType = inferMediaType(file.name),
+                    format = inferFormat(file.name),
+                    downloadUrl = file.downloadUrl,
+                )
+            }
+
+    fun readiness(torrent: TorBoxTorrent): TorBoxReadiness {
+        val files = listDownloadableFiles(torrent)
+        val status = torrent.status.orEmpty()
+        if (files.isNotEmpty() && torrent.downloadPresent == true) {
+            return TorBoxReadiness.Ready(files)
+        }
+        if (files.any { !it.downloadUrl.isNullOrBlank() }) {
+            return TorBoxReadiness.Ready(files)
+        }
+        if (status.contains("error", ignoreCase = true) ||
+            status.contains("failed", ignoreCase = true) ||
+            status.contains("dead", ignoreCase = true)
+        ) {
+            return TorBoxReadiness.Failed(status.ifBlank { "TorBox reported a failed torrent" })
+        }
+        return TorBoxReadiness.Waiting(status.ifBlank { "Waiting for TorBox" })
+    }
 
     // ── Private ─────────────────────────────────────────────────
 
@@ -104,7 +145,7 @@ class TorBoxRepository(
         private val VIDEO_EXTS = setOf(".mkv", ".mp4", ".avi", ".mov", ".wmv", ".flv",
             ".webm", ".m4v", ".ts", ".iso", ".bdmv", ".m2ts")
 
-        private fun isAllowedFile(name: String): Boolean {
+        fun isAllowedFile(name: String): Boolean {
             val lower = name.lowercase()
             return AUDIO_EXTS.any { lower.endsWith(it) } ||
                    EBOOK_EXTS.any { lower.endsWith(it) }
@@ -233,4 +274,20 @@ class TorBoxRepository(
 
     private fun JsonObject.stringField(name: String): String? =
         this[name]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+}
+
+data class TorBoxDownloadableFile(
+    val id: Int,
+    val name: String,
+    val path: String? = null,
+    val size: Long = 0L,
+    val mediaType: MediaType,
+    val format: MediaFormat,
+    val downloadUrl: String? = null,
+)
+
+sealed interface TorBoxReadiness {
+    data class Ready(val files: List<TorBoxDownloadableFile>) : TorBoxReadiness
+    data class Waiting(val status: String) : TorBoxReadiness
+    data class Failed(val reason: String) : TorBoxReadiness
 }

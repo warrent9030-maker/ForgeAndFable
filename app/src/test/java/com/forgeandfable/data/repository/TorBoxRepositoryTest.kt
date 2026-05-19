@@ -4,7 +4,10 @@ import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.model.TorBoxCacheResponse
 import com.forgeandfable.data.remote.model.TorBoxCreateTorrentResponse
 import com.forgeandfable.data.remote.model.TorBoxDownloadResponse
+import com.forgeandfable.data.remote.model.TorBoxFile
 import com.forgeandfable.data.remote.model.TorBoxMyListResponse
+import com.forgeandfable.data.remote.model.TorBoxTorrent
+import com.forgeandfable.domain.model.MediaFormat
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
@@ -56,6 +59,59 @@ class TorBoxRepositoryTest {
         )
     }
 
+    @Test
+    fun listDownloadableFilesKeepsOnlyBookAndAudioFiles() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val torrent = TorBoxTorrent(
+            id = 1,
+            name = "Mixed Pack",
+            downloadPresent = true,
+            files = listOf(
+                TorBoxFile(id = 10, name = "Book.m4b", size = 100),
+                TorBoxFile(id = 11, name = "Book.epub", size = 200),
+                TorBoxFile(id = 12, name = "Trailer.mp4", size = 300),
+                TorBoxFile(id = 13, name = "Archive.zip", size = 400),
+            ),
+        )
+
+        val files = repository.listDownloadableFiles(torrent)
+
+        assertTrue(files.map { it.id }.containsAll(listOf(10, 11)))
+        assertTrue(files.none { it.id == 12 || it.id == 13 })
+        assertTrue(files.any { it.format == MediaFormat.M4B })
+        assertTrue(files.any { it.format == MediaFormat.EPUB })
+    }
+
+    @Test
+    fun readinessIsReadyWhenDownloadIsPresentWithValidFiles() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val torrent = TorBoxTorrent(
+            id = 1,
+            name = "Ready Pack",
+            downloadPresent = true,
+            files = listOf(TorBoxFile(id = 10, name = "Book.m4b")),
+        )
+
+        val readiness = repository.readiness(torrent)
+
+        assertTrue(readiness is TorBoxReadiness.Ready)
+    }
+
+    @Test
+    fun readinessFailsForFailedStatus() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val torrent = TorBoxTorrent(
+            id = 1,
+            name = "Dead Pack",
+            status = "failed",
+            files = emptyList(),
+        )
+
+        val readiness = repository.readiness(torrent)
+
+        assertTrue(readiness is TorBoxReadiness.Failed)
+    }
+
     private fun String.jsonResponseBody(): ResponseBody =
         toResponseBody("application/json".toMediaType())
 
@@ -81,7 +137,11 @@ class TorBoxRepositoryTest {
             redirect: Boolean,
         ): Response<TorBoxDownloadResponse> = requestDownloadResponse
 
-        override suspend fun createTorrent(magnet: RequestBody): Response<TorBoxCreateTorrentResponse> =
+        override suspend fun createTorrent(
+            magnet: RequestBody,
+            asQueued: RequestBody?,
+            seed: RequestBody?,
+        ): Response<TorBoxCreateTorrentResponse> =
             createTorrentResponse
 
         override suspend fun getUser(): Response<ResponseBody> = error("Not used")

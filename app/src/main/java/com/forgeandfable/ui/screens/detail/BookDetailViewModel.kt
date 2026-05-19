@@ -6,8 +6,12 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.TorBoxDownloadableFile
+import com.forgeandfable.data.repository.TorBoxReadiness
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
+import com.forgeandfable.domain.model.ContentSource
+import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.data.remote.auth.TokenProvider
@@ -16,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +41,9 @@ data class BookDetailUiState(
     val sources: List<SourceResult> = emptyList(),
     val sourcesLoading: Boolean = false,
     val sourceAddingId: String? = null,
+    val pendingFiles: List<TorBoxDownloadableFile> = emptyList(),
+    val pendingLibraryItemId: Long? = null,
+    val pendingTorrentId: Int? = null,
     val sourceActionMessage: String? = null,
     val sourceActionError: String? = null,
 )
@@ -191,63 +199,35 @@ class BookDetailViewModel @Inject constructor(
             )
 
             if (remote.startsWith("magnet:", ignoreCase = true)) {
-                // 1. Queue on TorBox
-                val torrentResult = torBoxRepository.createTorrent(remote)
-                val torrentId = torrentResult.getOrNull()
-
-                if (torrentResult.isFailure || torrentId == null || torrentId == 0) {
-                    val error = torrentResult.exceptionOrNull()
-                    _uiState.value = _uiState.value.copy(
-                        sourceAddingId = null,
-                        sourceActionError = error?.message ?: "Failed to queue torrent on TorBox",
-                    )
-                    return@launch
-                }
-
-                // 2. Save to library immediately so it appears right away
-                val savedItem = target.copy(remoteUrl = remote)
-                val newId = libraryRepository.insert(savedItem)
+                val preparedItem = prepareLibraryItem(target, remote)
+                val torrentId = preparedItem.torBoxTorrentId ?: createTorBoxTorrent(remote) ?: return@launch
+                val queuedItem = preparedItem.copy(
+                    torBoxTorrentId = torrentId,
+                    downloadStatus = DownloadStatus.QUEUED,
+                    downloadError = null,
+                )
+                val newId = upsertLibraryItem(queuedItem)
+                val savedItem = queuedItem.copy(id = newId)
 
                 _uiState.value = _uiState.value.copy(
-                    sourceAddingId = null,
+                    item = _uiState.value.item?.mergeDownloadState(savedItem),
                     sourceActionMessage = "Queued on TorBox",
                     sourceActionError = null,
                 )
-
-                // 3. Best-effort: request download URL and save the file
-                val token = tokenProvider.getToken().orEmpty()
-                if (token.isNotBlank()) {
-                    torBoxRepository.requestDownloadUrl(token, torrentId).fold(
-                        onSuccess = { downloadUrl ->
-                            appStorageDownloader.downloadToAppStorage(
-                                downloadUrl, downloadFileName(target)
-                            ).fold(
-                                onSuccess = { path ->
-                                    // Update the saved item with the local file path
-                                    libraryRepository.update(
-                                        savedItem.copy(
-                                            id = newId,
-                                            localFilePath = path,
-                                        )
-                                    )
-                                    _uiState.value = _uiState.value.copy(
-                                        sourceActionMessage = "Ready to play",
-                                    )
-                                },
-                                onFailure = { /* item is already in library, retry from detail page */ }
-                            )
-                        },
-                        onFailure = { /* item is already in library, retry from detail page */ }
-                    )
-                }
+                waitForTorBoxAndMaybeDownload(savedItem)
             } else {
-                // Direct download (non-magnet — TorBox proxy URL or direct file URL)
-                appStorageDownloader.downloadToAppStorage(remote, downloadFileName(target)).fold(
+                val preparedItem = prepareLibraryItem(target, remote)
+                appStorageDownloader.downloadToAppStorage(remote, downloadFileName(preparedItem)).fold(
                     onSuccess = { path ->
-                        libraryRepository.insert(
-                            target.copy(localFilePath = path, remoteUrl = remote)
+                        val saved = preparedItem.copy(
+                            localFilePath = path,
+                            remoteUrl = remote,
+                            downloadStatus = DownloadStatus.DOWNLOADED,
+                            downloadError = null,
                         )
+                        val newId = upsertLibraryItem(saved)
                         _uiState.value = _uiState.value.copy(
+                            item = _uiState.value.item?.mergeDownloadState(saved.copy(id = newId)),
                             sourceAddingId = null,
                             sourceActionMessage = "Saved to app storage",
                             sourceActionError = null,
@@ -264,6 +244,250 @@ class BookDetailViewModel @Inject constructor(
             }
         }
     }
+
+    fun chooseTorBoxFile(file: TorBoxDownloadableFile) {
+        viewModelScope.launch {
+            val itemId = _uiState.value.pendingLibraryItemId ?: return@launch
+            val torrentId = _uiState.value.pendingTorrentId ?: return@launch
+            val item = libraryRepository.getById(itemId) ?: return@launch
+            downloadTorBoxFile(item, torrentId, file)
+        }
+    }
+
+    fun retryPendingDownload() {
+        viewModelScope.launch {
+            val stateItem = _uiState.value.item ?: return@launch
+            val savedItem = stateItem.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: stateItem
+            if (savedItem.torBoxTorrentId != null) {
+                waitForTorBoxAndMaybeDownload(savedItem)
+            } else {
+                addSource(savedItem)
+            }
+        }
+    }
+
+    private suspend fun createTorBoxTorrent(remote: String): Int? {
+        val torrentResult = torBoxRepository.createTorrent(remote)
+        val torrentId = torrentResult.getOrNull()
+        if (torrentResult.isFailure || torrentId == null || torrentId == 0) {
+            val error = torrentResult.exceptionOrNull()
+            _uiState.value = _uiState.value.copy(
+                sourceAddingId = null,
+                sourceActionError = error?.message ?: "Failed to queue torrent on TorBox",
+            )
+            return null
+        }
+        return torrentId
+    }
+
+    private suspend fun waitForTorBoxAndMaybeDownload(item: LibraryItemEntity) {
+        var currentItem = item
+        repeat(TORBOX_POLL_ATTEMPTS) { attempt ->
+            val torrentId = currentItem.torBoxTorrentId ?: return
+            val torrentResult = torBoxRepository.fetchTorrent(torrentId)
+            val torrent = torrentResult.getOrNull()
+
+            if (torrentResult.isFailure) {
+                markDownloadFailed(currentItem, torrentResult.exceptionOrNull()?.message ?: "Failed to check TorBox")
+                return
+            }
+
+            if (torrent == null) {
+                currentItem = updateWaiting(currentItem, "Waiting for TorBox")
+            } else {
+                when (val readiness = torBoxRepository.readiness(torrent)) {
+                    is TorBoxReadiness.Failed -> {
+                        markDownloadFailed(currentItem, readiness.reason)
+                        return
+                    }
+                    is TorBoxReadiness.Waiting -> {
+                        currentItem = updateWaiting(currentItem, readiness.status)
+                    }
+                    is TorBoxReadiness.Ready -> {
+                        currentItem = currentItem.copy(
+                            downloadStatus = DownloadStatus.READY,
+                            downloadError = null,
+                        )
+                        libraryRepository.update(currentItem)
+
+                        if (readiness.files.isEmpty()) {
+                            markDownloadFailed(currentItem, "TorBox is ready but no book/audio files were found")
+                            return
+                        }
+
+                        if (readiness.files.size == 1) {
+                            downloadTorBoxFile(currentItem, torrent.id, readiness.files.first())
+                        } else {
+                            _uiState.value = _uiState.value.copy(
+                                sourceAddingId = null,
+                                pendingFiles = readiness.files,
+                                pendingLibraryItemId = currentItem.id,
+                                pendingTorrentId = torrent.id,
+                                sourceActionMessage = "Choose a file to download",
+                                sourceActionError = null,
+                            )
+                        }
+                        return
+                    }
+                }
+            }
+
+            if (attempt < TORBOX_POLL_ATTEMPTS - 1) {
+                delay(TORBOX_POLL_DELAY_MS)
+            }
+        }
+
+        _uiState.value = _uiState.value.copy(
+            sourceAddingId = null,
+            sourceActionMessage = "Still waiting for TorBox. You can retry from this page.",
+            sourceActionError = null,
+        )
+    }
+
+    private suspend fun updateWaiting(item: LibraryItemEntity, message: String): LibraryItemEntity {
+        val waiting = item.copy(
+            downloadStatus = DownloadStatus.WAITING,
+            downloadError = null,
+        )
+        libraryRepository.update(waiting)
+        _uiState.value = _uiState.value.copy(
+            item = _uiState.value.item?.mergeDownloadState(waiting),
+            sourceAddingId = waiting.sourceId,
+            sourceActionMessage = message,
+            sourceActionError = null,
+        )
+        return waiting
+    }
+
+    private suspend fun downloadTorBoxFile(
+        item: LibraryItemEntity,
+        torrentId: Int,
+        file: TorBoxDownloadableFile,
+    ) {
+        val downloading = item.copy(
+            torBoxTorrentId = torrentId,
+            torBoxFileId = file.id,
+            mediaType = file.mediaType,
+            format = file.format,
+            fileSize = file.size,
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+        _uiState.value = _uiState.value.copy(
+            item = _uiState.value.item?.mergeDownloadState(downloading),
+            sourceAddingId = downloading.sourceId,
+            pendingFiles = emptyList(),
+            pendingLibraryItemId = null,
+            pendingTorrentId = null,
+            sourceActionMessage = "Downloading ${file.name}",
+            sourceActionError = null,
+        )
+
+        val token = tokenProvider.getToken().orEmpty()
+        if (token.isBlank()) {
+            markDownloadFailed(downloading, "Add your TorBox API key in Settings before downloading.")
+            return
+        }
+
+        val downloadUrlResult = if (!file.downloadUrl.isNullOrBlank()) {
+            Result.success(file.downloadUrl)
+        } else {
+            torBoxRepository.requestDownloadUrl(token, torrentId, file.id)
+        }
+        val downloadUrl = downloadUrlResult.getOrElse { error ->
+            markDownloadFailed(downloading, error.message ?: "Failed to request download URL")
+            return
+        }
+
+        appStorageDownloader.downloadToAppStorage(downloadUrl, file.name).fold(
+            onSuccess = { path ->
+                val downloaded = downloading.copy(
+                    localFilePath = path,
+                    remoteUrl = downloadUrl,
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                    downloadError = null,
+                )
+                libraryRepository.update(downloaded)
+                _uiState.value = _uiState.value.copy(
+                    item = _uiState.value.item?.mergeDownloadState(downloaded),
+                    sourceAddingId = null,
+                    sourceActionMessage = "Ready to play",
+                    sourceActionError = null,
+                )
+            },
+            onFailure = { error ->
+                markDownloadFailed(downloading, error.message ?: "Failed to download file")
+            },
+        )
+    }
+
+    private suspend fun markDownloadFailed(item: LibraryItemEntity, message: String) {
+        val failed = item.copy(
+            downloadStatus = DownloadStatus.FAILED,
+            downloadError = message,
+        )
+        libraryRepository.update(failed)
+        _uiState.value = _uiState.value.copy(
+            item = _uiState.value.item?.mergeDownloadState(failed),
+            sourceAddingId = null,
+            sourceActionError = message,
+            sourceActionMessage = null,
+        )
+    }
+
+    private suspend fun prepareLibraryItem(
+        target: LibraryItemEntity,
+        remote: String,
+    ): LibraryItemEntity {
+        val sourceId = stableSourceId(target, remote)
+        val existing = libraryRepository.findBySource(ContentSource.CUSTOM_SCRAPER.name, sourceId)
+        val metadata = _uiState.value.item
+        val coverUrl = target.coverUrl
+            ?: metadata?.coverUrl
+            ?: audibleRepository.search(target.title, target.author, "us")
+                .getOrNull()
+                ?.firstOrNull()
+                ?.coverUrl
+        val description = target.description.ifBlank { metadata?.description.orEmpty() }
+
+        return (existing ?: target).copy(
+            title = metadata?.title ?: target.title,
+            author = metadata?.author ?: target.author,
+            description = description,
+            coverUrl = coverUrl,
+            mediaType = target.mediaType,
+            format = target.format,
+            source = ContentSource.CUSTOM_SCRAPER,
+            sourceId = sourceId,
+            remoteUrl = remote,
+        )
+    }
+
+    private suspend fun upsertLibraryItem(item: LibraryItemEntity): Long {
+        val existing = libraryRepository.findBySource(item.source.name, item.sourceId)
+        return if (existing != null) {
+            libraryRepository.update(item.copy(id = existing.id))
+            existing.id
+        } else {
+            libraryRepository.insert(item.copy(id = 0L))
+        }
+    }
+
+    private fun stableSourceId(target: LibraryItemEntity, remote: String): String =
+        target.sourceId.ifBlank { remote.hashCode().toString() }
+
+    private fun LibraryItemEntity.mergeDownloadState(download: LibraryItemEntity): LibraryItemEntity =
+        copy(
+            id = if (id > 0) id else download.id,
+            coverUrl = coverUrl ?: download.coverUrl,
+            remoteUrl = download.remoteUrl,
+            localFilePath = download.localFilePath,
+            torBoxTorrentId = download.torBoxTorrentId,
+            torBoxFileId = download.torBoxFileId,
+            downloadStatus = download.downloadStatus,
+            downloadError = download.downloadError,
+        )
 
     private fun downloadFileName(item: LibraryItemEntity): String {
         val ext = when (item.format.name.uppercase()) {
@@ -282,5 +506,10 @@ class BookDetailViewModel @Inject constructor(
             title == other.title &&
             author == other.author &&
             remoteUrl == other.remoteUrl
+    }
+
+    private companion object {
+        const val TORBOX_POLL_ATTEMPTS = 6
+        const val TORBOX_POLL_DELAY_MS = 5_000L
     }
 }

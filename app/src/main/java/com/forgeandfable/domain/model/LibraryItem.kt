@@ -22,6 +22,10 @@ data class LibraryItem(
     val isFinished: Boolean = false,
     val remoteUrl: String? = null,
     val localFilePath: String? = null,
+    val torBoxTorrentId: Int? = null,
+    val torBoxFileId: Int? = null,
+    val downloadStatus: DownloadStatus = DownloadStatus.NONE,
+    val downloadError: String? = null,
     val progress: Double = 0.0,      // 0.0 … 1.0
 )
 
@@ -33,4 +37,14 @@ enum class MediaFormat {
 
 enum class ContentSource {
     TORBOX, CUSTOM_SCRAPER, AUDIBLE, OPEN_LIBRARY, LOCAL
+}
+
+enum class DownloadStatus {
+    NONE,
+    QUEUED,
+    WAITING,
+    READY,
+    DOWNLOADING,
+    DOWNLOADED,
+    FAILED,
 }

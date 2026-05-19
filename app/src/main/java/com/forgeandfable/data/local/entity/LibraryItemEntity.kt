@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.forgeandfable.domain.model.ContentSource
+import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 
@@ -60,4 +61,16 @@ data class LibraryItemEntity(
 
     @ColumnInfo(name = "local_file_path")
     val localFilePath: String? = null,
+
+    @ColumnInfo(name = "torbox_torrent_id")
+    val torBoxTorrentId: Int? = null,
+
+    @ColumnInfo(name = "torbox_file_id")
+    val torBoxFileId: Int? = null,
+
+    @ColumnInfo(name = "download_status")
+    val downloadStatus: DownloadStatus = DownloadStatus.NONE,
+
+    @ColumnInfo(name = "download_error")
+    val downloadError: String? = null,
 )
