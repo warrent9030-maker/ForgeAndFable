@@ -62,6 +62,9 @@ fun AppNavigation(
                 onNavigateToReader = { itemId ->
                     navController.navigate("reader/$itemId")
                 },
+                onNavigateToBookDetail = { itemId ->
+                    navController.navigate("bookdetail/$itemId")
+                },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToDiscover = { navController.navigateToTab(Routes.DISCOVER) },
                 onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },

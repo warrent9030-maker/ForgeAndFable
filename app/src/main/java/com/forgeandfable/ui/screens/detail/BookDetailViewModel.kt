@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.download.AppStorageDownloader
+import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
@@ -11,10 +12,15 @@ import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.data.remote.auth.TokenProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -40,6 +46,7 @@ class BookDetailViewModel @Inject constructor(
     private val scraperConfigRepository: ScraperConfigRepository,
     private val scraperEngine: ScraperEngine,
     private val torBoxRepository: TorBoxRepository,
+    private val audibleRepository: AudibleRepository,
     private val tokenProvider: TokenProvider,
     private val appStorageDownloader: AppStorageDownloader,
     private val selectedItemHolder: SelectedItemHolder,
@@ -117,6 +124,53 @@ class BookDetailViewModel @Inject constructor(
             sources = sourceResults,
             sourcesLoading = false,
         )
+
+        viewModelScope.launch(Dispatchers.IO) {
+            enrichCoverArt(sourceResults)
+        }
+    }
+
+    private suspend fun enrichCoverArt(sourceResults: List<SourceResult>) {
+        val missingCoverItems = sourceResults.flatMap { sourceResult ->
+            sourceResult.items
+                .filter { it.coverUrl.isNullOrBlank() }
+                .map { sourceResult.scraperName to it }
+        }
+
+        coroutineScope {
+            missingCoverItems.map { (scraperName, sourceItem) ->
+                async {
+                    val coverUrl = audibleRepository
+                        .search(sourceItem.title, sourceItem.author, "us")
+                        .getOrNull()
+                        ?.firstOrNull()
+                        ?.coverUrl
+                        ?.takeIf { it.isNotBlank() }
+
+                    if (coverUrl != null) {
+                        _uiState.update { state ->
+                            state.copy(
+                                sources = state.sources.map { sourceResult ->
+                                    if (sourceResult.scraperName != scraperName) {
+                                        sourceResult
+                                    } else {
+                                        sourceResult.copy(
+                                            items = sourceResult.items.map { item ->
+                                                if (item.matchesSourceItem(sourceItem) && item.coverUrl.isNullOrBlank()) {
+                                                    item.copy(coverUrl = coverUrl)
+                                                } else {
+                                                    item
+                                                }
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
     }
 
     fun addSource(target: LibraryItemEntity) {
@@ -197,5 +251,13 @@ class BookDetailViewModel @Inject constructor(
             else -> ""
         }
         return "${item.title}_${item.author}$ext"
+    }
+
+    private fun LibraryItemEntity.matchesSourceItem(other: LibraryItemEntity): Boolean {
+        return source == other.source &&
+            sourceId == other.sourceId &&
+            title == other.title &&
+            author == other.author &&
+            remoteUrl == other.remoteUrl
     }
 }
