@@ -38,6 +38,7 @@ data class PlaybackState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val progressFraction: Float = 0f, // 0f … 1f
+    val libraryItemId: Long? = null,
 )
 
 @OptIn(UnstableApi::class)
@@ -97,6 +98,7 @@ class ForgePlayerManager @Inject constructor(
         chapter: String = "",
         coverUrl: String? = null,
         seekToMs: Long = 0L,
+        libraryItemId: Long? = null,
     ) {
         ensurePlaybackService()
         val mediaUri = if (url.startsWith("/")) {
@@ -130,6 +132,7 @@ class ForgePlayerManager @Inject constructor(
             currentAuthor = author,
             currentChapter = chapter,
             coverUrl = coverUrl,
+            libraryItemId = libraryItemId,
         )
         startProgressTicker()
     }
@@ -194,6 +197,7 @@ class ForgePlayerManager @Inject constructor(
                 positionMs = exoPlayer.currentPosition,
                 durationMs = dur,
                 progressFraction = if (dur > 0L) exoPlayer.currentPosition.toFloat() / dur else 0f,
+                libraryItemId = _playbackState.value.libraryItemId,
             )
         }
     }

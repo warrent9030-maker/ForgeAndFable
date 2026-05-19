@@ -166,12 +166,16 @@ class BookDetailViewModel @Inject constructor(
         val item = _uiState.value.item ?: return
         val url = item.localFilePath ?: return
         if (item.mediaType != MediaType.AUDIOBOOK) return
-        playerManager.loadAndPlay(
-            url = url,
-            title = item.title,
-            author = item.author,
-            coverUrl = item.coverUrl,
-        )
+        viewModelScope.launch {
+            playerManager.loadAndPlay(
+                url = url,
+                title = item.title,
+                author = item.author,
+                coverUrl = item.coverUrl,
+                seekToMs = libraryRepository.getProgress(item.id)?.positionMs ?: 0L,
+                libraryItemId = item.id,
+            )
+        }
     }
 
     fun togglePlayPause() {

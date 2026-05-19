@@ -11,13 +11,17 @@ import androidx.navigation.compose.rememberNavController
 import com.forgeandfable.ui.navigation.AppNavigation
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.ForgeAndFableTheme
+import com.forgeandfable.domain.player.PlaybackProgressTracker
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject lateinit var playbackProgressTracker: PlaybackProgressTracker
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        playbackProgressTracker.start()
         enableEdgeToEdge()
 
         setContent {
