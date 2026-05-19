@@ -211,7 +211,7 @@ class BookDetailViewModel @Inject constructor(
 
                 _uiState.value = _uiState.value.copy(
                     item = _uiState.value.item?.mergeDownloadState(savedItem),
-                    sourceActionMessage = "Queued on TorBox",
+                    sourceActionMessage = "Checking TorBox queue",
                     sourceActionError = null,
                 )
                 waitForTorBoxAndMaybeDownload(savedItem)
@@ -274,6 +274,7 @@ class BookDetailViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 sourceAddingId = null,
                 sourceActionError = error?.message ?: "Failed to queue torrent on TorBox",
+                sourceActionMessage = null,
             )
             return null
         }
@@ -293,7 +294,7 @@ class BookDetailViewModel @Inject constructor(
             }
 
             if (torrent == null) {
-                currentItem = updateWaiting(currentItem, "Waiting for TorBox")
+                currentItem = updateWaiting(currentItem, "Waiting for TorBox to show queued item")
             } else {
                 when (val readiness = torBoxRepository.readiness(torrent)) {
                     is TorBoxReadiness.Failed -> {
@@ -337,10 +338,9 @@ class BookDetailViewModel @Inject constructor(
             }
         }
 
-        _uiState.value = _uiState.value.copy(
-            sourceAddingId = null,
-            sourceActionMessage = "Still waiting for TorBox. You can retry from this page.",
-            sourceActionError = null,
+        markDownloadFailed(
+            currentItem,
+            "TorBox accepted the request, but the torrent did not appear in your TorBox list yet. Check TorBox, then retry.",
         )
     }
 

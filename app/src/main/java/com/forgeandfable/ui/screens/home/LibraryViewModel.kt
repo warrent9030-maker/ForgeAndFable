@@ -114,6 +114,17 @@ class LibraryViewModel @Inject constructor(
         playerManager.seekBy(offsetMs)
     }
 
+    fun removeItem(item: LibraryItemEntity) {
+        viewModelScope.launch {
+            if (_uiState.value.nowPlayingItemId == item.id) {
+                playerManager.pause()
+                progressSaveJob?.cancel()
+                _uiState.value = _uiState.value.copy(nowPlayingItemId = null)
+            }
+            libraryRepository.delete(item.id)
+        }
+    }
+
     /** Persist current playback position to Room. */
     private fun saveCurrentProgress() {
         val itemId = _uiState.value.nowPlayingItemId ?: return

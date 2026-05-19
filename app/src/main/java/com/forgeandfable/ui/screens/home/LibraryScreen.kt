@@ -23,6 +23,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -111,38 +114,11 @@ fun LibraryScreen(
                             item = wp.item,
                             progress = wp.progress?.progress ?: 0.0,
                             onClick = { viewModel.onItemTap(wp.item, onNavigateToReader, onNavigateToBookDetail) },
+                            onRemove = { viewModel.removeItem(wp.item) },
                         )
                         Spacer(Modifier.height(8.dp))
                     }
 
-                    Spacer(Modifier.height(24.dp))
-                } else {
-                    // Empty state prompt
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SurfaceContainerLow)
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("📚", fontSize = 48.sp)
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                "Your library is empty",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = OnSurface,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "Add content via Sources or Discover",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = OnSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
                     Spacer(Modifier.height(24.dp))
                 }
 
@@ -176,6 +152,7 @@ fun LibraryScreen(
                                     item = wp.item,
                                     progress = wp.progress?.progress ?: 0.0,
                                     onClick = { viewModel.onItemTap(wp.item, onNavigateToReader, onNavigateToBookDetail) },
+                                    onRemove = { viewModel.removeItem(wp.item) },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -235,6 +212,7 @@ private fun ContinueReadingRow(
     item: LibraryItemEntity,
     progress: Double,
     onClick: () -> Unit,
+    onRemove: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -291,6 +269,8 @@ private fun ContinueReadingRow(
                 color = Primary,
             )
         }
+        Spacer(Modifier.width(8.dp))
+        RemoveButton(onClick = onRemove)
     }
 }
 
@@ -299,12 +279,13 @@ private fun LibraryGridItem(
     item: LibraryItemEntity,
     progress: Double,
     onClick: () -> Unit,
+    onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier,
     ) {
-        Box {
+        Box(modifier = Modifier.clickable(onClick = onClick)) {
             ForgeCoverImage(
                 url = item.coverUrl,
                 fallbackEmoji = if (item.mediaType.name == "AUDIOBOOK") "🎧" else "📖",
@@ -330,6 +311,12 @@ private fun LibraryGridItem(
                     )
                 }
             }
+            RemoveButton(
+                onClick = onRemove,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp),
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -345,6 +332,28 @@ private fun LibraryGridItem(
             color = OnSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun RemoveButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(SurfaceContainerHighest.copy(alpha = 0.92f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Delete,
+            contentDescription = "Remove from library",
+            tint = OnSurfaceVariant,
+            modifier = Modifier.size(16.dp),
         )
     }
 }
