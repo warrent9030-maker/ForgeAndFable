@@ -34,8 +34,13 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
+import javax.inject.Qualifier
 import javax.inject.Singleton
 import kotlinx.serialization.json.Json
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class PublicApiClient
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -81,6 +86,24 @@ object AppModule {
         }
         return OkHttpClient.Builder()
             .addInterceptor(TokenInterceptor(tokenProvider))
+            .addInterceptor(logging)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    @Provides
+    @Singleton
+    @PublicApiClient
+    fun providePublicOkHttpClient(): OkHttpClient {
+        val logging = HttpLoggingInterceptor().apply {
+            level = if (BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BASIC
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
+        }
+        return OkHttpClient.Builder()
             .addInterceptor(logging)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -142,7 +165,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideAudibleApi(okHttpClient: OkHttpClient): AudibleApi =
+    fun provideAudibleApi(@PublicApiClient okHttpClient: OkHttpClient): AudibleApi =
         AudibleApi(okHttpClient)
 
     @Provides
@@ -154,7 +177,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideOpenLibraryApi(okHttpClient: OkHttpClient): OpenLibraryApi =
+    fun provideOpenLibraryApi(@PublicApiClient okHttpClient: OkHttpClient): OpenLibraryApi =
         OpenLibraryApi(okHttpClient)
 
     @Provides

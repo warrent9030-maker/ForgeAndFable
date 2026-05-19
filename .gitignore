@@ -24,3 +24,4 @@ app/release/
 # gradle/wrapper/gradle-wrapper.jar is intentionally tracked by some teams
 
 forgeandfableicon.png
+.codex/
