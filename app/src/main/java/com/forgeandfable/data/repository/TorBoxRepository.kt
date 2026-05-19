@@ -49,6 +49,8 @@ class TorBoxRepository(
     suspend fun createTorrent(magnet: String): Result<Int> = runCatching {
         val response = torBoxApi.createTorrent(
             magnet = magnet.toRequestBody("text/plain".toMediaType()),
+            asQueued = "true".toRequestBody("text/plain".toMediaType()),
+            seed = "1".toRequestBody("text/plain".toMediaType()),
         ).bodyOrThrow("Create torrent")
         if (response.success && response.data != null) {
             response.data.resolvedTorrentId ?: throw Exception("No TorBox torrent id returned")

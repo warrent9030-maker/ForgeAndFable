@@ -53,6 +53,8 @@ interface TorBoxApi {
     @POST("torrents/createtorrent")
     suspend fun createTorrent(
         @Part("magnet") magnet: RequestBody,
+        @Part("as_queued") asQueued: RequestBody? = null,
+        @Part("seed") seed: RequestBody? = null,
     ): Response<TorBoxCreateTorrentResponse>
 
     /** Get the current user's info (lightweight auth check). */
