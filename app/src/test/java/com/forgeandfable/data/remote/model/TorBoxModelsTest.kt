@@ -44,4 +44,47 @@ class TorBoxModelsTest {
         assertEquals("Download requested successfully.", response.detail)
         assertEquals("https://nexus-096.neur.tb-cdn.example/file.m4b", response.data?.url)
     }
+
+    @Test
+    fun createTorrentResponseDecodesDocumentedDataShape() {
+        val response = json.decodeFromString<TorBoxCreateTorrentResponse>(
+            """
+            {
+              "success": true,
+              "error": null,
+              "detail": "Torrent Added Successfully",
+              "data": {
+                "hash": "abc123",
+                "torrent_id": 456,
+                "auth_id": "user-1"
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertTrue(response.success)
+        assertEquals("Torrent Added Successfully", response.detail)
+        assertEquals(456, response.data?.resolvedTorrentId)
+        assertEquals("abc123", response.data?.hash)
+    }
+
+    @Test
+    fun createTorrentResponseDecodesPrimitiveDataAsTorrentId() {
+        val response = json.decodeFromString<TorBoxCreateTorrentResponse>(
+            """{"success":true,"data":789}""",
+        )
+
+        assertTrue(response.success)
+        assertEquals(789, response.data?.resolvedTorrentId)
+    }
+
+    @Test
+    fun createTorrentResponseDecodesTopLevelTorrentId() {
+        val response = json.decodeFromString<TorBoxCreateTorrentResponse>(
+            """{"success":true,"torrent_id":321}""",
+        )
+
+        assertTrue(response.success)
+        assertEquals(321, response.data?.resolvedTorrentId)
+    }
 }

@@ -1,10 +1,12 @@
 package com.forgeandfable.data.remote
 
 import com.forgeandfable.data.remote.model.TorBoxCacheResponse
+import com.forgeandfable.data.remote.model.TorBoxCreateTorrentResponse
 import com.forgeandfable.data.remote.model.TorBoxDownloadResponse
 import com.forgeandfable.data.remote.model.TorBoxMyListResponse
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
+import retrofit2.Response
 import retrofit2.http.GET
 import retrofit2.http.Multipart
 import retrofit2.http.Part
@@ -44,14 +46,14 @@ interface TorBoxApi {
         @Query("file_id") fileId: Int = 0,
         @Query("zip_link") zipLink: Boolean = false,
         @Query("redirect") redirect: Boolean = false,
-    ): TorBoxDownloadResponse
+    ): Response<TorBoxDownloadResponse>
 
     /** Submit a magnet link to create a torrent. */
     @Multipart
     @POST("torrents/createtorrent")
     suspend fun createTorrent(
         @Part("magnet") magnet: RequestBody,
-    ): TorBoxDownloadResponse
+    ): Response<TorBoxCreateTorrentResponse>
 
     /** Get the current user's info (lightweight auth check). */
     @GET("user/me")

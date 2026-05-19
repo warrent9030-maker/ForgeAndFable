@@ -9,12 +9,14 @@ import kotlinx.serialization.descriptors.element
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -91,6 +93,7 @@ data class TorBoxDownloadResponse(
     val success: Boolean,
     val data: TorBoxDownloadData? = null,
     val detail: String? = null,
+    val error: String? = null,
 )
 
 @Serializable
@@ -105,11 +108,35 @@ data class TorBoxDownloadData(
     val name: String? = null,
 )
 
+// ─── TorBox Create Torrent ──────────────────────────────────────
+
+@Serializable(with = TorBoxCreateTorrentResponseSerializer::class)
+data class TorBoxCreateTorrentResponse(
+    val success: Boolean,
+    val data: TorBoxCreateTorrentData? = null,
+    val detail: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class TorBoxCreateTorrentData(
+    @SerialName("torrent_id")
+    val torrentId: Int? = null,
+    val id: Int? = null,
+    val hash: String? = null,
+    @SerialName("auth_id")
+    val authId: String? = null,
+)
+
+val TorBoxCreateTorrentData.resolvedTorrentId: Int?
+    get() = torrentId ?: id
+
 private object TorBoxDownloadResponseSerializer : KSerializer<TorBoxDownloadResponse> {
     override val descriptor = buildClassSerialDescriptor("TorBoxDownloadResponse") {
         element<Boolean>("success")
         element("data", TorBoxDownloadData.serializer().descriptor, isOptional = true)
         element<String>("detail", isOptional = true)
+        element<String>("error", isOptional = true)
     }
 
     override fun deserialize(decoder: Decoder): TorBoxDownloadResponse {
@@ -118,6 +145,7 @@ private object TorBoxDownloadResponseSerializer : KSerializer<TorBoxDownloadResp
         val obj = input.decodeJsonElement().jsonObject
         val success = obj["success"]?.jsonPrimitive?.booleanOrNull ?: false
         val detail = obj["detail"]?.jsonPrimitive?.contentOrNull
+        val error = obj["error"]?.jsonPrimitive?.contentOrNull
         val data = obj["data"]?.let { element ->
             when (element) {
                 JsonNull -> null
@@ -132,10 +160,62 @@ private object TorBoxDownloadResponseSerializer : KSerializer<TorBoxDownloadResp
             success = success,
             data = data,
             detail = detail,
+            error = error,
         )
     }
 
     override fun serialize(encoder: Encoder, value: TorBoxDownloadResponse) {
         throw SerializationException("TorBoxDownloadResponse serialization is not supported")
     }
+}
+
+private object TorBoxCreateTorrentResponseSerializer : KSerializer<TorBoxCreateTorrentResponse> {
+    override val descriptor = buildClassSerialDescriptor("TorBoxCreateTorrentResponse") {
+        element<Boolean>("success")
+        element("data", TorBoxCreateTorrentData.serializer().descriptor, isOptional = true)
+        element<String>("detail", isOptional = true)
+        element<String>("error", isOptional = true)
+    }
+
+    override fun deserialize(decoder: Decoder): TorBoxCreateTorrentResponse {
+        val input = decoder as? JsonDecoder
+            ?: throw SerializationException("TorBoxCreateTorrentResponse can only be decoded from JSON")
+        val obj = input.decodeJsonElement().jsonObject
+        val success = obj["success"]?.jsonPrimitive?.booleanOrNull ?: false
+        val detail = obj["detail"]?.jsonPrimitive?.contentOrNull
+        val error = obj["error"]?.jsonPrimitive?.contentOrNull
+        val topLevelId = obj.firstInt("torrent_id") ?: obj.firstInt("id")
+        val data = obj["data"]?.toCreateTorrentData(input) ?: topLevelId?.let {
+            TorBoxCreateTorrentData(torrentId = it)
+        }
+        return TorBoxCreateTorrentResponse(
+            success = success,
+            data = data,
+            detail = detail,
+            error = error,
+        )
+    }
+
+    override fun serialize(encoder: Encoder, value: TorBoxCreateTorrentResponse) {
+        throw SerializationException("TorBoxCreateTorrentResponse serialization is not supported")
+    }
+
+    private fun JsonElement.toCreateTorrentData(input: JsonDecoder): TorBoxCreateTorrentData? =
+        when (this) {
+            JsonNull -> null
+            is JsonObject -> {
+                val decoded = input.json.decodeFromJsonElement<TorBoxCreateTorrentData>(this)
+                if (decoded.resolvedTorrentId != null) {
+                    decoded
+                } else {
+                    firstInt("torrent_id")?.let { TorBoxCreateTorrentData(torrentId = it) }
+                        ?: firstInt("id")?.let { TorBoxCreateTorrentData(id = it) }
+                }
+            }
+            is JsonPrimitive -> intOrNull?.let { TorBoxCreateTorrentData(torrentId = it) }
+            else -> null
+        }
+
+    private fun JsonObject.firstInt(name: String): Int? =
+        this[name]?.jsonPrimitive?.intOrNull
 }

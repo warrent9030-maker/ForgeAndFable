@@ -50,8 +50,8 @@ class TorBoxApiTest {
             api.createTorrent(magnet.toRequestBody("text/plain".toMediaType()))
         }
 
-        assertTrue(response.success)
-        assertEquals(123, response.data?.torrentId)
+        assertTrue(response.body()?.success == true)
+        assertEquals(123, response.body()?.data?.torrentId)
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
@@ -76,8 +76,8 @@ class TorBoxApiTest {
             api.requestDownload(token = "token-123", torrentId = 456)
         }
 
-        assertTrue(response.success)
-        assertEquals("https://example.com/file.m4b", response.data?.url)
+        assertTrue(response.body()?.success == true)
+        assertEquals("https://example.com/file.m4b", response.body()?.data?.url)
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)

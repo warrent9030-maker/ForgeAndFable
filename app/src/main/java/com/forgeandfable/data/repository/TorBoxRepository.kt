@@ -3,11 +3,18 @@ package com.forgeandfable.data.repository
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.model.TorBoxTorrent
+import com.forgeandfable.data.remote.model.resolvedTorrentId
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import retrofit2.Response
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Thin wrapper around the TorBox Retrofit API.
@@ -41,11 +48,11 @@ class TorBoxRepository(
     suspend fun createTorrent(magnet: String): Result<Int> = runCatching {
         val response = torBoxApi.createTorrent(
             magnet = magnet.toRequestBody("text/plain".toMediaType()),
-        )
+        ).bodyOrThrow("Create torrent")
         if (response.success && response.data != null) {
-            response.data.torrentId ?: throw Exception("No TorBox torrent id returned")
+            response.data.resolvedTorrentId ?: throw Exception("No TorBox torrent id returned")
         } else {
-            throw Exception(response.detail ?: "Failed to create torrent")
+            throw Exception(torBoxMessage(response.detail, response.error, "Failed to create torrent"))
         }
     }
 
@@ -59,11 +66,11 @@ class TorBoxRepository(
             token = token,
             torrentId = torrentId,
             fileId = fileId,
-        )
+        ).bodyOrThrow("Request download URL")
         if (response.success && response.data != null) {
             response.data.url ?: throw Exception("No download URL returned")
         } else {
-            throw Exception(response.detail ?: "Download request failed")
+            throw Exception(torBoxMessage(response.detail, response.error, "Download request failed"))
         }
     }
 
@@ -187,4 +194,40 @@ class TorBoxRepository(
         filename.endsWith(".ogg", ignoreCase = true) -> MediaFormat.OGG
         else -> MediaFormat.UNKNOWN
     }
+
+    private fun <T> Response<T>.bodyOrThrow(action: String): T {
+        if (isSuccessful) {
+            return body() ?: throw Exception("$action failed: empty TorBox response")
+        }
+
+        val rawError = errorBody()?.stringSafely()
+        throw Exception(buildHttpErrorMessage(action, code(), rawError))
+    }
+
+    private fun buildHttpErrorMessage(action: String, code: Int, rawError: String?): String {
+        val torBoxError = rawError?.parseTorBoxErrorMessage()
+        return buildString {
+            append("$action failed (HTTP $code)")
+            when {
+                !torBoxError.isNullOrBlank() -> append(". TorBox says: $torBoxError")
+                !rawError.isNullOrBlank() -> append(". TorBox response: ${rawError.take(500)}")
+                else -> append(". TorBox did not return an error body.")
+            }
+        }
+    }
+
+    private fun torBoxMessage(detail: String?, error: String?, fallback: String): String =
+        listOf(detail, error).firstOrNull { !it.isNullOrBlank() } ?: fallback
+
+    private fun ResponseBody.stringSafely(): String? =
+        runCatching { string() }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    private fun String.parseTorBoxErrorMessage(): String? =
+        runCatching {
+            val obj = Json.parseToJsonElement(this).jsonObject
+            obj.stringField("detail") ?: obj.stringField("error") ?: obj.stringField("message")
+        }.getOrNull()
+
+    private fun JsonObject.stringField(name: String): String? =
+        this[name]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
 }
