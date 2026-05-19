@@ -47,13 +47,22 @@ class TorBoxRepository(
 
     /** Submit a magnet link to TorBox. */
     suspend fun createTorrent(magnet: String): Result<Int> = runCatching {
+        val result = submitTorrent(magnet).getOrThrow()
+        result.torrentId ?: throw Exception("No TorBox torrent id returned")
+    }
+
+    suspend fun submitTorrent(magnet: String): Result<TorBoxCreateResult> = runCatching {
         val response = torBoxApi.createTorrent(
             magnet = magnet.toRequestBody("text/plain".toMediaType()),
             asQueued = "true".toRequestBody("text/plain".toMediaType()),
             seed = "1".toRequestBody("text/plain".toMediaType()),
         ).bodyOrThrow("Create torrent")
-        if (response.success && response.data != null) {
-            response.data.resolvedTorrentId ?: throw Exception("No TorBox torrent id returned")
+        if (response.success) {
+            TorBoxCreateResult(
+                torrentId = response.data?.resolvedTorrentId,
+                hash = response.data?.hash ?: extractInfoHash(magnet),
+                detail = response.detail,
+            )
         } else {
             throw Exception(torBoxMessage(response.detail, response.error, "Failed to create torrent"))
         }
@@ -93,11 +102,18 @@ class TorBoxRepository(
     }
 
     suspend fun fetchTorrent(torrentId: Int): Result<TorBoxTorrent?> = runCatching {
+        fetchTorrent(torrentId = torrentId, hash = null).getOrThrow()
+    }
+
+    suspend fun fetchTorrent(torrentId: Int?, hash: String?): Result<TorBoxTorrent?> = runCatching {
         val response = torBoxApi.myDownloads(bypassCache = true)
         if (!response.success || response.data == null) {
             throw Exception(response.detail ?: "Failed to fetch TorBox torrent")
         }
-        response.data.firstOrNull { it.id == torrentId }
+        response.data.firstOrNull { torrent ->
+            (torrentId != null && torrent.id == torrentId) ||
+                (!hash.isNullOrBlank() && torrent.hash.equals(hash, ignoreCase = true))
+        }
     }
 
     /** Map a single TorBox torrent to library item entities (public for discover). */
@@ -144,6 +160,7 @@ class TorBoxRepository(
         private val EBOOK_EXTS = setOf(".epub", ".pdf", ".mobi", ".cbr", ".cbz", ".azw3")
         private val VIDEO_EXTS = setOf(".mkv", ".mp4", ".avi", ".mov", ".wmv", ".flv",
             ".webm", ".m4v", ".ts", ".iso", ".bdmv", ".m2ts")
+        private val MAGNET_HASH_REGEX = Regex("""xt=urn:btih:([^&]+)""", RegexOption.IGNORE_CASE)
 
         fun isAllowedFile(name: String): Boolean {
             val lower = name.lowercase()
@@ -155,6 +172,12 @@ class TorBoxRepository(
             val lower = name.lowercase()
             return VIDEO_EXTS.any { lower.endsWith(it) }
         }
+
+        fun extractInfoHash(magnet: String): String? =
+            MAGNET_HASH_REGEX.find(magnet)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.takeIf { it.isNotBlank() }
     }
 
     private fun mapTorrent(torrent: TorBoxTorrent): List<LibraryItemEntity> {
@@ -291,3 +314,9 @@ sealed interface TorBoxReadiness {
     data class Waiting(val status: String) : TorBoxReadiness
     data class Failed(val reason: String) : TorBoxReadiness
 }
+
+data class TorBoxCreateResult(
+    val torrentId: Int? = null,
+    val hash: String? = null,
+    val detail: String? = null,
+)

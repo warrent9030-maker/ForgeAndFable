@@ -2,6 +2,7 @@ package com.forgeandfable.data.repository
 
 import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.model.TorBoxCacheResponse
+import com.forgeandfable.data.remote.model.TorBoxCreateTorrentData
 import com.forgeandfable.data.remote.model.TorBoxCreateTorrentResponse
 import com.forgeandfable.data.remote.model.TorBoxDownloadResponse
 import com.forgeandfable.data.remote.model.TorBoxFile
@@ -57,6 +58,47 @@ class TorBoxRepositoryTest {
             result.exceptionOrNull()?.message.orEmpty()
                 .contains("Request download URL failed (HTTP 400). TorBox says: torrent_id is required"),
         )
+    }
+
+    @Test
+    fun submitTorrentSucceedsWithoutReturnedTorrentIdWhenHashIsKnown() {
+        val repository = TorBoxRepository(
+            FakeTorBoxApi(
+                createTorrentResponse = Response.success(
+                    TorBoxCreateTorrentResponse(
+                        success = true,
+                        data = TorBoxCreateTorrentData(hash = "abcdef"),
+                    ),
+                ),
+            ),
+        )
+
+        val result = runBlocking {
+            repository.submitTorrent("magnet:?xt=urn:btih:abcdef&dn=Book")
+        }
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrNull()?.torrentId == null)
+        assertTrue(result.getOrNull()?.hash == "abcdef")
+    }
+
+    @Test
+    fun fetchTorrentCanMatchByHashWhenIdIsUnknown() {
+        val repository = TorBoxRepository(
+            FakeTorBoxApi(
+                myDownloadsResponse = TorBoxMyListResponse(
+                    success = true,
+                    data = listOf(
+                        TorBoxTorrent(id = 42, name = "The Martian", hash = "abc123"),
+                    ),
+                ),
+            ),
+        )
+
+        val result = runBlocking { repository.fetchTorrent(torrentId = null, hash = "ABC123") }
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrNull()?.id == 42)
     }
 
     @Test
@@ -120,12 +162,14 @@ class TorBoxRepositoryTest {
             Response.success(TorBoxCreateTorrentResponse(success = true)),
         private val requestDownloadResponse: Response<TorBoxDownloadResponse> =
             Response.success(TorBoxDownloadResponse(success = true)),
+        private val myDownloadsResponse: TorBoxMyListResponse =
+            TorBoxMyListResponse(success = true, data = emptyList()),
     ) : TorBoxApi {
         override suspend fun myDownloads(
             offset: Int,
             limit: Int,
             bypassCache: Boolean,
-        ): TorBoxMyListResponse = error("Not used")
+        ): TorBoxMyListResponse = myDownloadsResponse
 
         override suspend fun checkCached(hash: String): TorBoxCacheResponse = error("Not used")
 

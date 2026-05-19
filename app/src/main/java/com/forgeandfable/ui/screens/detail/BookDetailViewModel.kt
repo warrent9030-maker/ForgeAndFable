@@ -6,6 +6,7 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.TorBoxCreateResult
 import com.forgeandfable.data.repository.TorBoxDownloadableFile
 import com.forgeandfable.data.repository.TorBoxReadiness
 import com.forgeandfable.data.repository.TorBoxRepository
@@ -200,9 +201,16 @@ class BookDetailViewModel @Inject constructor(
 
             if (remote.startsWith("magnet:", ignoreCase = true)) {
                 val preparedItem = prepareLibraryItem(target, remote)
-                val torrentId = preparedItem.torBoxTorrentId ?: createTorBoxTorrent(remote) ?: return@launch
+                val createResult = if (preparedItem.torBoxTorrentId == null) {
+                    submitTorBoxTorrent(remote) ?: return@launch
+                } else {
+                    TorBoxCreateResult(
+                        torrentId = preparedItem.torBoxTorrentId,
+                        hash = TorBoxRepository.extractInfoHash(remote),
+                    )
+                }
                 val queuedItem = preparedItem.copy(
-                    torBoxTorrentId = torrentId,
+                    torBoxTorrentId = createResult.torrentId,
                     downloadStatus = DownloadStatus.QUEUED,
                     downloadError = null,
                 )
@@ -214,7 +222,7 @@ class BookDetailViewModel @Inject constructor(
                     sourceActionMessage = "Checking TorBox queue",
                     sourceActionError = null,
                 )
-                waitForTorBoxAndMaybeDownload(savedItem)
+                waitForTorBoxAndMaybeDownload(savedItem, createResult.hash)
             } else {
                 val preparedItem = prepareLibraryItem(target, remote)
                 appStorageDownloader.downloadToAppStorage(remote, downloadFileName(preparedItem)).fold(
@@ -259,17 +267,17 @@ class BookDetailViewModel @Inject constructor(
             val stateItem = _uiState.value.item ?: return@launch
             val savedItem = stateItem.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: stateItem
             if (savedItem.torBoxTorrentId != null) {
-                waitForTorBoxAndMaybeDownload(savedItem)
+                waitForTorBoxAndMaybeDownload(savedItem, TorBoxRepository.extractInfoHash(savedItem.remoteUrl.orEmpty()))
             } else {
                 addSource(savedItem)
             }
         }
     }
 
-    private suspend fun createTorBoxTorrent(remote: String): Int? {
-        val torrentResult = torBoxRepository.createTorrent(remote)
-        val torrentId = torrentResult.getOrNull()
-        if (torrentResult.isFailure || torrentId == null || torrentId == 0) {
+    private suspend fun submitTorBoxTorrent(remote: String): TorBoxCreateResult? {
+        val torrentResult = torBoxRepository.submitTorrent(remote)
+        val createResult = torrentResult.getOrNull()
+        if (torrentResult.isFailure || createResult == null) {
             val error = torrentResult.exceptionOrNull()
             _uiState.value = _uiState.value.copy(
                 sourceAddingId = null,
@@ -278,14 +286,18 @@ class BookDetailViewModel @Inject constructor(
             )
             return null
         }
-        return torrentId
+        return createResult
     }
 
-    private suspend fun waitForTorBoxAndMaybeDownload(item: LibraryItemEntity) {
+    private suspend fun waitForTorBoxAndMaybeDownload(
+        item: LibraryItemEntity,
+        fallbackHash: String? = null,
+    ) {
         var currentItem = item
         repeat(TORBOX_POLL_ATTEMPTS) { attempt ->
-            val torrentId = currentItem.torBoxTorrentId ?: return
-            val torrentResult = torBoxRepository.fetchTorrent(torrentId)
+            val torrentId = currentItem.torBoxTorrentId
+            val hash = fallbackHash ?: TorBoxRepository.extractInfoHash(currentItem.remoteUrl.orEmpty())
+            val torrentResult = torBoxRepository.fetchTorrent(torrentId, hash)
             val torrent = torrentResult.getOrNull()
 
             if (torrentResult.isFailure) {
@@ -302,10 +314,14 @@ class BookDetailViewModel @Inject constructor(
                         return
                     }
                     is TorBoxReadiness.Waiting -> {
-                        currentItem = updateWaiting(currentItem, readiness.status)
+                        currentItem = updateWaiting(
+                            currentItem.copy(torBoxTorrentId = torrent.id),
+                            readiness.status,
+                        )
                     }
                     is TorBoxReadiness.Ready -> {
                         currentItem = currentItem.copy(
+                            torBoxTorrentId = torrent.id,
                             downloadStatus = DownloadStatus.READY,
                             downloadError = null,
                         )
