@@ -2,8 +2,10 @@ package com.forgeandfable.ui.screens.detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.download.AppStorageDownloader
+import com.forgeandfable.data.download.DownloadNetworkPolicy
+import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.TorBoxCreateResult
@@ -59,7 +61,9 @@ class BookDetailViewModel @Inject constructor(
     private val torBoxRepository: TorBoxRepository,
     private val audibleRepository: AudibleRepository,
     private val tokenProvider: TokenProvider,
+    private val userSettingsDao: UserSettingsDao,
     private val appStorageDownloader: AppStorageDownloader,
+    private val downloadNetworkPolicy: DownloadNetworkPolicy,
     private val playerManager: ForgePlayerManager,
     private val selectedItemHolder: SelectedItemHolder,
 ) : ViewModel() {
@@ -83,7 +87,7 @@ class BookDetailViewModel @Inject constructor(
                     item = item,
                     isLoading = false,
                 )
-                autoResumeDownload(item)
+                autoResumeDownload(item, manual = false)
                 searchSources(item)
                 return@launch
             }
@@ -214,7 +218,7 @@ class BookDetailViewModel @Inject constructor(
     fun addSource(target: LibraryItemEntity) {
         viewModelScope.launch {
             if (target.shouldResumeDownload()) {
-                resumeSavedDownload(target)
+                resumeSavedDownload(target, manual = true)
                 return@launch
             }
 
@@ -257,7 +261,7 @@ class BookDetailViewModel @Inject constructor(
                     sourceActionMessage = "Checking TorBox queue",
                     sourceActionError = null,
                 )
-                waitForTorBoxAndMaybeDownload(savedItem, createResult.hash)
+                waitForTorBoxAndMaybeDownload(savedItem, createResult.hash, manual = false)
             } else {
                 val preparedItem = prepareLibraryItem(target, remote)
                 appStorageDownloader.downloadToAppStorage(remote, downloadFileName(preparedItem)).fold(
@@ -304,7 +308,7 @@ class BookDetailViewModel @Inject constructor(
             val stateItem = _uiState.value.item ?: return@launch
             val savedItem = stateItem.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: stateItem
             if (savedItem.shouldResumeDownload()) {
-                resumeSavedDownload(savedItem)
+                resumeSavedDownload(savedItem, manual = true)
             } else {
                 addSource(savedItem)
             }
@@ -329,6 +333,7 @@ class BookDetailViewModel @Inject constructor(
     private suspend fun waitForTorBoxAndMaybeDownload(
         item: LibraryItemEntity,
         fallbackHash: String? = null,
+        manual: Boolean = false,
     ) {
         var currentItem = item
         repeat(TORBOX_POLL_ATTEMPTS) { attempt ->
@@ -381,9 +386,9 @@ class BookDetailViewModel @Inject constructor(
                             readiness.files.firstOrNull { it.id == fileId }
                         }
                         if (selectedFile != null) {
-                            downloadTorBoxFile(currentItem, torrent.id, selectedFile)
+                            maybeDownloadTorBoxFile(currentItem, torrent.id, selectedFile, manual)
                         } else if (readiness.files.size == 1) {
-                            downloadTorBoxFile(currentItem, torrent.id, readiness.files.first())
+                            maybeDownloadTorBoxFile(currentItem, torrent.id, readiness.files.first(), manual)
                         } else {
                             _uiState.value = _uiState.value.copy(
                                 sourceAddingId = null,
@@ -424,23 +429,23 @@ class BookDetailViewModel @Inject constructor(
         sourceResults
             .flatMap { it.items }
             .distinctBy { it.id.takeIf { id -> id > 0 } ?: it.sourceId.hashCode().toLong() }
-            .forEach(::autoResumeDownload)
+            .forEach { autoResumeDownload(it, manual = false) }
     }
 
-    private fun autoResumeDownload(item: LibraryItemEntity) {
+    private fun autoResumeDownload(item: LibraryItemEntity, manual: Boolean) {
         if (!item.shouldResumeDownload() || item.id <= 0L || !autoResumingItemIds.add(item.id)) {
             return
         }
         viewModelScope.launch {
             try {
-                resumeSavedDownload(item)
+                resumeSavedDownload(item, manual)
             } finally {
                 autoResumingItemIds.remove(item.id)
             }
         }
     }
 
-    private suspend fun resumeSavedDownload(item: LibraryItemEntity) {
+    private suspend fun resumeSavedDownload(item: LibraryItemEntity, manual: Boolean) {
         val savedItem = item.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: item
         if (!savedItem.shouldResumeDownload()) return
         _uiState.value = _uiState.value.copy(
@@ -456,6 +461,7 @@ class BookDetailViewModel @Inject constructor(
         waitForTorBoxAndMaybeDownload(
             savedItem,
             TorBoxRepository.extractInfoHash(savedItem.remoteUrl.orEmpty()),
+            manual,
         )
     }
 
@@ -538,6 +544,41 @@ class BookDetailViewModel @Inject constructor(
                 markDownloadFailed(downloading, error.message ?: "Failed to download file")
             },
         )
+    }
+
+    private suspend fun maybeDownloadTorBoxFile(
+        item: LibraryItemEntity,
+        torrentId: Int,
+        file: TorBoxDownloadableFile,
+        manual: Boolean,
+    ) {
+        if (!manual && !canAutoDownload()) {
+            val ready = item.copy(
+                torBoxTorrentId = torrentId,
+                torBoxFileId = file.id,
+                mediaType = file.mediaType,
+                format = file.format,
+                fileSize = file.size,
+                downloadStatus = DownloadStatus.READY,
+                downloadError = null,
+            )
+            libraryRepository.update(ready)
+            markMatchingSource(ready)
+            _uiState.value = _uiState.value.copy(
+                item = _uiState.value.item?.mergeDownloadState(ready),
+                sourceAddingId = null,
+                sourceActionMessage = "Ready in TorBox. Connect to WiFi or tap Download.",
+                sourceActionError = null,
+            )
+            return
+        }
+
+        downloadTorBoxFile(item, torrentId, file)
+    }
+
+    private suspend fun canAutoDownload(): Boolean {
+        val settings = userSettingsDao.get()
+        return settings?.autoDownload == true && downloadNetworkPolicy.isWifiConnected()
     }
 
     private suspend fun markDownloadFailed(item: LibraryItemEntity, message: String) {
