@@ -6,6 +6,7 @@ import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.ScraperConfigRepository
+import com.forgeandfable.di.PublicApiClient
 import com.forgeandfable.domain.model.ScraperStatus
 import com.forgeandfable.domain.scraper.ScraperConfigImporter
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -34,7 +35,7 @@ data class SourcesUiState(
 class SourcesViewModel @Inject constructor(
     private val scraperConfigRepository: ScraperConfigRepository,
     private val userSettingsDao: UserSettingsDao,
-    private val okHttpClient: OkHttpClient,
+    @PublicApiClient private val okHttpClient: OkHttpClient,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SourcesUiState())
