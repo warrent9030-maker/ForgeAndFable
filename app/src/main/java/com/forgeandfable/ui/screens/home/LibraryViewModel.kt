@@ -72,7 +72,7 @@ class LibraryViewModel @Inject constructor(
 
     /** Start playback immediately. */
     fun playItem(item: LibraryItemEntity) {
-        val url = item.remoteUrl ?: item.localFilePath
+        val url = item.localFilePath ?: item.remoteUrl
         if (url.isNullOrBlank()) return
 
         val existingProgress = _uiState.value.items
