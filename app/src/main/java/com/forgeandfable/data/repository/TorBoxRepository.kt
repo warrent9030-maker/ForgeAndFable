@@ -6,6 +6,8 @@ import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Thin wrapper around the TorBox Retrofit API.
@@ -38,7 +40,7 @@ class TorBoxRepository(
     /** Submit a magnet link to TorBox. */
     suspend fun createTorrent(magnet: String): Result<Int> = runCatching {
         val response = torBoxApi.createTorrent(
-            magnet = magnet,
+            magnet = magnet.toRequestBody("text/plain".toMediaType()),
         )
         if (response.success && response.data != null) {
             response.data.torrentId ?: throw Exception("No TorBox torrent id returned")

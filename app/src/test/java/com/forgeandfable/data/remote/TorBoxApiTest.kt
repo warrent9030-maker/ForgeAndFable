@@ -1,0 +1,89 @@
+package com.forgeandfable.data.remote
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+
+class TorBoxApiTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var api: TorBoxApi
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        val json = Json { ignoreUnknownKeys = true }
+        api = Retrofit.Builder()
+            .baseUrl(server.url("/v1/api/"))
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(TorBoxApi::class.java)
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun createTorrentSendsMagnetAsMultipartFormData() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":{"torrent_id":123}}"""),
+        )
+
+        val magnet = "magnet:?xt=urn:btih:abc123&dn=Book"
+        val response = runBlocking {
+            api.createTorrent(magnet.toRequestBody("text/plain".toMediaType()))
+        }
+
+        assertTrue(response.success)
+        assertEquals(123, response.data?.torrentId)
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/api/torrents/createtorrent", request.path)
+        assertTrue(request.getHeader("Content-Type")?.startsWith("multipart/form-data") == true)
+
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("""name="magnet""""))
+        assertTrue(body.contains(magnet))
+    }
+
+    @Test
+    fun requestDownloadUsesGetQueryParameters() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":"https://example.com/file.m4b"}"""),
+        )
+
+        val response = runBlocking {
+            api.requestDownload(token = "token-123", torrentId = 456)
+        }
+
+        assertTrue(response.success)
+        assertEquals("https://example.com/file.m4b", response.data?.url)
+
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals(
+            "/v1/api/torrents/requestdl?token=token-123&torrent_id=456&file_id=0&zip_link=false&redirect=false",
+            request.path,
+        )
+    }
+}
