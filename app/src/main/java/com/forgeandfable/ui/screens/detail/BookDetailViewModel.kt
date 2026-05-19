@@ -117,7 +117,10 @@ class BookDetailViewModel @Inject constructor(
             val result = scraperEngine.search(scraper, query)
             result.fold(
                 onSuccess = { items ->
-                    SourceResult(scraperName = scraper.name, items = items)
+                    SourceResult(
+                        scraperName = scraper.name,
+                        items = items.sortedWith(sourceItemComparator(item)),
+                    )
                 },
                 onFailure = { error ->
                     SourceResult(
@@ -130,7 +133,7 @@ class BookDetailViewModel @Inject constructor(
         }
 
         _uiState.value = _uiState.value.copy(
-            sources = sourceResults,
+            sources = sourceResults.sortedWith(sourceResultComparator(item)),
             sourcesLoading = false,
         )
 
@@ -216,6 +219,7 @@ class BookDetailViewModel @Inject constructor(
                 )
                 val newId = upsertLibraryItem(queuedItem)
                 val savedItem = queuedItem.copy(id = newId)
+                markMatchingSource(savedItem)
 
                 _uiState.value = _uiState.value.copy(
                     item = _uiState.value.item?.mergeDownloadState(savedItem),
@@ -234,8 +238,10 @@ class BookDetailViewModel @Inject constructor(
                             downloadError = null,
                         )
                         val newId = upsertLibraryItem(saved)
+                        val savedWithId = saved.copy(id = newId)
+                        markMatchingSource(savedWithId)
                         _uiState.value = _uiState.value.copy(
-                            item = _uiState.value.item?.mergeDownloadState(saved.copy(id = newId)),
+                            item = _uiState.value.item?.mergeDownloadState(savedWithId),
                             sourceAddingId = null,
                             sourceActionMessage = "Saved to app storage",
                             sourceActionError = null,
@@ -366,6 +372,7 @@ class BookDetailViewModel @Inject constructor(
             downloadError = null,
         )
         libraryRepository.update(waiting)
+        markMatchingSource(waiting)
         _uiState.value = _uiState.value.copy(
             item = _uiState.value.item?.mergeDownloadState(waiting),
             sourceAddingId = waiting.sourceId,
@@ -390,6 +397,7 @@ class BookDetailViewModel @Inject constructor(
             downloadError = null,
         )
         libraryRepository.update(downloading)
+        markMatchingSource(downloading)
         _uiState.value = _uiState.value.copy(
             item = _uiState.value.item?.mergeDownloadState(downloading),
             sourceAddingId = downloading.sourceId,
@@ -425,6 +433,7 @@ class BookDetailViewModel @Inject constructor(
                     downloadError = null,
                 )
                 libraryRepository.update(downloaded)
+                markMatchingSource(downloaded)
                 _uiState.value = _uiState.value.copy(
                     item = _uiState.value.item?.mergeDownloadState(downloaded),
                     sourceAddingId = null,
@@ -444,6 +453,7 @@ class BookDetailViewModel @Inject constructor(
             downloadError = message,
         )
         libraryRepository.update(failed)
+        markMatchingSource(failed)
         _uiState.value = _uiState.value.copy(
             item = _uiState.value.item?.mergeDownloadState(failed),
             sourceAddingId = null,
@@ -505,6 +515,33 @@ class BookDetailViewModel @Inject constructor(
             downloadError = download.downloadError,
         )
 
+    private fun markMatchingSource(savedItem: LibraryItemEntity) {
+        _uiState.update { state ->
+            state.copy(
+                sources = state.sources.map { sourceResult ->
+                    sourceResult.copy(
+                        items = sourceResult.items.map { sourceItem ->
+                            if (sourceItem.remoteUrl == savedItem.remoteUrl ||
+                                sourceItem.sourceId == savedItem.sourceId
+                            ) {
+                                sourceItem.copy(
+                                    id = savedItem.id,
+                                    torBoxTorrentId = savedItem.torBoxTorrentId,
+                                    torBoxFileId = savedItem.torBoxFileId,
+                                    downloadStatus = savedItem.downloadStatus,
+                                    downloadError = savedItem.downloadError,
+                                    localFilePath = savedItem.localFilePath,
+                                )
+                            } else {
+                                sourceItem
+                            }
+                        },
+                    )
+                },
+            )
+        }
+    }
+
     private fun downloadFileName(item: LibraryItemEntity): String {
         val ext = when (item.format.name.uppercase()) {
             "EPUB" -> ".epub"
@@ -523,6 +560,43 @@ class BookDetailViewModel @Inject constructor(
             author == other.author &&
             remoteUrl == other.remoteUrl
     }
+
+    private fun sourceResultComparator(target: LibraryItemEntity): Comparator<SourceResult> =
+        compareByDescending<SourceResult> { sourceResult ->
+            sourceResult.items.firstOrNull()?.let { sourceMatchScore(target, it) } ?: Int.MIN_VALUE
+        }.thenBy { it.scraperName.lowercase() }
+
+    private fun sourceItemComparator(target: LibraryItemEntity): Comparator<LibraryItemEntity> =
+        compareByDescending<LibraryItemEntity> { sourceMatchScore(target, it) }
+            .thenBy { it.format.name }
+            .thenBy { it.title.lowercase() }
+
+    private fun sourceMatchScore(target: LibraryItemEntity, candidate: LibraryItemEntity): Int {
+        val targetTitle = target.title.normalizedSearchText()
+        val targetAuthor = target.author.normalizedSearchText()
+        val candidateTitle = candidate.title.normalizedSearchText()
+        val candidateAuthor = candidate.author.normalizedSearchText()
+        var score = 0
+        if (candidateTitle == targetTitle) score += 100
+        if (candidateTitle.contains(targetTitle) || targetTitle.contains(candidateTitle)) score += 60
+        targetTitle.split(" ").filter { it.length > 2 }.forEach { token ->
+            if (candidateTitle.contains(token)) score += 8
+        }
+        if (candidateAuthor == targetAuthor) score += 40
+        if (targetAuthor.isNotBlank() && candidateAuthor.contains(targetAuthor)) score += 25
+        targetAuthor.split(" ").filter { it.length > 2 }.forEach { token ->
+            if (candidateTitle.contains(token) || candidateAuthor.contains(token)) score += 6
+        }
+        if (candidate.format.name == "M4B") score += 8
+        if (candidate.author.equals("Unknown", ignoreCase = true)) score -= 20
+        return score
+    }
+
+    private fun String.normalizedSearchText(): String =
+        lowercase()
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .trim()
+            .replace(Regex("""\s+"""), " ")
 
     private companion object {
         const val TORBOX_POLL_ATTEMPTS = 6

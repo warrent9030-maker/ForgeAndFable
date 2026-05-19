@@ -2,6 +2,8 @@ package com.forgeandfable.data.repository
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.TorBoxApi
+import com.forgeandfable.data.remote.model.TorBoxCreateTorrentData
+import com.forgeandfable.data.remote.model.TorBoxCreateTorrentResponse
 import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.data.remote.model.resolvedTorrentId
 import com.forgeandfable.domain.model.ContentSource
@@ -56,7 +58,7 @@ class TorBoxRepository(
             magnet = magnet.toRequestBody("text/plain".toMediaType()),
             asQueued = "true".toRequestBody("text/plain".toMediaType()),
             seed = "1".toRequestBody("text/plain".toMediaType()),
-        ).bodyOrThrow("Create torrent")
+        ).bodyOrThrowAllowQueued("Create torrent", magnet)
         if (response.success) {
             TorBoxCreateResult(
                 torrentId = response.data?.resolvedTorrentId,
@@ -281,6 +283,26 @@ class TorBoxRepository(
                 else -> append(". TorBox did not return an error body.")
             }
         }
+    }
+
+    private fun Response<TorBoxCreateTorrentResponse>.bodyOrThrowAllowQueued(
+        action: String,
+        magnet: String,
+    ): TorBoxCreateTorrentResponse {
+        if (isSuccessful) {
+            return body() ?: throw Exception("$action failed: empty TorBox response")
+        }
+
+        val rawError = errorBody()?.stringSafely()
+        val torBoxError = rawError?.parseTorBoxErrorMessage()
+        if (code() == 400 && torBoxError?.contains("queued", ignoreCase = true) == true) {
+            return TorBoxCreateTorrentResponse(
+                success = true,
+                data = TorBoxCreateTorrentData(hash = extractInfoHash(magnet)),
+                detail = torBoxError,
+            )
+        }
+        throw Exception(buildHttpErrorMessage(action, code(), rawError))
     }
 
     private fun torBoxMessage(detail: String?, error: String?, fallback: String): String =

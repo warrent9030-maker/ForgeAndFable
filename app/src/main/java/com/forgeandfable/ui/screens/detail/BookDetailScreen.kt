@@ -375,7 +375,7 @@ private fun SourceResultCard(
                     label = actionLabel(item, isAdding),
                     enabled = !isAdding &&
                         !item.remoteUrl.isNullOrBlank() &&
-                        item.downloadStatus != DownloadStatus.DOWNLOADED,
+                        item.downloadStatus !in inactiveDownloadStatuses,
                     onClick = { onAdd(item) },
                 )
             }
@@ -466,11 +466,24 @@ private fun actionLabel(item: LibraryItemEntity, isAdding: Boolean): String {
     }
     return when {
         item.downloadStatus == DownloadStatus.DOWNLOADED -> "Ready"
+        item.downloadStatus == DownloadStatus.FAILED -> "Retry"
+        item.downloadStatus == DownloadStatus.WAITING ||
+            item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
+        item.downloadStatus == DownloadStatus.DOWNLOADING -> "Downloading"
+        item.downloadStatus == DownloadStatus.READY -> "Ready"
         item.remoteUrl?.startsWith("magnet:", ignoreCase = true) == true -> "Add to TorBox"
         item.remoteUrl.isNullOrBlank() -> "Unavailable"
         else -> "Download"
     }
 }
+
+private val inactiveDownloadStatuses = setOf(
+    DownloadStatus.QUEUED,
+    DownloadStatus.WAITING,
+    DownloadStatus.READY,
+    DownloadStatus.DOWNLOADING,
+    DownloadStatus.DOWNLOADED,
+)
 
 // ── Helpers ──────────────────────────────────────────────────────
 

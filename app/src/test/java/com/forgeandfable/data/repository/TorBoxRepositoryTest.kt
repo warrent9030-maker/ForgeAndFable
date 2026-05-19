@@ -83,6 +83,26 @@ class TorBoxRepositoryTest {
     }
 
     @Test
+    fun submitTorrentTreatsQueuedErrorAsAccepted() {
+        val repository = TorBoxRepository(
+            FakeTorBoxApi(
+                createTorrentResponse = Response.error(
+                    400,
+                    """{"detail":"Torrent is already queued"}""".jsonResponseBody(),
+                ),
+            ),
+        )
+
+        val result = runBlocking {
+            repository.submitTorrent("magnet:?xt=urn:btih:abcdef&dn=Book")
+        }
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrNull()?.hash == "abcdef")
+        assertTrue(result.getOrNull()?.detail.orEmpty().contains("queued", ignoreCase = true))
+    }
+
+    @Test
     fun fetchTorrentCanMatchByHashWhenIdIsUnknown() {
         val repository = TorBoxRepository(
             FakeTorBoxApi(
