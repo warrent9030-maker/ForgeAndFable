@@ -190,55 +190,78 @@ class BookDetailViewModel @Inject constructor(
                 sourceActionMessage = null,
             )
 
-            val result = when {
-                remote.startsWith("magnet:", ignoreCase = true) -> {
-                    val torrentResult = torBoxRepository.createTorrent(remote)
-                    val torrentId = torrentResult.getOrNull()
-                    if (torrentResult.isFailure) {
-                        Result.failure(torrentResult.exceptionOrNull() ?: IllegalStateException("Failed to queue magnet in TorBox"))
-                    } else if (torrentId == null || torrentId == 0) {
-                        Result.failure(IllegalStateException("Failed to queue magnet in TorBox"))
-                    } else {
-                        val token = tokenProvider.getToken().orEmpty()
-                        if (token.isBlank()) {
-                            Result.failure<String>(IllegalStateException("Add your TorBox API key in Settings first"))
-                        } else {
-                            torBoxRepository.requestDownloadUrl(token, torrentId).fold(
-                                onSuccess = { downloadUrl ->
-                                    appStorageDownloader.downloadToAppStorage(downloadUrl, downloadFileName(target))
-                                },
-                                onFailure = { error ->
-                                    Result.failure(error)
-                                },
-                            )
-                        }
-                    }
-                }
-                else -> appStorageDownloader.downloadToAppStorage(remote, downloadFileName(target))
-            }
+            if (remote.startsWith("magnet:", ignoreCase = true)) {
+                // 1. Queue on TorBox
+                val torrentResult = torBoxRepository.createTorrent(remote)
+                val torrentId = torrentResult.getOrNull()
 
-            result.fold(
-                onSuccess = { path ->
-                    libraryRepository.insert(
-                        target.copy(
-                            localFilePath = path,
-                            remoteUrl = remote,
+                if (torrentResult.isFailure || torrentId == null || torrentId == 0) {
+                    val error = torrentResult.exceptionOrNull()
+                    _uiState.value = _uiState.value.copy(
+                        sourceAddingId = null,
+                        sourceActionError = error?.message ?: "Failed to queue torrent on TorBox",
+                    )
+                    return@launch
+                }
+
+                // 2. Save to library immediately so it appears right away
+                val savedItem = target.copy(remoteUrl = remote)
+                val newId = libraryRepository.insert(savedItem)
+
+                _uiState.value = _uiState.value.copy(
+                    sourceAddingId = null,
+                    sourceActionMessage = "Queued on TorBox",
+                    sourceActionError = null,
+                )
+
+                // 3. Best-effort: request download URL and save the file
+                val token = tokenProvider.getToken().orEmpty()
+                if (token.isNotBlank()) {
+                    torBoxRepository.requestDownloadUrl(token, torrentId).fold(
+                        onSuccess = { downloadUrl ->
+                            appStorageDownloader.downloadToAppStorage(
+                                downloadUrl, downloadFileName(target)
+                            ).fold(
+                                onSuccess = { path ->
+                                    // Update the saved item with the local file path
+                                    libraryRepository.update(
+                                        savedItem.copy(
+                                            id = newId,
+                                            localFilePath = path,
+                                        )
+                                    )
+                                    _uiState.value = _uiState.value.copy(
+                                        sourceActionMessage = "Ready to play",
+                                    )
+                                },
+                                onFailure = { /* item is already in library, retry from detail page */ }
+                            )
+                        },
+                        onFailure = { /* item is already in library, retry from detail page */ }
+                    )
+                }
+            } else {
+                // Direct download (non-magnet — TorBox proxy URL or direct file URL)
+                appStorageDownloader.downloadToAppStorage(remote, downloadFileName(target)).fold(
+                    onSuccess = { path ->
+                        libraryRepository.insert(
+                            target.copy(localFilePath = path, remoteUrl = remote)
                         )
-                    )
-                    _uiState.value = _uiState.value.copy(
-                        sourceAddingId = null,
-                        sourceActionMessage = "Saved to app storage",
-                        sourceActionError = null,
-                    )
-                },
-                onFailure = { error ->
-                    _uiState.value = _uiState.value.copy(
-                        sourceAddingId = null,
-                        sourceActionError = error.message ?: "Failed to add source",
-                        sourceActionMessage = null,
-                    )
-                },
-            )
+                        _uiState.value = _uiState.value.copy(
+                            sourceAddingId = null,
+                            sourceActionMessage = "Saved to app storage",
+                            sourceActionError = null,
+                        )
+                    },
+                    onFailure = { error ->
+                        _uiState.value = _uiState.value.copy(
+                            sourceAddingId = null,
+                            sourceActionError = error.message ?: "Failed to add source",
+                            sourceActionMessage = null,
+                        )
+                    },
+                )
+            }
         }
     }
 
