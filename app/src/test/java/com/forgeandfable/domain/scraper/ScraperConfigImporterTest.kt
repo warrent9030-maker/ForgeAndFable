@@ -107,7 +107,25 @@ class ScraperConfigImporterTest {
         assertEquals("/v1", contract.endpoints.search.path)
         assertEquals("$.hits", contract.endpoints.search.responseMapping.itemsPath)
         assertEquals("$.magnetUrl", contract.endpoints.search.responseMapping.idPath)
+        assertEquals("$.magnetUrl", contract.endpoints.search.responseMapping.mediaUrlPath)
         assertEquals("audiobook", contract.endpoints.search.responseMapping.mediaTypeValue)
+    }
+
+    @Test
+    fun buildConfigMapsDownloadUrlToMediaUrlPath() {
+        val result = ScraperConfigImporter.buildConfig(downloadUrlConfig())
+
+        if (result is ScraperConfigImporter.ImportResult.Invalid) {
+            org.junit.Assert.fail(result.reason)
+        }
+        assertTrue(result is ScraperConfigImporter.ImportResult.Valid)
+        val config = (result as ScraperConfigImporter.ImportResult.Valid).config
+
+        val parsed = JsonScraperParser.validate(config.configJson)
+        assertTrue(parsed is JsonScraperParser.ValidationResult.Valid)
+        val contract = (parsed as JsonScraperParser.ValidationResult.Valid).contract
+        assertEquals("$.downloadUrl", contract.endpoints.search.responseMapping.idPath)
+        assertEquals("$.downloadUrl", contract.endpoints.search.responseMapping.mediaUrlPath)
     }
 
     private fun validConfig(): String =
@@ -251,6 +269,32 @@ class ScraperConfigImporterTest {
             "field": "title",
             "threshold": 0.6,
             "algorithm": "fuzzy"
+          }
+        }
+        """.trimIndent()
+
+    private fun downloadUrlConfig(): String =
+        """
+        {
+          "kind": "search",
+          "id": "download-url-source",
+          "name": "Download URL Source",
+          "contentType": "audiobook",
+          "search": {
+            "request": {
+              "method": "GET",
+              "url": "https://downloads.example.com/search?q={QUERY}"
+            },
+            "response": {
+              "type": "json",
+              "resultsPath": "items",
+              "mapping": {
+                "title": "title",
+                "author": "author",
+                "downloadUrl": "downloadUrl",
+                "fileType": "format"
+              }
+            }
           }
         }
         """.trimIndent()

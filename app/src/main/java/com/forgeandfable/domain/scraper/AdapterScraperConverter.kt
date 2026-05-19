@@ -58,14 +58,22 @@ object AdapterScraperConverter {
                 mapping.ebookUrl != null -> "ebook"
                 else -> null
             }
-        val idPath = listOfNotNull(
+        val mediaUrlPath = listOfNotNull(
             mapping.audioUrl,
             mapping.ebookUrl,
             mapping.archiveUrl,
             mapping.magnet,
-            mapping.infoHash,
             mapping.url,
             mapping.magnetUrl,
+            mapping.downloadUrl,
+            mapping.mediaUrl,
+            mapping.remoteUrl,
+            mapping.download,
+            mapping.link,
+        ).firstOrNull()
+        val idPath = listOfNotNull(
+            mediaUrlPath,
+            mapping.infoHash,
             mapping.title,
         ).first()
         val contract = ScraperContract(
@@ -87,7 +95,7 @@ object AdapterScraperConverter {
                         mediaTypeValue = mediaTypeValue,
                         formatPath = formatPath,
                         idPath = idPath.toPath(),
-                        mediaUrlPath = idPath.toPath(),
+                        mediaUrlPath = mediaUrlPath?.toPath(),
                     ),
                 ),
             ),
@@ -168,6 +176,11 @@ private data class AdapterMapping(
     val infoHash: String? = null,
     val url: String? = null,
     val magnetUrl: String? = null,
+    val downloadUrl: String? = null,
+    val mediaUrl: String? = null,
+    val remoteUrl: String? = null,
+    val download: String? = null,
+    val link: String? = null,
     val format: String? = null,
     val fileType: String? = null,
     val cover: String? = null,

@@ -138,16 +138,25 @@ class BookDetailViewModel @Inject constructor(
 
             val result = when {
                 remote.startsWith("magnet:", ignoreCase = true) -> {
-                    val torrentId = torBoxRepository.createTorrent(remote).getOrNull()
-                    if (torrentId == null || torrentId == 0) {
-                        Result.failure<String>(IllegalStateException("Failed to queue magnet in TorBox"))
+                    val torrentResult = torBoxRepository.createTorrent(remote)
+                    val torrentId = torrentResult.getOrNull()
+                    if (torrentResult.isFailure) {
+                        Result.failure(torrentResult.exceptionOrNull() ?: IllegalStateException("Failed to queue magnet in TorBox"))
+                    } else if (torrentId == null || torrentId == 0) {
+                        Result.failure(IllegalStateException("Failed to queue magnet in TorBox"))
                     } else {
                         val token = tokenProvider.getToken().orEmpty()
                         if (token.isBlank()) {
                             Result.failure<String>(IllegalStateException("Add your TorBox API key in Settings first"))
                         } else {
-                            val downloadUrl = torBoxRepository.requestDownloadUrl(token, torrentId).getOrThrow()
-                            appStorageDownloader.downloadToAppStorage(downloadUrl, downloadFileName(target))
+                            torBoxRepository.requestDownloadUrl(token, torrentId).fold(
+                                onSuccess = { downloadUrl ->
+                                    appStorageDownloader.downloadToAppStorage(downloadUrl, downloadFileName(target))
+                                },
+                                onFailure = { error ->
+                                    Result.failure(error)
+                                },
+                            )
                         }
                     }
                 }

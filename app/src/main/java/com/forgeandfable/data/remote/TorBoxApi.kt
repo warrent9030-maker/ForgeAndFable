@@ -3,11 +3,10 @@ package com.forgeandfable.data.remote
 import com.forgeandfable.data.remote.model.TorBoxCacheResponse
 import com.forgeandfable.data.remote.model.TorBoxDownloadResponse
 import com.forgeandfable.data.remote.model.TorBoxMyListResponse
-import okhttp3.RequestBody
 import okhttp3.ResponseBody
+import retrofit2.http.Field
+import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
-import retrofit2.http.Multipart
-import retrofit2.http.Part
 import retrofit2.http.POST
 import retrofit2.http.Query
 
@@ -47,10 +46,10 @@ interface TorBoxApi {
     ): TorBoxDownloadResponse
 
     /** Submit a magnet link to create a torrent. */
-    @Multipart
+    @FormUrlEncoded
     @POST("torrents/createtorrent")
     suspend fun createTorrent(
-        @Part("magnet") magnet: RequestBody,
+        @Field("magnet") magnet: String,
     ): TorBoxDownloadResponse
 
     /** Get the current user's info (lightweight auth check). */

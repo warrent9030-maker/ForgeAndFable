@@ -149,6 +149,44 @@ class ScraperEngineTest {
         assertEquals(magnetUrl, item.remoteUrl)
     }
 
+    @Test
+    fun searchFallsBackToTopLevelDownloadUrlWhenMediaUrlPathIsMissing() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "id": "download-1",
+                          "title": "The Download Field",
+                          "author": "Elara Vance",
+                          "downloadUrl": "/downloads/book.m4b",
+                          "format": "m4b"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val baseUrl = server.url("/api/").toString().trimEnd('/')
+        val config = ScraperConfigEntity(
+            name = "Download Field Source",
+            configJson = noMediaPathConfig(baseUrl),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            ScraperEngine(OkHttpClient()).search(config, "Download")
+        }
+
+        assertTrue(result.isSuccess)
+        val item = result.getOrThrow().single()
+        assertEquals(server.url("/downloads/book.m4b").toString(), item.remoteUrl)
+    }
+
     private fun internalPostConfig(baseUrl: String): String =
         """
         {
@@ -169,6 +207,29 @@ class ScraperEngineTest {
                 "authorPath": "$.author",
                 "idPath": "$.url",
                 "mediaUrlPath": "$.url",
+                "formatPath": "$.format",
+                "mediaTypeValue": "audiobook"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun noMediaPathConfig(baseUrl: String): String =
+        """
+        {
+          "name": "Download Field Source",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "GET",
+              "path": "/search",
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.id",
                 "formatPath": "$.format",
                 "mediaTypeValue": "audiobook"
               }

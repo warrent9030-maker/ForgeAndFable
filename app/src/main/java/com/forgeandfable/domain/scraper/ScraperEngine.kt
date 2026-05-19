@@ -166,8 +166,7 @@ class ScraperEngine(
             ?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
             ?.let { resolveAgainstBaseUrl(baseUrl, it) }
         val id = resolveJsonPath(obj, mapping.idPath)?.jsonPrimitive?.content ?: title.hashCode().toString()
-        val mediaUrl = mapping.mediaUrlPath
-            ?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
+        val mediaUrl = resolveMediaUrl(obj, mapping)
             ?.let { resolveAgainstBaseUrl(baseUrl, it) }
 
         val mediaTypeStr = mapping.mediaTypePath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
@@ -205,6 +204,30 @@ class ScraperEngine(
         )
     }
 
+    private fun resolveMediaUrl(
+        obj: JsonObject,
+        mapping: com.forgeandfable.domain.scraper.ResponseMapping,
+    ): String? {
+        val explicitPaths = listOfNotNull(
+            mapping.mediaUrlPath,
+            mapping.remoteUrlPath,
+            mapping.downloadUrlPath,
+        )
+
+        return explicitPaths.firstNotNullOfOrNull { path ->
+            resolveStringPath(obj, path)
+        } ?: DEFAULT_MEDIA_URL_PATHS.firstNotNullOfOrNull { path ->
+            resolveStringPath(obj, path)
+        }
+    }
+
+    private fun resolveStringPath(obj: JsonObject, path: String): String? =
+        resolveJsonPath(obj, path)
+            ?.jsonPrimitive
+            ?.content
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+
     private fun resolveAgainstBaseUrl(baseUrl: String, url: String): String {
         val trimmedUrl = url.trim()
         if (trimmedUrl.toHttpUrlOrNull() != null || URI_SCHEME_REGEX.containsMatchIn(trimmedUrl)) {
@@ -227,6 +250,19 @@ class ScraperEngine(
 
     private companion object {
         private val URI_SCHEME_REGEX = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+        private val DEFAULT_MEDIA_URL_PATHS = listOf(
+            "$.downloadUrl",
+            "$.download_url",
+            "$.mediaUrl",
+            "$.media_url",
+            "$.remoteUrl",
+            "$.remote_url",
+            "$.magnetUrl",
+            "$.magnet_url",
+            "$.magnet",
+            "$.url",
+            "$.link",
+        )
     }
 }
 

@@ -116,4 +116,6 @@ data class ResponseMapping(
     val pageCountPath: String? = null,
     val idPath: String = "$.id",
     val mediaUrlPath: String? = null,
+    val remoteUrlPath: String? = null,
+    val downloadUrlPath: String? = null,
 )
