@@ -25,7 +25,17 @@ class AppStorageDownloader(
                 .build()
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw IllegalStateException("Download failed for $url: HTTP ${response.code} ${response.message}")
+                    val errorBody = response.body?.string()
+                        ?.take(500)
+                        ?.takeIf { it.isNotBlank() }
+                    val errorDetails = buildString {
+                        append("Download failed for $url: HTTP ${response.code} ${response.message}")
+                        if (errorBody != null) {
+                            append(": ")
+                            append(errorBody)
+                        }
+                    }
+                    throw IllegalStateException(errorDetails)
                 }
                 val body = response.body ?: throw IllegalStateException("Empty download body")
                 body.byteStream().use { input ->

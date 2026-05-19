@@ -63,12 +63,13 @@ object AdapterScraperConverter {
             mapping.ebookUrl,
             mapping.archiveUrl,
             mapping.magnet,
-            mapping.url,
+            mapping.infoHash,
             mapping.magnetUrl,
             mapping.downloadUrl,
             mapping.mediaUrl,
             mapping.remoteUrl,
             mapping.download,
+            mapping.url,
             mapping.link,
         ).firstOrNull()
         val idPath = listOfNotNull(
