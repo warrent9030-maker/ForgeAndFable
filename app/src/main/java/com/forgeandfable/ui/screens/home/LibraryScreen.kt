@@ -26,11 +26,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +75,7 @@ fun LibraryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
+    var pendingDelete by remember { mutableStateOf<LibraryItemEntity?>(null) }
 
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
         Column(
@@ -114,7 +119,7 @@ fun LibraryScreen(
                             item = wp.item,
                             progress = wp.progress?.progress ?: 0.0,
                             onClick = { viewModel.onItemTap(wp.item, onNavigateToReader, onNavigateToBookDetail) },
-                            onRemove = { viewModel.removeItem(wp.item) },
+                            onRemove = { pendingDelete = wp.item },
                         )
                         Spacer(Modifier.height(8.dp))
                     }
@@ -152,7 +157,7 @@ fun LibraryScreen(
                                     item = wp.item,
                                     progress = wp.progress?.progress ?: 0.0,
                                     onClick = { viewModel.onItemTap(wp.item, onNavigateToReader, onNavigateToBookDetail) },
-                                    onRemove = { viewModel.removeItem(wp.item) },
+                                    onRemove = { pendingDelete = wp.item },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -204,7 +209,65 @@ fun LibraryScreen(
             },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+
+        pendingDelete?.let { item ->
+            ConfirmDeleteDialog(
+                item = item,
+                onDismiss = { pendingDelete = null },
+                onConfirm = {
+                    viewModel.removeItem(item)
+                    pendingDelete = null
+                },
+            )
+        }
     }
+}
+
+@Composable
+private fun ConfirmDeleteDialog(
+    item: LibraryItemEntity,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "Remove from library?",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = {
+            Text(
+                item.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            Text(
+                "Remove",
+                color = Primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onConfirm)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        },
+        dismissButton = {
+            Text(
+                "Cancel",
+                color = OnSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        },
+        containerColor = SurfaceContainer,
+        titleContentColor = OnSurface,
+        textContentColor = OnSurfaceVariant,
+    )
 }
 
 @Composable

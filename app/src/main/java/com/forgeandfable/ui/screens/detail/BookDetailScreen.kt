@@ -94,28 +94,13 @@ fun BookDetailScreen(
                 }
                 Spacer(Modifier.weight(1f))
 
-                // Read button
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Primary)
-                        .clickable { onNavigateToReader(itemId) }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = "Read",
-                            tint = SurfaceDim,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "Read",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = SurfaceDim,
-                        )
-                    }
+                val item = uiState.item
+                if (item != null) {
+                    PrimaryDetailAction(
+                        item = item,
+                        onRead = { onNavigateToReader(item.id.takeIf { it > 0 } ?: itemId) },
+                        onPlay = viewModel::playDownloadedItem,
+                    )
                 }
             }
 
@@ -179,6 +164,9 @@ fun BookDetailScreen(
             ) {
                 val chips = buildList {
                     add(item.format.name)
+                    if (!item.localFilePath.isNullOrBlank()) {
+                        add("Downloaded")
+                    }
                     if (item.mediaType == MediaType.AUDIOBOOK && item.durationMs > 0) {
                         add(formatDuration(item.durationMs))
                     }
@@ -190,6 +178,15 @@ fun BookDetailScreen(
             }
 
             Spacer(Modifier.height(20.dp))
+
+            if (!item.localFilePath.isNullOrBlank()) {
+                DownloadedBanner(
+                    item = item,
+                    onRead = { onNavigateToReader(item.id.takeIf { it > 0 } ?: itemId) },
+                    onPlay = viewModel::playDownloadedItem,
+                )
+                Spacer(Modifier.height(20.dp))
+            }
 
             // ── Description ────────────────────────────────────
             if (item.description.isNotBlank()) {
@@ -281,6 +278,86 @@ fun BookDetailScreen(
 }
 
 // ── Sub-composables ─────────────────────────────────────────────
+
+@Composable
+private fun PrimaryDetailAction(
+    item: LibraryItemEntity,
+    onRead: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    val hasLocalFile = !item.localFilePath.isNullOrBlank()
+    val isAudio = item.mediaType == MediaType.AUDIOBOOK
+    val label = when {
+        hasLocalFile && isAudio -> "Play"
+        hasLocalFile -> "Read"
+        isAudio -> "Not downloaded"
+        else -> "Read"
+    }
+    val enabled = hasLocalFile || !isAudio
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (enabled) Primary else SurfaceContainerHighest)
+            .clickable(enabled = enabled) {
+                if (isAudio) onPlay() else onRead()
+            }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = label,
+                tint = if (enabled) SurfaceDim else OnSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (enabled) SurfaceDim else OnSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadedBanner(
+    item: LibraryItemEntity,
+    onRead: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainerHigh)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Downloaded to device",
+                style = MaterialTheme.typography.labelLarge,
+                color = OnSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                item.localFilePath.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        ActionButton(
+            label = if (item.mediaType == MediaType.AUDIOBOOK) "Play" else "Read",
+            enabled = true,
+            onClick = { if (item.mediaType == MediaType.AUDIOBOOK) onPlay() else onRead() },
+        )
+    }
+}
 
 @Composable
 private fun MetadataChip(label: String) {

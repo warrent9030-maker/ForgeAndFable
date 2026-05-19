@@ -13,7 +13,9 @@ import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.SelectedItemHolder
+import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.data.remote.auth.TokenProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -58,6 +60,7 @@ class BookDetailViewModel @Inject constructor(
     private val audibleRepository: AudibleRepository,
     private val tokenProvider: TokenProvider,
     private val appStorageDownloader: AppStorageDownloader,
+    private val playerManager: ForgePlayerManager,
     private val selectedItemHolder: SelectedItemHolder,
 ) : ViewModel() {
 
@@ -132,14 +135,34 @@ class BookDetailViewModel @Inject constructor(
             )
         }
 
+        val hydratedSourceResults = sourceResults.map { sourceResult ->
+            sourceResult.copy(
+                items = sourceResult.items.map { sourceItem ->
+                    hydrateSourceItem(sourceItem)
+                },
+            )
+        }
+
         _uiState.value = _uiState.value.copy(
-            sources = sourceResults.sortedWith(sourceResultComparator(item)),
+            sources = hydratedSourceResults.sortedWith(sourceResultComparator(item)),
             sourcesLoading = false,
         )
 
         viewModelScope.launch(Dispatchers.IO) {
-            enrichCoverArt(sourceResults)
+            enrichCoverArt(hydratedSourceResults)
         }
+    }
+
+    fun playDownloadedItem() {
+        val item = _uiState.value.item ?: return
+        val url = item.localFilePath ?: return
+        if (item.mediaType != MediaType.AUDIOBOOK) return
+        playerManager.loadAndPlay(
+            url = url,
+            title = item.title,
+            author = item.author,
+            coverUrl = item.coverUrl,
+        )
     }
 
     private suspend fun enrichCoverArt(sourceResults: List<SourceResult>) {
@@ -520,6 +543,15 @@ class BookDetailViewModel @Inject constructor(
 
     private fun stableSourceId(target: LibraryItemEntity, remote: String): String =
         target.sourceId.ifBlank { remote.hashCode().toString() }
+
+    private suspend fun hydrateSourceItem(sourceItem: LibraryItemEntity): LibraryItemEntity {
+        val sourceId = stableSourceId(sourceItem, sourceItem.remoteUrl.orEmpty())
+        val saved = libraryRepository.findBySource(ContentSource.CUSTOM_SCRAPER.name, sourceId)
+            ?: sourceItem.remoteUrl?.let { remote ->
+                libraryRepository.findBySource(ContentSource.CUSTOM_SCRAPER.name, remote.hashCode().toString())
+            }
+        return saved?.let { sourceItem.mergeDownloadState(it) } ?: sourceItem
+    }
 
     private fun LibraryItemEntity.mergeDownloadState(download: LibraryItemEntity): LibraryItemEntity =
         copy(
