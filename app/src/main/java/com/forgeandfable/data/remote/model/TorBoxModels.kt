@@ -2,6 +2,21 @@ package com.forgeandfable.data.remote.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.element
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 // ─── TorBox My List (torrents/mylist) ──────────────────────────
 
@@ -71,7 +86,7 @@ data class TorBoxCacheData(
 
 // ─── TorBox Download Request ────────────────────────────────────
 
-@Serializable
+@Serializable(with = TorBoxDownloadResponseSerializer::class)
 data class TorBoxDownloadResponse(
     val success: Boolean,
     val data: TorBoxDownloadData? = null,
@@ -89,3 +104,38 @@ data class TorBoxDownloadData(
     val hash: String? = null,
     val name: String? = null,
 )
+
+private object TorBoxDownloadResponseSerializer : KSerializer<TorBoxDownloadResponse> {
+    override val descriptor = buildClassSerialDescriptor("TorBoxDownloadResponse") {
+        element<Boolean>("success")
+        element("data", TorBoxDownloadData.serializer().descriptor, isOptional = true)
+        element<String>("detail", isOptional = true)
+    }
+
+    override fun deserialize(decoder: Decoder): TorBoxDownloadResponse {
+        val input = decoder as? JsonDecoder
+            ?: throw SerializationException("TorBoxDownloadResponse can only be decoded from JSON")
+        val obj = input.decodeJsonElement().jsonObject
+        val success = obj["success"]?.jsonPrimitive?.booleanOrNull ?: false
+        val detail = obj["detail"]?.jsonPrimitive?.contentOrNull
+        val data = obj["data"]?.let { element ->
+            when (element) {
+                JsonNull -> null
+                is JsonObject -> input.json.decodeFromJsonElement<TorBoxDownloadData>(element)
+                is JsonPrimitive -> element.contentOrNull
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { TorBoxDownloadData(url = it) }
+                else -> null
+            }
+        }
+        return TorBoxDownloadResponse(
+            success = success,
+            data = data,
+            detail = detail,
+        )
+    }
+
+    override fun serialize(encoder: Encoder, value: TorBoxDownloadResponse) {
+        throw SerializationException("TorBoxDownloadResponse serialization is not supported")
+    }
+}
