@@ -167,6 +167,7 @@ class ScraperEngine(
             ?.let { resolveAgainstBaseUrl(baseUrl, it) }
         val id = resolveJsonPath(obj, mapping.idPath)?.jsonPrimitive?.content ?: title.hashCode().toString()
         val mediaUrl = resolveMediaUrl(obj, mapping)
+            ?.let { normalizeDownloadUrl(it) }
             ?.let { resolveAgainstBaseUrl(baseUrl, it) }
 
         val mediaTypeStr = mapping.mediaTypePath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
@@ -228,6 +229,18 @@ class ScraperEngine(
             ?.trim()
             ?.takeIf { it.isNotBlank() }
 
+    /**
+     * If the URL is a bare infoHash (40-char hex string, no scheme),
+     * convert it to a magnet link so it routes through TorBox.
+     */
+    private fun normalizeDownloadUrl(url: String): String {
+        val trimmed = url.trim()
+        if (INFO_HASH_REGEX.matches(trimmed)) {
+            return "magnet:?xt=urn:btih:$trimmed"
+        }
+        return trimmed
+    }
+
     private fun resolveAgainstBaseUrl(baseUrl: String, url: String): String {
         val trimmedUrl = url.trim()
         if (trimmedUrl.toHttpUrlOrNull() != null || URI_SCHEME_REGEX.containsMatchIn(trimmedUrl)) {
@@ -250,6 +263,7 @@ class ScraperEngine(
 
     private companion object {
         private val URI_SCHEME_REGEX = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+        private val INFO_HASH_REGEX = Regex("^[0-9a-fA-F]{40}$")
         private val DEFAULT_MEDIA_URL_PATHS = listOf(
             "$.downloadUrl",
             "$.download_url",
@@ -257,6 +271,8 @@ class ScraperEngine(
             "$.media_url",
             "$.remoteUrl",
             "$.remote_url",
+            "$.infoHash",
+            "$.info_hash",
             "$.magnetUrl",
             "$.magnet_url",
             "$.magnet",
