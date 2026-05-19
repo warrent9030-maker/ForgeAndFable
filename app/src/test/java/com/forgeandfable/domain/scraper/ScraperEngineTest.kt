@@ -111,6 +111,44 @@ class ScraperEngineTest {
         assertEquals(server.url("/books/123/file.mp3").toString(), item.remoteUrl)
     }
 
+    @Test
+    fun searchLeavesMagnetMediaUrlUnchanged() {
+        val magnetUrl = "magnet:?xt=urn:btih:abc123&dn=The%20Magnetic%20Path"
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "title": "The Magnetic Path",
+                          "author": "Elara Vance",
+                          "url": "$magnetUrl",
+                          "format": "epub"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val baseUrl = server.url("/api/").toString().trimEnd('/')
+        val config = ScraperConfigEntity(
+            name = "Magnet Source",
+            configJson = internalPostConfig(baseUrl),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            ScraperEngine(OkHttpClient()).search(config, "Magnetic")
+        }
+
+        assertTrue(result.isSuccess)
+        val item = result.getOrThrow().single()
+        assertEquals(magnetUrl, item.remoteUrl)
+    }
+
     private fun internalPostConfig(baseUrl: String): String =
         """
         {

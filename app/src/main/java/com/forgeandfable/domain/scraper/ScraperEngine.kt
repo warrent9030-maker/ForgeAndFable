@@ -207,7 +207,9 @@ class ScraperEngine(
 
     private fun resolveAgainstBaseUrl(baseUrl: String, url: String): String {
         val trimmedUrl = url.trim()
-        if (trimmedUrl.toHttpUrlOrNull() != null) return trimmedUrl
+        if (trimmedUrl.toHttpUrlOrNull() != null || URI_SCHEME_REGEX.containsMatchIn(trimmedUrl)) {
+            return trimmedUrl
+        }
 
         return baseUrl.toHttpUrlOrNull()
             ?.resolve(trimmedUrl)
@@ -222,6 +224,10 @@ class ScraperEngine(
             .replace("{title}", query)
             .replace("{AUTHOR}", "")
             .replace("{author}", "")
+
+    private companion object {
+        private val URI_SCHEME_REGEX = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+    }
 }
 
 /**
