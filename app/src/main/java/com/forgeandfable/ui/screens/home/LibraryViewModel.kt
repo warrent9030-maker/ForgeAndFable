@@ -61,21 +61,12 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    /** Handle item tap: play local audiobooks, open audiobook details otherwise, navigate to reader for ebooks. */
+    /** Handle item tap: open details so playback, sources, and download state are available. */
     fun onItemTap(
         item: LibraryItemEntity,
-        onNavigateToReader: (Long) -> Unit,
         onNavigateToBookDetail: (Long) -> Unit,
     ) {
-        if (item.mediaType.name == "AUDIOBOOK") {
-            if (item.localFilePath.isNullOrBlank()) {
-                onNavigateToBookDetail(item.id)
-            } else {
-                playItem(item)
-            }
-        } else {
-            onNavigateToReader(item.id)
-        }
+        onNavigateToBookDetail(item.id)
     }
 
     /** Start playback immediately. */

@@ -274,7 +274,7 @@ fun BookDetailScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             ) {
                 MiniPlayer(
                     title = playerState.currentTitle.ifBlank { "Nothing playing" },

@@ -65,7 +65,6 @@ import com.forgeandfable.ui.theme.SurfaceDim
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
-    onNavigateToReader: (Long) -> Unit,
     onNavigateToBookDetail: (Long) -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToDiscover: () -> Unit,
@@ -118,7 +117,7 @@ fun LibraryScreen(
                         ContinueReadingRow(
                             item = wp.item,
                             progress = wp.progress?.progress ?: 0.0,
-                            onClick = { viewModel.onItemTap(wp.item, onNavigateToReader, onNavigateToBookDetail) },
+                            onClick = { viewModel.onItemTap(wp.item, onNavigateToBookDetail) },
                             onRemove = { pendingDelete = wp.item },
                         )
                         Spacer(Modifier.height(8.dp))
@@ -156,7 +155,7 @@ fun LibraryScreen(
                                 LibraryGridItem(
                                     item = wp.item,
                                     progress = wp.progress?.progress ?: 0.0,
-                                    onClick = { viewModel.onItemTap(wp.item, onNavigateToReader, onNavigateToBookDetail) },
+                                    onClick = { viewModel.onItemTap(wp.item, onNavigateToBookDetail) },
                                     onRemove = { pendingDelete = wp.item },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -181,7 +180,7 @@ fun LibraryScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                    .padding(start = 20.dp, end = 20.dp, bottom = 76.dp),
             ) {
                 MiniPlayer(
                     title = playerState.currentTitle.ifBlank { "Nothing playing" },
