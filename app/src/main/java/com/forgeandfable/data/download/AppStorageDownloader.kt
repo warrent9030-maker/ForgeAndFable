@@ -16,6 +16,7 @@ class AppStorageDownloader(
     suspend fun downloadToAppStorage(
         url: String,
         fileNameHint: String,
+        onProgress: (Float) -> Unit = {},
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val targetFile = createTargetFile(fileNameHint)
@@ -38,11 +39,23 @@ class AppStorageDownloader(
                     throw IllegalStateException(errorDetails)
                 }
                 val body = response.body ?: throw IllegalStateException("Empty download body")
+                val contentLength = body.contentLength().takeIf { it > 0L }
                 body.byteStream().use { input ->
                     targetFile.outputStream().use { output ->
-                        input.copyTo(output)
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var downloaded = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (contentLength != null) {
+                                onProgress((downloaded.toFloat() / contentLength).coerceIn(0f, 1f))
+                            }
+                        }
                     }
                 }
+                onProgress(1f)
             }
             targetFile.absolutePath
         }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +41,7 @@ import com.forgeandfable.data.repository.TorBoxDownloadableFile
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.ui.components.ForgeCoverImage
+import com.forgeandfable.ui.components.MiniPlayer
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
@@ -60,6 +62,7 @@ fun BookDetailScreen(
     onNavigateToReader: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val playerState by viewModel.playbackState.collectAsState()
 
     LaunchedEffect(itemId) {
         viewModel.loadItem(itemId)
@@ -91,16 +94,6 @@ fun BookDetailScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("←", fontSize = 20.sp, color = Primary)
-                }
-                Spacer(Modifier.weight(1f))
-
-                val item = uiState.item
-                if (item != null) {
-                    PrimaryDetailAction(
-                        item = item,
-                        onRead = { onNavigateToReader(item.id.takeIf { it > 0 } ?: itemId) },
-                        onPlay = viewModel::playDownloadedItem,
-                    )
                 }
             }
 
@@ -151,6 +144,18 @@ fun BookDetailScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = OnSurfaceVariant,
                 )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PrimaryDetailAction(
+                        item = item,
+                        onRead = { onNavigateToReader(item.id.takeIf { it > 0 } ?: itemId) },
+                        onPlay = viewModel::playDownloadedItem,
+                    )
+                    DownloadStatusChip(item = item, progress = uiState.downloadProgress)
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -178,15 +183,6 @@ fun BookDetailScreen(
             }
 
             Spacer(Modifier.height(20.dp))
-
-            if (!item.localFilePath.isNullOrBlank()) {
-                DownloadedBanner(
-                    item = item,
-                    onRead = { onNavigateToReader(item.id.takeIf { it > 0 } ?: itemId) },
-                    onPlay = viewModel::playDownloadedItem,
-                )
-                Spacer(Modifier.height(20.dp))
-            }
 
             // ── Description ────────────────────────────────────
             if (item.description.isNotBlank()) {
@@ -241,10 +237,9 @@ fun BookDetailScreen(
                 }
                 uiState.sourceActionMessage?.let { message ->
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Primary,
+                    DownloadProgressStatus(
+                        message = message,
+                        progress = uiState.downloadProgress,
                     )
                 }
                 if (uiState.pendingFiles.isNotEmpty()) {
@@ -272,6 +267,25 @@ fun BookDetailScreen(
 
             Spacer(Modifier.height(32.dp))
                 }
+            }
+        }
+
+        if (playerState.isPlaying || playerState.durationMs > 0L) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+            ) {
+                MiniPlayer(
+                    title = playerState.currentTitle.ifBlank { "Nothing playing" },
+                    subtitle = if (playerState.currentChapter.isNotBlank())
+                        playerState.currentChapter else playerState.currentAuthor,
+                    progressFraction = playerState.progressFraction,
+                    isPlaying = playerState.isPlaying,
+                    coverUrl = playerState.coverUrl,
+                    onPlayPauseClick = viewModel::togglePlayPause,
+                    onReplay10Click = { viewModel.seekBy(-10_000L) },
+                )
             }
         }
     }
@@ -326,41 +340,66 @@ private fun PrimaryDetailAction(
 }
 
 @Composable
-private fun DownloadedBanner(
+private fun DownloadStatusChip(
     item: LibraryItemEntity,
-    onRead: () -> Unit,
-    onPlay: () -> Unit,
+    progress: Float?,
 ) {
-    Row(
+    val label = when {
+        !item.localFilePath.isNullOrBlank() -> "Downloaded"
+        item.downloadStatus == DownloadStatus.DOWNLOADING && progress != null ->
+            "Downloading ${progress.formatPercent()}"
+        item.downloadStatus == DownloadStatus.DOWNLOADING -> "Downloading"
+        item.downloadStatus == DownloadStatus.READY -> "Ready to download"
+        item.downloadStatus == DownloadStatus.WAITING ||
+            item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
+        item.downloadStatus == DownloadStatus.FAILED -> "Download failed"
+        else -> "Not downloaded"
+    }
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .widthIn(max = 180.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(SurfaceContainerHigh)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                "Downloaded to device",
-                style = MaterialTheme.typography.labelLarge,
-                color = OnSurface,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                item.localFilePath.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        ActionButton(
-            label = if (item.mediaType == MediaType.AUDIOBOOK) "Play" else "Read",
-            enabled = true,
-            onClick = { if (item.mediaType == MediaType.AUDIOBOOK) onPlay() else onRead() },
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = OnSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun DownloadProgressStatus(
+    message: String,
+    progress: Float?,
+) {
+    Column {
+        Text(
+            if (progress != null) "$message • ${progress.formatPercent()}" else message,
+            style = MaterialTheme.typography.bodySmall,
+            color = Primary,
+        )
+        if (progress != null) {
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(SurfaceContainerHighest),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .height(6.dp)
+                        .background(PrimaryContainer),
+                )
+            }
+        }
     }
 }
 
@@ -584,3 +623,6 @@ private fun formatFileSize(bytes: Long): String {
         String.format("%.0f MB", mb)
     }
 }
+
+private fun Float.formatPercent(): String =
+    "${(coerceIn(0f, 1f) * 100).toInt()}%"

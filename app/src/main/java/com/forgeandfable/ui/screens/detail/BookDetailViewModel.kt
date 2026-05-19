@@ -49,6 +49,7 @@ data class BookDetailUiState(
     val pendingFiles: List<TorBoxDownloadableFile> = emptyList(),
     val pendingLibraryItemId: Long? = null,
     val pendingTorrentId: Int? = null,
+    val downloadProgress: Float? = null,
     val sourceActionMessage: String? = null,
     val sourceActionError: String? = null,
 )
@@ -70,6 +71,7 @@ class BookDetailViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(BookDetailUiState())
     val uiState: StateFlow<BookDetailUiState> = _uiState.asStateFlow()
+    val playbackState = playerManager.playbackState
     private val autoResumingItemIds = mutableSetOf<Long>()
 
     /**
@@ -172,6 +174,14 @@ class BookDetailViewModel @Inject constructor(
         )
     }
 
+    fun togglePlayPause() {
+        playerManager.togglePlayPause()
+    }
+
+    fun seekBy(offsetMs: Long) {
+        playerManager.seekBy(offsetMs)
+    }
+
     private suspend fun enrichCoverArt(sourceResults: List<SourceResult>) {
         val missingCoverItems = sourceResults.flatMap { sourceResult ->
             sourceResult.items
@@ -264,7 +274,17 @@ class BookDetailViewModel @Inject constructor(
                 waitForTorBoxAndMaybeDownload(savedItem, createResult.hash, manual = false)
             } else {
                 val preparedItem = prepareLibraryItem(target, remote)
-                appStorageDownloader.downloadToAppStorage(remote, downloadFileName(preparedItem)).fold(
+                _uiState.value = _uiState.value.copy(
+                    sourceAddingId = preparedItem.sourceId,
+                    downloadProgress = 0f,
+                    sourceActionMessage = "Downloading ${preparedItem.title}",
+                    sourceActionError = null,
+                )
+                appStorageDownloader.downloadToAppStorage(remote, downloadFileName(preparedItem)) { progress ->
+                    _uiState.update { state ->
+                        state.copy(downloadProgress = progress)
+                    }
+                }.fold(
                     onSuccess = { path ->
                         val saved = preparedItem.copy(
                             localFilePath = path,
@@ -278,6 +298,7 @@ class BookDetailViewModel @Inject constructor(
                         _uiState.value = _uiState.value.copy(
                             item = _uiState.value.item?.mergeDownloadState(savedWithId),
                             sourceAddingId = null,
+                            downloadProgress = null,
                             sourceActionMessage = "Saved to app storage",
                             sourceActionError = null,
                         )
@@ -285,6 +306,7 @@ class BookDetailViewModel @Inject constructor(
                     onFailure = { error ->
                         _uiState.value = _uiState.value.copy(
                             sourceAddingId = null,
+                            downloadProgress = null,
                             sourceActionError = error.message ?: "Failed to add source",
                             sourceActionMessage = null,
                         )
@@ -503,6 +525,7 @@ class BookDetailViewModel @Inject constructor(
             pendingFiles = emptyList(),
             pendingLibraryItemId = null,
             pendingTorrentId = null,
+            downloadProgress = 0f,
             sourceActionMessage = "Downloading ${file.name}",
             sourceActionError = null,
         )
@@ -523,7 +546,11 @@ class BookDetailViewModel @Inject constructor(
             return
         }
 
-        appStorageDownloader.downloadToAppStorage(downloadUrl, file.name).fold(
+        appStorageDownloader.downloadToAppStorage(downloadUrl, file.name) { progress ->
+            _uiState.update { state ->
+                state.copy(downloadProgress = progress)
+            }
+        }.fold(
             onSuccess = { path ->
                 val downloaded = downloading.copy(
                     localFilePath = path,
@@ -536,6 +563,7 @@ class BookDetailViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     item = _uiState.value.item?.mergeDownloadState(downloaded),
                     sourceAddingId = null,
+                    downloadProgress = null,
                     sourceActionMessage = "Ready to play",
                     sourceActionError = null,
                 )
@@ -567,6 +595,7 @@ class BookDetailViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 item = _uiState.value.item?.mergeDownloadState(ready),
                 sourceAddingId = null,
+                downloadProgress = null,
                 sourceActionMessage = "Ready in TorBox. Connect to WiFi or tap Download.",
                 sourceActionError = null,
             )
@@ -591,6 +620,7 @@ class BookDetailViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             item = _uiState.value.item?.mergeDownloadState(failed),
             sourceAddingId = null,
+            downloadProgress = null,
             sourceActionError = message,
             sourceActionMessage = null,
         )

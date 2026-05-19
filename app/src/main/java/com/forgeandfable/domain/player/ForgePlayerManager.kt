@@ -1,6 +1,7 @@
 package com.forgeandfable.domain.player
 
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -89,8 +90,13 @@ class ForgePlayerManager(
         coverUrl: String? = null,
         seekToMs: Long = 0L,
     ) {
+        val mediaUri = if (url.startsWith("/")) {
+            Uri.fromFile(java.io.File(url))
+        } else {
+            Uri.parse(url)
+        }
         val mediaItem = MediaItem.Builder()
-            .setUri(url)
+            .setUri(mediaUri)
             .setMediaId(url)
             .setMediaMetadata(
                 MediaMetadata.Builder()
