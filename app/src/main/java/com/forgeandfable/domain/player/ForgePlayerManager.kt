@@ -339,8 +339,8 @@ class ForgePlayerManager @Inject constructor(
         val localTitle = title.trim()
         val audibleTitle = externalTitle.trim()
         if (audibleTitle.isBlank()) return false
-        if (localTitle.isGenericChapterName()) return true
         if (audibleTitle.isGenericChapterName()) return false
+        if (localTitle.isGenericChapterName()) return true
         return localTitle.equals(audibleTitle, ignoreCase = true)
     }
 
