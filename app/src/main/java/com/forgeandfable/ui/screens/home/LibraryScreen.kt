@@ -120,7 +120,7 @@ fun LibraryScreen(
                         ContinueReadingRow(
                             item = wp.item,
                             progress = wp.progress?.progress ?: 0.0,
-                            onClick = { viewModel.onItemTap(wp.item, onNavigateToBookDetail) },
+                            onClick = { viewModel.playItem(wp.item) },
                             onRemove = { pendingDelete = wp.item },
                         )
                         Spacer(Modifier.height(8.dp))

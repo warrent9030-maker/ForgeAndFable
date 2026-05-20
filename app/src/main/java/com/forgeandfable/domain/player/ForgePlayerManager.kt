@@ -153,12 +153,12 @@ class ForgePlayerManager @Inject constructor(
             isPlaying = true,
             currentTitle = title,
             currentAuthor = author,
-            currentChapter = chapter,
+            currentChapter = chapters.firstOrNull()?.title ?: chapter,
             coverUrl = coverUrl,
             libraryItemId = libraryItemId,
-            chapters = emptyList(),
-            currentChapterIndex = -1,
-            hasChapters = false,
+            chapters = chapters.sortedBy { it.startMs },
+            currentChapterIndex = chapters.indexOfFirst { it.startMs == chapters.minOfOrNull(PlayerChapter::startMs) },
+            hasChapters = chapters.isNotEmpty(),
         )
         startProgressTicker()
     }
@@ -252,6 +252,9 @@ class ForgePlayerManager @Inject constructor(
             val currentPosition = exoPlayer.currentPosition
             val snapshot = chapters.sortedBy { it.startMs }
             val currentChapterIndex = snapshot.indexOfLast { it.startMs <= currentPosition }
+                .takeIf { it >= 0 }
+                ?: snapshot.indices.firstOrNull()
+                ?: -1
             val currentChapter = snapshot.getOrNull(currentChapterIndex)
             _playbackState.value = _playbackState.value.copy(
                 positionMs = currentPosition,
@@ -307,14 +310,12 @@ class ForgePlayerManager @Inject constructor(
         if (audibleChapters.isEmpty()) return
 
         val renamed = localChapters.mapIndexed { index, localChapter ->
-            if (!localChapter.title.isGenericChapterName()) {
+            val audibleChapter = audibleChapters.findClosestChapter(localChapter.startMs)
+                ?: audibleChapters.getOrNull(index)
+            if (audibleChapter == null || !localChapter.shouldUseExternalTitle(audibleChapter.title)) {
                 localChapter
             } else {
-                val audibleChapter = audibleChapters.findClosestChapter(localChapter.startMs)
-                    ?: audibleChapters.getOrNull(index)
-                audibleChapter?.let {
-                    localChapter.copy(title = it.title)
-                } ?: localChapter
+                localChapter.copy(title = audibleChapter.title)
             }
         }
 
@@ -330,7 +331,17 @@ class ForgePlayerManager @Inject constructor(
         val normalized = trim()
         return normalized.isBlank() ||
             GENERIC_CHAPTER_REGEX.matches(normalized) ||
+            GENERIC_NUMBER_REGEX.matches(normalized) ||
             GENERIC_PART_REGEX.matches(normalized)
+    }
+
+    private fun PlayerChapter.shouldUseExternalTitle(externalTitle: String): Boolean {
+        val localTitle = title.trim()
+        val audibleTitle = externalTitle.trim()
+        if (audibleTitle.isBlank()) return false
+        if (localTitle.isGenericChapterName()) return true
+        if (audibleTitle.isGenericChapterName()) return false
+        return localTitle.equals(audibleTitle, ignoreCase = true)
     }
 
     private fun ChapterFrame.title(): String {
@@ -369,6 +380,7 @@ class ForgePlayerManager @Inject constructor(
         const val CHAPTER_RESTART_THRESHOLD_MS = 5_000L
         const val AUDIBLE_CHAPTER_MATCH_TOLERANCE_MS = 120_000L
         val GENERIC_CHAPTER_REGEX = Regex("""(?i)chapter\s*\d+""")
+        val GENERIC_NUMBER_REGEX = Regex("""#?\d+""")
         val GENERIC_PART_REGEX = Regex("""(?i)(part|track)\s*\d+""")
     }
 }
