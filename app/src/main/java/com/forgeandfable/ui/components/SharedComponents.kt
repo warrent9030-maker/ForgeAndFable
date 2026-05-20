@@ -32,7 +32,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.runtime.Composable
@@ -468,7 +468,7 @@ fun MiniPlayer(
 
                 // Replay 10s
                 MiniPlayerIconButton(
-                    icon = Icons.Filled.Replay,
+                    icon = Icons.Filled.Replay10,
                     contentDescription = "Replay 10s",
                     onClick = onReplay10Click,
                 )

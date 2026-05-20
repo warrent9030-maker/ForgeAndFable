@@ -16,10 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +71,12 @@ fun PlayerScreen(
                     .clickable(onClick = onNavigateBack),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("←", fontSize = 22.sp, color = Primary)
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Primary,
+                    modifier = Modifier.size(22.dp),
+                )
             }
         }
 
@@ -137,7 +143,7 @@ fun PlayerScreen(
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayerControlButton(Icons.Filled.Replay, "Replay 10s") { viewModel.seekBy(-10_000L) }
+            PlayerControlButton(Icons.Filled.Replay10, "Replay 10s") { viewModel.seekBy(-10_000L) }
             PlayerControlButton(
                 imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = if (state.isPlaying) "Pause" else "Play",
