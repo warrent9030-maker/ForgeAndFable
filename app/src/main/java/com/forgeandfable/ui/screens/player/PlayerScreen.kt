@@ -155,16 +155,24 @@ fun PlayerScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            PlayerControlButton(
+                Icons.Filled.SkipPrevious,
+                "Previous chapter",
+                enabled = state.hasChapters,
+            ) { viewModel.previousChapter() }
             PlayerControlButton(Icons.Filled.Replay10, "Replay 10s") { viewModel.seekBy(-10_000L) }
-            PlayerControlButton(Icons.Filled.SkipPrevious, "Previous chapter") { viewModel.previousChapter() }
             PlayerControlButton(
                 imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = if (state.isPlaying) "Pause" else "Play",
                 large = true,
                 onClick = viewModel::togglePlayPause,
             )
-            PlayerControlButton(Icons.Filled.SkipNext, "Next chapter") { viewModel.nextChapter() }
             PlayerControlButton(Icons.Filled.Forward10, "Forward 10s") { viewModel.seekBy(10_000L) }
+            PlayerControlButton(
+                Icons.Filled.SkipNext,
+                "Next chapter",
+                enabled = state.hasChapters,
+            ) { viewModel.nextChapter() }
             PlayerControlButton(Icons.Filled.Stop, "Stop") {
                 viewModel.stop()
                 onNavigateBack()
@@ -178,20 +186,31 @@ private fun PlayerControlButton(
     imageVector: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     large: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .size(if (large) 64.dp else 48.dp)
             .clip(RoundedCornerShape(if (large) 32.dp else 24.dp))
-            .background(if (large) Primary else SurfaceContainerHigh)
-            .clickable(onClick = onClick),
+            .background(
+                when {
+                    !enabled -> SurfaceContainerHighest
+                    large -> Primary
+                    else -> SurfaceContainerHigh
+                },
+            )
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = imageVector,
             contentDescription = contentDescription,
-            tint = if (large) Background else OnSurface,
+            tint = when {
+                !enabled -> OnSurfaceVariant
+                large -> Background
+                else -> OnSurface
+            },
             modifier = Modifier.size(if (large) 34.dp else 24.dp),
         )
     }

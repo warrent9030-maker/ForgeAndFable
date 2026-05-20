@@ -201,10 +201,7 @@ class ForgePlayerManager @Inject constructor(
 
     fun seekToPreviousChapter() {
         val state = _playbackState.value
-        if (!state.hasChapters) {
-            seekBy(-10_000L)
-            return
-        }
+        if (!state.hasChapters) return
         val currentIndex = state.currentChapterIndex.coerceAtLeast(0)
         val currentChapter = state.chapters.getOrNull(currentIndex)
         val targetIndex = if (currentChapter != null &&
@@ -219,10 +216,7 @@ class ForgePlayerManager @Inject constructor(
 
     fun seekToNextChapter() {
         val state = _playbackState.value
-        if (!state.hasChapters) {
-            seekBy(10_000L)
-            return
-        }
+        if (!state.hasChapters) return
         val nextIndex = (state.currentChapterIndex + 1)
             .coerceAtLeast(0)
             .coerceAtMost(state.chapters.lastIndex)
