@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -139,6 +140,7 @@ class ForgePlayerManager @Inject constructor(
 
         exoPlayer.apply {
             chapters.clear()
+            chapters.addAll(parseLocalChapters(url))
             setMediaItem(mediaItem)
             prepare()
             play()
@@ -261,6 +263,17 @@ class ForgePlayerManager @Inject constructor(
             when (val entry = metadata[index]) {
                 is ChapterFrame -> addChapter(entry)
             }
+        }
+    }
+
+    private fun parseLocalChapters(url: String): List<PlayerChapter> {
+        if (!url.startsWith("/")) return emptyList()
+        val file = File(url)
+        return when (file.extension.lowercase()) {
+            "m4b",
+            "m4a",
+            "mp4" -> Mp4ChapterParser.parse(file)
+            else -> emptyList()
         }
     }
 
