@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -85,6 +86,7 @@ fun ForgeBottomNavBar(
             .background(
                 color = Background.copy(alpha = 0.97f),
             )
+            .navigationBarsPadding()
             .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
@@ -137,7 +139,7 @@ fun ForgeBottomNavBar(
 
 @Composable
 fun ForgeTopAppBar(
-    @Suppress("UNUSED_PARAMETER") title: String,
+    title: String,
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
     onSearchClick: (() -> Unit)? = null,
@@ -158,7 +160,7 @@ fun ForgeTopAppBar(
         )
 
         Text(
-            text = "ARCHIVE",
+            text = title,
             style = MaterialTheme.typography.headlineMedium,
             color = OnSurface,
             fontWeight = FontWeight.Bold,
