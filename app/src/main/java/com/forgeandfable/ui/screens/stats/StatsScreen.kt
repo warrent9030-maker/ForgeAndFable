@@ -25,10 +25,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Icon
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeTopAppBar
@@ -39,10 +42,8 @@ import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainer
-import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
-import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.SurfaceVariant
 import com.forgeandfable.ui.theme.Tertiary
 
@@ -90,11 +91,9 @@ fun StatsScreen(
                     .padding(top = 16.dp, bottom = 24.dp),
             ) {
                 // 1. Header
-                Text(
-                    "Your Statistics",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = OnSurface,
-                )
+                Text("READING STATISTICS", style = MaterialTheme.typography.labelSmall, color = Primary)
+                Spacer(Modifier.height(6.dp))
+                Text("Reading Statistics", style = MaterialTheme.typography.headlineLarge, color = OnSurface)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Insights into your recent reading and listening journeys.",
@@ -113,7 +112,7 @@ fun StatsScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     StatCard(
-                        icon = "🎧",
+                        icon = StatIcon.Schedule,
                         label = "Time Listened",
                         value = "12.5",
                         unit = "hrs",
@@ -122,7 +121,7 @@ fun StatsScreen(
                         modifier = Modifier.weight(1f),
                     )
                     StatCard(
-                        icon = "📖",
+                        icon = StatIcon.Book,
                         label = "Pages Read",
                         value = "342",
                         unit = "",
@@ -182,8 +181,8 @@ private fun StreakCard(days: Int) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceContainer)
+            .clip(RoundedCornerShape(2.dp))
+            .background(SurfaceContainerLow)
             .padding(24.dp),
     ) {
         // Decorative glow
@@ -226,20 +225,27 @@ private fun StreakCard(days: Int) {
             Box(
                 modifier = Modifier
                     .size(64.dp)
-                    .clip(RoundedCornerShape(32.dp))
-                    .background(PrimaryContainer.copy(alpha = 0.2f))
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(SurfaceContainerHighest)
                     .padding(4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("🔥", fontSize = 32.sp)
+                Icon(
+                    imageVector = Icons.Outlined.BookmarkBorder,
+                    contentDescription = null,
+                    tint = Primary,
+                    modifier = Modifier.size(28.dp),
+                )
             }
         }
     }
 }
 
+private enum class StatIcon { Schedule, Book }
+
 @Composable
 private fun StatCard(
-    icon: String,
+    icon: StatIcon,
     label: String,
     value: String,
     unit: String,
@@ -249,12 +255,17 @@ private fun StatCard(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceContainer)
+            .clip(RoundedCornerShape(2.dp))
+            .background(SurfaceContainerLow)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(icon, fontSize = 18.sp)
+            Icon(
+                imageVector = if (icon == StatIcon.Schedule) Icons.Outlined.Schedule else Icons.Outlined.AutoStories,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(16.dp),
+            )
             Spacer(Modifier.width(6.dp))
             Text(
                 label,
@@ -290,8 +301,8 @@ private fun ActivityChartSection() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceContainer)
+            .clip(RoundedCornerShape(2.dp))
+            .background(SurfaceContainerLow)
             .padding(16.dp),
     ) {
         Row(
@@ -335,16 +346,16 @@ private fun ActivityChartSection() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .height((fraction * 100).dp)
-                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                            .clip(RoundedCornerShape(topStart = 1.dp, topEnd = 1.dp))
                             .background(
-                                if (isWednesday) PrimaryContainer else SurfaceVariant
+                                if (isWednesday) Primary else SurfaceVariant
                             ),
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         label,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isWednesday) PrimaryContainer else OnSurfaceVariant,
+                        color = if (isWednesday) Primary else OnSurfaceVariant,
                         fontWeight = if (isWednesday) FontWeight.Bold else FontWeight.Normal,
                     )
                 }
@@ -368,19 +379,19 @@ private fun BadgesSection() {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             BadgeCard(
-                emoji = "🌙",
+                icon = Icons.Outlined.Schedule,
                 label = "Night Owl",
                 active = true,
                 modifier = Modifier.weight(1f),
             )
             BadgeCard(
-                emoji = "🏆",
+                icon = Icons.Outlined.AutoStories,
                 label = "Bookworm",
                 active = true,
                 modifier = Modifier.weight(1f),
             )
             BadgeCard(
-                emoji = "🔒",
+                icon = Icons.Outlined.BookmarkBorder,
                 label = "Speed",
                 active = false,
                 modifier = Modifier.weight(1f),
@@ -391,7 +402,7 @@ private fun BadgesSection() {
 
 @Composable
 private fun BadgeCard(
-    emoji: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     active: Boolean,
     modifier: Modifier = Modifier,
@@ -407,18 +418,23 @@ private fun BadgeCard(
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(2.dp))
                 .background(if (active) SurfaceVariant else SurfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
-            Text(emoji, fontSize = 22.sp)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) Primary else OnSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
         }
         Spacer(Modifier.height(8.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = if (active) OnSurface else OnSurfaceVariant,
-            textAlign = TextAlign.Center,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }

@@ -7,15 +7,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /*
- * Typography matching the Tailwind design tokens.
- *   Literata → serif display / headline faces
- *   Inter    → sans-serif body / label faces
- * Spacing, letter-spacing, and weights map 1:1 from the HTML config.
+ * Editorial archive typography.
+ *   Literata -> serif display / headline faces
+ *   ArchiveSans -> compact sans body / label faces
  */
 
 // --- Font families (override at APK level via R.font) ---
 val Literata = FontFamily.Serif    // Replace with loaded Literata font
-val Inter    = FontFamily.SansSerif // Replace with loaded Inter font
+val ArchiveSans = FontFamily.SansSerif
 
 val ForgeAndFableTypography = Typography(
     // Headline Large  (32px / 40px, Literata 600)
@@ -49,28 +48,28 @@ val ForgeAndFableTypography = Typography(
     ),
     // Body Large     (18px / 28px, Inter 400)
     bodyLarge = TextStyle(
-        fontFamily = Inter,
+        fontFamily = ArchiveSans,
         fontWeight = FontWeight.Normal,
         fontSize = 18.sp,
         lineHeight = 28.sp,
     ),
     // Body Medium    (16px / 24px, Inter 400)
     bodyMedium = TextStyle(
-        fontFamily = Inter,
+        fontFamily = ArchiveSans,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
     ),
     // Body Small     (14px / 20px, Inter 400)
     bodySmall = TextStyle(
-        fontFamily = Inter,
+        fontFamily = ArchiveSans,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
     ),
     // Label Large    (14px / 20px, Inter 600, 0.05em tracking)
     labelLarge = TextStyle(
-        fontFamily = Inter,
+        fontFamily = ArchiveSans,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
@@ -78,7 +77,7 @@ val ForgeAndFableTypography = Typography(
     ),
     // Label Medium   (12px / 16px, Inter 500, 0.05em tracking)
     labelMedium = TextStyle(
-        fontFamily = Inter,
+        fontFamily = ArchiveSans,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
@@ -86,7 +85,7 @@ val ForgeAndFableTypography = Typography(
     ),
     // Label Small    (11px / 16px, Inter 500, 0.05em tracking) — MD3 default fine
     labelSmall = TextStyle(
-        fontFamily = Inter,
+        fontFamily = ArchiveSans,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 16.sp,

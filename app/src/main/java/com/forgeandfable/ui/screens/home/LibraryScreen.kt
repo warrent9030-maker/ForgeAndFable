@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.ui.components.BottomNavDestination
@@ -54,13 +53,9 @@ import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
-import com.forgeandfable.ui.theme.PrimaryContainer
-import com.forgeandfable.ui.theme.Secondary
 import com.forgeandfable.ui.theme.SurfaceContainer
-import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
-import com.forgeandfable.ui.theme.SurfaceDim
 
 @Composable
 fun LibraryScreen(
@@ -103,16 +98,23 @@ fun LibraryScreen(
                     .verticalScroll(scrollState)
                     .padding(horizontal = 20.dp),
             ) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
 
                 // ── Continue Reading (horizontal row) ──────────
                 if (uiState.inProgressItems.isNotEmpty()) {
                     Text(
+                        "ACTIVE ENGAGEMENTS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
                         "Continue Reading",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineMedium,
                         color = OnSurface,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
 
                     uiState.inProgressItems.take(4).forEach { wp ->
                         ContinueReadingRow(
@@ -124,13 +126,20 @@ fun LibraryScreen(
                         Spacer(Modifier.height(8.dp))
                     }
 
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(28.dp))
                 }
 
                 // ── All Library Items ───────────────────────────
                 Text(
+                    "RECENT ADDITIONS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Primary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
                     "My Library",
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = OnSurface,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -283,17 +292,18 @@ private fun ContinueReadingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(2.dp))
             .background(SurfaceContainerLow)
             .clickable(onClick = onClick)
-            .padding(12.dp),
+            .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ForgeCoverImage(
             url = item.coverUrl,
-            fallbackEmoji = if (item.mediaType.name == "AUDIOBOOK") "🎧" else "📖",
+            fallbackEmoji = "",
             fallbackLabel = item.title,
             modifier = Modifier.size(width = 48.dp, height = 64.dp),
+            shape = RoundedCornerShape(2.dp),
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -317,15 +327,15 @@ private fun ContinueReadingRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(1.dp))
                     .background(SurfaceContainerHighest),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progress.toFloat())
                         .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(PrimaryContainer),
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(Primary),
                 )
             }
             Spacer(Modifier.height(2.dp))
@@ -354,12 +364,12 @@ private fun LibraryGridItem(
         Box(modifier = Modifier.clickable(onClick = onClick)) {
             ForgeCoverImage(
                 url = item.coverUrl,
-                fallbackEmoji = if (item.mediaType.name == "AUDIOBOOK") "🎧" else "📖",
+                fallbackEmoji = "",
                 fallbackLabel = item.title,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(2.dp),
             )
             if (progress > 0f) {
                 Box(
@@ -373,7 +383,7 @@ private fun LibraryGridItem(
                         modifier = Modifier
                             .fillMaxWidth(progress.toFloat())
                             .height(3.dp)
-                            .background(PrimaryContainer),
+                            .background(Primary),
                     )
                 }
             }
@@ -410,8 +420,8 @@ private fun RemoveButton(
     Box(
         modifier = modifier
             .size(30.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(SurfaceContainerHighest.copy(alpha = 0.92f))
+            .clip(RoundedCornerShape(2.dp))
+            .background(Background.copy(alpha = 0.88f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

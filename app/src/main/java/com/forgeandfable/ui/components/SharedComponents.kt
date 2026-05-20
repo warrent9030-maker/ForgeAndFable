@@ -26,7 +26,7 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -41,21 +41,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.SurfaceContainer
-import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
-import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.WhiteOverlay10
 import com.forgeandfable.ui.theme.WhiteOverlay5
 import com.forgeandfable.ui.components.ForgeCoverImage
@@ -86,15 +83,9 @@ fun ForgeBottomNavBar(
         modifier = modifier
             .fillMaxWidth()
             .background(
-                color = SurfaceContainerLow.copy(alpha = 0.9f),
-                shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+                color = Background.copy(alpha = 0.97f),
             )
-            .padding(horizontal = 4.dp, vertical = 12.dp)
-            .then(
-                Modifier
-                    .background(SurfaceContainerLow)
-                    .padding(bottom = 8.dp)
-            ),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -107,16 +98,15 @@ fun ForgeBottomNavBar(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(64.dp)
+                    .width(68.dp)
                     .clickable { onSelect(dest) },
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(28.dp)
                         .then(
                             if (isSelected) Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(PrimaryContainer.copy(alpha = 0.2f))
+                                .background(Primary.copy(alpha = 0.08f))
                             else Modifier
                         ),
                     contentAlignment = Alignment.Center,
@@ -125,15 +115,15 @@ fun ForgeBottomNavBar(
                         imageVector = dest.icon,
                         contentDescription = dest.label,
                         tint = tint,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Text(
                     text = dest.label,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = tint,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -147,7 +137,7 @@ fun ForgeBottomNavBar(
 
 @Composable
 fun ForgeTopAppBar(
-    title: String,
+    @Suppress("UNUSED_PARAMETER") title: String,
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
     onSearchClick: (() -> Unit)? = null,
@@ -156,21 +146,21 @@ fun ForgeTopAppBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .background(SurfaceDim.copy(alpha = 0.8f))
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .background(Background.copy(alpha = 0.98f))
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         TopBarIcon(
-            imageVector = Icons.Filled.Person,
-            contentDescription = "Profile",
-            background = SurfaceContainerHigh,
+            imageVector = Icons.Filled.Menu,
+            contentDescription = "Menu",
+            background = Color.Transparent,
         )
 
         Text(
-            text = title,
+            text = "ARCHIVE",
             style = MaterialTheme.typography.headlineMedium,
-            color = Primary,
+            color = OnSurface,
             fontWeight = FontWeight.Bold,
         )
 
@@ -210,20 +200,20 @@ private fun TopBarIcon(
     imageVector: ImageVector,
     contentDescription: String,
     modifier: Modifier = Modifier,
-    background: Color = PrimaryContainer.copy(alpha = 0.2f),
+    background: Color = Color.Transparent,
 ) {
     Box(
         modifier = modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .size(34.dp)
+            .clip(RoundedCornerShape(4.dp))
             .background(background),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = imageVector,
             contentDescription = contentDescription,
-            tint = Primary,
-            modifier = Modifier.size(24.dp),
+            tint = OnSurface,
+            modifier = Modifier.size(18.dp),
         )
     }
 }
@@ -410,9 +400,9 @@ fun MiniPlayer(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(2.dp))
             .clickable(onClick = onClick)
-            .background(SurfaceContainer)
+            .background(SurfaceContainerLow)
             .padding(4.dp),
     ) {
         Column {
@@ -421,13 +411,13 @@ fun MiniPlayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(4.dp)
-                    .background(SurfaceContainerHighest),
+                    .background(SurfaceContainerHighest.copy(alpha = 0.8f)),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progressFraction)
                         .height(4.dp)
-                        .background(PrimaryContainer),
+                        .background(Primary),
                 )
             }
 
@@ -440,7 +430,7 @@ fun MiniPlayer(
                 // Cover image (or fallback placeholder)
                 ForgeCoverImage(
                     url = coverUrl,
-                    fallbackEmoji = if (title.contains("audio", ignoreCase = true)) "🎧" else "📖",
+                    fallbackEmoji = "",
                     fallbackLabel = title,
                     modifier = Modifier.size(48.dp),
                 )
@@ -479,7 +469,7 @@ fun MiniPlayer(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(2.dp))
                         .background(SurfaceContainerHighest)
                         .clickable(onClick = onPlayPauseClick),
                     contentAlignment = Alignment.Center,
