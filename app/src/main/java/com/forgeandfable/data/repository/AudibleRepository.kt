@@ -6,6 +6,7 @@ import com.forgeandfable.data.remote.AudibleApi
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.player.PlayerChapter
 
 /**
  * Wraps [AudibleApi] and maps Audnexus/Audible responses to
@@ -57,6 +58,41 @@ class AudibleRepository(
     ): LibraryItemEntity? {
         val result = audibleApi.fetchBookByAsin(asin, region) ?: return null
         return result.toLibraryItemEntity()
+    }
+
+    /**
+     * Fetch Audible/Audnexus chapter names for a library item. Scraper-backed
+     * items do not keep the original Audible ASIN, so fall back to a catalog
+     * search by title and author.
+     */
+    suspend fun fetchChaptersForItem(
+        item: LibraryItemEntity,
+        region: String = "us",
+    ): List<PlayerChapter> {
+        val asin = item.sourceId
+            .takeIf { item.source == ContentSource.AUDIBLE && AudibleApi.isValidASIN(it) }
+            ?: audibleApi.search(item.title, item.author, region)
+                .getOrNull()
+                ?.firstOrNull()
+                ?.asin
+                ?.takeIf { AudibleApi.isValidASIN(it) }
+            ?: return emptyList()
+
+        return audibleApi.fetchChapters(asin, region)
+            ?.chapters
+            ?.mapIndexedNotNull { index, chapter ->
+                val title = chapter.title.trim().ifBlank { "Chapter ${index + 1}" }
+                val startMs = chapter.startOffsetMs.takeIf { it >= 0 }
+                    ?: (chapter.startOffsetSec * 1000L)
+                PlayerChapter(
+                    title = title,
+                    startMs = startMs,
+                    endMs = chapter.lengthMs
+                        .takeIf { it > 0 }
+                        ?.let { startMs + it },
+                )
+            }
+            .orEmpty()
     }
 
     // ── Mapping ───────────────────────────────────────────────────

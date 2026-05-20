@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.domain.player.ForgePlayerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -24,6 +25,7 @@ data class LibraryUiState(
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
+    private val audibleRepository: AudibleRepository,
     val playerManager: ForgePlayerManager,
 ) : ViewModel() {
 
@@ -64,19 +66,23 @@ class LibraryViewModel @Inject constructor(
         val url = item.localFilePath ?: item.remoteUrl
         if (url.isNullOrBlank()) return
 
-        val existingProgress = _uiState.value.items
-            .find { wp -> wp.item.id == item.id }
-            ?.progress
+        viewModelScope.launch {
+            val existingProgress = _uiState.value.items
+                .find { wp -> wp.item.id == item.id }
+                ?.progress
+            val audibleChapters = audibleRepository.fetchChaptersForItem(item)
 
-        playerManager.loadAndPlay(
-            url = url,
-            title = item.title,
-            author = item.author,
-            coverUrl = item.coverUrl,
-            seekToMs = existingProgress?.positionMs ?: 0L,
-            libraryItemId = item.id,
-        )
-        _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id)
+            playerManager.loadAndPlay(
+                url = url,
+                title = item.title,
+                author = item.author,
+                coverUrl = item.coverUrl,
+                seekToMs = existingProgress?.positionMs ?: 0L,
+                libraryItemId = item.id,
+                chapterTitles = audibleChapters,
+            )
+            _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id)
+        }
 
     }
 

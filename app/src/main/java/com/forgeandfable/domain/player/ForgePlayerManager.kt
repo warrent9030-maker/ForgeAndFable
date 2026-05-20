@@ -118,6 +118,7 @@ class ForgePlayerManager @Inject constructor(
         coverUrl: String? = null,
         seekToMs: Long = 0L,
         libraryItemId: Long? = null,
+        chapterTitles: List<PlayerChapter> = emptyList(),
     ) {
         ensurePlaybackService()
         val mediaUri = if (url.startsWith("/")) {
@@ -141,6 +142,7 @@ class ForgePlayerManager @Inject constructor(
         exoPlayer.apply {
             chapters.clear()
             chapters.addAll(parseLocalChapters(url))
+            applyChapterTitles(chapterTitles)
             setMediaItem(mediaItem)
             prepare()
             play()
@@ -234,6 +236,12 @@ class ForgePlayerManager @Inject constructor(
         exoPlayer.release()
     }
 
+    fun updateChapterTitles(chapterTitles: List<PlayerChapter>) {
+        if (chapterTitles.isEmpty()) return
+        applyChapterTitles(chapterTitles)
+        updateProgressIfReady()
+    }
+
     // ── Private ─────────────────────────────────────────────────
 
     private fun updateProgressIfReady() {
@@ -290,6 +298,41 @@ class ForgePlayerManager @Inject constructor(
         }
     }
 
+    private fun applyChapterTitles(titleChapters: List<PlayerChapter>) {
+        if (chapters.isEmpty() || titleChapters.isEmpty()) return
+        val localChapters = chapters.sortedBy { it.startMs }
+        val audibleChapters = titleChapters
+            .filter { it.title.isNotBlank() }
+            .sortedBy { it.startMs }
+        if (audibleChapters.isEmpty()) return
+
+        val renamed = localChapters.mapIndexed { index, localChapter ->
+            if (!localChapter.title.isGenericChapterName()) {
+                localChapter
+            } else {
+                val audibleChapter = audibleChapters.findClosestChapter(localChapter.startMs)
+                    ?: audibleChapters.getOrNull(index)
+                audibleChapter?.let {
+                    localChapter.copy(title = it.title)
+                } ?: localChapter
+            }
+        }
+
+        chapters.clear()
+        chapters.addAll(renamed)
+    }
+
+    private fun List<PlayerChapter>.findClosestChapter(startMs: Long): PlayerChapter? =
+        minByOrNull { kotlin.math.abs(it.startMs - startMs) }
+            ?.takeIf { kotlin.math.abs(it.startMs - startMs) <= AUDIBLE_CHAPTER_MATCH_TOLERANCE_MS }
+
+    private fun String.isGenericChapterName(): Boolean {
+        val normalized = trim()
+        return normalized.isBlank() ||
+            GENERIC_CHAPTER_REGEX.matches(normalized) ||
+            GENERIC_PART_REGEX.matches(normalized)
+    }
+
     private fun ChapterFrame.title(): String {
         repeat(subFrameCount) { index ->
             val frame = getSubFrame(index)
@@ -324,5 +367,8 @@ class ForgePlayerManager @Inject constructor(
 
     private companion object {
         const val CHAPTER_RESTART_THRESHOLD_MS = 5_000L
+        const val AUDIBLE_CHAPTER_MATCH_TOLERANCE_MS = 120_000L
+        val GENERIC_CHAPTER_REGEX = Regex("""(?i)chapter\s*\d+""")
+        val GENERIC_PART_REGEX = Regex("""(?i)(part|track)\s*\d+""")
     }
 }

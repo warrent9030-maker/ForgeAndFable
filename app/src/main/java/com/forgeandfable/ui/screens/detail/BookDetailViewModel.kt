@@ -167,6 +167,7 @@ class BookDetailViewModel @Inject constructor(
         val url = item.localFilePath ?: return
         if (item.mediaType != MediaType.AUDIOBOOK) return
         viewModelScope.launch {
+            val audibleChapters = audibleRepository.fetchChaptersForItem(item)
             playerManager.loadAndPlay(
                 url = url,
                 title = item.title,
@@ -174,6 +175,7 @@ class BookDetailViewModel @Inject constructor(
                 coverUrl = item.coverUrl,
                 seekToMs = libraryRepository.getProgress(item.id)?.positionMs ?: 0L,
                 libraryItemId = item.id,
+                chapterTitles = audibleChapters,
             )
         }
     }
