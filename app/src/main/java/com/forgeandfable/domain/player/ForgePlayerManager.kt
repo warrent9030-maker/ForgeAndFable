@@ -7,10 +7,13 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.extractor.metadata.id3.ChapterFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.session.MediaSessionService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +42,15 @@ data class PlaybackState(
     val durationMs: Long = 0L,
     val progressFraction: Float = 0f, // 0f … 1f
     val libraryItemId: Long? = null,
+    val chapters: List<PlayerChapter> = emptyList(),
+    val currentChapterIndex: Int = -1,
+    val hasChapters: Boolean = false,
+)
+
+data class PlayerChapter(
+    val title: String,
+    val startMs: Long,
+    val endMs: Long? = null,
 )
 
 @OptIn(UnstableApi::class)
@@ -52,6 +64,7 @@ class ForgePlayerManager @Inject constructor(
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressTicker: Job? = null
+    private val chapters = mutableListOf<PlayerChapter>()
 
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
         .setAudioAttributes(
@@ -75,6 +88,11 @@ class ForgePlayerManager @Inject constructor(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                updateProgressIfReady()
+            }
+
+            override fun onMetadata(metadata: Metadata) {
+                addChapters(metadata)
                 updateProgressIfReady()
             }
 
@@ -120,6 +138,7 @@ class ForgePlayerManager @Inject constructor(
             .build()
 
         exoPlayer.apply {
+            chapters.clear()
             setMediaItem(mediaItem)
             prepare()
             play()
@@ -133,6 +152,9 @@ class ForgePlayerManager @Inject constructor(
             currentChapter = chapter,
             coverUrl = coverUrl,
             libraryItemId = libraryItemId,
+            chapters = emptyList(),
+            currentChapterIndex = -1,
+            hasChapters = false,
         )
         startProgressTicker()
     }
@@ -177,6 +199,36 @@ class ForgePlayerManager @Inject constructor(
         exoPlayer.seekTo(newPos)
     }
 
+    fun seekToPreviousChapter() {
+        val state = _playbackState.value
+        if (!state.hasChapters) {
+            seekBy(-10_000L)
+            return
+        }
+        val currentIndex = state.currentChapterIndex.coerceAtLeast(0)
+        val currentChapter = state.chapters.getOrNull(currentIndex)
+        val targetIndex = if (currentChapter != null &&
+            state.positionMs - currentChapter.startMs > CHAPTER_RESTART_THRESHOLD_MS
+        ) {
+            currentIndex
+        } else {
+            (currentIndex - 1).coerceAtLeast(0)
+        }
+        state.chapters.getOrNull(targetIndex)?.let { seekTo(it.startMs) }
+    }
+
+    fun seekToNextChapter() {
+        val state = _playbackState.value
+        if (!state.hasChapters) {
+            seekBy(10_000L)
+            return
+        }
+        val nextIndex = (state.currentChapterIndex + 1)
+            .coerceAtLeast(0)
+            .coerceAtMost(state.chapters.lastIndex)
+        state.chapters.getOrNull(nextIndex)?.let { seekTo(it.startMs) }
+    }
+
     fun playbackSpeed(speed: Float) {
         exoPlayer.setPlaybackSpeed(speed)
     }
@@ -193,13 +245,52 @@ class ForgePlayerManager @Inject constructor(
             exoPlayer.playbackState == Player.STATE_BUFFERING
         ) {
             val dur = exoPlayer.duration
+            val currentPosition = exoPlayer.currentPosition
+            val snapshot = chapters.sortedBy { it.startMs }
+            val currentChapterIndex = snapshot.indexOfLast { it.startMs <= currentPosition }
+            val currentChapter = snapshot.getOrNull(currentChapterIndex)
             _playbackState.value = _playbackState.value.copy(
-                positionMs = exoPlayer.currentPosition,
+                positionMs = currentPosition,
                 durationMs = dur,
-                progressFraction = if (dur > 0L) exoPlayer.currentPosition.toFloat() / dur else 0f,
+                progressFraction = if (dur > 0L) currentPosition.toFloat() / dur else 0f,
                 libraryItemId = _playbackState.value.libraryItemId,
+                currentChapter = currentChapter?.title.orEmpty(),
+                chapters = snapshot,
+                currentChapterIndex = currentChapterIndex,
+                hasChapters = snapshot.isNotEmpty(),
             )
         }
+    }
+
+    private fun addChapters(metadata: Metadata) {
+        repeat(metadata.length()) { index ->
+            when (val entry = metadata[index]) {
+                is ChapterFrame -> addChapter(entry)
+            }
+        }
+    }
+
+    private fun addChapter(frame: ChapterFrame) {
+        if (frame.startTimeMs < 0) return
+        val title = frame.title().ifBlank { frame.chapterId.ifBlank { "Chapter ${chapters.size + 1}" } }
+        val chapter = PlayerChapter(
+            title = title,
+            startMs = frame.startTimeMs.toLong(),
+            endMs = frame.endTimeMs.takeIf { it > 0 }?.toLong(),
+        )
+        if (chapters.none { it.startMs == chapter.startMs && it.title == chapter.title }) {
+            chapters.add(chapter)
+        }
+    }
+
+    private fun ChapterFrame.title(): String {
+        repeat(subFrameCount) { index ->
+            val frame = getSubFrame(index)
+            if (frame is TextInformationFrame && frame.id == "TIT2") {
+                return frame.values.firstOrNull().orEmpty()
+            }
+        }
+        return ""
     }
 
     private fun startProgressTicker() {
@@ -222,5 +313,9 @@ class ForgePlayerManager @Inject constructor(
             action = MediaSessionService.SERVICE_INTERFACE
         }
         context.startService(intent)
+    }
+
+    private companion object {
+        const val CHAPTER_RESTART_THRESHOLD_MS = 5_000L
     }
 }

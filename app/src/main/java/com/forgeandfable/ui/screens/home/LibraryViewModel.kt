@@ -88,6 +88,14 @@ class LibraryViewModel @Inject constructor(
         playerManager.seekBy(offsetMs)
     }
 
+    fun previousChapter() {
+        playerManager.seekToPreviousChapter()
+    }
+
+    fun nextChapter() {
+        playerManager.seekToNextChapter()
+    }
+
     fun stopPlayback() {
         playerManager.stop()
         _uiState.value = _uiState.value.copy(nowPlayingItemId = null)

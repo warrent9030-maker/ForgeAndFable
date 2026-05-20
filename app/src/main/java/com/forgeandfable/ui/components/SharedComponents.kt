@@ -412,7 +412,7 @@ fun MiniPlayer(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .background(SurfaceContainer.copy(alpha = 0.8f))
+            .background(SurfaceContainer)
             .padding(4.dp),
     ) {
         Column {

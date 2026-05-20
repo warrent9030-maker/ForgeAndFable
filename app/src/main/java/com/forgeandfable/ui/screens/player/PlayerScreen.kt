@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -104,12 +106,22 @@ fun PlayerScreen(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            state.currentAuthor,
+            state.currentChapter.ifBlank { state.currentAuthor },
             style = MaterialTheme.typography.titleMedium,
             color = OnSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (state.currentChapter.isNotBlank() && state.currentAuthor.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                state.currentAuthor,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
         Spacer(Modifier.height(28.dp))
 
@@ -140,16 +152,18 @@ fun PlayerScreen(
         Spacer(Modifier.height(32.dp))
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerControlButton(Icons.Filled.Replay10, "Replay 10s") { viewModel.seekBy(-10_000L) }
+            PlayerControlButton(Icons.Filled.SkipPrevious, "Previous chapter") { viewModel.previousChapter() }
             PlayerControlButton(
                 imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = if (state.isPlaying) "Pause" else "Play",
                 large = true,
                 onClick = viewModel::togglePlayPause,
             )
+            PlayerControlButton(Icons.Filled.SkipNext, "Next chapter") { viewModel.nextChapter() }
             PlayerControlButton(Icons.Filled.Forward10, "Forward 10s") { viewModel.seekBy(10_000L) }
             PlayerControlButton(Icons.Filled.Stop, "Stop") {
                 viewModel.stop()

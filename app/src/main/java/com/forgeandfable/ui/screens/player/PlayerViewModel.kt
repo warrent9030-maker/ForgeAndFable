@@ -19,6 +19,14 @@ class PlayerViewModel @Inject constructor(
         playerManager.seekBy(offsetMs)
     }
 
+    fun previousChapter() {
+        playerManager.seekToPreviousChapter()
+    }
+
+    fun nextChapter() {
+        playerManager.seekToNextChapter()
+    }
+
     fun stop() {
         playerManager.stop()
     }

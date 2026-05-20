@@ -186,6 +186,14 @@ class BookDetailViewModel @Inject constructor(
         playerManager.seekBy(offsetMs)
     }
 
+    fun previousChapter() {
+        playerManager.seekToPreviousChapter()
+    }
+
+    fun nextChapter() {
+        playerManager.seekToNextChapter()
+    }
+
     fun stopPlayback() {
         playerManager.stop()
     }
