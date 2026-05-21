@@ -35,10 +35,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -151,7 +157,6 @@ fun PlayerScreen(
 
         PlaybackOptions(
             state = state,
-            onCycleSpeed = viewModel::cyclePlaybackSpeed,
             onSelectSpeed = viewModel::selectPlaybackSpeed,
             onSetSleepTimer = viewModel::setSleepTimer,
         )
@@ -241,10 +246,11 @@ private fun TransportControls(
 @Composable
 private fun PlaybackOptions(
     state: PlaybackState,
-    onCycleSpeed: () -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onSetSleepTimer: (Int?) -> Unit,
 ) {
+    var expandedPanel by rememberSaveable { mutableStateOf<PlayerOptionPanel?>(null) }
+
     ControlSection(title = "Playback") {
         Row(
             modifier = Modifier
@@ -252,57 +258,73 @@ private fun PlaybackOptions(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val speedLabel = PlaybackUx.formatSpeed(state.playbackSpeed)
             OptionChip(
-                label = "Speed ${PlaybackUx.formatSpeed(state.playbackSpeed)}",
-                selected = true,
-                onClick = onCycleSpeed,
+                label = "Speed $speedLabel",
+                selected = expandedPanel == PlayerOptionPanel.Speed,
+                accessibilityLabel = "Playback speed, current $speedLabel",
+                onClick = {
+                    expandedPanel = expandedPanel.toggle(PlayerOptionPanel.Speed)
+                },
             )
-            PlaybackUx.audiobookSpeeds.forEach { speed ->
-                OptionChip(
-                    label = PlaybackUx.formatSpeed(speed),
-                    selected = kotlin.math.abs(speed - state.playbackSpeed) < 0.001f,
-                    onClick = { onSelectSpeed(speed) },
-                )
-            }
+            val sleepTimerLabel = PlaybackUx.sleepTimerStatus(state.sleepTimerRemainingMs)
+            OptionChip(
+                label = "Sleep $sleepTimerLabel",
+                selected = expandedPanel == PlayerOptionPanel.SleepTimer,
+                accessibilityLabel = "Sleep timer, current $sleepTimerLabel",
+                onClick = {
+                    expandedPanel = expandedPanel.toggle(PlayerOptionPanel.SleepTimer)
+                },
+            )
         }
 
-        Spacer(Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Sleep timer",
-                color = OnSurface,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                PlaybackUx.sleepTimerStatus(state.sleepTimerRemainingMs),
-                color = OnSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OptionChip(
-                label = "Off",
-                selected = state.sleepTimerRemainingMs == null,
-                onClick = { onSetSleepTimer(null) },
-            )
-            PlaybackUx.sleepTimerMinutes.forEach { minutes ->
-                OptionChip(
-                    label = "${minutes}m",
-                    selected = state.sleepTimerDurationMinutes == minutes,
-                    onClick = { onSetSleepTimer(minutes) },
-                )
+        if (expandedPanel != null) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (expandedPanel) {
+                    PlayerOptionPanel.Speed -> {
+                        PlaybackUx.audiobookSpeeds.forEach { speed ->
+                            val label = PlaybackUx.formatSpeed(speed)
+                            OptionChip(
+                                label = label,
+                                selected = kotlin.math.abs(speed - state.playbackSpeed) < 0.001f,
+                                accessibilityLabel = "Set playback speed to $label",
+                                onClick = {
+                                    onSelectSpeed(speed)
+                                    expandedPanel = null
+                                },
+                            )
+                        }
+                    }
+                    PlayerOptionPanel.SleepTimer -> {
+                        OptionChip(
+                            label = "Off",
+                            selected = state.sleepTimerRemainingMs == null,
+                            accessibilityLabel = "Turn sleep timer off",
+                            onClick = {
+                                onSetSleepTimer(null)
+                                expandedPanel = null
+                            },
+                        )
+                        PlaybackUx.sleepTimerMinutes.forEach { minutes ->
+                            OptionChip(
+                                label = "${minutes}m",
+                                selected = state.sleepTimerDurationMinutes == minutes,
+                                accessibilityLabel = "Set sleep timer for $minutes minutes",
+                                onClick = {
+                                    onSetSleepTimer(minutes)
+                                    expandedPanel = null
+                                },
+                            )
+                        }
+                    }
+                    null -> Unit
+                }
             }
         }
     }
@@ -417,6 +439,7 @@ private fun ChapterRow(
 private fun OptionChip(
     label: String,
     selected: Boolean,
+    accessibilityLabel: String = label,
     onClick: () -> Unit,
 ) {
     Box(
@@ -424,7 +447,14 @@ private fun OptionChip(
             .height(36.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(if (selected) Primary else SurfaceContainerHighest)
-            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = accessibilityLabel
+            }
+            .clickable(
+                onClickLabel = accessibilityLabel,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -494,3 +524,11 @@ private fun IconButtonSurface(
 
 private fun primarySubtitle(state: PlaybackState): String =
     state.currentChapter.ifBlank { state.currentAuthor }
+
+private enum class PlayerOptionPanel {
+    Speed,
+    SleepTimer,
+}
+
+private fun PlayerOptionPanel?.toggle(panel: PlayerOptionPanel): PlayerOptionPanel? =
+    if (this == panel) null else panel
