@@ -164,6 +164,21 @@ class TorBoxRepositoryTest {
     }
 
     @Test
+    fun mapTorrentToItemsKeepsTorBoxIdsForDownloadResume() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val torrent = TorBoxTorrent(
+            id = 42,
+            name = "The Martian",
+            files = listOf(TorBoxFile(id = 10, name = "The Martian.m4b", size = 100)),
+        )
+
+        val item = repository.mapTorrentToItems(torrent).single()
+
+        assertTrue(item.torBoxTorrentId == 42)
+        assertTrue(item.torBoxFileId == 10)
+    }
+
+    @Test
     fun readinessIsReadyWhenDownloadIsPresentWithValidFiles() {
         val repository = TorBoxRepository(FakeTorBoxApi())
         val torrent = TorBoxTorrent(

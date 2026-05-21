@@ -505,7 +505,7 @@ private fun SourceResultCard(
                 ActionButton(
                     label = actionLabel(item, isAdding),
                     enabled = !isAdding &&
-                        !item.remoteUrl.isNullOrBlank() &&
+                        DownloadSourcePolicy.canStartTorBoxDownload(item) &&
                         item.downloadStatus !in inactiveDownloadStatuses &&
                         item.downloadStatus != DownloadStatus.DOWNLOADED,
                     onClick = { onAdd(item) },
@@ -602,10 +602,11 @@ private fun actionLabel(item: LibraryItemEntity, isAdding: Boolean): String {
         item.downloadStatus == DownloadStatus.WAITING ||
             item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
         item.downloadStatus == DownloadStatus.DOWNLOADING -> "Resume"
-        item.downloadStatus == DownloadStatus.READY -> "Download"
-        item.remoteUrl?.startsWith("magnet:", ignoreCase = true) == true -> "Add to TorBox"
+        item.downloadStatus == DownloadStatus.READY -> "Download from TorBox"
+        item.torBoxTorrentId != null -> "Download from TorBox"
+        DownloadSourcePolicy.canStartTorBoxDownload(item) -> "Add to TorBox"
         item.remoteUrl.isNullOrBlank() -> "Unavailable"
-        else -> "Download"
+        else -> "TorBox only"
     }
 }
 

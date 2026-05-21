@@ -19,7 +19,6 @@ data class SettingsUiState(
     val fontSize: Int = 16,
     val fontFamily: String = "Inter",
     val autoDownload: Boolean = false,
-    val downloadQuality: String = "medium",
     val isSaving: Boolean = false,
     val saveSuccess: Boolean = false,
     val error: String? = null,
@@ -44,7 +43,6 @@ class SettingsViewModel @Inject constructor(
                 fontSize = settings.fontSize,
                 fontFamily = settings.fontFamily,
                 autoDownload = settings.autoDownload,
-                downloadQuality = settings.downloadQuality,
             )
         }
     }
@@ -73,10 +71,6 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(autoDownload = enabled)
     }
 
-    fun updateDownloadQuality(quality: String) {
-        _uiState.value = _uiState.value.copy(downloadQuality = quality)
-    }
-
     fun saveSettings() {
         val state = _uiState.value
         _uiState.value = state.copy(isSaving = true, error = null)
@@ -89,7 +83,6 @@ class SettingsViewModel @Inject constructor(
                     fontSize = state.fontSize,
                     fontFamily = state.fontFamily,
                     autoDownload = state.autoDownload,
-                    downloadQuality = state.downloadQuality,
                 )
                 userSettingsDao.upsert(entity)
                 // Also save the API key to the encrypted token provider

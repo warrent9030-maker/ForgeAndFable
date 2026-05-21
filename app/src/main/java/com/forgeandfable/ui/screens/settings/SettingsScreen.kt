@@ -260,42 +260,6 @@ fun SettingsScreen(
                     onCheckedChange = { viewModel.toggleAutoDownload(it) },
                 )
 
-                Spacer(Modifier.height(12.dp))
-
-                // Quality picker
-                Text(
-                    "Download Quality",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OnSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("low" to "Low", "medium" to "Med", "high" to "High").forEach { (id, label) ->
-                        val isSelected = id == uiState.downloadQuality
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (isSelected) PrimaryContainer else SurfaceContainer
-                                )
-                                .clickable { viewModel.updateDownloadQuality(id) }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isSelected) SurfaceDim else OnSurface,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            )
-                        }
-                    }
-                }
-
                 Spacer(Modifier.height(32.dp))
 
                 // ── Save button ─────────────────────────────────

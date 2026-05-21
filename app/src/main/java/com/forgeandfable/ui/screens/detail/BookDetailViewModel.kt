@@ -251,7 +251,7 @@ class BookDetailViewModel @Inject constructor(
             }
 
             val remote = target.remoteUrl
-            if (remote.isNullOrBlank()) {
+            if (remote.isNullOrBlank() && target.torBoxTorrentId == null) {
                 _uiState.value = _uiState.value.copy(
                     sourceActionError = "This source has no downloadable URL.",
                     sourceActionMessage = null,
@@ -265,7 +265,21 @@ class BookDetailViewModel @Inject constructor(
                 sourceActionMessage = null,
             )
 
-            if (remote.startsWith("magnet:", ignoreCase = true)) {
+            if (target.torBoxTorrentId != null && !DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
+                val queuedItem = target.copy(
+                    downloadStatus = DownloadStatus.QUEUED,
+                    downloadError = null,
+                )
+                val newId = upsertLibraryItem(queuedItem)
+                val savedItem = queuedItem.copy(id = newId)
+                markMatchingSource(savedItem)
+                _uiState.value = _uiState.value.copy(
+                    item = _uiState.value.item?.mergeDownloadState(savedItem),
+                    sourceActionMessage = "Checking TorBox",
+                    sourceActionError = null,
+                )
+                waitForTorBoxAndMaybeDownload(savedItem, fallbackHash = null, manual = true)
+            } else if (DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
                 val preparedItem = prepareLibraryItem(target, remote)
                 val createResult = if (preparedItem.torBoxTorrentId == null) {
                     submitTorBoxTorrent(remote) ?: return@launch
@@ -291,44 +305,11 @@ class BookDetailViewModel @Inject constructor(
                 )
                 waitForTorBoxAndMaybeDownload(savedItem, createResult.hash, manual = false)
             } else {
-                val preparedItem = prepareLibraryItem(target, remote)
                 _uiState.value = _uiState.value.copy(
-                    sourceAddingId = preparedItem.sourceId,
-                    downloadProgress = 0f,
-                    sourceActionMessage = "Downloading ${preparedItem.title}",
-                    sourceActionError = null,
-                )
-                appStorageDownloader.downloadToAppStorage(remote, downloadFileName(preparedItem)) { progress ->
-                    _uiState.update { state ->
-                        state.copy(downloadProgress = progress)
-                    }
-                }.fold(
-                    onSuccess = { path ->
-                        val saved = preparedItem.copy(
-                            localFilePath = path,
-                            remoteUrl = remote,
-                            downloadStatus = DownloadStatus.DOWNLOADED,
-                            downloadError = null,
-                        )
-                        val newId = upsertLibraryItem(saved)
-                        val savedWithId = saved.copy(id = newId)
-                        markMatchingSource(savedWithId)
-                        _uiState.value = _uiState.value.copy(
-                            item = _uiState.value.item?.mergeDownloadState(savedWithId),
-                            sourceAddingId = null,
-                            downloadProgress = null,
-                            sourceActionMessage = "Saved to app storage",
-                            sourceActionError = null,
-                        )
-                    },
-                    onFailure = { error ->
-                        _uiState.value = _uiState.value.copy(
-                            sourceAddingId = null,
-                            downloadProgress = null,
-                            sourceActionError = error.message ?: "Failed to add source",
-                            sourceActionMessage = null,
-                        )
-                    },
+                    sourceAddingId = null,
+                    downloadProgress = null,
+                    sourceActionMessage = null,
+                    sourceActionError = DownloadSourcePolicy.TORBOX_ONLY_ERROR,
                 )
             }
         }
@@ -733,21 +714,10 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
-    private fun downloadFileName(item: LibraryItemEntity): String {
-        val ext = when (item.format.name.uppercase()) {
-            "EPUB" -> ".epub"
-            "PDF" -> ".pdf"
-            "MP3" -> ".mp3"
-            "M4B" -> ".m4b"
-            else -> ""
-        }
-        return "${item.title}_${item.author}$ext"
-    }
-
     private fun LibraryItemEntity.shouldResumeDownload(): Boolean =
         localFilePath.isNullOrBlank() &&
             downloadStatus in resumableDownloadStatuses &&
-            (torBoxTorrentId != null || remoteUrl?.startsWith("magnet:", ignoreCase = true) == true)
+            (torBoxTorrentId != null || DownloadSourcePolicy.canStartTorBoxDownload(remoteUrl))
 
     private fun LibraryItemEntity.matchesSourceItem(other: LibraryItemEntity): Boolean {
         return source == other.source &&

@@ -213,6 +213,7 @@ class TorBoxRepository(
                     sourceId = torrent.id.toString(),
                     fileSize = torrent.size ?: 0L,
                     remoteUrl = torrent.downloadUrl,
+                    torBoxTorrentId = torrent.id,
                 )
             )
         }
@@ -231,6 +232,8 @@ class TorBoxRepository(
                 sourceId = "${torrent.id}_${file.id}",
                 fileSize = file.size ?: 0L,
                 remoteUrl = file.downloadUrl,
+                torBoxTorrentId = torrent.id,
+                torBoxFileId = file.id,
             )
         }
     }
