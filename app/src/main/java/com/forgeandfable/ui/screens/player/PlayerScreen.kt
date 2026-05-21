@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -29,9 +31,12 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,6 +73,7 @@ fun PlayerScreen(
 ) {
     val state by viewModel.playbackState.collectAsState()
     val pageScroll = rememberScrollState()
+    var showChapters by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -163,15 +169,27 @@ fun PlayerScreen(
 
         if (state.hasChapters) {
             Spacer(Modifier.height(18.dp))
-            ChapterSelector(
+            ChapterLauncher(
                 chapters = state.chapters,
                 currentChapterIndex = state.currentChapterIndex,
-                durationMs = state.durationMs,
-                onSelectChapter = viewModel::seekToChapter,
+                onClick = { showChapters = true },
             )
         }
 
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showChapters && state.hasChapters) {
+        ChapterSheet(
+            chapters = state.chapters,
+            currentChapterIndex = state.currentChapterIndex,
+            durationMs = state.durationMs,
+            onDismiss = { showChapters = false },
+            onSelectChapter = { index ->
+                viewModel.seekToChapter(index)
+                showChapters = false
+            },
+        )
     }
 }
 
@@ -331,26 +349,83 @@ private fun PlaybackOptions(
 }
 
 @Composable
-private fun ChapterSelector(
+private fun ChapterLauncher(
+    chapters: List<PlayerChapter>,
+    currentChapterIndex: Int,
+    onClick: () -> Unit,
+) {
+    OptionChip(
+        label = chapterLauncherLabel(chapters, currentChapterIndex),
+        selected = false,
+        accessibilityLabel = "Open chapters list, ${chapters.size} chapters",
+        onClick = onClick,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChapterSheet(
     chapters: List<PlayerChapter>,
     currentChapterIndex: Int,
     durationMs: Long,
+    onDismiss: () -> Unit,
     onSelectChapter: (Int) -> Unit,
 ) {
-    ControlSection(
-        title = "Chapters",
-        subtitle = chapters.getOrNull(currentChapterIndex)?.let {
-            PlaybackUx.displayChapterTitle(it, currentChapterIndex)
-        },
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceContainerHigh,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            chapters.forEachIndexed { index, chapter ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Chapters",
+                    color = OnSurface,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "${chapters.size} chapters",
+                    color = OnSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.semantics {
+                    contentDescription = "Close chapters list"
+                },
+            ) {
+                Text("Close")
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            itemsIndexed(chapters) { index, chapter ->
                 val selected = index == currentChapterIndex
                 val nextChapter = chapters.getOrNull(index + 1)
                 ChapterRow(
                     title = PlaybackUx.displayChapterTitle(chapter, index),
                     subtitle = PlaybackUx.chapterSubtitle(chapter, nextChapter, durationMs),
                     selected = selected,
+                    accessibilityLabel = buildString {
+                        append("Select ")
+                        append(PlaybackUx.displayChapterTitle(chapter, index))
+                        append(", ")
+                        append(PlaybackUx.chapterSubtitle(chapter, nextChapter, durationMs))
+                        if (selected) append(", current chapter")
+                    },
                     onClick = { onSelectChapter(index) },
                 )
             }
@@ -403,6 +478,7 @@ private fun ChapterRow(
     title: String,
     subtitle: String,
     selected: Boolean,
+    accessibilityLabel: String = title,
     onClick: () -> Unit,
 ) {
     Row(
@@ -410,7 +486,14 @@ private fun ChapterRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) PrimaryContainer.copy(alpha = 0.24f) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = accessibilityLabel
+            }
+            .clickable(
+                onClickLabel = accessibilityLabel,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -524,6 +607,14 @@ private fun IconButtonSurface(
 
 private fun primarySubtitle(state: PlaybackState): String =
     state.currentChapter.ifBlank { state.currentAuthor }
+
+private fun chapterLauncherLabel(chapters: List<PlayerChapter>, currentChapterIndex: Int): String {
+    val currentChapter = chapters.getOrNull(currentChapterIndex)
+        ?.let { PlaybackUx.displayChapterTitle(it, currentChapterIndex) }
+        ?.takeIf { it.isNotBlank() }
+
+    return currentChapter ?: "${chapters.size} chapters"
+}
 
 private enum class PlayerOptionPanel {
     Speed,
