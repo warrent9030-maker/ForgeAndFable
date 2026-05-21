@@ -1,7 +1,6 @@
 package com.forgeandfable.ui.screens.stats
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +18,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,7 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.Icon
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
@@ -59,13 +63,19 @@ import com.forgeandfable.ui.theme.Tertiary
  */
 @Composable
 fun StatsScreen(
+    viewModel: StatsViewModel,
     onNavigateToLibrary: () -> Unit,
     onNavigateToDiscover: () -> Unit,
     onNavigateToSources: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToSearch: () -> Unit,
+    onNavigateToPlayer: () -> Unit,
 ) {
+    val uiState by viewModel.uiState.collectAsState()
+    val summary = uiState.summary
+    val playerState = uiState.playbackState
     val scrollState = rememberScrollState()
+    val hasMiniPlayer = playerState.libraryItemId != null && playerState.durationMs > 0L
 
     Box(
         modifier = Modifier
@@ -75,7 +85,7 @@ fun StatsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = 80.dp),
+                .padding(bottom = if (hasMiniPlayer) 156.dp else 80.dp),
         ) {
             ForgeTopAppBar(
                 title = "Forge & Fable",
@@ -103,7 +113,7 @@ fun StatsScreen(
                 Spacer(Modifier.height(24.dp))
 
                 // 2. Streak card (full width)
-                StreakCard(days = 14)
+                StreakCard(days = summary.currentStreakDays)
                 Spacer(Modifier.height(16.dp))
 
                 // 3. Two-column stats
@@ -114,8 +124,8 @@ fun StatsScreen(
                     StatCard(
                         icon = StatIcon.Schedule,
                         label = "Time Listened",
-                        value = "12.5",
-                        unit = "hrs",
+                        value = uiState.weeklyListeningText,
+                        unit = uiState.weeklyListeningUnit,
                         subtitle = "This Week",
                         accentColor = Primary,
                         modifier = Modifier.weight(1f),
@@ -123,7 +133,7 @@ fun StatsScreen(
                     StatCard(
                         icon = StatIcon.Book,
                         label = "Pages Read",
-                        value = "342",
+                        value = uiState.weeklyPagesText,
                         unit = "",
                         subtitle = "This Week",
                         accentColor = Tertiary,
@@ -134,31 +144,35 @@ fun StatsScreen(
                 Spacer(Modifier.height(24.dp))
 
                 // 4. Activity chart
-                ActivityChartSection()
+                ActivityChartSection(days = summary.chartDays)
                 Spacer(Modifier.height(24.dp))
 
                 // 5. Badges
-                BadgesSection()
+                LibraryTotalsSection(badges = uiState.badges)
                 Spacer(Modifier.height(32.dp))
             }
         }
 
-        // MiniPlayer overlay
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-        ) {
-            MiniPlayer(
-                title = "The Name of the Wind",
-                subtitle = "Patrick Rothfuss",
-                progressFraction = 0.33f,
-                isPlaying = true,
-                onPlayPauseClick = { },
-                onReplay10Click = { },
-                onForward10Click = { },
-                onStopClick = { },
-            )
+        if (hasMiniPlayer) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 20.dp, end = 20.dp, bottom = 76.dp),
+            ) {
+                MiniPlayer(
+                    title = playerState.currentTitle.ifBlank { "Nothing playing" },
+                    subtitle = if (playerState.currentChapter.isNotBlank())
+                        playerState.currentChapter else playerState.currentAuthor,
+                    progressFraction = playerState.progressFraction,
+                    isPlaying = playerState.isPlaying,
+                    coverUrl = playerState.coverUrl,
+                    onPlayPauseClick = viewModel::togglePlayPause,
+                    onReplay10Click = viewModel::previousChapter,
+                    onForward10Click = viewModel::nextChapter,
+                    onStopClick = viewModel::stopPlayback,
+                    onClick = onNavigateToPlayer,
+                )
+            }
         }
 
         ForgeBottomNavBar(
@@ -297,7 +311,7 @@ private fun StatCard(
 }
 
 @Composable
-private fun ActivityChartSection() {
+private fun ActivityChartSection(days: List<ActivityChartDay>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -323,11 +337,6 @@ private fun ActivityChartSection() {
         }
         Spacer(Modifier.height(16.dp))
 
-        val dayData = listOf(
-            "M" to 0.3f, "T" to 0.5f, "W" to 0.9f, "T" to 0.4f,
-            "F" to 0.7f, "S" to 0.2f, "S" to 0.1f,
-        )
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -335,8 +344,9 @@ private fun ActivityChartSection() {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.Bottom,
         ) {
-            dayData.forEach { (label, fraction) ->
-                val isWednesday = label == "W"
+            days.forEach { day ->
+                val isActive = day.rawValue > 0.0
+                val barHeight = (day.normalizedValue * 100).coerceAtLeast(if (isActive) 8f else 0f).dp
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.weight(1f),
@@ -345,18 +355,18 @@ private fun ActivityChartSection() {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height((fraction * 100).dp)
+                            .height(barHeight)
                             .clip(RoundedCornerShape(topStart = 1.dp, topEnd = 1.dp))
                             .background(
-                                if (isWednesday) Primary else SurfaceVariant
+                                if (isActive) Primary else SurfaceVariant.copy(alpha = 0.45f)
                             ),
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        label,
+                        day.label,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isWednesday) Primary else OnSurfaceVariant,
-                        fontWeight = if (isWednesday) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isActive) Primary else OnSurfaceVariant,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
                     )
                 }
             }
@@ -365,37 +375,34 @@ private fun ActivityChartSection() {
 }
 
 @Composable
-private fun BadgesSection() {
+private fun LibraryTotalsSection(badges: List<StatsBadgeUi>) {
     Column {
         Text(
-            "Recent Badges",
+            "Library Totals",
             style = MaterialTheme.typography.headlineSmall,
             color = OnSurface,
         )
         Spacer(Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            BadgeCard(
-                icon = Icons.Outlined.Schedule,
-                label = "Night Owl",
-                active = true,
-                modifier = Modifier.weight(1f),
-            )
-            BadgeCard(
-                icon = Icons.Outlined.AutoStories,
-                label = "Bookworm",
-                active = true,
-                modifier = Modifier.weight(1f),
-            )
-            BadgeCard(
-                icon = Icons.Outlined.BookmarkBorder,
-                label = "Speed",
-                active = false,
-                modifier = Modifier.weight(1f),
-            )
+        badges.chunked(3).forEach { rowBadges ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                rowBadges.forEach { badge ->
+                    BadgeCard(
+                        icon = badge.icon(),
+                        value = badge.value,
+                        label = badge.label,
+                        active = badge.value != "0",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(3 - rowBadges.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
@@ -403,6 +410,7 @@ private fun BadgesSection() {
 @Composable
 private fun BadgeCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    value: String,
     label: String,
     active: Boolean,
     modifier: Modifier = Modifier,
@@ -431,10 +439,29 @@ private fun BadgeCard(
         }
         Spacer(Modifier.height(8.dp))
         Text(
+            value,
+            style = MaterialTheme.typography.headlineSmall,
+            color = if (active) OnSurface else OnSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = if (active) OnSurface else OnSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
+
+private fun StatsBadgeUi.icon() =
+    when (type) {
+        StatsBadgeType.Completed -> Icons.Outlined.CheckCircle
+        StatsBadgeType.Library -> Icons.Outlined.LibraryBooks
+        StatsBadgeType.Hours -> Icons.Outlined.Schedule
+        StatsBadgeType.Pages -> Icons.Outlined.AutoStories
+        StatsBadgeType.ActiveDays -> Icons.Outlined.Timeline
+        StatsBadgeType.InProgress -> Icons.Outlined.BookmarkBorder
+    }

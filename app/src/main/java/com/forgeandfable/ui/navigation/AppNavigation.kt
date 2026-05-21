@@ -22,6 +22,7 @@ import com.forgeandfable.ui.screens.reader.ReaderViewModel
 import com.forgeandfable.ui.screens.search.SearchScreen
 import com.forgeandfable.ui.screens.search.SearchViewModel
 import com.forgeandfable.ui.screens.stats.StatsScreen
+import com.forgeandfable.ui.screens.stats.StatsViewModel
 import com.forgeandfable.ui.screens.detail.BookDetailScreen
 import com.forgeandfable.ui.screens.detail.BookDetailViewModel
 import com.forgeandfable.ui.screens.player.PlayerScreen
@@ -104,12 +105,15 @@ fun AppNavigation(
 
         // ── Stats ───────────────────────────────────────────────
         composable(Routes.STATS) {
+            val statsViewModel: StatsViewModel = hiltViewModel()
             StatsScreen(
+                viewModel = statsViewModel,
                 onNavigateToLibrary = { navController.navigateToTab(Routes.HOME) },
                 onNavigateToDiscover = { navController.navigateToTab(Routes.DISCOVER) },
                 onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
+                onNavigateToPlayer = { navController.navigate(Routes.PLAYER) },
             )
         }
 
