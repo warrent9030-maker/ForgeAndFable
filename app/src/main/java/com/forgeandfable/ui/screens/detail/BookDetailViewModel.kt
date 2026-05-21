@@ -280,13 +280,14 @@ class BookDetailViewModel @Inject constructor(
                 )
                 waitForTorBoxAndMaybeDownload(savedItem, fallbackHash = null, manual = true)
             } else if (DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
-                val preparedItem = prepareLibraryItem(target, remote)
+                val remoteForTorBox = remote.orEmpty()
+                val preparedItem = prepareLibraryItem(target, remoteForTorBox)
                 val createResult = if (preparedItem.torBoxTorrentId == null) {
-                    submitTorBoxTorrent(remote) ?: return@launch
+                    submitTorBoxTorrent(remoteForTorBox) ?: return@launch
                 } else {
                     TorBoxCreateResult(
                         torrentId = preparedItem.torBoxTorrentId,
-                        hash = TorBoxRepository.extractInfoHash(remote),
+                        hash = TorBoxRepository.extractInfoHash(remoteForTorBox),
                     )
                 }
                 val queuedItem = preparedItem.copy(
