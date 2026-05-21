@@ -18,13 +18,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,7 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.KeyboardType
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.TorBoxDownloadableFile
 import com.forgeandfable.domain.model.DownloadStatus
@@ -151,6 +157,14 @@ fun BookDetailScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = OnSurfaceVariant,
                 )
+                if (item.seriesName.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = formatSeriesLabel(item.seriesName, item.seriesNumber),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OnSurfaceVariant,
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -160,6 +174,11 @@ fun BookDetailScreen(
                         item = item,
                         onRead = { onNavigateToReader(item.id.takeIf { it > 0 } ?: itemId) },
                         onPlay = viewModel::playDownloadedItem,
+                    )
+                    ActionButton(
+                        label = "Edit",
+                        enabled = !uiState.isSavingMetadata,
+                        onClick = viewModel::openMetadataEditor,
                     )
                     DownloadStatusChip(item = item, progress = uiState.downloadProgress)
                 }
@@ -298,6 +317,17 @@ fun BookDetailScreen(
                 )
             }
         }
+
+        uiState.metadataEditForm?.let { form ->
+            MetadataEditDialog(
+                form = form,
+                error = uiState.metadataEditError,
+                isSaving = uiState.isSavingMetadata,
+                onFormChange = viewModel::updateMetadataDraft,
+                onDismiss = viewModel::dismissMetadataEditor,
+                onSave = viewModel::saveMetadata,
+            )
+        }
     }
 }
 
@@ -427,6 +457,96 @@ private fun MetadataChip(label: String) {
             color = OnSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun MetadataEditDialog(
+    form: MetadataEditForm,
+    error: String?,
+    isSaving: Boolean,
+    onFormChange: (MetadataEditForm) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Metadata") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = form.title,
+                    onValueChange = { onFormChange(form.copy(title = it)) },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = form.author,
+                    onValueChange = { onFormChange(form.copy(author = it)) },
+                    label = { Text("Author") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = form.description,
+                    onValueChange = { onFormChange(form.copy(description = it)) },
+                    label = { Text("Description") },
+                    enabled = !isSaving,
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = form.seriesName,
+                    onValueChange = { onFormChange(form.copy(seriesName = it)) },
+                    label = { Text("Series") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = form.seriesNumber,
+                    onValueChange = { onFormChange(form.copy(seriesNumber = it)) },
+                    label = { Text("Series number") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFF6B6B),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onSave,
+                enabled = !isSaving,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (isSaving) "Saving" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSaving,
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable
@@ -634,6 +754,13 @@ private fun formatFileSize(bytes: Long): String {
         String.format("%.0f MB", mb)
     }
 }
+
+private fun formatSeriesLabel(seriesName: String, seriesNumber: Double?): String =
+    if (seriesNumber != null) {
+        "$seriesName #${seriesNumber.formatSeriesNumber()}"
+    } else {
+        seriesName
+    }
 
 private fun Float.formatPercent(): String =
     "${(coerceIn(0f, 1f) * 100).toInt()}%"

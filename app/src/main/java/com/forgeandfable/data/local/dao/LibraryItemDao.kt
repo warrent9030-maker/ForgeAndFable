@@ -47,6 +47,24 @@ interface LibraryItemDao {
     @Update
     suspend fun update(item: LibraryItemEntity)
 
+    @Query("""
+        UPDATE library_items
+        SET title = :title,
+            author = :author,
+            description = :description,
+            series_name = :seriesName,
+            series_number = :seriesNumber
+        WHERE id = :id
+    """)
+    suspend fun updateMetadata(
+        id: Long,
+        title: String,
+        author: String,
+        description: String,
+        seriesName: String,
+        seriesNumber: Double?,
+    )
+
     @Delete
     suspend fun delete(item: LibraryItemEntity)
 

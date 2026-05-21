@@ -4,6 +4,7 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.model.TorBoxCreateTorrentData
 import com.forgeandfable.data.remote.model.TorBoxCreateTorrentResponse
+import com.forgeandfable.data.remote.model.TorBoxQueuedTorrent
 import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.data.remote.model.resolvedTorrentId
 import com.forgeandfable.domain.model.ContentSource
@@ -103,6 +104,15 @@ class TorBoxRepository(
         response.data
     }
 
+    /** Fetch raw queued torrents for status screens and targeted queue checks. */
+    suspend fun fetchQueuedDownloads(): Result<List<TorBoxQueuedTorrent>> = runCatching {
+        val response = torBoxApi.queuedDownloads()
+        if (!response.success || response.data == null) {
+            throw Exception(response.detail ?: "Failed to fetch TorBox queue")
+        }
+        response.data
+    }
+
     suspend fun fetchTorrent(torrentId: Int): Result<TorBoxTorrent?> = runCatching {
         fetchTorrent(torrentId = torrentId, hash = null).getOrThrow()
     }
@@ -119,11 +129,7 @@ class TorBoxRepository(
     }
 
     suspend fun isQueued(torrentId: Int?, hash: String?): Result<Boolean> = runCatching {
-        val response = torBoxApi.queuedDownloads()
-        if (!response.success || response.data == null) {
-            throw Exception(response.detail ?: "Failed to fetch TorBox queue")
-        }
-        response.data.any { queued ->
+        fetchQueuedDownloads().getOrThrow().any { queued ->
             (torrentId != null && queued.id == torrentId) ||
                 (!hash.isNullOrBlank() && queued.hash.equals(hash, ignoreCase = true)) ||
                 (!hash.isNullOrBlank() && queued.magnet?.contains(hash, ignoreCase = true) == true)

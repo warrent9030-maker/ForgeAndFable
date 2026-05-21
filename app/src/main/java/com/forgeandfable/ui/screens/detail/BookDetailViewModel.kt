@@ -43,6 +43,9 @@ data class SourceResult(
 data class BookDetailUiState(
     val item: LibraryItemEntity? = null,
     val isLoading: Boolean = true,
+    val metadataEditForm: MetadataEditForm? = null,
+    val metadataEditError: String? = null,
+    val isSavingMetadata: Boolean = false,
     val sources: List<SourceResult> = emptyList(),
     val sourcesLoading: Boolean = false,
     val sourceAddingId: String? = null,
@@ -198,6 +201,74 @@ class BookDetailViewModel @Inject constructor(
 
     fun stopPlayback() {
         playerManager.stop()
+    }
+
+    fun openMetadataEditor() {
+        val item = _uiState.value.item ?: return
+        _uiState.value = _uiState.value.copy(
+            metadataEditForm = MetadataEditMapper.fromItem(item),
+            metadataEditError = null,
+        )
+    }
+
+    fun dismissMetadataEditor() {
+        if (_uiState.value.isSavingMetadata) return
+        _uiState.value = _uiState.value.copy(
+            metadataEditForm = null,
+            metadataEditError = null,
+        )
+    }
+
+    fun updateMetadataDraft(form: MetadataEditForm) {
+        _uiState.value = _uiState.value.copy(
+            metadataEditForm = form,
+            metadataEditError = null,
+        )
+    }
+
+    fun saveMetadata() {
+        val form = _uiState.value.metadataEditForm ?: return
+        val validation = MetadataEditMapper.validate(form)
+        val metadata = validation.metadata
+        if (metadata == null) {
+            _uiState.value = _uiState.value.copy(metadataEditError = validation.error)
+            return
+        }
+
+        viewModelScope.launch {
+            val currentItem = _uiState.value.item ?: return@launch
+            _uiState.value = _uiState.value.copy(
+                isSavingMetadata = true,
+                metadataEditError = null,
+            )
+
+            val updated = currentItem.copy(
+                title = metadata.title,
+                author = metadata.author,
+                description = metadata.description,
+                seriesName = metadata.seriesName,
+                seriesNumber = metadata.seriesNumber,
+            )
+
+            if (updated.id > 0L) {
+                libraryRepository.updateMetadata(
+                    id = updated.id,
+                    title = updated.title,
+                    author = updated.author,
+                    description = updated.description,
+                    seriesName = updated.seriesName,
+                    seriesNumber = updated.seriesNumber,
+                )
+            }
+
+            _uiState.value = _uiState.value.copy(
+                item = updated,
+                metadataEditForm = null,
+                metadataEditError = null,
+                isSavingMetadata = false,
+            )
+            searchSources(updated)
+        }
     }
 
     private suspend fun enrichCoverArt(sourceResults: List<SourceResult>) {
@@ -645,6 +716,8 @@ class BookDetailViewModel @Inject constructor(
             title = metadata?.title ?: target.title,
             author = metadata?.author ?: target.author,
             description = description,
+            seriesName = metadata?.seriesName ?: target.seriesName,
+            seriesNumber = metadata?.seriesNumber ?: target.seriesNumber,
             coverUrl = coverUrl,
             mediaType = target.mediaType,
             format = target.format,

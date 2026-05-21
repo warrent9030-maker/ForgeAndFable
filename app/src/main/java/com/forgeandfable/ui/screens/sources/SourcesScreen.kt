@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,10 +45,12 @@ import com.forgeandfable.ui.components.ForgeTopAppBar
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Rocket
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Source
+import androidx.compose.material3.Icon
 import com.forgeandfable.ui.components.ProviderCard
 import com.forgeandfable.ui.components.ProviderStatus
 import com.forgeandfable.ui.components.ToggleCard
@@ -68,6 +71,7 @@ fun SourcesScreen(
     onNavigateToLibrary: () -> Unit,
     onNavigateToDiscover: () -> Unit,
     onNavigateToStats: () -> Unit,
+    onNavigateToTorBoxQueue: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -124,6 +128,11 @@ fun SourcesScreen(
                     subtitle = "Browse & add from your TorBox in Discover",
                     isChecked = uiState.isTorBoxEnabled,
                     onCheckedChange = { viewModel.toggleTorBox(it) },
+                )
+                Spacer(Modifier.height(10.dp))
+                TorBoxQueueCard(
+                    enabled = uiState.isTorBoxEnabled,
+                    onClick = onNavigateToTorBoxQueue,
                 )
                 Spacer(Modifier.height(24.dp))
 
@@ -225,18 +234,22 @@ fun SourcesScreen(
                 }
 
                 uiState.providers.forEach { provider ->
+                    val healthUi = SourceHealthStatusMapper.map(
+                        provider = provider,
+                        testState = uiState.providerTestStates[provider.id],
+                    )
                     ProviderCard(
                         icon = providerIcon(provider.name),
                         name = provider.name,
-                        meta = metaString(provider),
-                        status = when (provider.status) {
-                            ScraperStatus.ACTIVE -> ProviderStatus.ACTIVE
-                            ScraperStatus.ERROR -> ProviderStatus.ERROR
-                            ScraperStatus.DISABLED -> ProviderStatus.DISABLED
-                        },
+                        meta = metaString(provider, healthUi),
+                        status = healthUi.toProviderStatus(),
+                        healthLabel = healthUi.label,
                         onDeleteClick = { viewModel.deleteProvider(provider.id) },
                         onRefreshClick = if (provider.status == ScraperStatus.ERROR) {
                             { viewModel.retryProvider(provider.id) }
+                        } else null,
+                        onTestClick = if (healthUi.canTest) {
+                            { viewModel.testProvider(provider.id) }
                         } else null,
                     )
                     Spacer(Modifier.height(8.dp))
@@ -256,6 +269,55 @@ fun SourcesScreen(
             },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
+}
+
+@Composable
+private fun TorBoxQueueCard(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainerLow)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(SurfaceContainerHighest)
+                .padding(4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.CloudQueue,
+                contentDescription = "TorBox Queue",
+                tint = if (enabled) Primary else OnSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "TorBox Queue & Downloads",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (enabled) OnSurface else OnSurfaceVariant,
+            )
+            Text(
+                text = if (enabled) {
+                    "View submitted, processing, ready, completed, and failed items"
+                } else {
+                    "Enable TorBox to view queue status"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -289,11 +351,19 @@ private fun providerIcon(name: String) = when {
     else -> Icons.Filled.Rocket
 }
 
-private fun metaString(provider: ScraperConfigEntity): String {
+private fun SourceHealthUi.toProviderStatus(): ProviderStatus = when (status) {
+    SourceHealthStatus.TESTING -> ProviderStatus.TESTING
+    SourceHealthStatus.HEALTHY -> ProviderStatus.ACTIVE
+    SourceHealthStatus.WARNING -> ProviderStatus.WARNING
+    SourceHealthStatus.ERROR -> ProviderStatus.ERROR
+    SourceHealthStatus.DISABLED -> ProviderStatus.DISABLED
+}
+
+private fun metaString(provider: ScraperConfigEntity, healthUi: SourceHealthUi): String {
+    if (healthUi.status != SourceHealthStatus.HEALTHY || healthUi.message != "Ready to search") {
+        return healthUi.message
+    }
     val parts = mutableListOf("v${provider.version}")
     parts.add(if (provider.isDefault) "Default" else "Custom")
-    if (provider.status == ScraperStatus.ERROR) {
-        return provider.errorMessage ?: "Connection Failed"
-    }
     return parts.joinToString(" • ")
 }

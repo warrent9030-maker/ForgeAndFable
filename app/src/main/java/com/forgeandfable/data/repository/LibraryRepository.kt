@@ -45,6 +45,22 @@ class LibraryRepository(
     suspend fun update(item: LibraryItemEntity) =
         libraryItemDao.update(item)
 
+    suspend fun updateMetadata(
+        id: Long,
+        title: String,
+        author: String,
+        description: String,
+        seriesName: String,
+        seriesNumber: Double?,
+    ) = libraryItemDao.updateMetadata(
+        id = id,
+        title = title,
+        author = author,
+        description = description,
+        seriesName = seriesName,
+        seriesNumber = seriesNumber,
+    )
+
     suspend fun delete(id: Long) =
         libraryItemDao.deleteById(id)
 
@@ -84,6 +100,8 @@ class LibraryRepository(
         title = title,
         author = author,
         description = description,
+        seriesName = seriesName,
+        seriesNumber = seriesNumber,
         coverUrl = coverUrl,
         mediaType = mediaType,
         format = format,

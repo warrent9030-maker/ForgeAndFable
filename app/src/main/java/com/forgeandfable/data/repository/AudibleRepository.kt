@@ -102,6 +102,8 @@ class AudibleRepository(
             title = title,
             author = author ?: "Unknown Author",
             description = description?.stripHtml() ?: "",
+            seriesName = seriesName.orEmpty(),
+            seriesNumber = seriesPosition?.toDoubleOrNull(),
             coverUrl = coverUrl,
             mediaType = MediaType.AUDIOBOOK,
             format = MediaFormat.M4B,

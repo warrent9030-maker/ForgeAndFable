@@ -2,7 +2,6 @@ package com.forgeandfable.data.local.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
-import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.forgeandfable.domain.model.ContentSource
@@ -24,6 +23,12 @@ data class LibraryItemEntity(
     val title: String,
     val author: String,
     val description: String = "",
+
+    @ColumnInfo(name = "series_name")
+    val seriesName: String = "",
+
+    @ColumnInfo(name = "series_number")
+    val seriesNumber: Double? = null,
 
     @ColumnInfo(name = "cover_url")
     val coverUrl: String? = null,

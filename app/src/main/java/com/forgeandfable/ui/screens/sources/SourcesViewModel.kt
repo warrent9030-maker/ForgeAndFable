@@ -9,6 +9,8 @@ import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.di.PublicApiClient
 import com.forgeandfable.domain.model.ScraperStatus
 import com.forgeandfable.domain.scraper.ScraperConfigImporter
+import com.forgeandfable.domain.scraper.ScraperEngine
+import com.forgeandfable.domain.scraper.JsonScraperParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +31,7 @@ data class SourcesUiState(
     val successMessage: String? = null,
     val deletedProviderMessage: String? = null,
     val isAddingProvider: Boolean = false,
+    val providerTestStates: Map<Long, SourceTestState> = emptyMap(),
 )
 
 @HiltViewModel
@@ -36,6 +39,7 @@ class SourcesViewModel @Inject constructor(
     private val scraperConfigRepository: ScraperConfigRepository,
     private val userSettingsDao: UserSettingsDao,
     @PublicApiClient private val okHttpClient: OkHttpClient,
+    private val scraperEngine: ScraperEngine,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SourcesUiState())
@@ -173,6 +177,7 @@ class SourcesViewModel @Inject constructor(
                 scraperConfigRepository.delete(providerId)
                 val providerName = provider?.name ?: "Provider"
                 _uiState.value = _uiState.value.copy(
+                    providerTestStates = _uiState.value.providerTestStates - providerId,
                     error = null,
                     successMessage = null,
                     deletedProviderMessage = "$providerName deleted",
@@ -192,6 +197,7 @@ class SourcesViewModel @Inject constructor(
             try {
                 scraperConfigRepository.setStatus(providerId, ScraperStatus.ACTIVE)
                 _uiState.value = _uiState.value.copy(
+                    providerTestStates = _uiState.value.providerTestStates - providerId,
                     error = null,
                     successMessage = "Provider marked active",
                     deletedProviderMessage = null,
@@ -206,6 +212,73 @@ class SourcesViewModel @Inject constructor(
         }
     }
 
+    fun testProvider(providerId: Long) {
+        val provider = _uiState.value.providers.firstOrNull { it.id == providerId }
+        if (provider == null) {
+            _uiState.value = _uiState.value.copy(
+                error = "Provider not found",
+                successMessage = null,
+                deletedProviderMessage = null,
+            )
+            return
+        }
+
+        if (!provider.isActive || provider.status == ScraperStatus.DISABLED) {
+            _uiState.value = _uiState.value.copy(
+                providerTestStates = _uiState.value.providerTestStates + (providerId to SourceTestState.Failed("Provider is disabled")),
+                error = null,
+                successMessage = null,
+                deletedProviderMessage = null,
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            setProviderTestState(providerId, SourceTestState.Testing)
+
+            val validation = JsonScraperParser.validate(provider.configJson)
+            if (validation is JsonScraperParser.ValidationResult.Invalid) {
+                setProviderTestState(providerId, SourceTestState.Failed(validation.reason))
+                runCatching {
+                    scraperConfigRepository.setStatus(providerId, ScraperStatus.ERROR, validation.reason)
+                }
+                return@launch
+            }
+
+            val result = scraperEngine.search(provider, SOURCE_TEST_QUERY)
+            result.fold(
+                onSuccess = { items ->
+                    if (items.isEmpty()) {
+                        setProviderTestState(providerId, SourceTestState.EmptyResults)
+                    } else {
+                        setProviderTestState(providerId, SourceTestState.Healthy(items.size))
+                    }
+                    scraperConfigRepository.setStatus(providerId, ScraperStatus.ACTIVE)
+                },
+                onFailure = { throwable ->
+                    val message = readableError(throwable)
+                    setProviderTestState(providerId, SourceTestState.Failed(message))
+                    scraperConfigRepository.setStatus(providerId, ScraperStatus.ERROR, message)
+                },
+            )
+        }
+    }
+
+    private fun setProviderTestState(providerId: Long, state: SourceTestState) {
+        _uiState.value = _uiState.value.copy(
+            providerTestStates = _uiState.value.providerTestStates + (providerId to state),
+            error = null,
+            successMessage = null,
+            deletedProviderMessage = null,
+        )
+    }
+
+    private fun readableError(throwable: Throwable): String =
+        throwable.message
+            ?.takeIf { it.isNotBlank() }
+            ?.take(MAX_ERROR_MESSAGE_LENGTH)
+            ?: "Source test failed"
+
     fun clearMessages() {
         _uiState.value = _uiState.value.copy(
             error = null,
@@ -213,5 +286,10 @@ class SourcesViewModel @Inject constructor(
             successMessage = null,
             deletedProviderMessage = null,
         )
+    }
+
+    private companion object {
+        const val SOURCE_TEST_QUERY = "test"
+        const val MAX_ERROR_MESSAGE_LENGTH = 160
     }
 }

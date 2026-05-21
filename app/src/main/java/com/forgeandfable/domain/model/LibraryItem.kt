@@ -9,6 +9,8 @@ data class LibraryItem(
     val title: String,
     val author: String,
     val description: String = "",
+    val seriesName: String = "",
+    val seriesNumber: Double? = null,
     val coverUrl: String? = null,
     val mediaType: MediaType,
     val format: MediaFormat,

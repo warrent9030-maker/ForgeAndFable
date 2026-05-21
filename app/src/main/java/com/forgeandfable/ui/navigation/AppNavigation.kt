@@ -27,6 +27,8 @@ import com.forgeandfable.ui.screens.detail.BookDetailScreen
 import com.forgeandfable.ui.screens.detail.BookDetailViewModel
 import com.forgeandfable.ui.screens.player.PlayerScreen
 import com.forgeandfable.ui.screens.player.PlayerViewModel
+import com.forgeandfable.ui.screens.torbox.TorBoxQueueScreen
+import com.forgeandfable.ui.screens.torbox.TorBoxQueueViewModel
 
 object Routes {
     const val HOME = "home"
@@ -36,6 +38,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val SEARCH = "search"
     const val PLAYER = "player"
+    const val TORBOX_QUEUE = "torbox_queue"
     const val READER = "reader/{itemId}"
     const val BOOK_DETAIL = "bookdetail/{itemId}"
 }
@@ -100,6 +103,15 @@ fun AppNavigation(
                 onNavigateToLibrary = { navController.navigateToTab(Routes.HOME) },
                 onNavigateToDiscover = { navController.navigateToTab(Routes.DISCOVER) },
                 onNavigateToStats = { navController.navigateToTab(Routes.STATS) },
+                onNavigateToTorBoxQueue = { navController.navigate(Routes.TORBOX_QUEUE) },
+            )
+        }
+
+        composable(Routes.TORBOX_QUEUE) {
+            val torBoxQueueViewModel: TorBoxQueueViewModel = hiltViewModel()
+            TorBoxQueueScreen(
+                viewModel = torBoxQueueViewModel,
+                onNavigateBack = { navController.popBackStack() },
             )
         }
 

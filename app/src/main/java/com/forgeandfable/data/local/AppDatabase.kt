@@ -20,7 +20,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ProgressEntity::class,
         UserSettingsEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,6 +39,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE library_items ADD COLUMN torbox_file_id INTEGER")
                 db.execSQL("ALTER TABLE library_items ADD COLUMN download_status TEXT NOT NULL DEFAULT 'NONE'")
                 db.execSQL("ALTER TABLE library_items ADD COLUMN download_error TEXT")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE library_items ADD COLUMN series_name TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE library_items ADD COLUMN series_number REAL")
             }
         }
     }

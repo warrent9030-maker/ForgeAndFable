@@ -20,17 +20,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay10
@@ -66,7 +71,7 @@ enum class BottomNavDestination(
     val icon: ImageVector,
     val route: String,
 ) {
-    LIBRARY("Library", Icons.AutoMirrored.Filled.LibraryBooks, "library"),
+    LIBRARY("Library", Icons.Filled.LibraryBooks, "library"),
     DISCOVER("Discover", Icons.Filled.Explore, "discover"),
     SOURCES("Sources", Icons.Filled.AutoStories, "sources"),
     STATS("Stats", Icons.Filled.BarChart, "stats"),
@@ -301,12 +306,30 @@ fun ProviderCard(
     status: ProviderStatus,
     onDeleteClick: () -> Unit,
     onRefreshClick: (() -> Unit)? = null,
+    onTestClick: (() -> Unit)? = null,
+    healthLabel: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val metaColor = when (status) {
         ProviderStatus.ACTIVE -> Primary.copy(alpha = 0.8f)
+        ProviderStatus.TESTING -> OnSurfaceVariant
+        ProviderStatus.WARNING -> PrimaryContainer
         ProviderStatus.ERROR -> MaterialTheme.colorScheme.error
         ProviderStatus.DISABLED -> OnSurfaceVariant
+    }
+    val statusTint = when (status) {
+        ProviderStatus.ACTIVE -> Primary
+        ProviderStatus.TESTING -> OnSurfaceVariant
+        ProviderStatus.WARNING -> PrimaryContainer
+        ProviderStatus.ERROR -> MaterialTheme.colorScheme.error
+        ProviderStatus.DISABLED -> OnSurfaceVariant
+    }
+    val statusIcon = when (status) {
+        ProviderStatus.ACTIVE -> Icons.Filled.CheckCircle
+        ProviderStatus.TESTING -> Icons.Filled.HourglassEmpty
+        ProviderStatus.WARNING -> Icons.Filled.WarningAmber
+        ProviderStatus.ERROR -> Icons.Filled.ErrorOutline
+        ProviderStatus.DISABLED -> Icons.Filled.Stop
     }
 
     Row(
@@ -335,16 +358,68 @@ fun ProviderCard(
         Spacer(Modifier.width(12.dp))
 
         Column(Modifier.weight(1f)) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.labelLarge,
-                color = OnSurface,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = OnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (healthLabel != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(statusTint.copy(alpha = 0.12f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = statusIcon,
+                            contentDescription = healthLabel,
+                            tint = statusTint,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = healthLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
             Text(
                 text = meta,
                 style = MaterialTheme.typography.bodySmall,
                 color = metaColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
+        }
+
+        if (onTestClick != null) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(
+                        enabled = status != ProviderStatus.TESTING,
+                        onClick = onTestClick,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Science,
+                    contentDescription = "Test source",
+                    tint = if (status == ProviderStatus.TESTING) OnSurfaceVariant.copy(alpha = 0.5f) else OnSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
 
         if (onRefreshClick != null) {
@@ -381,7 +456,7 @@ fun ProviderCard(
     }
 }
 
-enum class ProviderStatus { ACTIVE, ERROR, DISABLED }
+enum class ProviderStatus { ACTIVE, TESTING, WARNING, ERROR, DISABLED }
 
 // ─── Mini Player ─────────────────────────────────────────────────
 
