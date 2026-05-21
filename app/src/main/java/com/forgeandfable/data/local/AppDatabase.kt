@@ -5,10 +5,12 @@ import androidx.room.migration.Migration
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.forgeandfable.data.local.dao.LibraryItemDao
+import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.PlaybackSpeedOverrideEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.data.local.entity.UserSettingsEntity
@@ -19,8 +21,9 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ScraperConfigEntity::class,
         ProgressEntity::class,
         UserSettingsEntity::class,
+        PlaybackSpeedOverrideEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,6 +32,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun scraperConfigDao(): ScraperConfigDao
     abstract fun progressDao(): ProgressDao
     abstract fun userSettingsDao(): UserSettingsDao
+    abstract fun playbackSpeedOverrideDao(): PlaybackSpeedOverrideDao
 
     companion object {
         const val NAME = "forge_and_fable.db"
@@ -46,6 +50,25 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE library_items ADD COLUMN series_name TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE library_items ADD COLUMN series_number REAL")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playback_speed_overrides (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        library_item_id INTEGER NOT NULL,
+                        playback_speed REAL NOT NULL,
+                        updated_at INTEGER NOT NULL,
+                        FOREIGN KEY(library_item_id) REFERENCES library_items(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_playback_speed_overrides_library_item_id ON playback_speed_overrides(library_item_id)",
+                )
             }
         }
     }

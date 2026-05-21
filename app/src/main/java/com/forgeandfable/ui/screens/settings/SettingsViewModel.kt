@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.remote.auth.TokenProvider
+import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +40,7 @@ class SettingsViewModel @Inject constructor(
             _uiState.value = SettingsUiState(
                 torBoxApiKey = tokenProvider.getToken().orEmpty(),
                 torBoxEnabled = settings.torBoxEnabled,
-                playbackSpeed = settings.playbackSpeed,
+                playbackSpeed = PlaybackSpeedResolver.settingsSpeed(settings.playbackSpeed),
                 fontSize = settings.fontSize,
                 fontFamily = settings.fontFamily,
                 autoDownload = settings.autoDownload,
@@ -56,7 +57,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun updatePlaybackSpeed(speed: Float) {
-        _uiState.value = _uiState.value.copy(playbackSpeed = speed)
+        _uiState.value = _uiState.value.copy(playbackSpeed = PlaybackSpeedResolver.settingsSpeed(speed))
     }
 
     fun updateFontSize(size: Int) {
@@ -79,7 +80,7 @@ class SettingsViewModel @Inject constructor(
                 val existing = userSettingsDao.get()
                 val entity = (existing ?: UserSettingsEntity()).copy(
                     torBoxEnabled = state.torBoxEnabled,
-                    playbackSpeed = state.playbackSpeed,
+                    playbackSpeed = PlaybackSpeedResolver.settingsSpeed(state.playbackSpeed),
                     fontSize = state.fontSize,
                     fontFamily = state.fontFamily,
                     autoDownload = state.autoDownload,

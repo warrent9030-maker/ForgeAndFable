@@ -15,6 +15,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.extractor.metadata.id3.ChapterFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.session.MediaSessionService
+import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
+import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.UserSettingsEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -63,6 +67,8 @@ data class PlayerChapter(
 class ForgePlayerManager @Inject constructor(
     @ApplicationContext
     private val context: Context,
+    private val userSettingsDao: UserSettingsDao,
+    private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
 ) {
 
     private val _playbackState = MutableStateFlow(PlaybackState())
@@ -117,7 +123,7 @@ class ForgePlayerManager @Inject constructor(
     /**
      * Load and start playing a remote or local audio file with metadata.
      */
-    fun loadAndPlay(
+    suspend fun loadAndPlay(
         url: String,
         title: String,
         author: String = "",
@@ -127,6 +133,7 @@ class ForgePlayerManager @Inject constructor(
         libraryItemId: Long? = null,
         chapterTitles: List<PlayerChapter> = emptyList(),
     ) {
+        val resolvedSpeed = resolvePlaybackSpeed(libraryItemId)
         ensurePlaybackService()
         val mediaUri = if (url.startsWith("/")) {
             Uri.fromFile(java.io.File(url))
@@ -151,7 +158,7 @@ class ForgePlayerManager @Inject constructor(
             chapters.addAll(parseLocalChapters(url))
             applyChapterTitles(chapterTitles)
             setMediaItem(mediaItem)
-            setPlaybackSpeed(playbackSpeed)
+            applyPlaybackSpeed(resolvedSpeed)
             prepare()
             play()
             if (seekToMs > 0L) seekTo(seekToMs)
@@ -250,9 +257,15 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        playbackSpeed = PlaybackUx.closestSpeed(speed)
-        exoPlayer.setPlaybackSpeed(playbackSpeed)
-        _playbackState.value = _playbackState.value.copy(playbackSpeed = playbackSpeed)
+        val resolvedSpeed = PlaybackUx.closestSpeed(speed)
+        applyPlaybackSpeed(resolvedSpeed)
+        val itemId = _playbackState.value.libraryItemId ?: return
+        scope.launch(Dispatchers.IO) {
+            playbackSpeedOverrideDao.upsert(
+                libraryItemId = itemId,
+                playbackSpeed = PlaybackSpeedResolver.settingsSpeed(resolvedSpeed),
+            )
+        }
     }
 
     fun setSleepTimer(minutes: Int?) {
@@ -326,6 +339,24 @@ class ForgePlayerManager @Inject constructor(
                 playbackSpeed = playbackSpeed,
             )
         }
+    }
+
+    private suspend fun resolvePlaybackSpeed(libraryItemId: Long?): Float =
+        withContext(Dispatchers.IO) {
+            val settingsSpeed = userSettingsDao.get()?.playbackSpeed
+                ?: UserSettingsEntity().playbackSpeed
+            val overrideSpeed = libraryItemId
+                ?.let { playbackSpeedOverrideDao.getByItemId(it)?.playbackSpeed }
+            PlaybackSpeedResolver.activeItemSpeed(
+                itemOverrideSpeed = overrideSpeed,
+                globalDefaultSpeed = settingsSpeed,
+            )
+        }
+
+    private fun applyPlaybackSpeed(speed: Float) {
+        playbackSpeed = PlaybackUx.closestSpeed(speed)
+        exoPlayer.setPlaybackSpeed(playbackSpeed)
+        _playbackState.value = _playbackState.value.copy(playbackSpeed = playbackSpeed)
     }
 
     private fun addChapters(metadata: Metadata) {

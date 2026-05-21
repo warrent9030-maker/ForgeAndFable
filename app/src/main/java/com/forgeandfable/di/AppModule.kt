@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.AppDatabase
 import com.forgeandfable.data.local.dao.LibraryItemDao
+import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
@@ -59,7 +60,7 @@ object AppModule {
             AppDatabase::class.java,
             AppDatabase.NAME,
         )
-            .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+            .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
             .fallbackToDestructiveMigration()
             .build()
     }
@@ -68,6 +69,8 @@ object AppModule {
     @Provides fun provideScraperConfigDao(db: AppDatabase): ScraperConfigDao = db.scraperConfigDao()
     @Provides fun provideProgressDao(db: AppDatabase): ProgressDao = db.progressDao()
     @Provides fun provideUserSettingsDao(db: AppDatabase): UserSettingsDao = db.userSettingsDao()
+    @Provides fun providePlaybackSpeedOverrideDao(db: AppDatabase): PlaybackSpeedOverrideDao =
+        db.playbackSpeedOverrideDao()
 
     // ── Auth / Token ─────────────────────────────────────────────
 

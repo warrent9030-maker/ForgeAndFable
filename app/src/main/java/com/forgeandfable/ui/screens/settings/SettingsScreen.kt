@@ -2,6 +2,7 @@ package com.forgeandfable.ui.screens.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
@@ -162,30 +164,32 @@ fun SettingsScreen(
                 // ── Section: Playback ───────────────────────────
                 SectionHeader("Playback")
 
-                // Playback speed
                 Text(
-                    text = "Speed: ${String.format("%.1f", uiState.playbackSpeed)}x",
+                    text = "Default speed: ${PlaybackUx.formatSpeed(uiState.playbackSpeed)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = OnSurfaceVariant,
                 )
-                Slider(
-                    value = uiState.playbackSpeed,
-                    onValueChange = { viewModel.updatePlaybackSpeed(it) },
-                    valueRange = 0.5f..3.0f,
-                    steps = 9, // 0.5, 0.75, 1.0, … 3.0
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Primary,
-                        activeTrackColor = Primary,
-                        inactiveTrackColor = SurfaceContainerHighest,
-                    ),
-                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("0.5x", style = MaterialTheme.typography.labelSmall, color = OnSurfaceVariant)
-                    Text("3.0x", style = MaterialTheme.typography.labelSmall, color = OnSurfaceVariant)
+                    PlaybackUx.audiobookSpeeds.forEach { speed ->
+                        val selected = kotlin.math.abs(speed - uiState.playbackSpeed) < 0.001f
+                        Button(
+                            onClick = { viewModel.updatePlaybackSpeed(speed) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selected) Primary else SurfaceContainerHighest,
+                                contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = ButtonDefaults.ContentPadding,
+                        ) {
+                            Text(PlaybackUx.formatSpeed(speed), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(24.dp))
