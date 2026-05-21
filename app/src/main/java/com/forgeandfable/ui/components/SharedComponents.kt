@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.LibraryBooks
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Science
@@ -158,17 +157,12 @@ fun ForgeTopAppBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        TopBarIcon(
-            imageVector = Icons.Filled.Menu,
-            contentDescription = "Menu",
-            background = Color.Transparent,
-        )
-
         Text(
             text = title,
             style = MaterialTheme.typography.headlineMedium,
             color = OnSurface,
             fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

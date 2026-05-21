@@ -164,6 +164,61 @@ class TorBoxRepositoryTest {
     }
 
     @Test
+    fun filterBrowseableBookTorrentsKeepsOnlyBookAndAudiobookTorrents() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val torrents = listOf(
+            TorBoxTorrent(
+                id = 1,
+                name = "Book Pack",
+                files = listOf(
+                    TorBoxFile(id = 10, name = "Book.epub"),
+                    TorBoxFile(id = 11, name = "Trailer.mp4"),
+                ),
+            ),
+            TorBoxTorrent(
+                id = 2,
+                name = "Audiobook",
+                files = listOf(TorBoxFile(id = 12, name = "Audiobook.m4b")),
+            ),
+            TorBoxTorrent(
+                id = 3,
+                name = "Movie Pack",
+                files = listOf(TorBoxFile(id = 13, name = "Movie.1080p.mkv")),
+            ),
+            TorBoxTorrent(
+                id = 4,
+                name = "Show.S02E04.720p.WEB-DL",
+                files = listOf(TorBoxFile(id = 14, name = "Show.S02E04.mp4")),
+            ),
+            TorBoxTorrent(
+                id = 5,
+                name = "Archive",
+                files = listOf(TorBoxFile(id = 15, name = "Archive.zip")),
+            ),
+        )
+
+        val result = repository.filterBrowseableBookTorrents(torrents)
+
+        assertTrue(result.map { it.id } == listOf(1, 2))
+    }
+
+    @Test
+    fun filterBrowseableBookTorrentsClassifiesFilelessNamesConservatively() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val torrents = listOf(
+            TorBoxTorrent(id = 1, name = "Project Hail Mary by Andy Weir"),
+            TorBoxTorrent(id = 2, name = "Novel.epub"),
+            TorBoxTorrent(id = 3, name = "Movie.2024.1080p.BluRay.x265"),
+            TorBoxTorrent(id = 4, name = "Series S01E03 HDTV"),
+            TorBoxTorrent(id = 5, name = "Feature Film.mp4"),
+        )
+
+        val result = repository.filterBrowseableBookTorrents(torrents)
+
+        assertTrue(result.map { it.id } == listOf(1, 2))
+    }
+
+    @Test
     fun mapTorrentToItemsKeepsTorBoxIdsForDownloadResume() {
         val repository = TorBoxRepository(FakeTorBoxApi())
         val torrent = TorBoxTorrent(

@@ -159,10 +159,15 @@ class DiscoverViewModel @Inject constructor(
             val torrents = torBoxRepository.fetchRawTorrents()
             torrents.fold(
                 onSuccess = { list ->
+                    val browseableBooks = torBoxRepository.filterBrowseableBookTorrents(list)
                     _uiState.value = _uiState.value.copy(
-                        torBoxItems = list,
+                        torBoxItems = browseableBooks,
                         torBoxLoading = false,
-                        torBoxError = if (list.isEmpty()) "No TorBox torrents found." else null,
+                        torBoxError = if (browseableBooks.isEmpty()) {
+                            "No TorBox book or audiobook torrents found."
+                        } else {
+                            null
+                        },
                     )
                 },
                 onFailure = { error ->

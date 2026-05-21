@@ -104,6 +104,10 @@ class TorBoxRepository(
         response.data
     }
 
+    /** Filter raw torrents to book/audiobook candidates before Discover renders them. */
+    fun filterBrowseableBookTorrents(torrents: List<TorBoxTorrent>): List<TorBoxTorrent> =
+        torrents.filter { torrent -> isBookTorrent(torrent) }
+
     /** Fetch raw queued torrents for status screens and targeted queue checks. */
     suspend fun fetchQueuedDownloads(): Result<List<TorBoxQueuedTorrent>> = runCatching {
         val response = torBoxApi.queuedDownloads()
@@ -188,9 +192,35 @@ class TorBoxRepository(
                    EBOOK_EXTS.any { lower.endsWith(it) }
         }
 
+        fun isBookTorrent(torrent: TorBoxTorrent): Boolean {
+            val files = torrent.files.orEmpty()
+            return if (files.isNotEmpty()) {
+                files.any { file -> isAllowedFile(file.name) || isAllowedFile(file.path.orEmpty()) }
+            } else {
+                hasBookNameSignal(torrent.name) && !isLikelyNonBookMedia(torrent.name)
+            }
+        }
+
         private fun isVideoFile(name: String): Boolean {
             val lower = name.lowercase()
             return VIDEO_EXTS.any { lower.endsWith(it) }
+        }
+
+        private fun isLikelyNonBookMedia(name: String): Boolean {
+            val lower = name.lowercase()
+            return isVideoFile(lower) ||
+                Regex("""\b(s\d{1,2}e\d{1,2}|season\s*\d+|episode\s*\d+|complete\s+series)\b""")
+                    .containsMatchIn(lower) ||
+                Regex("""\b(1080p|2160p|720p|bluray|blu-ray|brrip|web[-_. ]?dl|hdtv|x264|x265|hevc)\b""")
+                    .containsMatchIn(lower)
+        }
+
+        private fun hasBookNameSignal(name: String): Boolean {
+            val lower = name.lowercase()
+            return isAllowedFile(lower) ||
+                Regex("""\b(audio\s*book|audiobook|e\s*book|ebook|book|novel|epub|mobi|azw3|m4b)\b""")
+                    .containsMatchIn(lower) ||
+                Regex("""\bby\s+[\p{L}][\p{L} .'-]+$""").containsMatchIn(name)
         }
 
         fun extractInfoHash(magnet: String): String? =
