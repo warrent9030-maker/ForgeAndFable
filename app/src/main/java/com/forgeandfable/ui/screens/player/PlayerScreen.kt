@@ -2,19 +2,24 @@ package com.forgeandfable.ui.screens.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Forward10
@@ -33,18 +38,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.forgeandfable.domain.player.PlaybackState
+import com.forgeandfable.domain.player.PlaybackUx
+import com.forgeandfable.domain.player.PlayerChapter
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
-import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
+import com.forgeandfable.ui.theme.SurfaceContainerHighest
 
 @Composable
 fun PlayerScreen(
@@ -52,12 +61,14 @@ fun PlayerScreen(
     onNavigateBack: () -> Unit,
 ) {
     val state by viewModel.playbackState.collectAsState()
+    val pageScroll = rememberScrollState()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Background)
             .statusBarsPadding()
+            .verticalScroll(pageScroll)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -65,14 +76,7 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(SurfaceContainerHigh)
-                    .clickable(onClick = onNavigateBack),
-                contentAlignment = Alignment.Center,
-            ) {
+            IconButtonSurface(onClick = onNavigateBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
@@ -82,19 +86,20 @@ fun PlayerScreen(
             }
         }
 
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(24.dp))
 
         ForgeCoverImage(
             url = state.coverUrl,
-            fallbackEmoji = "🎧",
             fallbackLabel = state.currentTitle.ifBlank { "Now playing" },
             modifier = Modifier
-                .fillMaxWidth(0.72f)
+                .fillMaxWidth(0.56f)
+                .heightIn(max = 320.dp)
                 .aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(16.dp)),
+            shape = RoundedCornerShape(16.dp),
         )
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(22.dp))
 
         Text(
             state.currentTitle.ifBlank { "Nothing playing" },
@@ -106,7 +111,7 @@ fun PlayerScreen(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            state.currentChapter.ifBlank { state.currentAuthor },
+            primarySubtitle(state),
             style = MaterialTheme.typography.titleMedium,
             color = OnSurfaceVariant,
             maxLines = 1,
@@ -123,8 +128,51 @@ fun PlayerScreen(
             )
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
 
+        ProgressBar(state = state)
+
+        Spacer(Modifier.height(24.dp))
+
+        TransportControls(
+            state = state,
+            onPreviousChapter = viewModel::previousChapter,
+            onReplay = { viewModel.seekBy(-10_000L) },
+            onPlayPause = viewModel::togglePlayPause,
+            onForward = { viewModel.seekBy(10_000L) },
+            onNextChapter = viewModel::nextChapter,
+            onStop = {
+                viewModel.stop()
+                onNavigateBack()
+            },
+        )
+
+        Spacer(Modifier.height(22.dp))
+
+        PlaybackOptions(
+            state = state,
+            onCycleSpeed = viewModel::cyclePlaybackSpeed,
+            onSelectSpeed = viewModel::selectPlaybackSpeed,
+            onSetSleepTimer = viewModel::setSleepTimer,
+        )
+
+        if (state.hasChapters) {
+            Spacer(Modifier.height(18.dp))
+            ChapterSelector(
+                chapters = state.chapters,
+                currentChapterIndex = state.currentChapterIndex,
+                durationMs = state.durationMs,
+                onSelectChapter = viewModel::seekToChapter,
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun ProgressBar(state: PlaybackState) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -145,39 +193,248 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(formatTime(state.positionMs), color = OnSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-            Text(formatTime(state.durationMs), color = OnSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            Text(PlaybackUx.formatTime(state.positionMs), color = OnSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            Text(PlaybackUx.formatTime(state.durationMs), color = OnSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         }
+    }
+}
 
-        Spacer(Modifier.height(32.dp))
+@Composable
+private fun TransportControls(
+    state: PlaybackState,
+    onPreviousChapter: () -> Unit,
+    onReplay: () -> Unit,
+    onPlayPause: () -> Unit,
+    onForward: () -> Unit,
+    onNextChapter: () -> Unit,
+    onStop: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlayerControlButton(
+            Icons.Filled.SkipPrevious,
+            "Previous chapter",
+            enabled = state.hasChapters,
+        ) { onPreviousChapter() }
+        PlayerControlButton(Icons.Filled.Replay10, "Replay 10s") { onReplay() }
+        PlayerControlButton(
+            imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            contentDescription = if (state.isPlaying) "Pause" else "Play",
+            large = true,
+            onClick = onPlayPause,
+        )
+        PlayerControlButton(Icons.Filled.Forward10, "Forward 10s") { onForward() }
+        PlayerControlButton(
+            Icons.Filled.SkipNext,
+            "Next chapter",
+            enabled = state.hasChapters,
+        ) { onNextChapter() }
+        PlayerControlButton(Icons.Filled.Stop, "Stop") { onStop() }
+    }
+}
 
+@Composable
+private fun PlaybackOptions(
+    state: PlaybackState,
+    onCycleSpeed: () -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onSetSleepTimer: (Int?) -> Unit,
+) {
+    ControlSection(title = "Playback") {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            PlayerControlButton(
-                Icons.Filled.SkipPrevious,
-                "Previous chapter",
-                enabled = state.hasChapters,
-            ) { viewModel.previousChapter() }
-            PlayerControlButton(Icons.Filled.Replay10, "Replay 10s") { viewModel.seekBy(-10_000L) }
-            PlayerControlButton(
-                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (state.isPlaying) "Pause" else "Play",
-                large = true,
-                onClick = viewModel::togglePlayPause,
+            OptionChip(
+                label = "Speed ${PlaybackUx.formatSpeed(state.playbackSpeed)}",
+                selected = true,
+                onClick = onCycleSpeed,
             )
-            PlayerControlButton(Icons.Filled.Forward10, "Forward 10s") { viewModel.seekBy(10_000L) }
-            PlayerControlButton(
-                Icons.Filled.SkipNext,
-                "Next chapter",
-                enabled = state.hasChapters,
-            ) { viewModel.nextChapter() }
-            PlayerControlButton(Icons.Filled.Stop, "Stop") {
-                viewModel.stop()
-                onNavigateBack()
+            PlaybackUx.audiobookSpeeds.forEach { speed ->
+                OptionChip(
+                    label = PlaybackUx.formatSpeed(speed),
+                    selected = kotlin.math.abs(speed - state.playbackSpeed) < 0.001f,
+                    onClick = { onSelectSpeed(speed) },
+                )
             }
         }
+
+        Spacer(Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Sleep timer",
+                color = OnSurface,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                PlaybackUx.sleepTimerStatus(state.sleepTimerRemainingMs),
+                color = OnSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OptionChip(
+                label = "Off",
+                selected = state.sleepTimerRemainingMs == null,
+                onClick = { onSetSleepTimer(null) },
+            )
+            PlaybackUx.sleepTimerMinutes.forEach { minutes ->
+                OptionChip(
+                    label = "${minutes}m",
+                    selected = state.sleepTimerDurationMinutes == minutes,
+                    onClick = { onSetSleepTimer(minutes) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChapterSelector(
+    chapters: List<PlayerChapter>,
+    currentChapterIndex: Int,
+    durationMs: Long,
+    onSelectChapter: (Int) -> Unit,
+) {
+    ControlSection(
+        title = "Chapters",
+        subtitle = chapters.getOrNull(currentChapterIndex)?.let {
+            PlaybackUx.displayChapterTitle(it, currentChapterIndex)
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            chapters.forEachIndexed { index, chapter ->
+                val selected = index == currentChapterIndex
+                val nextChapter = chapters.getOrNull(index + 1)
+                ChapterRow(
+                    title = PlaybackUx.displayChapterTitle(chapter, index),
+                    subtitle = PlaybackUx.chapterSubtitle(chapter, nextChapter, durationMs),
+                    selected = selected,
+                    onClick = { onSelectChapter(index) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(SurfaceContainerHigh)
+            .padding(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                title,
+                color = OnSurface,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    color = OnSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        content()
+    }
+}
+
+@Composable
+private fun ChapterRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) PrimaryContainer.copy(alpha = 0.24f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                color = if (selected) Primary else OnSurface,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle,
+                color = OnSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OptionChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) Primary else SurfaceContainerHighest)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) Background else OnSurface,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 
@@ -189,19 +446,16 @@ private fun PlayerControlButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .size(if (large) 64.dp else 48.dp)
-            .clip(RoundedCornerShape(if (large) 32.dp else 24.dp))
-            .background(
-                when {
-                    !enabled -> SurfaceContainerHighest
-                    large -> Primary
-                    else -> SurfaceContainerHigh
-                },
-            )
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
+    IconButtonSurface(
+        size = if (large) 64.dp else 48.dp,
+        radius = if (large) 32.dp else 24.dp,
+        enabled = enabled,
+        background = when {
+            !enabled -> SurfaceContainerHighest
+            large -> Primary
+            else -> SurfaceContainerHigh
+        },
+        onClick = onClick,
     ) {
         Icon(
             imageVector = imageVector,
@@ -216,14 +470,27 @@ private fun PlayerControlButton(
     }
 }
 
-private fun formatTime(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
-    } else {
-        "%d:%02d".format(minutes, seconds)
+@Composable
+private fun IconButtonSurface(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    radius: Dp = 20.dp,
+    enabled: Boolean = true,
+    background: Color = SurfaceContainerHigh,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(radius))
+            .background(background)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
     }
 }
+
+private fun primarySubtitle(state: PlaybackState): String =
+    state.currentChapter.ifBlank { state.currentAuthor }

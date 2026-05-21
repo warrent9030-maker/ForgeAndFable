@@ -27,6 +27,22 @@ class PlayerViewModel @Inject constructor(
         playerManager.seekToNextChapter()
     }
 
+    fun seekToChapter(index: Int) {
+        playerManager.seekToChapter(index)
+    }
+
+    fun cyclePlaybackSpeed() {
+        playerManager.cyclePlaybackSpeed()
+    }
+
+    fun selectPlaybackSpeed(speed: Float) {
+        playerManager.setPlaybackSpeed(speed)
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        playerManager.setSleepTimer(minutes)
+    }
+
     fun stop() {
         playerManager.stop()
     }

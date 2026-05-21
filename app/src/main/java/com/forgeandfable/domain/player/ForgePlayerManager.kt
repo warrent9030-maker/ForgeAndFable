@@ -46,6 +46,10 @@ data class PlaybackState(
     val chapters: List<PlayerChapter> = emptyList(),
     val currentChapterIndex: Int = -1,
     val hasChapters: Boolean = false,
+    val playbackSpeed: Float = 1.0f,
+    val sleepTimerEndsAtMs: Long? = null,
+    val sleepTimerRemainingMs: Long? = null,
+    val sleepTimerDurationMinutes: Int? = null,
 )
 
 data class PlayerChapter(
@@ -65,7 +69,9 @@ class ForgePlayerManager @Inject constructor(
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressTicker: Job? = null
+    private var sleepTimerJob: Job? = null
     private val chapters = mutableListOf<PlayerChapter>()
+    private var playbackSpeed = 1.0f
 
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
         .setAudioAttributes(
@@ -105,6 +111,7 @@ class ForgePlayerManager @Inject constructor(
                 updateProgressIfReady()
             }
         })
+        setPlaybackSpeed(playbackSpeed)
     }
 
     /**
@@ -144,6 +151,7 @@ class ForgePlayerManager @Inject constructor(
             chapters.addAll(parseLocalChapters(url))
             applyChapterTitles(chapterTitles)
             setMediaItem(mediaItem)
+            setPlaybackSpeed(playbackSpeed)
             prepare()
             play()
             if (seekToMs > 0L) seekTo(seekToMs)
@@ -159,6 +167,10 @@ class ForgePlayerManager @Inject constructor(
             chapters = chapters.sortedBy { it.startMs },
             currentChapterIndex = chapters.indexOfFirst { it.startMs == chapters.minOfOrNull(PlayerChapter::startMs) },
             hasChapters = chapters.isNotEmpty(),
+            playbackSpeed = playbackSpeed,
+            sleepTimerEndsAtMs = _playbackState.value.sleepTimerEndsAtMs,
+            sleepTimerRemainingMs = _playbackState.value.sleepTimerRemainingMs,
+            sleepTimerDurationMinutes = _playbackState.value.sleepTimerDurationMinutes,
         )
         startProgressTicker()
     }
@@ -180,7 +192,8 @@ class ForgePlayerManager @Inject constructor(
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         stopProgressTicker()
-        _playbackState.value = PlaybackState()
+        clearSleepTimer()
+        _playbackState.value = PlaybackState(playbackSpeed = playbackSpeed)
     }
 
     fun togglePlayPause() {
@@ -227,12 +240,57 @@ class ForgePlayerManager @Inject constructor(
         state.chapters.getOrNull(nextIndex)?.let { seekTo(it.startMs) }
     }
 
-    fun playbackSpeed(speed: Float) {
-        exoPlayer.setPlaybackSpeed(speed)
+    fun seekToChapter(index: Int) {
+        val state = _playbackState.value
+        state.chapters.getOrNull(index)?.let { seekTo(it.startMs) }
+    }
+
+    fun cyclePlaybackSpeed() {
+        setPlaybackSpeed(PlaybackUx.nextSpeed(playbackSpeed))
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        playbackSpeed = PlaybackUx.closestSpeed(speed)
+        exoPlayer.setPlaybackSpeed(playbackSpeed)
+        _playbackState.value = _playbackState.value.copy(playbackSpeed = playbackSpeed)
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        if (minutes == null || minutes <= 0) {
+            _playbackState.value = _playbackState.value.copy(
+                sleepTimerEndsAtMs = null,
+                sleepTimerRemainingMs = null,
+                sleepTimerDurationMinutes = null,
+            )
+            sleepTimerJob = null
+            return
+        }
+
+        val durationMs = minutes * 60_000L
+        val endsAtMs = System.currentTimeMillis() + durationMs
+        _playbackState.value = _playbackState.value.copy(
+            sleepTimerEndsAtMs = endsAtMs,
+            sleepTimerRemainingMs = durationMs,
+            sleepTimerDurationMinutes = minutes,
+        )
+        sleepTimerJob = scope.launch {
+            while (true) {
+                val remainingMs = PlaybackUx.remainingTimerMs(endsAtMs, System.currentTimeMillis()) ?: 0L
+                _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
+                if (remainingMs <= 0L) {
+                    pause()
+                    clearSleepTimer()
+                    break
+                }
+                delay(1_000L)
+            }
+        }
     }
 
     fun release() {
         stopProgressTicker()
+        sleepTimerJob?.cancel()
         exoPlayer.release()
     }
 
@@ -265,6 +323,7 @@ class ForgePlayerManager @Inject constructor(
                 chapters = snapshot,
                 currentChapterIndex = currentChapterIndex,
                 hasChapters = snapshot.isNotEmpty(),
+                playbackSpeed = playbackSpeed,
             )
         }
     }
@@ -367,6 +426,16 @@ class ForgePlayerManager @Inject constructor(
     private fun stopProgressTicker() {
         progressTicker?.cancel()
         progressTicker = null
+    }
+
+    private fun clearSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _playbackState.value = _playbackState.value.copy(
+            sleepTimerEndsAtMs = null,
+            sleepTimerRemainingMs = null,
+            sleepTimerDurationMinutes = null,
+        )
     }
 
     private fun ensurePlaybackService() {
