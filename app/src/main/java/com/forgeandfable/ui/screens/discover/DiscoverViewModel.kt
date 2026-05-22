@@ -12,7 +12,6 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.remote.auth.TokenProvider
-import com.forgeandfable.domain.model.MediaType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -275,11 +274,10 @@ class DiscoverViewModel @Inject constructor(
                 )
             }
 
-            val deduped = DiscoverResultDeduper.dedupe(results)
-                .sortedWith(
-                    compareBy<LibraryItemEntity> { sourceRank(it) }
-                        .thenBy { it.title.lowercase() },
-                )
+            val deduped = DiscoverSearchRanker.rank(
+                query = query,
+                items = DiscoverResultDeduper.dedupe(results),
+            )
 
             _uiState.value = _uiState.value.copy(
                 searchResults = deduped,
@@ -353,12 +351,6 @@ class DiscoverViewModel @Inject constructor(
             else -> "TorBox request failed: $message"
         }
     }
-
-    private fun sourceRank(item: LibraryItemEntity): Int =
-        when {
-            item.mediaType == MediaType.AUDIOBOOK -> 0
-            else -> 1
-        }
 
     private fun fallbackPopularAudiobooks(): List<LibraryItemEntity> = listOf(
         fallbackAudibleItem("Project Hail Mary", "Andy Weir", "B08G9PRS1K"),
