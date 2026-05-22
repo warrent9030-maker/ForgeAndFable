@@ -464,7 +464,6 @@ fun MiniPlayer(
     onPlayPauseClick: () -> Unit,
     onReplay10Click: () -> Unit,
     onForward10Click: () -> Unit,
-    onStopClick: () -> Unit,
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -559,14 +558,6 @@ fun MiniPlayer(
                     icon = Icons.Filled.Forward10,
                     contentDescription = "Forward 10s",
                     onClick = onForward10Click,
-                )
-
-                Spacer(Modifier.width(4.dp))
-
-                MiniPlayerIconButton(
-                    icon = Icons.Filled.Stop,
-                    contentDescription = "Stop",
-                    onClick = onStopClick,
                 )
             }
         }

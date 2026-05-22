@@ -383,7 +383,6 @@ fun DiscoverScreen(
                 onPlayPauseClick = { },
                 onReplay10Click = { },
                 onForward10Click = { },
-                onStopClick = { },
             )
         }
 

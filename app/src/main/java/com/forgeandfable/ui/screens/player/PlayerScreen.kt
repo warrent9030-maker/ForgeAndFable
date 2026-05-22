@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -173,10 +172,6 @@ fun PlayerScreen(
             onPlayPause = viewModel::togglePlayPause,
             onForward = { viewModel.seekBy(10_000L) },
             onNextChapter = viewModel::nextChapter,
-            onStop = {
-                viewModel.stop()
-                onNavigateBack()
-            },
         )
 
         Spacer(Modifier.height(22.dp))
@@ -241,7 +236,6 @@ private fun TransportControls(
     onPlayPause: () -> Unit,
     onForward: () -> Unit,
     onNextChapter: () -> Unit,
-    onStop: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -268,7 +262,6 @@ private fun TransportControls(
             "Next chapter",
             enabled = state.hasChapters,
         ) { onNextChapter() }
-        PlayerControlButton(Icons.Filled.Stop, "Stop") { onStop() }
     }
 }
 

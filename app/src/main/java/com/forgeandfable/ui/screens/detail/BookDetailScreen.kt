@@ -312,7 +312,6 @@ fun BookDetailScreen(
                     onPlayPauseClick = viewModel::togglePlayPause,
                     onReplay10Click = { viewModel.previousChapter() },
                     onForward10Click = { viewModel.nextChapter() },
-                    onStopClick = viewModel::stopPlayback,
                     onClick = onNavigateToPlayer,
                 )
             }
