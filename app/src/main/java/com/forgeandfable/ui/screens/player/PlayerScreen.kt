@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -31,10 +33,9 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.forgeandfable.domain.player.PlaybackState
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.PlayerChapter
@@ -362,7 +365,6 @@ private fun ChapterLauncher(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChapterSheet(
     chapters: List<PlayerChapter>,
@@ -371,63 +373,87 @@ private fun ChapterSheet(
     onDismiss: () -> Unit,
     onSelectChapter: (Int) -> Unit,
 ) {
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceContainerHigh,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 40.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Chapters",
-                    color = OnSurface,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "${chapters.size} chapters",
-                    color = OnSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.semantics {
-                    contentDescription = "Close chapters list"
-                },
+            Surface(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = maxHeight),
+                shape = RoundedCornerShape(24.dp),
+                color = SurfaceContainerHigh,
+                tonalElevation = 8.dp,
             ) {
-                Text("Close")
-            }
-        }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxHeight)
+                        .padding(top = 18.dp, bottom = 12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Chapters",
+                                color = OnSurface,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "${chapters.size} chapters",
+                                color = OnSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.semantics {
+                                contentDescription = "Close chapters list"
+                            },
+                        ) {
+                            Text("Close")
+                        }
+                    }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 520.dp)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            itemsIndexed(chapters) { index, chapter ->
-                val selected = index == currentChapterIndex
-                val nextChapter = chapters.getOrNull(index + 1)
-                ChapterRow(
-                    title = PlaybackUx.displayChapterTitle(chapter, index),
-                    subtitle = PlaybackUx.chapterSubtitle(chapter, nextChapter, durationMs),
-                    selected = selected,
-                    accessibilityLabel = buildString {
-                        append("Select ")
-                        append(PlaybackUx.displayChapterTitle(chapter, index))
-                        append(", ")
-                        append(PlaybackUx.chapterSubtitle(chapter, nextChapter, durationMs))
-                        if (selected) append(", current chapter")
-                    },
-                    onClick = { onSelectChapter(index) },
-                )
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        itemsIndexed(chapters) { index, chapter ->
+                            val selected = index == currentChapterIndex
+                            val nextChapter = chapters.getOrNull(index + 1)
+                            ChapterRow(
+                                title = PlaybackUx.displayChapterTitle(chapter, index),
+                                subtitle = PlaybackUx.chapterSubtitle(chapter, nextChapter, durationMs),
+                                selected = selected,
+                                accessibilityLabel = buildString {
+                                    append("Select ")
+                                    append(PlaybackUx.displayChapterTitle(chapter, index))
+                                    append(", ")
+                                    append(PlaybackUx.chapterSubtitle(chapter, nextChapter, durationMs))
+                                    if (selected) append(", current chapter")
+                                },
+                                onClick = { onSelectChapter(index) },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
