@@ -1,7 +1,9 @@
 package com.forgeandfable.ui.screens.home
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,9 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,11 +31,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeCoverImage
@@ -277,6 +279,7 @@ private fun ConfirmDeleteDialog(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContinueReadingRow(
     item: LibraryItemEntity,
@@ -289,7 +292,11 @@ private fun ContinueReadingRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(2.dp))
             .background(SurfaceContainerLow)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onRemove,
+                onLongClickLabel = "Remove from library",
+            )
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -340,11 +347,10 @@ private fun ContinueReadingRow(
                 color = Primary,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        RemoveButton(onClick = onRemove)
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryGridItem(
     item: LibraryItemEntity,
@@ -354,9 +360,13 @@ private fun LibraryGridItem(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier,
+        modifier = modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onRemove,
+            onLongClickLabel = "Remove from library",
+        ),
     ) {
-        Box(modifier = Modifier.clickable(onClick = onClick)) {
+        Box {
             ForgeCoverImage(
                 url = item.coverUrl,
                 fallbackEmoji = "",
@@ -382,17 +392,11 @@ private fun LibraryGridItem(
                     )
                 }
             }
-            RemoveButton(
-                onClick = onRemove,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(4.dp),
-            )
-            LibraryDownloadBadge(
+            LibraryDownloadIndicator(
                 item = item,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(4.dp),
+                    .padding(6.dp),
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -414,45 +418,35 @@ private fun LibraryGridItem(
 }
 
 @Composable
-private fun LibraryDownloadBadge(
+private fun LibraryDownloadIndicator(
     item: LibraryItemEntity,
     modifier: Modifier = Modifier,
 ) {
-    val isDownloaded = item.isDownloadedToDevice()
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(2.dp))
-            .background(if (isDownloaded) PrimaryContainer else Background.copy(alpha = 0.88f))
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = item.libraryGridDownloadBadgeLabel(),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isDownloaded) OnSurface else OnSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    val markerColor = when {
+        item.isDownloadedToDevice() -> Primary
+        item.downloadStatus == DownloadStatus.DOWNLOADING -> PrimaryContainer
+        item.downloadStatus == DownloadStatus.READY -> OnSurfaceVariant
+        item.downloadStatus == DownloadStatus.WAITING ||
+            item.downloadStatus == DownloadStatus.QUEUED -> SurfaceContainerHighest
+        item.downloadStatus == DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
+        else -> OnSurfaceVariant
     }
-}
 
-@Composable
-private fun RemoveButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
     Box(
         modifier = modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(Background.copy(alpha = 0.88f))
-            .clickable(onClick = onClick),
+            .semantics {
+                contentDescription = item.libraryGridDownloadBadgeLabel()
+            }
+            .size(14.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(Background.copy(alpha = 0.72f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = Icons.Filled.Delete,
-            contentDescription = "Remove from library",
-            tint = OnSurfaceVariant,
-            modifier = Modifier.size(16.dp),
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(markerColor),
         )
     }
 }
