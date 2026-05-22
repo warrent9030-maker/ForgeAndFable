@@ -101,11 +101,15 @@ class BookDetailViewModel @Inject constructor(
             val pendingItem = selectedItemHolder.item
             if (pendingItem != null) {
                 selectedItemHolder.item = null // consume
+                val savedPendingItem = findSavedLibraryItem(pendingItem)
                 _uiState.value = _uiState.value.copy(
-                    item = pendingItem,
+                    item = savedPendingItem ?: pendingItem,
                     isLoading = false,
                 )
-                searchSources(pendingItem)
+                if (savedPendingItem != null) {
+                    autoResumeDownload(savedPendingItem, manual = false)
+                }
+                searchSources(savedPendingItem ?: pendingItem)
                 return@launch
             }
 
@@ -270,6 +274,53 @@ class BookDetailViewModel @Inject constructor(
             searchSources(updated)
         }
     }
+
+    fun saveToLibrary() {
+        val currentItem = _uiState.value.item ?: return
+        if (currentItem.id > 0L) return
+
+        viewModelScope.launch {
+            val sourceId = libraryIdentitySourceId(currentItem)
+            val existing = libraryRepository.findBySource(currentItem.source.name, sourceId)
+            val savedItem = if (existing != null) {
+                existing
+            } else {
+                val metadataOnlyItem = currentItem.copy(
+                    id = 0L,
+                    sourceId = sourceId,
+                    localFilePath = null,
+                    torBoxTorrentId = null,
+                    torBoxFileId = null,
+                    downloadStatus = DownloadStatus.NONE,
+                    downloadError = null,
+                )
+                val newId = libraryRepository.insert(metadataOnlyItem)
+                metadataOnlyItem.copy(id = newId)
+            }
+
+            _uiState.value = _uiState.value.copy(
+                item = savedItem,
+                sourceActionMessage = null,
+                sourceActionError = null,
+            )
+            markMatchingSource(savedItem)
+        }
+    }
+
+    private suspend fun findSavedLibraryItem(item: LibraryItemEntity): LibraryItemEntity? =
+        libraryIdentitySourceId(item)
+            .takeIf { it.isNotBlank() }
+            ?.let { sourceId -> libraryRepository.findBySource(item.source.name, sourceId) }
+
+    private fun libraryIdentitySourceId(item: LibraryItemEntity): String =
+        item.sourceId.ifBlank {
+            item.remoteUrl?.takeIf { it.isNotBlank() }?.hashCode()?.toString()
+                ?: listOf(item.source.name, item.title, item.author)
+                    .joinToString(":")
+                    .normalizedSearchText()
+                    .hashCode()
+                    .toString()
+        }
 
     private suspend fun enrichCoverArt(sourceResults: List<SourceResult>) {
         val missingCoverItems = sourceResults.flatMap { sourceResult ->
@@ -704,6 +755,7 @@ class BookDetailViewModel @Inject constructor(
         val sourceId = stableSourceId(target, remote)
         val existing = libraryRepository.findBySource(ContentSource.CUSTOM_SCRAPER.name, sourceId)
         val metadata = _uiState.value.item
+        val savedMetadata = metadata?.takeIf { it.id > 0L }
         val coverUrl = target.coverUrl
             ?: metadata?.coverUrl
             ?: audibleRepository.search(target.title, target.author, "us")
@@ -711,8 +763,15 @@ class BookDetailViewModel @Inject constructor(
                 ?.firstOrNull()
                 ?.coverUrl
         val description = target.description.ifBlank { metadata?.description.orEmpty() }
+        val baseItem = existing ?: savedMetadata ?: target
+        val identitySource = if (existing == null && savedMetadata != null) savedMetadata.source else ContentSource.CUSTOM_SCRAPER
+        val identitySourceId = if (existing == null && savedMetadata != null) {
+            libraryIdentitySourceId(savedMetadata)
+        } else {
+            sourceId
+        }
 
-        return (existing ?: target).copy(
+        return baseItem.copy(
             title = metadata?.title ?: target.title,
             author = metadata?.author ?: target.author,
             description = description,
@@ -721,8 +780,8 @@ class BookDetailViewModel @Inject constructor(
             coverUrl = coverUrl,
             mediaType = target.mediaType,
             format = target.format,
-            source = ContentSource.CUSTOM_SCRAPER,
-            sourceId = sourceId,
+            source = identitySource,
+            sourceId = identitySourceId,
             remoteUrl = remote,
         )
     }
@@ -767,8 +826,11 @@ class BookDetailViewModel @Inject constructor(
                 sources = state.sources.map { sourceResult ->
                     sourceResult.copy(
                         items = sourceResult.items.map { sourceItem ->
-                            if (sourceItem.remoteUrl == savedItem.remoteUrl ||
+                            val sameRemote = !sourceItem.remoteUrl.isNullOrBlank() &&
+                                sourceItem.remoteUrl == savedItem.remoteUrl
+                            val sameSourceId = sourceItem.sourceId.isNotBlank() &&
                                 sourceItem.sourceId == savedItem.sourceId
+                            if (sameRemote || sameSourceId
                             ) {
                                 sourceItem.copy(
                                     id = savedItem.id,

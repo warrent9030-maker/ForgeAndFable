@@ -49,17 +49,18 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.MiniPlayer
+import com.forgeandfable.ui.model.downloadStateLabel
+import com.forgeandfable.ui.model.isSavedInLibrary
+import com.forgeandfable.ui.model.libraryActionLabel
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
-import com.forgeandfable.ui.theme.OutlineVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceDim
-import com.forgeandfable.ui.theme.SurfaceVariant
 
 @Composable
 fun BookDetailScreen(
@@ -176,12 +177,18 @@ fun BookDetailScreen(
                         onPlay = viewModel::playDownloadedItem,
                     )
                     ActionButton(
+                        label = item.libraryActionLabel(),
+                        enabled = !item.isSavedInLibrary(),
+                        onClick = viewModel::saveToLibrary,
+                    )
+                    ActionButton(
                         label = "Edit",
                         enabled = !uiState.isSavingMetadata,
                         onClick = viewModel::openMetadataEditor,
                     )
-                    DownloadStatusChip(item = item, progress = uiState.downloadProgress)
                 }
+                Spacer(Modifier.height(8.dp))
+                DownloadStatusChip(item = item, progress = uiState.downloadProgress)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -383,17 +390,7 @@ private fun DownloadStatusChip(
     item: LibraryItemEntity,
     progress: Float?,
 ) {
-    val label = when {
-        !item.localFilePath.isNullOrBlank() -> "Downloaded"
-        item.downloadStatus == DownloadStatus.DOWNLOADING && progress != null ->
-            "Downloading ${progress.formatPercent()}"
-        item.downloadStatus == DownloadStatus.DOWNLOADING -> "Downloading"
-        item.downloadStatus == DownloadStatus.READY -> "Ready to download"
-        item.downloadStatus == DownloadStatus.WAITING ||
-            item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
-        item.downloadStatus == DownloadStatus.FAILED -> "Download failed"
-        else -> "Not downloaded"
-    }
+    val label = item.downloadStateLabel(progress)
     Box(
         modifier = Modifier
             .widthIn(max = 180.dp)

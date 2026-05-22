@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,11 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.dao.LibraryWithProgress
@@ -49,10 +42,13 @@ import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.components.MiniPlayer
+import com.forgeandfable.ui.model.isDownloadedToDevice
+import com.forgeandfable.ui.model.libraryGridDownloadBadgeLabel
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
+import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
@@ -392,6 +388,12 @@ private fun LibraryGridItem(
                     .align(Alignment.TopEnd)
                     .padding(4.dp),
             )
+            LibraryDownloadBadge(
+                item = item,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp),
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -405,6 +407,28 @@ private fun LibraryGridItem(
             item.author,
             style = MaterialTheme.typography.bodySmall,
             color = OnSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LibraryDownloadBadge(
+    item: LibraryItemEntity,
+    modifier: Modifier = Modifier,
+) {
+    val isDownloaded = item.isDownloadedToDevice()
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(2.dp))
+            .background(if (isDownloaded) PrimaryContainer else Background.copy(alpha = 0.88f))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = item.libraryGridDownloadBadgeLabel(),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isDownloaded) OnSurface else OnSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
