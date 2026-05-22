@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -125,13 +126,21 @@ fun PlayerScreen(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(6.dp))
-        Text(
-            primarySubtitle(state),
-            style = MaterialTheme.typography.titleMedium,
-            color = OnSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (state.hasChapters && state.currentChapter.isNotBlank()) {
+            ChapterMetadataButton(
+                label = state.currentChapter,
+                accessibilityLabel = "Open chapters list, current chapter ${state.currentChapter}",
+                onClick = { showChapters = true },
+            )
+        } else {
+            Text(
+                primarySubtitle(state),
+                style = MaterialTheme.typography.titleMedium,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (state.currentChapter.isNotBlank() && state.currentAuthor.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
@@ -140,6 +149,15 @@ fun PlayerScreen(
                 color = OnSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (state.hasChapters && state.currentChapter.isBlank()) {
+            Spacer(Modifier.height(6.dp))
+            ChapterMetadataButton(
+                label = chapterFallbackLabel(state.chapters),
+                accessibilityLabel = "Open chapters list, ${state.chapters.size} chapters",
+                compact = true,
+                onClick = { showChapters = true },
             )
         }
 
@@ -169,15 +187,6 @@ fun PlayerScreen(
             onSelectSpeed = viewModel::selectPlaybackSpeed,
             onSetSleepTimer = viewModel::setSleepTimer,
         )
-
-        if (state.hasChapters) {
-            Spacer(Modifier.height(18.dp))
-            ChapterLauncher(
-                chapters = state.chapters,
-                currentChapterIndex = state.currentChapterIndex,
-                onClick = { showChapters = true },
-            )
-        }
 
         Spacer(Modifier.height(24.dp))
     }
@@ -352,20 +361,6 @@ private fun PlaybackOptions(
 }
 
 @Composable
-private fun ChapterLauncher(
-    chapters: List<PlayerChapter>,
-    currentChapterIndex: Int,
-    onClick: () -> Unit,
-) {
-    OptionChip(
-        label = chapterLauncherLabel(chapters, currentChapterIndex),
-        selected = false,
-        accessibilityLabel = "Open chapters list, ${chapters.size} chapters",
-        onClick = onClick,
-    )
-}
-
-@Composable
 private fun ChapterSheet(
     chapters: List<PlayerChapter>,
     currentChapterIndex: Int,
@@ -456,6 +451,51 @@ private fun ChapterSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ChapterMetadataButton(
+    label: String,
+    accessibilityLabel: String,
+    compact: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .widthIn(max = 320.dp)
+            .clip(RoundedCornerShape(if (compact) 14.dp else 16.dp))
+            .background(SurfaceContainerHigh)
+            .semantics {
+                contentDescription = accessibilityLabel
+            }
+            .clickable(
+                onClickLabel = accessibilityLabel,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(
+                horizontal = if (compact) 10.dp else 12.dp,
+                vertical = if (compact) 5.dp else 7.dp,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+            color = OnSurface,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = OnSurfaceVariant,
+            modifier = Modifier.size(if (compact) 16.dp else 18.dp),
+        )
     }
 }
 
@@ -634,13 +674,8 @@ private fun IconButtonSurface(
 private fun primarySubtitle(state: PlaybackState): String =
     state.currentChapter.ifBlank { state.currentAuthor }
 
-private fun chapterLauncherLabel(chapters: List<PlayerChapter>, currentChapterIndex: Int): String {
-    val currentChapter = chapters.getOrNull(currentChapterIndex)
-        ?.let { PlaybackUx.displayChapterTitle(it, currentChapterIndex) }
-        ?.takeIf { it.isNotBlank() }
-
-    return currentChapter ?: "${chapters.size} chapters"
-}
+private fun chapterFallbackLabel(chapters: List<PlayerChapter>): String =
+    if (chapters.isEmpty()) "Chapters" else "${chapters.size} chapters"
 
 private enum class PlayerOptionPanel {
     Speed,
