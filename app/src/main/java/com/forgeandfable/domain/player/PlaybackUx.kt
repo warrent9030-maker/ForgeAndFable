@@ -47,6 +47,35 @@ object PlaybackUx {
         }
     }
 
+    fun displayCurrentChapterLabel(state: PlaybackState): String =
+        displayCurrentChapterLabel(
+            currentChapter = state.currentChapter,
+            chapters = state.chapters,
+            currentChapterIndex = state.currentChapterIndex,
+        )
+
+    fun displayCurrentChapterLabel(
+        currentChapter: String,
+        chapters: List<PlayerChapter>,
+        currentChapterIndex: Int,
+    ): String {
+        val sortedChapters = chapters.sortedBy { it.startMs }
+        val trimmedCurrentChapter = currentChapter.trim()
+        val chapter = sortedChapters.getOrNull(currentChapterIndex)
+            ?: trimmedCurrentChapter
+                .takeIf { it.isNotBlank() }
+                ?.let { PlayerChapter(it, 0L) }
+        if (chapter == null) return ""
+
+        val fallbackIndex = when {
+            currentChapterIndex >= 0 -> currentChapterIndex
+            chapter.startMs > 0L -> sortedChapters.indexOfFirst { it.startMs == chapter.startMs }
+            trimmedCurrentChapter.isNotBlank() -> genericChapterNumber(trimmedCurrentChapter)?.minus(1) ?: -1
+            else -> -1
+        }.coerceAtLeast(0)
+        return displayChapterTitle(chapter, fallbackIndex)
+    }
+
     fun chapterSubtitle(chapter: PlayerChapter, nextChapter: PlayerChapter?, durationMs: Long): String {
         val endMs = chapter.endMs
             ?: nextChapter?.startMs
@@ -162,10 +191,23 @@ object PlaybackUx {
     private fun fallbackChapterTitle(index: Int): String =
         "Chapter ${index.coerceAtLeast(0) + 1}"
 
+    private fun genericChapterNumber(title: String): Int? {
+        val normalized = title.trim()
+        if (
+            !CHAPTER_ONLY_REGEX.matches(normalized) &&
+            !NUMBER_ONLY_REGEX.matches(normalized) &&
+            !TRACK_OR_PART_REGEX.matches(normalized)
+        ) {
+            return null
+        }
+        return DIGIT_REGEX.find(normalized)?.value?.toIntOrNull()?.takeIf { it > 0 }
+    }
+
     private fun Float.nearlyEquals(other: Float): Boolean =
         kotlin.math.abs(this - other) < 0.001f
 
     private val CHAPTER_ONLY_REGEX = Regex("""(?i)chapter\s*\d+""")
     private val NUMBER_ONLY_REGEX = Regex("""#?\d+""")
     private val TRACK_OR_PART_REGEX = Regex("""(?i)(track|part)\s*\d+""")
+    private val DIGIT_REGEX = Regex("""\d+""")
 }

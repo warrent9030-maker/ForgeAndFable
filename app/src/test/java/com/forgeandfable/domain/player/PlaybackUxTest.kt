@@ -33,9 +33,49 @@ class PlaybackUxTest {
     @Test
     fun displayChapterTitleCleansBlankAndGenericTitles() {
         assertEquals("Chapter 3", PlaybackUx.displayChapterTitle(PlayerChapter("", 0L), 2))
+        assertEquals("Chapter 2", PlaybackUx.displayChapterTitle(PlayerChapter("002", 0L), 1))
         assertEquals("Chapter 4", PlaybackUx.displayChapterTitle(PlayerChapter("12", 0L), 3))
         assertEquals("Chapter 5", PlaybackUx.displayChapterTitle(PlayerChapter("Chapter 12", 0L), 4))
         assertEquals("The Open Door", PlaybackUx.displayChapterTitle(PlayerChapter(" The Open Door ", 0L), 0))
+    }
+
+    @Test
+    fun displayCurrentChapterLabelCleansGenericCurrentChapterTitles() {
+        val state = PlaybackState(
+            currentChapter = "002",
+            chapters = listOf(
+                PlayerChapter("001", 0L),
+                PlayerChapter("002", 60_000L),
+            ),
+            currentChapterIndex = 1,
+            hasChapters = true,
+        )
+
+        assertEquals("Chapter 2", PlaybackUx.displayCurrentChapterLabel(state))
+    }
+
+    @Test
+    fun displayCurrentChapterLabelUsesGenericNumberWhenIndexIsMissing() {
+        assertEquals(
+            "Chapter 2",
+            PlaybackUx.displayCurrentChapterLabel(
+                currentChapter = "002",
+                chapters = emptyList(),
+                currentChapterIndex = -1,
+            ),
+        )
+    }
+
+    @Test
+    fun displayCurrentChapterLabelPreservesRealChapterTitles() {
+        val state = PlaybackState(
+            currentChapter = "A Thousand Miles Up",
+            chapters = listOf(PlayerChapter("A Thousand Miles Up", 0L)),
+            currentChapterIndex = 0,
+            hasChapters = true,
+        )
+
+        assertEquals("A Thousand Miles Up", PlaybackUx.displayCurrentChapterLabel(state))
     }
 
     @Test

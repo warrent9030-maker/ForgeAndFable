@@ -156,6 +156,7 @@ fun StatsScreen(
 
         if (hasMiniPlayer) {
             val playbackProgress = PlaybackUx.progressMetrics(playerState)
+            val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(playerState)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -163,8 +164,7 @@ fun StatsScreen(
             ) {
                 MiniPlayer(
                     title = playerState.currentTitle.ifBlank { "Nothing playing" },
-                    subtitle = if (playerState.currentChapter.isNotBlank())
-                        playerState.currentChapter else playerState.currentAuthor,
+                    subtitle = currentChapterLabel.ifBlank { playerState.currentAuthor },
                     progressFraction = playbackProgress.chapterProgressFraction,
                     trailingSubtitle = PlaybackUx.bookRemainingLabel(playbackProgress.bookRemainingMs),
                     isPlaying = playerState.isPlaying,

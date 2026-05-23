@@ -151,16 +151,22 @@ class ForgePlayerManager @Inject constructor(
         currentMediaAuthor = author
         currentArtworkUri = coverUrl?.let { Uri.parse(it) }
         lastPublishedChapterIndex = -1
-        val mediaItem = MediaItem.Builder()
-            .setUri(mediaUri)
-            .setMediaId(url)
-            .setMediaMetadata(buildMediaMetadata(title, author, chapter, currentArtworkUri))
-            .build()
-
         exoPlayer.apply {
             chapters.clear()
             chapters.addAll(parseLocalChapters(url))
             applyChapterTitles(chapterTitles)
+            val initialChapterLabel = PlaybackUx.displayCurrentChapterLabel(
+                currentChapter = chapters.sortedBy { it.startMs }.firstOrNull()?.title ?: chapter,
+                chapters = chapters,
+                currentChapterIndex = chapters.indexOfFirst {
+                    it.startMs == chapters.minOfOrNull(PlayerChapter::startMs)
+                },
+            )
+            val mediaItem = MediaItem.Builder()
+                .setUri(mediaUri)
+                .setMediaId(url)
+                .setMediaMetadata(buildMediaMetadata(title, author, initialChapterLabel, currentArtworkUri))
+                .build()
             setMediaItem(mediaItem)
             applyPlaybackSpeed(resolvedSpeed)
             prepare()
@@ -406,7 +412,9 @@ class ForgePlayerManager @Inject constructor(
         val metadata = buildMediaMetadata(
             title = currentMediaTitle,
             author = currentMediaAuthor,
-            chapter = currentChapter?.title.orEmpty(),
+            chapter = currentChapter
+                ?.let { PlaybackUx.displayChapterTitle(it, currentChapterIndex) }
+                .orEmpty(),
             artworkUri = currentArtworkUri,
         )
         exoPlayer.replaceMediaItem(

@@ -124,10 +124,11 @@ fun PlayerScreen(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(6.dp))
-        if (state.hasChapters && state.currentChapter.isNotBlank()) {
+        val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(state)
+        if (state.hasChapters && currentChapterLabel.isNotBlank()) {
             ChapterMetadataButton(
-                label = state.currentChapter,
-                accessibilityLabel = "Open chapters list, current chapter ${state.currentChapter}",
+                label = currentChapterLabel,
+                accessibilityLabel = "Open chapters list, current chapter $currentChapterLabel",
                 onClick = { showChapters = true },
             )
         } else {
@@ -139,7 +140,7 @@ fun PlayerScreen(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (state.currentChapter.isNotBlank() && state.currentAuthor.isNotBlank()) {
+        if (currentChapterLabel.isNotBlank() && state.currentAuthor.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
                 state.currentAuthor,
@@ -647,7 +648,7 @@ private fun IconButtonSurface(
 }
 
 private fun primarySubtitle(state: PlaybackState): String =
-    state.currentChapter.ifBlank { state.currentAuthor }
+    PlaybackUx.displayCurrentChapterLabel(state).ifBlank { state.currentAuthor }
 
 private fun chapterFallbackLabel(chapters: List<PlayerChapter>): String =
     if (chapters.isEmpty()) "Chapters" else "${chapters.size} chapters"

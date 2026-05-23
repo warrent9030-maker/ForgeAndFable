@@ -187,6 +187,7 @@ fun LibraryScreen(
         val playerState by viewModel.playerManager.playbackState.collectAsState()
         if (playerState.isPlaying || playerState.durationMs > 0L) {
             val playbackProgress = PlaybackUx.progressMetrics(playerState)
+            val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(playerState)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -194,8 +195,7 @@ fun LibraryScreen(
             ) {
                 MiniPlayer(
                     title = playerState.currentTitle.ifBlank { "Nothing playing" },
-                    subtitle = if (playerState.currentChapter.isNotBlank())
-                        playerState.currentChapter else playerState.currentAuthor,
+                    subtitle = currentChapterLabel.ifBlank { playerState.currentAuthor },
                     progressFraction = playbackProgress.chapterProgressFraction,
                     trailingSubtitle = PlaybackUx.bookRemainingLabel(playbackProgress.bookRemainingMs),
                     isPlaying = playerState.isPlaying,
