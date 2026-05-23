@@ -45,6 +45,8 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(pendingIntent)
             .setId("forge_and_fable_playback")
             .build()
+
+        addSession(mediaSession)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
