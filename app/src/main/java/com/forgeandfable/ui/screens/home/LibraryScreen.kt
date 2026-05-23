@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,9 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -606,33 +604,37 @@ private fun SeriesGridItem(
     modifier: Modifier = Modifier,
 ) {
     val representative = shelf.items.first().item
-    val outlineColor = SurfaceContainerHighest
     Column(
         modifier = modifier.clickable(onClick = onClick),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .drawBehind {
-                    val offset = 5.dp.toPx()
-                    drawRect(
-                        color = outlineColor,
-                        topLeft = Offset(offset, offset),
-                        size = Size(size.width, size.height),
-                        alpha = 0.55f,
-                    )
-                },
+                .aspectRatio(2f / 3f),
         ) {
             ForgeCoverImage(
                 url = representative.coverUrl,
                 fallbackEmoji = "",
                 fallbackLabel = representative.title,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(2f / 3f)
-                    .padding(end = 5.dp, bottom = 5.dp),
+                    .matchParentSize(),
                 shape = RoundedCornerShape(2.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(5.dp)
+                    .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
+                    .background(SurfaceContainerHighest.copy(alpha = 0.45f)),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
+                    .background(SurfaceContainerHighest.copy(alpha = 0.45f)),
             )
             Text(
                 "Series",
