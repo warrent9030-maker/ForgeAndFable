@@ -11,18 +11,90 @@ import org.junit.Test
 class LibrarySeriesMapperTest {
 
     @Test
-    fun shelvesForIgnoresItemsWithoutSeriesMetadata() {
+    fun shelvesForInfersHarryPotterOnlyWhenSeriesMetadataIsBlank() {
         val shelves = LibrarySeriesMapper.shelvesFor(
             listOf(
                 libraryItem(title = "Standalone", seriesName = ""),
                 libraryItem(title = "Whitespace", seriesName = "   "),
                 libraryItem(title = "Collected", seriesName = "Saga"),
+                libraryItem(title = "Harry Potter and the Chamber of Secrets", seriesName = ""),
+                libraryItem(title = "Harry Potter and the Philosopher's Stone", seriesName = "   "),
             ),
         )
 
-        assertEquals(1, shelves.size)
-        assertEquals("Saga", shelves.single().name)
-        assertEquals(listOf("Collected"), shelves.single().items.map { it.item.title })
+        assertEquals(listOf("Harry Potter", "Saga"), shelves.map { it.name })
+        assertEquals(
+            listOf(
+                "Harry Potter and the Philosopher's Stone",
+                "Harry Potter and the Chamber of Secrets",
+            ),
+            shelves.first { it.name == "Harry Potter" }.items.map { it.item.title },
+        )
+        assertEquals(listOf("Collected"), shelves.first { it.name == "Saga" }.items.map { it.item.title })
+    }
+
+    @Test
+    fun shelvesForKeepsExistingSeriesMetadataAuthoritative() {
+        val shelves = LibrarySeriesMapper.shelvesFor(
+            listOf(
+                libraryItem(
+                    title = "Harry Potter and the Philosopher's Stone",
+                    seriesName = "Wizarding World",
+                ),
+                libraryItem(
+                    title = "Harry Potter and the Chamber of Secrets",
+                    seriesName = "",
+                ),
+            ),
+        )
+
+        assertEquals(listOf("Harry Potter", "Wizarding World"), shelves.map { it.name })
+        assertEquals(
+            listOf("Harry Potter and the Chamber of Secrets"),
+            shelves.first { it.name == "Harry Potter" }.items.map { it.item.title },
+        )
+        assertEquals(
+            listOf("Harry Potter and the Philosopher's Stone"),
+            shelves.first { it.name == "Wizarding World" }.items.map { it.item.title },
+        )
+    }
+
+    @Test
+    fun shelvesForKeepsExplicitSeriesNumberAuthoritativeOverInferredSorting() {
+        val shelves = LibrarySeriesMapper.shelvesFor(
+            listOf(
+                libraryItem(
+                    title = "Harry Potter and the Chamber of Secrets",
+                    seriesName = "",
+                    seriesNumber = 0.5,
+                ),
+                libraryItem(
+                    title = "Harry Potter and the Philosopher's Stone",
+                    seriesName = "",
+                    seriesNumber = null,
+                ),
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                "Harry Potter and the Chamber of Secrets",
+                "Harry Potter and the Philosopher's Stone",
+            ),
+            shelves.single().items.map { it.item.title },
+        )
+    }
+
+    @Test
+    fun shelvesForIgnoresNonCanonicalHarryPotterMentionsWithoutSeriesMetadata() {
+        val shelves = LibrarySeriesMapper.shelvesFor(
+            listOf(
+                libraryItem(title = "A Cultural History of Harry Potter Fandom", seriesName = ""),
+                libraryItem(title = "Standalone", seriesName = ""),
+            ),
+        )
+
+        assertEquals(emptyList<LibrarySeriesShelf>(), shelves)
     }
 
     @Test
