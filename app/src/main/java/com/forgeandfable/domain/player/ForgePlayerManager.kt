@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -473,7 +474,7 @@ class ForgePlayerManager @Inject constructor(
         val intent = Intent(context, PlaybackService::class.java).apply {
             action = MediaSessionService.SERVICE_INTERFACE
         }
-        context.startService(intent)
+        ContextCompat.startForegroundService(context, intent)
     }
 
     private companion object {
