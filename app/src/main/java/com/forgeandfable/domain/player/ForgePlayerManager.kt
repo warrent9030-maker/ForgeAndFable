@@ -89,6 +89,7 @@ class ForgePlayerManager @Inject constructor(
             /* handleAudioFocus = */ true,
         )
         .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_LOCAL)
         .build()
 
     init {
@@ -135,7 +136,6 @@ class ForgePlayerManager @Inject constructor(
         chapterTitles: List<PlayerChapter> = emptyList(),
     ) {
         val resolvedSpeed = resolvePlaybackSpeed(libraryItemId)
-        ensurePlaybackService()
         val mediaUri = if (url.startsWith("/")) {
             Uri.fromFile(java.io.File(url))
         } else {
@@ -164,6 +164,7 @@ class ForgePlayerManager @Inject constructor(
             play()
             if (seekToMs > 0L) seekTo(seekToMs)
         }
+        ensurePlaybackService()
 
         _playbackState.value = PlaybackState(
             isPlaying = true,
@@ -184,11 +185,11 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun play() {
-        ensurePlaybackService()
         if (exoPlayer.playbackState == Player.STATE_READY ||
             exoPlayer.playbackState == Player.STATE_ENDED
         ) {
             exoPlayer.play()
+            ensurePlaybackService()
         }
     }
 
