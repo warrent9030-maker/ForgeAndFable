@@ -47,8 +47,11 @@ import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.components.MiniPlayer
+import com.forgeandfable.ui.model.LibrarySeriesDownloadBadgeKind
+import com.forgeandfable.ui.model.LibrarySeriesDownloadBadgeState
 import com.forgeandfable.ui.model.isDownloadedToDevice
 import com.forgeandfable.ui.model.libraryGridDownloadBadgeLabel
+import com.forgeandfable.ui.model.librarySeriesDownloadBadgeState
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
@@ -607,6 +610,9 @@ private fun SeriesGridItem(
 ) {
     val representative = shelf.items.first().item
     val secondBook = shelf.items.getOrNull(1)?.item
+    val downloadBadgeState = shelf.items
+        .map { it.item }
+        .librarySeriesDownloadBadgeState()
     Column(
         modifier = modifier.clickable(onClick = onClick),
     ) {
@@ -664,6 +670,12 @@ private fun SeriesGridItem(
                     .background(Background.copy(alpha = 0.78f))
                     .padding(horizontal = 7.dp, vertical = 3.dp),
             )
+            LibrarySeriesDownloadIndicator(
+                state = downloadBadgeState,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -679,6 +691,67 @@ private fun SeriesGridItem(
             color = OnSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LibrarySeriesDownloadIndicator(
+    state: LibrarySeriesDownloadBadgeState,
+    modifier: Modifier = Modifier,
+) {
+    val markerColor = when (state.kind) {
+        LibrarySeriesDownloadBadgeKind.Downloaded -> Primary
+        LibrarySeriesDownloadBadgeKind.Partial -> Primary
+        LibrarySeriesDownloadBadgeKind.Downloading -> PrimaryContainer
+        LibrarySeriesDownloadBadgeKind.Ready -> OnSurfaceVariant
+        LibrarySeriesDownloadBadgeKind.Waiting -> SurfaceContainerHighest
+        LibrarySeriesDownloadBadgeKind.Failed -> MaterialTheme.colorScheme.error
+        LibrarySeriesDownloadBadgeKind.NotDownloaded -> OnSurfaceVariant
+    }
+
+    if (state.kind == LibrarySeriesDownloadBadgeKind.Partial) {
+        Row(
+            modifier = modifier
+                .semantics {
+                    contentDescription = state.label
+                }
+                .clip(RoundedCornerShape(8.dp))
+                .background(Background.copy(alpha = 0.78f))
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(markerColor),
+            )
+            Text(
+                "${state.downloadedCount}/${state.totalCount}",
+                style = MaterialTheme.typography.labelSmall,
+                color = OnSurface,
+            )
+        }
+        return
+    }
+
+    Box(
+        modifier = modifier
+            .semantics {
+                contentDescription = state.label
+            }
+            .size(14.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(Background.copy(alpha = 0.72f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(markerColor),
         )
     }
 }

@@ -56,6 +56,76 @@ class LibraryItemDisplayStateTest {
         assertEquals("Download failed", item(downloadStatus = DownloadStatus.FAILED).libraryGridDownloadBadgeLabel())
     }
 
+    @Test
+    fun seriesDownloadBadgeStateTreatsAllLocalItemsAsDownloaded() {
+        val state = listOf(
+            item(localFilePath = "/storage/book-1.m4b"),
+            item(downloadStatus = DownloadStatus.DOWNLOADED),
+        ).librarySeriesDownloadBadgeState()
+
+        assertEquals(LibrarySeriesDownloadBadgeKind.Downloaded, state.kind)
+        assertEquals(2, state.downloadedCount)
+        assertEquals(2, state.totalCount)
+        assertEquals("All 2 books downloaded", state.label)
+    }
+
+    @Test
+    fun seriesDownloadBadgeStateReportsPartialDownloadedCount() {
+        val state = listOf(
+            item(downloadStatus = DownloadStatus.DOWNLOADED),
+            item(downloadStatus = DownloadStatus.READY),
+            item(downloadStatus = DownloadStatus.NONE),
+        ).librarySeriesDownloadBadgeState()
+
+        assertEquals(LibrarySeriesDownloadBadgeKind.Partial, state.kind)
+        assertEquals(1, state.downloadedCount)
+        assertEquals(3, state.totalCount)
+        assertEquals("1 of 3 books downloaded", state.label)
+    }
+
+    @Test
+    fun seriesDownloadBadgeStateUsesHighestPriorityActiveMemberWhenNoneDownloaded() {
+        val state = listOf(
+            item(downloadStatus = DownloadStatus.FAILED),
+            item(downloadStatus = DownloadStatus.QUEUED),
+            item(downloadStatus = DownloadStatus.DOWNLOADING),
+            item(downloadStatus = DownloadStatus.READY),
+        ).librarySeriesDownloadBadgeState()
+
+        assertEquals(LibrarySeriesDownloadBadgeKind.Downloading, state.kind)
+        assertEquals(0, state.downloadedCount)
+        assertEquals(4, state.totalCount)
+        assertEquals("Downloading", state.label)
+    }
+
+    @Test
+    fun seriesDownloadBadgeStateFallsBackThroughReadyWaitingFailedAndNeutralStates() {
+        assertEquals(
+            LibrarySeriesDownloadBadgeKind.Ready,
+            listOf(item(downloadStatus = DownloadStatus.FAILED), item(downloadStatus = DownloadStatus.READY))
+                .librarySeriesDownloadBadgeState()
+                .kind,
+        )
+        assertEquals(
+            LibrarySeriesDownloadBadgeKind.Waiting,
+            listOf(item(downloadStatus = DownloadStatus.FAILED), item(downloadStatus = DownloadStatus.WAITING))
+                .librarySeriesDownloadBadgeState()
+                .kind,
+        )
+        assertEquals(
+            LibrarySeriesDownloadBadgeKind.Failed,
+            listOf(item(downloadStatus = DownloadStatus.FAILED), item(downloadStatus = DownloadStatus.NONE))
+                .librarySeriesDownloadBadgeState()
+                .kind,
+        )
+        assertEquals(
+            LibrarySeriesDownloadBadgeKind.NotDownloaded,
+            listOf(item(downloadStatus = DownloadStatus.NONE))
+                .librarySeriesDownloadBadgeState()
+                .kind,
+        )
+    }
+
     private fun item(
         id: Long = 0L,
         downloadStatus: DownloadStatus = DownloadStatus.NONE,
