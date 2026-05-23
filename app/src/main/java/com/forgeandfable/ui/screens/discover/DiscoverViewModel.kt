@@ -3,15 +3,10 @@ package com.forgeandfable.ui.screens.discover
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.data.remote.model.TorBoxTorrent
-import com.forgeandfable.data.local.dao.UserSettingsDao
-import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
-import com.forgeandfable.data.repository.TorBoxRepository
-import com.forgeandfable.data.remote.auth.TokenProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,10 +17,6 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class DiscoverUiState(
-    val torBoxItems: List<TorBoxTorrent> = emptyList(),
-    val torBoxLoading: Boolean = false,
-    val torBoxEnabled: Boolean = false,
-    val torBoxError: String? = null,
     val searchQuery: String = "",
     val searchMediaFilter: SearchMediaFilter = SearchMediaFilter.ALL,
     val searchResults: List<LibraryItemEntity> = emptyList(),
@@ -50,12 +41,9 @@ enum class SearchMediaFilter {
 
 @HiltViewModel
 class DiscoverViewModel @Inject constructor(
-    private val torBoxRepository: TorBoxRepository,
     private val libraryRepository: LibraryRepository,
     private val audibleRepository: AudibleRepository,
     private val openLibraryRepository: OpenLibraryRepository,
-    private val userSettingsDao: UserSettingsDao,
-    private val tokenProvider: TokenProvider,
     private val selectedItemHolder: SelectedItemHolder,
 ) : ViewModel() {
 
@@ -64,14 +52,6 @@ class DiscoverViewModel @Inject constructor(
     private var searchJob: Job? = null
 
     init {
-        // Load persisted TorBox setting
-        viewModelScope.launch {
-            val settings = userSettingsDao.get() ?: UserSettingsEntity()
-            _uiState.value = _uiState.value.copy(
-                torBoxEnabled = settings.torBoxEnabled,
-            )
-            if (settings.torBoxEnabled) fetchTorBoxTorrents()
-        }
         // Load popular first so Discover has useful content before secondary rows.
         loadTopAudiobooks()
     }
@@ -118,90 +98,6 @@ class DiscoverViewModel @Inject constructor(
                 },
             )
             _uiState.value = _uiState.value.copy(newReleasesLoading = false)
-        }
-    }
-
-    /** Load TorBox torrents into the browseable list. */
-    fun loadTorBoxItems() {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(torBoxLoading = true, torBoxError = null)
-            val result = torBoxRepository.fetchMyLibrary()
-            // We fetch the raw torrent list for display, not auto-import
-            result.fold(
-                onSuccess = { /* already handled via raw torrent list */ },
-                onFailure = { error ->
-                    _uiState.value = _uiState.value.copy(
-                        torBoxError = torBoxFailureMessage(error),
-                    )
-                },
-            )
-            _uiState.value = _uiState.value.copy(
-                torBoxEnabled = true,
-                torBoxLoading = false,
-            )
-        }
-    }
-
-    /** Actually fetch raw TorBox torrent list via the API directly. */
-    fun fetchTorBoxTorrents() {
-        viewModelScope.launch {
-            val token = tokenProvider.getToken()
-            if (token.isNullOrBlank()) {
-                _uiState.value = _uiState.value.copy(
-                    torBoxLoading = false,
-                    torBoxItems = emptyList(),
-                    torBoxError = "Add your TorBox API key in Settings before browsing TorBox.",
-                )
-                return@launch
-            }
-            _uiState.value = _uiState.value.copy(torBoxLoading = true, torBoxError = null)
-            val torrents = torBoxRepository.fetchRawTorrents()
-            torrents.fold(
-                onSuccess = { list ->
-                    val browseableBooks = torBoxRepository.filterBrowseableBookTorrents(list)
-                    _uiState.value = _uiState.value.copy(
-                        torBoxItems = browseableBooks,
-                        torBoxLoading = false,
-                        torBoxError = if (browseableBooks.isEmpty()) {
-                            "No TorBox book or audiobook torrents found."
-                        } else {
-                            null
-                        },
-                    )
-                },
-                onFailure = { error ->
-                    _uiState.value = _uiState.value.copy(
-                        torBoxLoading = false,
-                        torBoxError = torBoxFailureMessage(error),
-                    )
-                },
-            )
-        }
-    }
-
-    /** Add a single TorBox torrent to the local library. */
-    fun addTorrentToLibrary(torrent: TorBoxTorrent) {
-        viewModelScope.launch {
-            val items = torBoxRepository.mapTorrentToItems(torrent)
-            var added = false
-            items.forEach { item ->
-                val existing = libraryRepository.findBySource(
-                    item.source.name,
-                    item.sourceId,
-                )
-                if (existing == null) {
-                    libraryRepository.insert(item)
-                    added = true
-                }
-            }
-            if (added) {
-                _uiState.value = _uiState.value.copy(
-                    addedItemId = "${torrent.id}",
-                )
-                // Clear the flash after 2s
-                kotlinx.coroutines.delay(2000)
-                _uiState.value = _uiState.value.copy(addedItemId = null)
-            }
         }
     }
 
@@ -327,29 +223,6 @@ class DiscoverViewModel @Inject constructor(
     /** Clear the navigation flag but keep the selected item in the holder. */
     fun clearSelectedItem() {
         _uiState.value = _uiState.value.copy(selectedItemId = null)
-    }
-
-    /** Toggle whether TorBox items are shown (persisted). */
-    fun setTorBoxEnabled(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(
-            torBoxEnabled = enabled,
-            torBoxError = if (enabled) null else null,
-        )
-        viewModelScope.launch {
-            val existing = userSettingsDao.get() ?: UserSettingsEntity()
-            userSettingsDao.upsert(existing.copy(torBoxEnabled = enabled))
-        }
-        if (enabled) fetchTorBoxTorrents()
-    }
-
-    private fun torBoxFailureMessage(error: Throwable): String {
-        val message = error.message.orEmpty()
-        return when {
-            message.contains("401") || message.contains("403", ignoreCase = true) ->
-                "TorBox rejected the API key. Check it in Settings."
-            message.isBlank() -> "TorBox request failed. Check your connection and try again."
-            else -> "TorBox request failed: $message"
-        }
     }
 
     private fun fallbackPopularAudiobooks(): List<LibraryItemEntity> = listOf(
