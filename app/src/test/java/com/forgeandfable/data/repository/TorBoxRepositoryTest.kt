@@ -17,10 +17,67 @@ import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import retrofit2.Response
 
 class TorBoxRepositoryTest {
+
+    @Test
+    fun checkAuthWithApiKeyUsesOneOffAuthorizationHeaderAndSucceeds() {
+        val api = FakeTorBoxApi(
+            getUserWithAuthResponse = Response.success("{}".jsonResponseBody()),
+        )
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking { repository.checkAuth("  typed-token  ") }
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrNull() == true)
+        assertEquals("Bearer typed-token", api.lastAuthorizationHeader)
+    }
+
+    @Test
+    fun checkAuthWithApiKeyTreatsUnsuccessfulResponseAsFailure() {
+        val repository = TorBoxRepository(
+            FakeTorBoxApi(
+                getUserWithAuthResponse = Response.error(
+                    401,
+                    """{"detail":"invalid token"}""".jsonResponseBody(),
+                ),
+            ),
+        )
+
+        val result = runBlocking { repository.checkAuth("bad-token") }
+
+        assertTrue(result.isFailure)
+        assertFalse(result.getOrDefault(false))
+    }
+
+    @Test
+    fun checkAuthWithApiKeyPropagatesNetworkErrorAsFailure() {
+        val repository = TorBoxRepository(
+            FakeTorBoxApi(getUserWithAuthError = java.io.IOException("network down")),
+        )
+
+        val result = runBlocking { repository.checkAuth("typed-token") }
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("network down"))
+    }
+
+    @Test
+    fun checkAuthWithBlankApiKeyFailsWithoutCallingApi() {
+        val api = FakeTorBoxApi()
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking { repository.checkAuth("   ") }
+
+        assertTrue(result.isFailure)
+        assertNull(api.lastAuthorizationHeader)
+    }
 
     @Test
     fun createTorrentFailureIncludesTorBoxErrorBody() {
@@ -271,11 +328,17 @@ class TorBoxRepositoryTest {
             Response.success(TorBoxCreateTorrentResponse(success = true)),
         private val requestDownloadResponse: Response<TorBoxDownloadResponse> =
             Response.success(TorBoxDownloadResponse(success = true)),
+        private val getUserWithAuthResponse: Response<ResponseBody> =
+            Response.success("{}".toResponseBody("application/json".toMediaType())),
+        private val getUserWithAuthError: Throwable? = null,
         private val myDownloadsResponse: TorBoxMyListResponse =
             TorBoxMyListResponse(success = true, data = emptyList()),
         private val queuedResponse: TorBoxQueuedResponse =
             TorBoxQueuedResponse(success = true, data = emptyList()),
     ) : TorBoxApi {
+        var lastAuthorizationHeader: String? = null
+            private set
+
         override suspend fun myDownloads(
             offset: Int,
             limit: Int,
@@ -306,5 +369,11 @@ class TorBoxRepositoryTest {
             createTorrentResponse
 
         override suspend fun getUser(): Response<ResponseBody> = error("Not used")
+
+        override suspend fun getUser(authorization: String): Response<ResponseBody> {
+            lastAuthorizationHeader = authorization
+            getUserWithAuthError?.let { throw it }
+            return getUserWithAuthResponse
+        }
     }
 }

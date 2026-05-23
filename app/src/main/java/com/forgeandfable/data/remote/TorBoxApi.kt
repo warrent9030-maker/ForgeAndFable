@@ -9,6 +9,7 @@ import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.Part
 import retrofit2.http.POST
@@ -68,4 +69,10 @@ interface TorBoxApi {
     /** Get the current user's info (lightweight auth check). */
     @GET("user/me")
     suspend fun getUser(): retrofit2.Response<ResponseBody>
+
+    /** Get the current user's info using a one-off auth header. */
+    @GET("user/me")
+    suspend fun getUser(
+        @Header("Authorization") authorization: String,
+    ): retrofit2.Response<ResponseBody>
 }

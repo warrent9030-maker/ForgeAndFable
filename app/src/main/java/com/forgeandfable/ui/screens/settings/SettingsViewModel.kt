@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.remote.auth.TokenProvider
+import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,9 @@ data class SettingsUiState(
     val fontFamily: String = "Inter",
     val autoDownload: Boolean = false,
     val isSaving: Boolean = false,
+    val isTestingTorBoxConnection: Boolean = false,
+    val torBoxConnectionMessage: String? = null,
+    val torBoxConnectionError: Boolean = false,
     val saveSuccess: Boolean = false,
     val error: String? = null,
 )
@@ -29,6 +33,7 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val userSettingsDao: UserSettingsDao,
     private val tokenProvider: TokenProvider,
+    private val torBoxRepository: TorBoxRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -49,7 +54,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun updateApiKey(key: String) {
-        _uiState.value = _uiState.value.copy(torBoxApiKey = key)
+        _uiState.value = _uiState.value.copy(
+            torBoxApiKey = key,
+            torBoxConnectionMessage = null,
+            torBoxConnectionError = false,
+        )
     }
 
     fun toggleTorBox(enabled: Boolean) {
@@ -74,6 +83,7 @@ class SettingsViewModel @Inject constructor(
 
     fun saveSettings() {
         val state = _uiState.value
+        if (state.isTestingTorBoxConnection) return
         _uiState.value = state.copy(isSaving = true, error = null)
         viewModelScope.launch {
             try {
@@ -102,7 +112,67 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun testTorBoxConnection() {
+        val apiKey = _uiState.value.torBoxApiKey.trim()
+        if (apiKey.isBlank()) {
+            _uiState.value = _uiState.value.copy(
+                torBoxConnectionMessage = "Enter a TorBox API key first",
+                torBoxConnectionError = true,
+                isTestingTorBoxConnection = false,
+                saveSuccess = false,
+            )
+            return
+        }
+
+        if (_uiState.value.isTestingTorBoxConnection) return
+
+        _uiState.value = _uiState.value.copy(
+            isTestingTorBoxConnection = true,
+            torBoxConnectionMessage = null,
+            torBoxConnectionError = false,
+            saveSuccess = false,
+            error = null,
+        )
+        viewModelScope.launch {
+            val result = torBoxRepository.checkAuth(apiKey)
+            _uiState.value = result.fold(
+                onSuccess = { verified ->
+                    if (verified) {
+                        _uiState.value.copy(
+                            isTestingTorBoxConnection = false,
+                            torBoxConnectionMessage = "TorBox connection verified",
+                            torBoxConnectionError = false,
+                        )
+                    } else {
+                        _uiState.value.copy(
+                            isTestingTorBoxConnection = false,
+                            torBoxConnectionMessage = "TorBox API key is invalid or the connection failed",
+                            torBoxConnectionError = true,
+                        )
+                    }
+                },
+                onFailure = { throwable ->
+                    _uiState.value.copy(
+                        isTestingTorBoxConnection = false,
+                        torBoxConnectionMessage = torBoxFailureMessage(throwable),
+                        torBoxConnectionError = true,
+                    )
+                },
+            )
+        }
+    }
+
     fun clearSaveConfirmation() {
         _uiState.value = _uiState.value.copy(saveSuccess = false)
+    }
+
+    private fun torBoxFailureMessage(throwable: Throwable): String {
+        val message = throwable.message.orEmpty()
+        return when {
+            message.contains("invalid", ignoreCase = true) -> "TorBox API key is invalid"
+            message.contains("401") || message.contains("403") -> "TorBox API key is invalid"
+            message.isBlank() -> "TorBox connection failed"
+            else -> "TorBox connection failed: $message"
+        }
     }
 }

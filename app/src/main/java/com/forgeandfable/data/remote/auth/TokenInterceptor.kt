@@ -13,12 +13,17 @@ class TokenInterceptor(
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
+        val originalRequest = chain.request()
+        if (originalRequest.header("Authorization") != null) {
+            return chain.proceed(originalRequest)
+        }
+
         val token = runBlocking { tokenProvider.getToken() }
 
         val request = if (token.isNullOrBlank()) {
-            chain.request()
+            originalRequest
         } else {
-            chain.request().newBuilder()
+            originalRequest.newBuilder()
                 .addHeader("Authorization", "Bearer $token")
                 .build()
         }

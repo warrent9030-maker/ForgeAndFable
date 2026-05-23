@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.theme.Background
+import com.forgeandfable.ui.theme.Error
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
@@ -158,6 +159,37 @@ fun SettingsScreen(
                     checked = uiState.torBoxEnabled,
                     onCheckedChange = { viewModel.toggleTorBox(it) },
                 )
+
+                Spacer(Modifier.height(12.dp))
+
+                Button(
+                    onClick = { viewModel.testTorBoxConnection() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    enabled = !uiState.isTestingTorBoxConnection && !uiState.isSaving,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SurfaceContainerHigh,
+                        contentColor = Primary,
+                        disabledContainerColor = SurfaceContainerHighest,
+                        disabledContentColor = OnSurfaceVariant,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text(
+                        if (uiState.isTestingTorBoxConnection) "Testing…" else "Test TorBox Connection",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                uiState.torBoxConnectionMessage?.let { message ->
+                    Spacer(Modifier.height(10.dp))
+                    TorBoxConnectionFeedback(
+                        message = message,
+                        isError = uiState.torBoxConnectionError,
+                    )
+                }
 
                 Spacer(Modifier.height(24.dp))
 
@@ -272,7 +304,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                    enabled = !uiState.isSaving,
+                    enabled = !uiState.isSaving && !uiState.isTestingTorBoxConnection,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryContainer,
                         contentColor = SurfaceDim,
@@ -304,6 +336,26 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TorBoxConnectionFeedback(
+    message: String,
+    isError: Boolean,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isError) Error.copy(alpha = 0.14f) else SurfaceContainerLow)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isError) Error else Primary,
+        )
     }
 }
 

@@ -95,6 +95,19 @@ class TorBoxRepository(
         response.isSuccessful
     }
 
+    /** Quick auth check using a one-off API key without mutating saved credentials. */
+    suspend fun checkAuth(apiKey: String): Result<Boolean> = runCatching {
+        val trimmedKey = apiKey.trim()
+        if (trimmedKey.isBlank()) {
+            throw IllegalArgumentException("API key is required")
+        }
+        val response = torBoxApi.getUser("Bearer $trimmedKey")
+        if (!response.isSuccessful) {
+            throw Exception("TorBox API key is invalid or the connection failed")
+        }
+        true
+    }
+
     /** Fetch raw torrent list for browsing (no auto-import). */
     suspend fun fetchRawTorrents(): Result<List<TorBoxTorrent>> = runCatching {
         val response = torBoxApi.myDownloads()
