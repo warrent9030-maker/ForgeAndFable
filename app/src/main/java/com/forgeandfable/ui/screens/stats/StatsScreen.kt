@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.Icon
+import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeTopAppBar
@@ -154,6 +155,7 @@ fun StatsScreen(
         }
 
         if (hasMiniPlayer) {
+            val playbackProgress = PlaybackUx.progressMetrics(playerState)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -163,7 +165,8 @@ fun StatsScreen(
                     title = playerState.currentTitle.ifBlank { "Nothing playing" },
                     subtitle = if (playerState.currentChapter.isNotBlank())
                         playerState.currentChapter else playerState.currentAuthor,
-                    progressFraction = playerState.progressFraction,
+                    progressFraction = playbackProgress.chapterProgressFraction,
+                    trailingSubtitle = PlaybackUx.bookRemainingLabel(playbackProgress.bookRemainingMs),
                     isPlaying = playerState.isPlaying,
                     coverUrl = playerState.coverUrl,
                     onPlayPauseClick = viewModel::togglePlayPause,

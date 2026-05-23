@@ -379,6 +379,7 @@ fun DiscoverScreen(
                 title = "The Obsidian Spire",
                 subtitle = "Chapter 4: The Ascent",
                 progressFraction = 0.35f,
+                trailingSubtitle = "5:18:09 left in book",
                 isPlaying = true,
                 onPlayPauseClick = { },
                 onReplay10Click = { },

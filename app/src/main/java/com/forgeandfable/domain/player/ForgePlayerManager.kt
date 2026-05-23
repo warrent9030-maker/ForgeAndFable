@@ -79,6 +79,11 @@ class ForgePlayerManager @Inject constructor(
     private var sleepTimerJob: Job? = null
     private val chapters = mutableListOf<PlayerChapter>()
     private var playbackSpeed = 1.0f
+    private var currentMediaUrl: String = ""
+    private var currentMediaTitle: String = ""
+    private var currentMediaAuthor: String = ""
+    private var currentArtworkUri: Uri? = null
+    private var lastPublishedChapterIndex: Int = -1
 
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
         .setAudioAttributes(
@@ -141,17 +146,15 @@ class ForgePlayerManager @Inject constructor(
         } else {
             Uri.parse(url)
         }
+        currentMediaUrl = url
+        currentMediaTitle = title
+        currentMediaAuthor = author
+        currentArtworkUri = coverUrl?.let { Uri.parse(it) }
+        lastPublishedChapterIndex = -1
         val mediaItem = MediaItem.Builder()
             .setUri(mediaUri)
             .setMediaId(url)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(author)
-                    .setAlbumTitle(chapter)
-                    .setArtworkUri(if (coverUrl != null) android.net.Uri.parse(coverUrl) else null)
-                    .build()
-            )
+            .setMediaMetadata(buildMediaMetadata(title, author, chapter, currentArtworkUri))
             .build()
 
         exoPlayer.apply {
@@ -312,6 +315,7 @@ class ForgePlayerManager @Inject constructor(
     fun updateChapterTitles(chapterTitles: List<PlayerChapter>) {
         if (chapterTitles.isEmpty()) return
         applyChapterTitles(chapterTitles)
+        lastPublishedChapterIndex = -1
         updateProgressIfReady()
     }
 
@@ -329,6 +333,7 @@ class ForgePlayerManager @Inject constructor(
                 ?: snapshot.indices.firstOrNull()
                 ?: -1
             val currentChapter = snapshot.getOrNull(currentChapterIndex)
+            updateMediaMetadataForChapter(currentChapterIndex, currentChapter)
             _playbackState.value = _playbackState.value.copy(
                 positionMs = currentPosition,
                 durationMs = dur,
@@ -391,6 +396,45 @@ class ForgePlayerManager @Inject constructor(
         if (chapters.none { it.startMs == chapter.startMs && it.title == chapter.title }) {
             chapters.add(chapter)
         }
+    }
+
+    private fun updateMediaMetadataForChapter(currentChapterIndex: Int, currentChapter: PlayerChapter?) {
+        if (currentChapterIndex == lastPublishedChapterIndex) return
+        lastPublishedChapterIndex = currentChapterIndex
+
+        val currentItem = exoPlayer.currentMediaItem ?: return
+        val metadata = buildMediaMetadata(
+            title = currentMediaTitle,
+            author = currentMediaAuthor,
+            chapter = currentChapter?.title.orEmpty(),
+            artworkUri = currentArtworkUri,
+        )
+        exoPlayer.replaceMediaItem(
+            exoPlayer.currentMediaItemIndex,
+            currentItem.buildUpon()
+                .setMediaId(currentMediaUrl.ifBlank { currentItem.mediaId })
+                .setMediaMetadata(metadata)
+                .build(),
+        )
+    }
+
+    private fun buildMediaMetadata(
+        title: String,
+        author: String,
+        chapter: String,
+        artworkUri: Uri?,
+    ): MediaMetadata {
+        val visibleSubtitle = listOf(author, chapter)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+        return MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(visibleSubtitle.ifBlank { author })
+            .setSubtitle(visibleSubtitle)
+            .setAlbumTitle(chapter)
+            .setArtworkUri(artworkUri)
+            .build()
     }
 
     private fun applyChapterTitles(titleChapters: List<PlayerChapter>) {

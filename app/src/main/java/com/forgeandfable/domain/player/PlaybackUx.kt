@@ -1,5 +1,15 @@
 package com.forgeandfable.domain.player
 
+data class PlaybackProgressMetrics(
+    val currentChapterStartMs: Long,
+    val currentChapterEndMs: Long,
+    val chapterPositionMs: Long,
+    val chapterDurationMs: Long,
+    val chapterProgressFraction: Float,
+    val bookRemainingMs: Long,
+    val isChapterRelative: Boolean,
+)
+
 object PlaybackUx {
     val audiobookSpeeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
     val sleepTimerMinutes = listOf(15, 30, 45, 60)
@@ -47,6 +57,77 @@ object PlaybackUx {
             formatTime(chapter.startMs)
         }
     }
+
+    fun progressMetrics(state: PlaybackState): PlaybackProgressMetrics =
+        progressMetrics(
+            positionMs = state.positionMs,
+            durationMs = state.durationMs,
+            chapters = state.chapters,
+            currentChapterIndex = state.currentChapterIndex,
+        )
+
+    fun progressMetrics(
+        positionMs: Long,
+        durationMs: Long,
+        chapters: List<PlayerChapter>,
+        currentChapterIndex: Int,
+    ): PlaybackProgressMetrics {
+        val safePositionMs = positionMs.coerceAtLeast(0L)
+        val safeDurationMs = durationMs.coerceAtLeast(0L)
+        val bookRemainingMs = if (safeDurationMs > 0L) {
+            (safeDurationMs - safePositionMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val sortedChapters = chapters.sortedBy { it.startMs }
+        val chapter = sortedChapters.getOrNull(currentChapterIndex)
+        val chapterStartMs = chapter?.startMs?.coerceAtLeast(0L)
+        val nextChapterStartMs = sortedChapters
+            .getOrNull(currentChapterIndex + 1)
+            ?.startMs
+            ?.takeIf { startMs -> chapterStartMs != null && startMs > chapterStartMs }
+        val chapterEndMs = chapter?.endMs
+            ?.takeIf { endMs -> chapterStartMs != null && endMs > chapterStartMs }
+            ?: nextChapterStartMs
+            ?: safeDurationMs.takeIf { duration -> chapterStartMs != null && duration > chapterStartMs }
+
+        if (chapterStartMs != null && chapterEndMs != null && chapterEndMs > chapterStartMs) {
+            val chapterDurationMs = chapterEndMs - chapterStartMs
+            val chapterPositionMs = (safePositionMs - chapterStartMs).coerceIn(0L, chapterDurationMs)
+            return PlaybackProgressMetrics(
+                currentChapterStartMs = chapterStartMs,
+                currentChapterEndMs = chapterEndMs,
+                chapterPositionMs = chapterPositionMs,
+                chapterDurationMs = chapterDurationMs,
+                chapterProgressFraction = chapterPositionMs.toFloat() / chapterDurationMs,
+                bookRemainingMs = bookRemainingMs,
+                isChapterRelative = true,
+            )
+        }
+
+        val wholeBookPositionMs = if (safeDurationMs > 0L) {
+            safePositionMs.coerceIn(0L, safeDurationMs)
+        } else {
+            safePositionMs
+        }
+        val wholeBookProgress = if (safeDurationMs > 0L) {
+            wholeBookPositionMs.toFloat() / safeDurationMs
+        } else {
+            0f
+        }
+        return PlaybackProgressMetrics(
+            currentChapterStartMs = 0L,
+            currentChapterEndMs = safeDurationMs,
+            chapterPositionMs = wholeBookPositionMs,
+            chapterDurationMs = safeDurationMs,
+            chapterProgressFraction = wholeBookProgress,
+            bookRemainingMs = bookRemainingMs,
+            isChapterRelative = false,
+        )
+    }
+
+    fun bookRemainingLabel(remainingMs: Long): String =
+        "${formatTime(remainingMs)} left in book"
 
     fun formatSpeed(speed: Float): String =
         if (speed.nearlyEquals(speed.toInt().toFloat())) {

@@ -47,6 +47,7 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.TorBoxDownloadableFile
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.MiniPlayer
 import com.forgeandfable.ui.model.downloadStateLabel
@@ -304,6 +305,7 @@ fun BookDetailScreen(
         }
 
         if (playerState.isPlaying || playerState.durationMs > 0L) {
+            val playbackProgress = PlaybackUx.progressMetrics(playerState)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -313,7 +315,8 @@ fun BookDetailScreen(
                     title = playerState.currentTitle.ifBlank { "Nothing playing" },
                     subtitle = if (playerState.currentChapter.isNotBlank())
                         playerState.currentChapter else playerState.currentAuthor,
-                    progressFraction = playerState.progressFraction,
+                    progressFraction = playbackProgress.chapterProgressFraction,
+                    trailingSubtitle = PlaybackUx.bookRemainingLabel(playbackProgress.bookRemainingMs),
                     isPlaying = playerState.isPlaying,
                     coverUrl = playerState.coverUrl,
                     onPlayPauseClick = viewModel::togglePlayPause,

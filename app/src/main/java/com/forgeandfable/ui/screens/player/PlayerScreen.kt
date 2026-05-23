@@ -201,6 +201,7 @@ fun PlayerScreen(
 
 @Composable
 private fun ProgressBar(state: PlaybackState) {
+    val progress = PlaybackUx.progressMetrics(state)
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -211,7 +212,7 @@ private fun ProgressBar(state: PlaybackState) {
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(state.progressFraction.coerceIn(0f, 1f))
+                    .fillMaxWidth(progress.chapterProgressFraction.coerceIn(0f, 1f))
                     .height(8.dp)
                     .background(PrimaryContainer),
             )
@@ -222,9 +223,26 @@ private fun ProgressBar(state: PlaybackState) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(PlaybackUx.formatTime(state.positionMs), color = OnSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-            Text(PlaybackUx.formatTime(state.durationMs), color = OnSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            Text(
+                PlaybackUx.formatTime(progress.chapterPositionMs),
+                color = OnSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+            )
+            Text(
+                "-${PlaybackUx.formatTime(progress.chapterDurationMs - progress.chapterPositionMs)}",
+                color = OnSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = PlaybackUx.bookRemainingLabel(progress.bookRemainingMs),
+            color = OnSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

@@ -45,4 +45,123 @@ class PlaybackUxTest {
 
         assertEquals("1:05 - 2:05", PlaybackUx.chapterSubtitle(chapter, nextChapter, durationMs = 0L))
     }
+
+    @Test
+    fun progressMetricsFallsBackToWholeBookWithoutChapters() {
+        val metrics = PlaybackUx.progressMetrics(
+            positionMs = 30_000L,
+            durationMs = 120_000L,
+            chapters = emptyList(),
+            currentChapterIndex = -1,
+        )
+
+        assertEquals(false, metrics.isChapterRelative)
+        assertEquals(30_000L, metrics.chapterPositionMs)
+        assertEquals(120_000L, metrics.chapterDurationMs)
+        assertEquals(0.25f, metrics.chapterProgressFraction, 0.001f)
+        assertEquals(90_000L, metrics.bookRemainingMs)
+    }
+
+    @Test
+    fun progressMetricsUsesCurrentChapterSpanWhenEndExists() {
+        val metrics = PlaybackUx.progressMetrics(
+            positionMs = 150_000L,
+            durationMs = 400_000L,
+            chapters = listOf(
+                PlayerChapter("One", startMs = 0L, endMs = 100_000L),
+                PlayerChapter("Two", startMs = 100_000L, endMs = 200_000L),
+            ),
+            currentChapterIndex = 1,
+        )
+
+        assertEquals(true, metrics.isChapterRelative)
+        assertEquals(100_000L, metrics.currentChapterStartMs)
+        assertEquals(200_000L, metrics.currentChapterEndMs)
+        assertEquals(50_000L, metrics.chapterPositionMs)
+        assertEquals(100_000L, metrics.chapterDurationMs)
+        assertEquals(0.5f, metrics.chapterProgressFraction, 0.001f)
+        assertEquals(250_000L, metrics.bookRemainingMs)
+    }
+
+    @Test
+    fun progressMetricsUsesNextChapterStartWhenEndIsMissing() {
+        val metrics = PlaybackUx.progressMetrics(
+            positionMs = 125_000L,
+            durationMs = 400_000L,
+            chapters = listOf(
+                PlayerChapter("One", startMs = 0L),
+                PlayerChapter("Two", startMs = 100_000L),
+                PlayerChapter("Three", startMs = 200_000L),
+            ),
+            currentChapterIndex = 1,
+        )
+
+        assertEquals(true, metrics.isChapterRelative)
+        assertEquals(100_000L, metrics.currentChapterStartMs)
+        assertEquals(200_000L, metrics.currentChapterEndMs)
+        assertEquals(25_000L, metrics.chapterPositionMs)
+        assertEquals(0.25f, metrics.chapterProgressFraction, 0.001f)
+    }
+
+    @Test
+    fun progressMetricsUsesBookDurationForLastChapterWithoutEnd() {
+        val metrics = PlaybackUx.progressMetrics(
+            positionMs = 350_000L,
+            durationMs = 400_000L,
+            chapters = listOf(
+                PlayerChapter("One", startMs = 0L),
+                PlayerChapter("Two", startMs = 300_000L),
+            ),
+            currentChapterIndex = 1,
+        )
+
+        assertEquals(true, metrics.isChapterRelative)
+        assertEquals(300_000L, metrics.currentChapterStartMs)
+        assertEquals(400_000L, metrics.currentChapterEndMs)
+        assertEquals(50_000L, metrics.chapterPositionMs)
+        assertEquals(100_000L, metrics.chapterDurationMs)
+    }
+
+    @Test
+    fun progressMetricsClampsPositionsOutsideChapterBounds() {
+        val beforeChapter = PlaybackUx.progressMetrics(
+            positionMs = 50_000L,
+            durationMs = 400_000L,
+            chapters = listOf(PlayerChapter("Two", startMs = 100_000L, endMs = 200_000L)),
+            currentChapterIndex = 0,
+        )
+        val afterChapter = PlaybackUx.progressMetrics(
+            positionMs = 250_000L,
+            durationMs = 400_000L,
+            chapters = listOf(PlayerChapter("Two", startMs = 100_000L, endMs = 200_000L)),
+            currentChapterIndex = 0,
+        )
+
+        assertEquals(0L, beforeChapter.chapterPositionMs)
+        assertEquals(0f, beforeChapter.chapterProgressFraction, 0.001f)
+        assertEquals(100_000L, afterChapter.chapterPositionMs)
+        assertEquals(1f, afterChapter.chapterProgressFraction, 0.001f)
+    }
+
+    @Test
+    fun progressMetricsFallsBackForInvalidChapterIndexOrSpan() {
+        val invalidIndex = PlaybackUx.progressMetrics(
+            positionMs = 50_000L,
+            durationMs = 100_000L,
+            chapters = listOf(PlayerChapter("One", startMs = 0L)),
+            currentChapterIndex = 4,
+        )
+        val invalidSpan = PlaybackUx.progressMetrics(
+            positionMs = 50_000L,
+            durationMs = 70_000L,
+            chapters = listOf(PlayerChapter("One", startMs = 80_000L, endMs = 70_000L)),
+            currentChapterIndex = 0,
+        )
+
+        assertEquals(false, invalidIndex.isChapterRelative)
+        assertEquals(0.5f, invalidIndex.chapterProgressFraction, 0.001f)
+        assertEquals(false, invalidSpan.isChapterRelative)
+        assertEquals(50_000L, invalidSpan.chapterPositionMs)
+        assertEquals(70_000L, invalidSpan.chapterDurationMs)
+    }
 }

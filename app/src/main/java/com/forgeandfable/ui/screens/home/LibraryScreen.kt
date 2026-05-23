@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeCoverImage
@@ -185,6 +186,7 @@ fun LibraryScreen(
         // ── Live MiniPlayer ──────────────────────────────────
         val playerState by viewModel.playerManager.playbackState.collectAsState()
         if (playerState.isPlaying || playerState.durationMs > 0L) {
+            val playbackProgress = PlaybackUx.progressMetrics(playerState)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -194,7 +196,8 @@ fun LibraryScreen(
                     title = playerState.currentTitle.ifBlank { "Nothing playing" },
                     subtitle = if (playerState.currentChapter.isNotBlank())
                         playerState.currentChapter else playerState.currentAuthor,
-                    progressFraction = playerState.progressFraction,
+                    progressFraction = playbackProgress.chapterProgressFraction,
+                    trailingSubtitle = PlaybackUx.bookRemainingLabel(playbackProgress.bookRemainingMs),
                     isPlaying = playerState.isPlaying,
                     coverUrl = playerState.coverUrl,
                     onPlayPauseClick = { viewModel.togglePlayPause() },

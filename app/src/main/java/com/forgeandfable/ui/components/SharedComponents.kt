@@ -459,6 +459,7 @@ fun MiniPlayer(
     title: String,
     subtitle: String,
     progressFraction: Float,   // 0f … 1f
+    trailingSubtitle: String? = null,
     isPlaying: Boolean,
     coverUrl: String? = null,
     onPlayPauseClick: () -> Unit,
@@ -485,7 +486,7 @@ fun MiniPlayer(
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progressFraction)
+                        .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
                         .height(4.dp)
                         .background(Primary),
                 )
@@ -515,13 +516,25 @@ fun MiniPlayer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = OnSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (!trailingSubtitle.isNullOrBlank()) {
+                            Text(
+                                text = " · $trailingSubtitle",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
 
                 Spacer(Modifier.width(8.dp))
