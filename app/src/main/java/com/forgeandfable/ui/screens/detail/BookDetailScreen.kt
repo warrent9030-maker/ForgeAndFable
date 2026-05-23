@@ -203,9 +203,6 @@ fun BookDetailScreen(
             ) {
                 val chips = buildList {
                     add(item.format.name)
-                    if (!item.localFilePath.isNullOrBlank()) {
-                        add("Downloaded")
-                    }
                     if (item.mediaType == MediaType.AUDIOBOOK && item.durationMs > 0) {
                         add(formatDuration(item.durationMs))
                     }
