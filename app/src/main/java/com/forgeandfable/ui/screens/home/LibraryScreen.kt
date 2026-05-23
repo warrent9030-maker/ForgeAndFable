@@ -664,7 +664,7 @@ private fun SeriesGridItem(
                 style = MaterialTheme.typography.labelSmall,
                 color = OnSurface,
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.BottomStart)
                     .padding(6.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(Background.copy(alpha = 0.78f))
@@ -673,7 +673,7 @@ private fun SeriesGridItem(
             LibrarySeriesDownloadIndicator(
                 state = downloadBadgeState,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(Alignment.TopStart)
                     .padding(6.dp),
             )
         }
