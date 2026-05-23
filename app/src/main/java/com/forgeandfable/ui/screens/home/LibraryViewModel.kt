@@ -17,6 +17,7 @@ import javax.inject.Inject
 data class LibraryUiState(
     val items: List<LibraryWithProgress> = emptyList(),
     val inProgressItems: List<LibraryWithProgress> = emptyList(),
+    val seriesShelves: List<LibrarySeriesShelf> = emptyList(),
     val isLoading: Boolean = true,
     val nowPlayingItemId: Long? = null,
     val isPlaying: Boolean = false,
@@ -40,6 +41,7 @@ class LibraryViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     items = items,
                     inProgressItems = inProgress,
+                    seriesShelves = LibrarySeriesMapper.shelvesFor(items),
                     isLoading = false,
                 )
             }

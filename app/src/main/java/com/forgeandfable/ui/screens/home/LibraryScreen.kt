@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.player.PlaybackUx
@@ -126,6 +125,39 @@ fun LibraryScreen(
                     }
 
                     Spacer(Modifier.height(28.dp))
+                }
+
+                if (uiState.seriesShelves.isNotEmpty()) {
+                    Text(
+                        "COLLECTIONS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Series Library",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = OnSurface,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Edit an item's series metadata to move it between collections.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(14.dp))
+
+                    uiState.seriesShelves.forEach { shelf ->
+                        SeriesShelf(
+                            shelf = shelf,
+                            onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
+                            onRemove = { item -> pendingDelete = item },
+                        )
+                        Spacer(Modifier.height(18.dp))
+                    }
+
+                    Spacer(Modifier.height(10.dp))
                 }
 
                 // ── All Library Items ───────────────────────────
@@ -230,6 +262,128 @@ fun LibraryScreen(
                     viewModel.removeItem(item)
                     pendingDelete = null
                 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeriesShelf(
+    shelf: LibrarySeriesShelf,
+    onItemClick: (LibraryItemEntity) -> Unit,
+    onRemove: (LibraryItemEntity) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(SurfaceContainerLow)
+            .padding(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    shelf.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = OnSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${shelf.items.size} ${if (shelf.items.size == 1) "item" else "items"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        shelf.items.forEach { wp ->
+            SeriesShelfItem(
+                item = wp.item,
+                progress = wp.progress?.progress ?: 0.0,
+                onClick = { onItemClick(wp.item) },
+                onRemove = { onRemove(wp.item) },
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SeriesShelfItem(
+    item: LibraryItemEntity,
+    progress: Double,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(SurfaceContainer)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onRemove,
+                onLongClickLabel = "Remove from library",
+            )
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ForgeCoverImage(
+            url = item.coverUrl,
+            fallbackEmoji = "",
+            fallbackLabel = item.title,
+            modifier = Modifier.size(width = 42.dp, height = 56.dp),
+            shape = RoundedCornerShape(2.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.title,
+                style = MaterialTheme.typography.labelLarge,
+                color = OnSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                item.author,
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (progress > 0.0) {
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(SurfaceContainerHighest),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.toFloat())
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(Primary),
+                    )
+                }
+            }
+        }
+        item.seriesNumber?.let { seriesNumber ->
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "#${seriesNumber.formatSeriesNumberForLibrary()}",
+                style = MaterialTheme.typography.labelMedium,
+                color = Primary,
+                maxLines = 1,
             )
         }
     }
@@ -352,6 +506,13 @@ private fun ContinueReadingRow(
         }
     }
 }
+
+private fun Double.formatSeriesNumberForLibrary(): String =
+    if (this % 1.0 == 0.0) {
+        toLong().toString()
+    } else {
+        toString().trimEnd('0').trimEnd('.')
+    }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

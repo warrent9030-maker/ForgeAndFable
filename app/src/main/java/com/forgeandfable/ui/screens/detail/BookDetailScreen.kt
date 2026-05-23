@@ -514,6 +514,11 @@ private fun MetadataEditDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Text(
+                    text = "Series name and number control collection shelves in My Library.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
                 error?.let {
                     Text(
                         text = it,
