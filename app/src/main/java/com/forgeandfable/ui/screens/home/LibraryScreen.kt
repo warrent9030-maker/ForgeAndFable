@@ -31,6 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +72,7 @@ fun LibraryScreen(
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
     var pendingDelete by remember { mutableStateOf<LibraryItemEntity?>(null) }
+    var selectedSeries by remember { mutableStateOf<LibrarySeriesShelf?>(null) }
 
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
         Column(
@@ -127,39 +131,6 @@ fun LibraryScreen(
                     Spacer(Modifier.height(28.dp))
                 }
 
-                if (uiState.seriesShelves.isNotEmpty()) {
-                    Text(
-                        "COLLECTIONS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Series Library",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = OnSurface,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Edit an item's series metadata to move it between collections.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = OnSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(14.dp))
-
-                    uiState.seriesShelves.forEach { shelf ->
-                        SeriesShelf(
-                            shelf = shelf,
-                            onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
-                            onRemove = { item -> pendingDelete = item },
-                        )
-                        Spacer(Modifier.height(18.dp))
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-                }
-
                 // ── All Library Items ───────────────────────────
                 Text(
                     "RECENT ADDITIONS",
@@ -175,31 +146,43 @@ fun LibraryScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "${uiState.items.size} items",
+                    uiState.librarySummaryLabel(),
                     style = MaterialTheme.typography.bodySmall,
                     color = OnSurfaceVariant,
                 )
                 Spacer(Modifier.height(12.dp))
 
-                if (uiState.items.isEmpty()) {
+                if (uiState.libraryEntries.isEmpty()) {
                     Spacer(Modifier.height(24.dp))
                 } else {
                     // 3-column grid
                     val columns = 3
-                    val chunked = uiState.items.chunked(columns)
+                    val chunked = uiState.libraryEntries.chunked(columns)
                     chunked.forEach { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            row.forEach { wp ->
-                                LibraryGridItem(
-                                    item = wp.item,
-                                    progress = wp.progress?.progress ?: 0.0,
-                                    onClick = { viewModel.onItemTap(wp.item, onNavigateToBookDetail) },
-                                    onRemove = { pendingDelete = wp.item },
-                                    modifier = Modifier.weight(1f),
-                                )
+                            row.forEach { entry ->
+                                when (entry) {
+                                    is LibraryDisplayEntry.Book -> {
+                                        val wp = entry.item
+                                        LibraryGridItem(
+                                            item = wp.item,
+                                            progress = wp.progress?.progress ?: 0.0,
+                                            onClick = { viewModel.onItemTap(wp.item, onNavigateToBookDetail) },
+                                            onRemove = { pendingDelete = wp.item },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    is LibraryDisplayEntry.Series -> {
+                                        SeriesGridItem(
+                                            shelf = entry.shelf,
+                                            onClick = { selectedSeries = entry.shelf },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
                             }
                             if (row.size < columns) {
                                 repeat(columns - row.size) {
@@ -264,28 +247,35 @@ fun LibraryScreen(
                 },
             )
         }
+
+        selectedSeries?.let { shelf ->
+            SeriesChooserDialog(
+                shelf = shelf,
+                onDismiss = { selectedSeries = null },
+                onItemClick = { item ->
+                    selectedSeries = null
+                    viewModel.onItemTap(item, onNavigateToBookDetail)
+                },
+                onRemove = { item ->
+                    selectedSeries = null
+                    pendingDelete = item
+                },
+            )
+        }
     }
 }
 
 @Composable
-private fun SeriesShelf(
+private fun SeriesChooserDialog(
     shelf: LibrarySeriesShelf,
     onItemClick: (LibraryItemEntity) -> Unit,
+    onDismiss: () -> Unit,
     onRemove: (LibraryItemEntity) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(2.dp))
-            .background(SurfaceContainerLow)
-            .padding(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
                 Text(
                     shelf.name,
                     style = MaterialTheme.typography.titleMedium,
@@ -300,23 +290,41 @@ private fun SeriesShelf(
                     color = OnSurfaceVariant,
                 )
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        shelf.items.forEach { wp ->
-            SeriesShelfItem(
-                item = wp.item,
-                progress = wp.progress?.progress ?: 0.0,
-                onClick = { onItemClick(wp.item) },
-                onRemove = { onRemove(wp.item) },
+        },
+        text = {
+            Column {
+                shelf.items.forEachIndexed { index, wp ->
+                    SeriesChooserItem(
+                        item = wp.item,
+                        progress = wp.progress?.progress ?: 0.0,
+                        onClick = { onItemClick(wp.item) },
+                        onRemove = { onRemove(wp.item) },
+                    )
+                    if (index < shelf.items.lastIndex) {
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Text(
+                "Close",
+                color = Primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             )
-            Spacer(Modifier.height(8.dp))
-        }
-    }
+        },
+        containerColor = SurfaceContainer,
+        titleContentColor = OnSurface,
+        textContentColor = OnSurfaceVariant,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SeriesShelfItem(
+private fun SeriesChooserItem(
     item: LibraryItemEntity,
     progress: Double,
     onClick: () -> Unit,
@@ -386,6 +394,16 @@ private fun SeriesShelfItem(
                 maxLines = 1,
             )
         }
+    }
+}
+
+private fun LibraryUiState.librarySummaryLabel(): String {
+    val seriesCount = libraryEntries.count { it is LibraryDisplayEntry.Series }
+    val itemLabel = "${items.size} ${if (items.size == 1) "item" else "items"}"
+    return if (seriesCount == 0) {
+        itemLabel
+    } else {
+        "$itemLabel · $seriesCount ${if (seriesCount == 1) "series" else "series"}"
     }
 }
 
@@ -573,6 +591,71 @@ private fun LibraryGridItem(
         )
         Text(
             item.author,
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SeriesGridItem(
+    shelf: LibrarySeriesShelf,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val representative = shelf.items.first().item
+    val outlineColor = SurfaceContainerHighest
+    Column(
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .drawBehind {
+                    val offset = 5.dp.toPx()
+                    drawRect(
+                        color = outlineColor,
+                        topLeft = Offset(offset, offset),
+                        size = Size(size.width, size.height),
+                        alpha = 0.55f,
+                    )
+                },
+        ) {
+            ForgeCoverImage(
+                url = representative.coverUrl,
+                fallbackEmoji = "",
+                fallbackLabel = representative.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .padding(end = 5.dp, bottom = 5.dp),
+                shape = RoundedCornerShape(2.dp),
+            )
+            Text(
+                "Series",
+                style = MaterialTheme.typography.labelSmall,
+                color = OnSurface,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Background.copy(alpha = 0.78f))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            shelf.name,
+            style = MaterialTheme.typography.labelMedium,
+            color = OnSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "${shelf.items.size} ${if (shelf.items.size == 1) "book" else "books"}",
             style = MaterialTheme.typography.bodySmall,
             color = OnSurfaceVariant,
             maxLines = 1,

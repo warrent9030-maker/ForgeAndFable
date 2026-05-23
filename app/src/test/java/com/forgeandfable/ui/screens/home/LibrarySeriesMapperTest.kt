@@ -143,12 +143,88 @@ class LibrarySeriesMapperTest {
         )
     }
 
+    @Test
+    fun libraryEntriesForCollapsesMultiItemSeriesAndRemovesDuplicateBooks() {
+        val entries = LibrarySeriesMapper.libraryEntriesFor(
+            listOf(
+                libraryItem(title = "Standalone", seriesName = "", id = 1L),
+                libraryItem(title = "Harry Potter and the Chamber of Secrets", seriesName = "", id = 2L),
+                libraryItem(title = "Harry Potter and the Philosopher's Stone", seriesName = "", id = 3L),
+            ),
+        )
+
+        assertEquals(2, entries.size)
+        assertEquals(
+            listOf("Standalone"),
+            entries.filterIsInstance<LibraryDisplayEntry.Book>().map { it.item.item.title },
+        )
+
+        val series = entries.filterIsInstance<LibraryDisplayEntry.Series>().single().shelf
+        assertEquals("Harry Potter", series.name)
+        assertEquals(
+            listOf(
+                "Harry Potter and the Philosopher's Stone",
+                "Harry Potter and the Chamber of Secrets",
+            ),
+            series.items.map { it.item.title },
+        )
+    }
+
+    @Test
+    fun libraryEntriesForKeepsSingleSeriesItemStandalone() {
+        val entries = LibrarySeriesMapper.libraryEntriesFor(
+            listOf(
+                libraryItem(title = "Only Volume", seriesName = "Saga", seriesNumber = 1.0, id = 1L),
+            ),
+        )
+
+        assertEquals(
+            listOf("Only Volume"),
+            entries.filterIsInstance<LibraryDisplayEntry.Book>().map { it.item.item.title },
+        )
+        assertEquals(emptyList<LibraryDisplayEntry.Series>(), entries.filterIsInstance<LibraryDisplayEntry.Series>())
+    }
+
+    @Test
+    fun libraryEntriesForKeepsStandaloneTitlesStandalone() {
+        val entries = LibrarySeriesMapper.libraryEntriesFor(
+            listOf(
+                libraryItem(title = "Standalone One", seriesName = "", id = 1L),
+                libraryItem(title = "Standalone Two", seriesName = "", id = 2L),
+            ),
+        )
+
+        assertEquals(
+            listOf("Standalone One", "Standalone Two"),
+            entries.filterIsInstance<LibraryDisplayEntry.Book>().map { it.item.item.title },
+        )
+        assertEquals(emptyList<LibraryDisplayEntry.Series>(), entries.filterIsInstance<LibraryDisplayEntry.Series>())
+    }
+
+    @Test
+    fun libraryEntriesForKeepsSeriesItemsOrdered() {
+        val series = LibrarySeriesMapper.libraryEntriesFor(
+            listOf(
+                libraryItem(title = "Third", seriesName = "Saga", seriesNumber = 3.0, id = 3L),
+                libraryItem(title = "First", seriesName = "Saga", seriesNumber = 1.0, id = 1L),
+                libraryItem(title = "Second", seriesName = "Saga", seriesNumber = 2.0, id = 2L),
+            ),
+        ).filterIsInstance<LibraryDisplayEntry.Series>().single().shelf
+
+        assertEquals(
+            listOf("First", "Second", "Third"),
+            series.items.map { it.item.title },
+        )
+    }
+
     private fun libraryItem(
         title: String,
         seriesName: String,
         seriesNumber: Double? = null,
+        id: Long = title.hashCode().toLong(),
     ) = LibraryWithProgress(
         item = LibraryItemEntity(
+            id = id,
             title = title,
             author = "Author",
             seriesName = seriesName,

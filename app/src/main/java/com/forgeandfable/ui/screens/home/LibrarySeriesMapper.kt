@@ -7,6 +7,11 @@ data class LibrarySeriesShelf(
     val items: List<LibraryWithProgress>,
 )
 
+sealed class LibraryDisplayEntry {
+    data class Book(val item: LibraryWithProgress) : LibraryDisplayEntry()
+    data class Series(val shelf: LibrarySeriesShelf) : LibraryDisplayEntry()
+}
+
 object LibrarySeriesMapper {
 
     fun shelvesFor(items: List<LibraryWithProgress>): List<LibrarySeriesShelf> =
@@ -33,6 +38,35 @@ object LibrarySeriesMapper {
                 compareBy<LibrarySeriesShelf> { it.name.lowercase() }
                     .thenBy { it.name },
             )
+
+    fun libraryEntriesFor(items: List<LibraryWithProgress>): List<LibraryDisplayEntry> {
+        val originalPositions = items
+            .mapIndexed { index, item -> item.item.id to index }
+            .toMap()
+        val groupedShelves = shelvesFor(items).filter { it.items.size >= 2 }
+        val groupedItemIds = groupedShelves
+            .flatMap { shelf -> shelf.items.map { it.item.id } }
+            .toSet()
+
+        val bookEntries = items
+            .filterNot { it.item.id in groupedItemIds }
+            .map { item ->
+                PositionedEntry(
+                    position = originalPositions[item.item.id] ?: Int.MAX_VALUE,
+                    entry = LibraryDisplayEntry.Book(item),
+                )
+            }
+        val seriesEntries = groupedShelves.map { shelf ->
+            PositionedEntry(
+                position = shelf.items.minOf { originalPositions[it.item.id] ?: Int.MAX_VALUE },
+                entry = LibraryDisplayEntry.Series(shelf),
+            )
+        }
+
+        return (bookEntries + seriesEntries)
+            .sortedBy { it.position }
+            .map { it.entry }
+    }
 
     private val seriesItemComparator = compareBy<SeriesItem>(
         { it.item.item.seriesNumber ?: it.inferredSeriesNumber ?: Double.MAX_VALUE },
@@ -62,6 +96,11 @@ object LibrarySeriesMapper {
     private data class InferredSeries(
         val name: String,
         val number: Double,
+    )
+
+    private data class PositionedEntry(
+        val position: Int,
+        val entry: LibraryDisplayEntry,
     )
 
     private val harryPotterTitlePrefixes = listOf(
