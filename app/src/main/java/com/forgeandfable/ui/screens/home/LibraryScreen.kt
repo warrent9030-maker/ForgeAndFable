@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -604,6 +606,7 @@ private fun SeriesGridItem(
     modifier: Modifier = Modifier,
 ) {
     val representative = shelf.items.first().item
+    val secondBook = shelf.items.getOrNull(1)?.item
     Column(
         modifier = modifier.clickable(onClick = onClick),
     ) {
@@ -612,6 +615,18 @@ private fun SeriesGridItem(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f),
         ) {
+            if (secondBook != null) {
+                ForgeCoverImage(
+                    url = secondBook.coverUrl,
+                    fallbackEmoji = "",
+                    fallbackLabel = secondBook.title,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 7.dp, y = 5.dp)
+                        .alpha(0.82f),
+                    shape = RoundedCornerShape(2.dp),
+                )
+            }
             ForgeCoverImage(
                 url = representative.coverUrl,
                 fallbackEmoji = "",
@@ -620,22 +635,24 @@ private fun SeriesGridItem(
                     .matchParentSize(),
                 shape = RoundedCornerShape(2.dp),
             )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .width(5.dp)
-                    .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
-                    .background(SurfaceContainerHighest.copy(alpha = 0.45f)),
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
-                    .background(SurfaceContainerHighest.copy(alpha = 0.45f)),
-            )
+            if (secondBook == null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(5.dp)
+                        .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
+                        .background(SurfaceContainerHighest.copy(alpha = 0.45f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
+                        .background(SurfaceContainerHighest.copy(alpha = 0.45f)),
+                )
+            }
             Text(
                 "Series",
                 style = MaterialTheme.typography.labelSmall,
