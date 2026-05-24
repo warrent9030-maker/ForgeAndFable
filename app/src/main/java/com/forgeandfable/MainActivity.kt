@@ -5,13 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -60,21 +61,47 @@ class MainActivity : ComponentActivity() {
                         containerColor = Background,
                         bottomBar = {
                             if (showBottomNav && selectedDestination != null) {
-                                ForgeBottomNavBar(
-                                    selected = selectedDestination,
-                                    onSelect = { dest ->
-                                        when (dest) {
-                                            BottomNavDestination.LIBRARY ->
-                                                navController.navigateToBottomTab(Routes.HOME)
-                                            BottomNavDestination.DISCOVER ->
-                                                navController.navigateToBottomTab(Routes.DISCOVER)
-                                            BottomNavDestination.SOURCES ->
-                                                navController.navigateToBottomTab(Routes.SOURCES)
-                                            BottomNavDestination.STATS ->
-                                                navController.navigateToBottomTab(Routes.STATS)
-                                        }
-                                    },
-                                )
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (showMiniPlayer) {
+                                        val playbackProgress = PlaybackUx.progressMetrics(playerState)
+                                        val currentChapterLabel =
+                                            PlaybackUx.displayCurrentChapterLabel(playerState)
+                                        MiniPlayer(
+                                            title = playerState.currentTitle.ifBlank { "Nothing playing" },
+                                            subtitle = currentChapterLabel.ifBlank {
+                                                playerState.currentAuthor
+                                            },
+                                            progressFraction = playbackProgress.chapterProgressFraction,
+                                            trailingSubtitle = PlaybackUx.bookRemainingLabel(
+                                                playbackProgress.bookRemainingMs,
+                                            ),
+                                            isPlaying = playerState.isPlaying,
+                                            coverUrl = playerState.coverUrl,
+                                            onPlayPauseClick = playerManager::togglePlayPause,
+                                            onReplay10Click = playerManager::seekToPreviousChapter,
+                                            onForward10Click = playerManager::seekToNextChapter,
+                                            onClick = { navController.navigate(Routes.PLAYER) },
+                                            modifier = Modifier
+                                                .padding(start = 20.dp, end = 20.dp, bottom = 2.dp),
+                                        )
+                                    }
+
+                                    ForgeBottomNavBar(
+                                        selected = selectedDestination,
+                                        onSelect = { dest ->
+                                            when (dest) {
+                                                BottomNavDestination.LIBRARY ->
+                                                    navController.navigateToBottomTab(Routes.HOME)
+                                                BottomNavDestination.DISCOVER ->
+                                                    navController.navigateToBottomTab(Routes.DISCOVER)
+                                                BottomNavDestination.SOURCES ->
+                                                    navController.navigateToBottomTab(Routes.SOURCES)
+                                                BottomNavDestination.STATS ->
+                                                    navController.navigateToBottomTab(Routes.STATS)
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         },
                     ) { innerPadding ->
@@ -86,28 +113,6 @@ class MainActivity : ComponentActivity() {
                             AppNavigation(
                                 navController = navController,
                             )
-
-                            if (showMiniPlayer) {
-                                val playbackProgress = PlaybackUx.progressMetrics(playerState)
-                                val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(playerState)
-                                MiniPlayer(
-                                    title = playerState.currentTitle.ifBlank { "Nothing playing" },
-                                    subtitle = currentChapterLabel.ifBlank { playerState.currentAuthor },
-                                    progressFraction = playbackProgress.chapterProgressFraction,
-                                    trailingSubtitle = PlaybackUx.bookRemainingLabel(
-                                        playbackProgress.bookRemainingMs,
-                                    ),
-                                    isPlaying = playerState.isPlaying,
-                                    coverUrl = playerState.coverUrl,
-                                    onPlayPauseClick = playerManager::togglePlayPause,
-                                    onReplay10Click = playerManager::seekToPreviousChapter,
-                                    onForward10Click = playerManager::seekToNextChapter,
-                                    onClick = { navController.navigate(Routes.PLAYER) },
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-                                )
-                            }
                         }
                     }
                 }

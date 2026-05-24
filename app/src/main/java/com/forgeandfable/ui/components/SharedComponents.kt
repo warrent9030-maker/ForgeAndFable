@@ -138,7 +138,7 @@ fun ForgeTopAppBar(
             .fillMaxWidth()
             .statusBarsPadding()
             .background(Background.copy(alpha = 0.98f))
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
