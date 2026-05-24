@@ -11,6 +11,39 @@ import org.junit.Test
 class DiscoverSearchRankerTest {
 
     @Test
+    fun broadHarryPotterQueryRanksSevenRowlingNovelsAboveFranchiseCompanionItems() {
+        val novels = listOf(
+            item("Harry Potter and the Philosopher's Stone", "J. K. Rowling", sourceId = "book-1", coverUrl = "cover"),
+            item("Harry Potter and the Chamber of Secrets", "J. K. Rowling", sourceId = "book-2", coverUrl = "cover"),
+            item("Harry Potter and the Prisoner of Azkaban", "J. K. Rowling", sourceId = "book-3", coverUrl = "cover"),
+            item("Harry Potter and the Goblet of Fire", "J. K. Rowling", sourceId = "book-4", coverUrl = "cover"),
+            item("Harry Potter and the Order of the Phoenix", "J. K. Rowling", sourceId = "book-5", coverUrl = "cover"),
+            item("Harry Potter and the Half-Blood Prince", "J. K. Rowling", sourceId = "book-6", coverUrl = "cover"),
+            item("Harry Potter and the Deathly Hallows", "J. K. Rowling", sourceId = "book-7", coverUrl = "cover"),
+        )
+        val companionItems = listOf(
+            item("Harry Potter", "J. K. Rowling", sourceId = "complete-collection", coverUrl = "cover")
+                .copy(description = "Complete Collection Boxed Set"),
+            item("Harry Potter", "Kevin Wilson, Matthew Reinhart", sourceId = "popup", coverUrl = "cover")
+                .copy(description = "A Pop-Up Guide to Hogwarts"),
+            item("Harry Potter: The Artifact Vault", "Jody Revenson", sourceId = "artifact", coverUrl = "cover"),
+            item("Harry Potter: The Exhibition", "Betsy Holt", sourceId = "exhibition", coverUrl = "cover"),
+            item("Harry Potter Coloring Book", "Scholastic", sourceId = "coloring", coverUrl = "cover"),
+            item("Harry Potter: Cinematic Guide", "Felicity Baker", sourceId = "cinematic", coverUrl = "cover"),
+        )
+
+        val ranked = DiscoverSearchRanker.rank(
+            query = "Harry potter",
+            items = companionItems + novels,
+        )
+
+        val firstCompanionIndex = companionItems.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue("${novel.title} should rank before companion results", ranked.indexOf(novel) < firstCompanionIndex)
+        }
+    }
+
+    @Test
     fun mistbornTitleMatchRanksAboveUnrelatedAudiobooks() {
         val unrelatedMist = item(title = "A Court of Mist and Fury", sourceId = "mist")
         val unrelatedBestie = item(title = "Be Your Own Bestie", sourceId = "bestie")

@@ -83,8 +83,15 @@ private fun openLibraryQualityScore(
         result.author,
         result.publisher,
         result.description,
+    ) + BookSearchRanking.queryAwareSecondaryPenalty(
+        query,
+        result.title,
+        result.author,
+        result.publisher,
+        result.description,
     )
     return listOf(
+        BookSearchRanking.canonicalSeriesBoost(query, result.title, result.author),
         if (title == normalizedQuery) 90 else 0,
         if (title.startsWith(normalizedQuery)) 60 else 0,
         if (title.contains(normalizedQuery)) 40 else 0,

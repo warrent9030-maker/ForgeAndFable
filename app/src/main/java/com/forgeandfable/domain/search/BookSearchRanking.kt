@@ -45,6 +45,37 @@ object BookSearchRanking {
         return titlePenalty + metadataPenalty + authorPenalty + publisherPenalty
     }
 
+    fun canonicalSeriesBoost(query: String, title: String, author: String?): Int {
+        val normalizedQuery = normalize(query)
+        val normalizedTitle = normalizeForCanonicalTitle(title)
+        val normalizedAuthor = normalize(author.orEmpty())
+
+        return when {
+            isHarryPotterQuery(normalizedQuery) &&
+                !queryAsksForSecondaryHarryPotterItem(normalizedQuery) &&
+                normalizedAuthor.contains("rowling") &&
+                normalizedTitle in HARRY_POTTER_CANONICAL_NOVELS -> 360
+            else -> 0
+        }
+    }
+
+    fun queryAwareSecondaryPenalty(query: String, vararg metadata: String?): Int {
+        val normalizedQuery = normalize(query)
+        if (!isHarryPotterQuery(normalizedQuery) || queryAsksForSecondaryHarryPotterItem(normalizedQuery)) {
+            return 0
+        }
+
+        val fields = metadata.map { normalize(it.orEmpty()) }.filter { it.isNotBlank() }
+        if (fields.isEmpty()) return 0
+
+        val title = fields.first()
+        val combined = fields.joinToString(" ")
+        val secondaryTermPenalty = HARRY_POTTER_SECONDARY_TERMS.count { combined.contains(it) } * 140
+        val genericTitlePenalty = if (title == "harry potter") 180 else 0
+
+        return secondaryTermPenalty + genericTitlePenalty
+    }
+
     fun containsAllQueryTokens(text: String, normalizedQuery: String): Boolean {
         val queryTokens = normalizedQuery.split(" ").filter { it.length > 2 }
         if (queryTokens.isEmpty()) return false
@@ -71,11 +102,82 @@ object BookSearchRanking {
     private fun String.replaceToken(from: String, to: String): String =
         split(" ").joinToString(" ") { if (it == from) to else it }
 
+    private fun isHarryPotterQuery(normalizedQuery: String): Boolean =
+        normalizedQuery.hasToken("harry") && normalizedQuery.hasToken("potter")
+
+    private fun queryAsksForSecondaryHarryPotterItem(normalizedQuery: String): Boolean =
+        HARRY_POTTER_SECONDARY_INTENT_TERMS.any { normalizedQuery.contains(it) }
+
+    private fun normalizeForCanonicalTitle(title: String): String =
+        normalize(title)
+            .replace("sorcerer s stone", "sorcerer stone")
+            .replace("philosopher s stone", "philosopher stone")
+
+    private val HARRY_POTTER_CANONICAL_NOVELS = setOf(
+        "harry potter and the philosopher stone",
+        "harry potter and the sorcerer stone",
+        "harry potter and the chamber of secrets",
+        "harry potter and the prisoner of azkaban",
+        "harry potter and the goblet of fire",
+        "harry potter and the order of the phoenix",
+        "harry potter and the half blood prince",
+        "harry potter and the deathly hallows",
+    )
+
+    private val HARRY_POTTER_SECONDARY_TERMS = listOf(
+        "artifact vault",
+        "boxed set",
+        "box set",
+        "broder",
+        "cinematic guide",
+        "coloring book",
+        "colouring book",
+        "companion",
+        "complete collection",
+        "craft",
+        "cross stitch",
+        "exhibition",
+        "from the films",
+        "guide to hogwarts",
+        "points de croix",
+        "pop up guide",
+        "poster annual",
+        "poster book",
+        "series 1 4",
+        "series 1 7",
+        "vault",
+    )
+
+    private val HARRY_POTTER_SECONDARY_INTENT_TERMS = listOf(
+        "artifact",
+        "boxed set",
+        "box set",
+        "broder",
+        "cinematic",
+        "coloring",
+        "colouring",
+        "collection",
+        "companion",
+        "craft",
+        "cross stitch",
+        "exhibition",
+        "films",
+        "guide",
+        "hogwarts",
+        "points de croix",
+        "pop up",
+        "poster",
+        "series",
+        "vault",
+    )
+
     private val LOW_VALUE_TITLE_TERMS = listOf(
         "trivia",
         "quiz",
         "poster",
         "posters",
+        "poster annual",
+        "poster book",
         "kit",
         "study guide",
         "lesson guide",
@@ -83,6 +185,18 @@ object BookSearchRanking {
         "teacher guide",
         "summary",
         "companion",
+        "cinematic guide",
+        "coloring book",
+        "colouring book",
+        "complete collection",
+        "boxed set",
+        "box set",
+        "exhibition",
+        "artifact vault",
+        "pop up guide",
+        "cross stitch",
+        "points de croix",
+        "guide to hogwarts",
         "unofficial",
         "sparknotes",
         "spark notes",
@@ -103,6 +217,8 @@ object BookSearchRanking {
         "study guide",
         "summary",
         "companion",
+        "from the films",
+        "vault",
         "unofficial",
         "sparknotes",
     )
