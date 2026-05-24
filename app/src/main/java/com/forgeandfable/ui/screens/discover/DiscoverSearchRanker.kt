@@ -8,10 +8,19 @@ import com.forgeandfable.domain.search.BookSearchRanking
 object DiscoverSearchRanker {
 
     fun rank(query: String, items: List<LibraryItemEntity>): List<LibraryItemEntity> {
+        val dominantAuthors = BookSearchRanking.inferDominantAuthors(
+            query = query,
+            candidates = items.map {
+                BookSearchRanking.AuthorEvidence(
+                    title = it.title,
+                    author = it.author,
+                )
+            },
+        )
         return items.sortedWith(
             compareBy<LibraryItemEntity> { relevanceBucket(it, query) }
                 .thenBy { mediaTypeRank(it) }
-                .thenByDescending { qualityScore(it, query) }
+                .thenByDescending { qualityScore(it, query, dominantAuthors) }
                 .thenBy { BookSearchRanking.normalize(it.title) },
         )
     }
@@ -44,7 +53,11 @@ object DiscoverSearchRanker {
             else -> 1
         }
 
-    private fun qualityScore(item: LibraryItemEntity, query: String): Int {
+    private fun qualityScore(
+        item: LibraryItemEntity,
+        query: String,
+        dominantAuthors: Set<String>,
+    ): Int {
         val normalizedQuery = BookSearchRanking.comparableQueryForTitle(query, item.title)
         val title = BookSearchRanking.comparableTitleForQuery(query, item.title)
         val author = BookSearchRanking.normalize(item.author)
@@ -74,12 +87,23 @@ object DiscoverSearchRanker {
             else -> 0
         }
         return BookSearchRanking.canonicalSeriesBoost(query, item.title, item.author) +
+            BookSearchRanking.dominantAuthorBoost(item.author, dominantAuthors) +
             BookSearchRanking.likelyNovelBoost(
                 query = query,
                 title = item.title,
                 author = item.author,
+                dominantAuthors = dominantAuthors,
             ) + titleScore + coverScore + authorScore + metadataScore + sourceScore -
-            BookSearchRanking.broadSeriesTitlePenalty(query, item.title) - secondaryPenalty
+            BookSearchRanking.broadSeriesTitlePenalty(query, item.title) -
+            BookSearchRanking.translationPenalty(query, item.title) -
+            BookSearchRanking.missingQueryTitlePenalty(query, item.title) -
+            BookSearchRanking.dominantAuthorMismatchPenalty(
+                query = query,
+                title = item.title,
+                author = item.author,
+                dominantAuthors = dominantAuthors,
+            ) -
+            secondaryPenalty
     }
 
     private fun String.hasTokenPhrase(normalizedQuery: String): Boolean =

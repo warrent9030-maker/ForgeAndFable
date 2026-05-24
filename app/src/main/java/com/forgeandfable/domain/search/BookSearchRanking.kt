@@ -1,6 +1,13 @@
 package com.forgeandfable.domain.search
 
 object BookSearchRanking {
+    data class AuthorEvidence(
+        val title: String,
+        val author: String?,
+        val editionCount: Int = 0,
+        val ebookCount: Int = 0,
+    )
+
     fun normalize(text: String): String =
         text.lowercase()
             .replace(Regex("[^a-z0-9]+"), " ")
@@ -84,6 +91,7 @@ object BookSearchRanking {
         author: String?,
         editionCount: Int = 0,
         ebookCount: Int = 0,
+        dominantAuthors: Set<String> = emptySet(),
     ): Int {
         val normalizedQuery = comparableQueryForTitle(query, title)
         val normalizedTitle = comparableTitleForQuery(query, title)
@@ -100,7 +108,8 @@ object BookSearchRanking {
             if (titleTokens.size > queryTokens.size) 45 else 0,
             if (NOVEL_SUBTITLE_PATTERNS.any { it.containsMatchIn(normalizedTitle) }) 95 else 0,
             if (SERIES_NUMBER_PATTERNS.any { it.containsMatchIn(normalizedTitle) }) 65 else 0,
-            if (KNOWN_FICTION_AUTHORS.any { normalizedAuthor.contains(it) }) 45 else 0,
+            if (SERIES_NOVEL_PATTERNS.any { it.containsMatchIn(normalizedTitle) }) 80 else 0,
+            if (authorMatchesAny(normalizedAuthor, dominantAuthors)) 75 else 0,
             if (editionCount >= 20) 35 else if (editionCount >= 8) 20 else 0,
             if (ebookCount >= 5) 20 else if (ebookCount >= 2) 10 else 0,
         ).sum().coerceAtMost(260)
@@ -118,6 +127,74 @@ object BookSearchRanking {
             NOVEL_SUBTITLE_PATTERNS.any { it.containsMatchIn(normalizedTitle) } -> 0
             else -> 180
         }
+    }
+
+    fun inferDominantAuthors(query: String, candidates: List<AuthorEvidence>): Set<String> {
+        val normalizedQuery = normalize(query)
+        if (significantTokens(normalizedQuery).isEmpty()) return emptySet()
+        if (queryAsksForSecondaryItem(normalizedQuery)) return emptySet()
+
+        val scores = mutableMapOf<String, Int>()
+        val workCounts = mutableMapOf<String, Int>()
+        candidates.forEach { candidate ->
+            val authorKeys = authorKeys(candidate.author)
+            if (authorKeys.isEmpty()) return@forEach
+            if (secondaryResultPenalty(query, candidate.title, candidate.author) > 0) return@forEach
+            if (translationPenalty(query, candidate.title) > 0) return@forEach
+
+            val normalizedTitle = comparableTitleForQuery(query, candidate.title)
+            val titleEvidence = primaryTitleEvidenceScore(normalizedQuery, normalizedTitle)
+            if (titleEvidence <= 0) return@forEach
+
+            val qualityEvidence =
+                if (candidate.editionCount >= 20) 2 else if (candidate.editionCount >= 8) 1 else 0
+            val ebookEvidence = if (candidate.ebookCount >= 5) 1 else 0
+            authorKeys.forEach { author ->
+                scores[author] = scores.getOrDefault(author, 0) + titleEvidence + qualityEvidence + ebookEvidence
+                workCounts[author] = workCounts.getOrDefault(author, 0) + 1
+            }
+        }
+
+        val sorted = scores.entries
+            .filter { (author, score) -> score >= 5 && workCounts.getOrDefault(author, 0) >= 2 }
+            .sortedByDescending { it.value }
+        val leader = sorted.firstOrNull() ?: return emptySet()
+        val runnerUpScore = sorted.getOrNull(1)?.value ?: 0
+
+        return when {
+            leader.value < runnerUpScore + 2 -> emptySet()
+            else -> setOf(leader.key)
+        }
+    }
+
+    fun dominantAuthorBoost(author: String?, dominantAuthors: Set<String>): Int =
+        if (authorMatchesAny(normalize(author.orEmpty()), dominantAuthors)) 70 else 0
+
+    fun dominantAuthorMismatchPenalty(
+        query: String,
+        title: String,
+        author: String?,
+        dominantAuthors: Set<String>,
+    ): Int {
+        if (dominantAuthors.isEmpty()) return 0
+        val normalizedQuery = comparableQueryForTitle(query, title)
+        val normalizedTitle = comparableTitleForQuery(query, title)
+        if (primaryTitleEvidenceScore(normalizedQuery, normalizedTitle) <= 0) return 0
+        return if (authorMatchesAny(normalize(author.orEmpty()), dominantAuthors)) 0 else 85
+    }
+
+    fun missingQueryTitlePenalty(query: String, title: String): Int {
+        val normalizedQuery = normalizeSecondaryIntentAliases(comparableQueryForTitle(query, title))
+        val normalizedTitle = normalizeSecondaryIntentAliases(comparableTitleForQuery(query, title))
+        if (significantTokens(normalizedQuery).isEmpty()) return 0
+        return if (containsAllQueryTokens(normalizedTitle, normalizedQuery)) 0 else 140
+    }
+
+    fun translationPenalty(query: String, title: String): Int {
+        val normalizedQuery = normalize(query)
+        val normalizedTitle = normalize(title)
+        if (TRANSLATION_MARKERS.none { normalizedTitle.contains(it) }) return 0
+        return if (TRANSLATION_MARKERS.any { normalizedQuery.contains(it) }) 0 else 90
     }
 
     fun canonicalSeriesBoost(query: String, title: String, author: String?): Int {
@@ -147,6 +224,37 @@ object BookSearchRanking {
 
     private fun significantTokens(normalizedText: String): List<String> =
         normalizedText.split(" ").filter { it.length > 2 }
+
+    private fun primaryTitleEvidenceScore(normalizedQuery: String, normalizedTitle: String): Int {
+        if (normalizedQuery.isBlank()) return 0
+        if (!containsAllQueryTokens(normalizedTitle, normalizedQuery)) return 0
+
+        return listOf(
+            if (normalizedTitle == normalizedQuery) 2 else 0,
+            if (normalizedTitle.startsWith(normalizedQuery)) 3 else 0,
+            if (normalizedTitle.contains(normalizedQuery)) 2 else 0,
+            if (NOVEL_SUBTITLE_PATTERNS.any { it.containsMatchIn(normalizedTitle) }) 2 else 0,
+            if (SERIES_NUMBER_PATTERNS.any { it.containsMatchIn(normalizedTitle) }) 2 else 0,
+            if (SERIES_NOVEL_PATTERNS.any { it.containsMatchIn(normalizedTitle) }) 2 else 0,
+        ).sum()
+    }
+
+    private fun authorKeys(author: String?): List<String> =
+        author.orEmpty()
+            .split(Regex("\\s+(?:and|&)\\s+|,"))
+            .map { normalize(it) }
+            .filter { it.isNotBlank() && it != "unknown author" }
+
+    private fun authorMatchesAny(normalizedAuthor: String, dominantAuthors: Set<String>): Boolean =
+        dominantAuthors.any { dominant ->
+            normalizedAuthor == dominant || normalizedAuthor.contains(dominant)
+        }
+
+    private fun normalizeSecondaryIntentAliases(normalizedText: String): String =
+        normalizedText
+            .replace("boxed set", "box set")
+            .replace("colouring", "coloring")
+            .replace("encyclopaedia", "encyclopedia")
 
     private fun isHarryPotterBookOneAlias(normalizedQuery: String, normalizedTitle: String): Boolean {
         val combined = "$normalizedQuery $normalizedTitle"
@@ -209,8 +317,12 @@ object BookSearchRanking {
         "coloring book",
         "colouring book",
         "complete collection",
+        "complete series",
+        "books collection",
+        "series collection",
         "boxed set",
         "box set",
+        "saga",
         "exhibition",
         "artifact vault",
         "pop up guide",
@@ -220,6 +332,7 @@ object BookSearchRanking {
         "unofficial",
         "sparknotes",
         "spark notes",
+        "bookcaps",
         "soundtrack",
         "music from",
         "sheet music",
@@ -241,6 +354,7 @@ object BookSearchRanking {
         "vault",
         "unofficial",
         "sparknotes",
+        "bookcaps",
     )
 
     private val LOW_VALUE_AUTHORS = listOf(
@@ -249,6 +363,7 @@ object BookSearchRanking {
         "delta education",
         "sparknotes",
         "spark notes",
+        "bookcaps",
     )
 
     private val LOW_VALUE_PUBLISHERS = listOf(
@@ -261,6 +376,7 @@ object BookSearchRanking {
         "sony music",
         "atlantic records",
         "sparknotes",
+        "bookcaps",
     )
 
     private data class SecondaryPattern(
@@ -289,8 +405,11 @@ object BookSearchRanking {
         "boxed set",
         "collection",
         "complete collection",
+        "complete series",
         "omnibus",
         "bundle",
+        "saga",
+        "series",
     )
     private val mediaIntent = listOf(
         "cinematic",
@@ -321,6 +440,7 @@ object BookSearchRanking {
         SecondaryPattern("teacher guide", guideIntent, penalty = 170),
         SecondaryPattern("sparknotes", guideIntent, penalty = 200),
         SecondaryPattern("spark notes", guideIntent, penalty = 200),
+        SecondaryPattern("bookcaps", guideIntent, penalty = 220),
         SecondaryPattern("poster annual", merchIntent, penalty = 180),
         SecondaryPattern("poster book", merchIntent, penalty = 180),
         SecondaryPattern("posters", merchIntent, penalty = 150),
@@ -354,7 +474,13 @@ object BookSearchRanking {
         SecondaryPattern("boxed set", collectionIntent, penalty = 170),
         SecondaryPattern("box set", collectionIntent, penalty = 170),
         SecondaryPattern("complete collection", collectionIntent, penalty = 170),
+        SecondaryPattern("complete series", collectionIntent, penalty = 190),
+        SecondaryPattern("books collection", collectionIntent, penalty = 190),
+        SecondaryPattern("series collection", collectionIntent, penalty = 190),
+        SecondaryPattern("book series", collectionIntent, penalty = 150),
+        SecondaryPattern("saga", collectionIntent, penalty = 150),
         SecondaryPattern("omnibus", collectionIntent, penalty = 150),
+        SecondaryPattern("bundle", collectionIntent, penalty = 150),
         SecondaryPattern("series bundle", collectionIntent, penalty = 170),
         SecondaryPattern("encyclopedia", referenceIntent, penalty = 170),
         SecondaryPattern("encyclopaedia", referenceIntent, penalty = 170),
@@ -372,6 +498,7 @@ object BookSearchRanking {
         SecondaryPattern("delta education", activityIntent + guideIntent, penalty = 160),
         SecondaryPattern("sparknotes", guideIntent, penalty = 200),
         SecondaryPattern("spark notes", guideIntent, penalty = 200),
+        SecondaryPattern("bookcaps", guideIntent, penalty = 220),
     )
 
     private val SECONDARY_PUBLISHER_PATTERNS = listOf(
@@ -384,12 +511,19 @@ object BookSearchRanking {
         SecondaryPattern("sony music", mediaIntent, penalty = 180),
         SecondaryPattern("atlantic records", mediaIntent, penalty = 180),
         SecondaryPattern("sparknotes", guideIntent, penalty = 200),
+        SecondaryPattern("bookcaps", guideIntent, penalty = 220),
     )
 
     private val NOVEL_SUBTITLE_PATTERNS = listOf(
         Regex("\\band the\\b"),
         Regex("\\bthe [a-z0-9]+ of\\b"),
         Regex("\\bof the\\b"),
+    )
+
+    private val SERIES_NOVEL_PATTERNS = listOf(
+        Regex("\\ba [a-z0-9]+ novel\\b"),
+        Regex("\\ban [a-z0-9]+ novel\\b"),
+        Regex("\\b[a-z0-9]+ novel\\b"),
     )
 
     private val SERIES_NUMBER_PATTERNS = listOf(
@@ -399,13 +533,22 @@ object BookSearchRanking {
         Regex("\\b#\\d+\\b"),
     )
 
-    private val KNOWN_FICTION_AUTHORS = listOf(
-        "j k rowling",
-        "jk rowling",
-        "brandon sanderson",
-        "frank herbert",
-        "j r r tolkien",
-        "jrr tolkien",
-        "rick riordan",
+    private val TRANSLATION_MARKERS = listOf(
+        "segunda era",
+        "edicion",
+        "edicion especial",
+        "edicion coleccionista",
+        "edicion limitada",
+        "edici n",
+        "edici n especial",
+        "spanish edition",
+        "edition espagnole",
+        "edizione",
+        "italian edition",
+        "deutsche ausgabe",
+        "german edition",
+        "french edition",
+        "francais",
+        "fran ais",
     )
 }

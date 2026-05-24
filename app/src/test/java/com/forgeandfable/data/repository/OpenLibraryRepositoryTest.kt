@@ -40,17 +40,22 @@ class OpenLibraryRepositoryTest {
     }
 
     @Test
-    fun broadMistbornQueryRanksNovelsAboveCompanionActivityAndBoxSetItems() {
+    fun broadMistbornQueryRanksSandersonNovelsAboveOpenLibrarySecondaryAndMetaItems() {
         val novels = listOf(
+            result("Mistborn", "Brandon Sanderson", "Tor", "cover", 220, 40),
             result("Mistborn: The Final Empire", "Brandon Sanderson", "Tor", "cover", 180, 35),
             result("Mistborn: The Well of Ascension", "Brandon Sanderson", "Tor", "cover", 140, 28),
-            result("Mistborn: The Hero of Ages", "Brandon Sanderson", "Tor", "cover", 130, 26),
+            result("The Hero of Ages: Book Three of Mistborn", "Brandon Sanderson", "Tor", "cover", 130, 26),
+            result("The Alloy of Law: A Mistborn Novel", "Brandon Sanderson", "Tor", "cover", 120, 24),
         )
         val secondary = listOf(
-            result("Mistborn Companion", "Guide Press", "Guide Press", "cover", 60, 8),
-            result("Mistborn Unofficial Trivia Quiz", "Trivia Press", "Trivia Press", "cover", 90, 12),
-            result("Mistborn Coloring Book", "Activity Press", "Activity Press", "cover", 110, 18),
-            result("Mistborn Trilogy Boxed Set", "Brandon Sanderson", "Tor", "cover", 260, 45),
+            result("Mistborn: A BookCaps Study Guide", "BookCaps", "BookCaps", "cover", 60, 8),
+            result("Mistborn 7 Books Collection", "Brandon Sanderson", "Tor", "cover", 300, 50),
+            result("Mistborn Saga 7 Book Series", "Collection Press", "Collection Press", "cover", 260, 45),
+            result("Mistborn Segunda Era Collection", "Brandon Sanderson", "Tor", "cover", 240, 40),
+            result("Mistborn Trilogy Boxed Set", "Brandon Sanderson", "Tor", "cover", 320, 55),
+            result("Mistborn Complete Series Collection", "Brandon Sanderson", "Tor", "cover", 340, 60),
+            result("Brandon Sanderson's Fantasy Worlds", "Fantasy Guide Press", "Guide Press", "cover", 380, 65),
         )
 
         val ranked = rankOpenLibraryResultsForSearch(
@@ -62,6 +67,31 @@ class OpenLibraryRepositoryTest {
         novels.forEach { novel ->
             assertTrue("${novel.title} should rank before secondary results", ranked.indexOf(novel) < firstSecondaryIndex)
         }
+    }
+
+    @Test
+    fun requestedMistbornSecondaryIntentCanRankOpenLibraryBoxedSetAndCompanionItems() {
+        val boxedSet = result("Mistborn Trilogy Boxed Set", "Brandon Sanderson", "Tor", "cover", 320, 55)
+        val boxSet = result("Mistborn Trilogy Box Set", "Brandon Sanderson", "Tor", "cover", 320, 55)
+        val companion = result("Mistborn Companion", "Guide Press", "Guide Press", "cover", 60, 8)
+        val novel = result("Mistborn: The Final Empire", "Brandon Sanderson", "Tor", "cover", 180, 35)
+
+        val boxedRanked = rankOpenLibraryResultsForSearch(
+            query = "mistborn boxed set",
+            results = listOf(novel, boxedSet),
+        )
+        val boxRanked = rankOpenLibraryResultsForSearch(
+            query = "mistborn boxed set",
+            results = listOf(novel, boxSet),
+        )
+        val companionRanked = rankOpenLibraryResultsForSearch(
+            query = "mistborn companion",
+            results = listOf(novel, companion),
+        )
+
+        assertEquals(boxedSet, boxedRanked.first())
+        assertEquals(boxSet, boxRanked.first())
+        assertEquals(companion, companionRanked.first())
     }
 
     @Test
@@ -86,6 +116,30 @@ class OpenLibraryRepositoryTest {
         val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
         novels.forEach { novel ->
             assertTrue("${novel.title} should rank before secondary results", ranked.indexOf(novel) < firstSecondaryIndex)
+        }
+    }
+
+    @Test
+    fun broadWheelOfTimeQueryRanksPrimaryNovelsAboveGenericCollections() {
+        val novels = listOf(
+            result("The Eye of the World: Book One of The Wheel of Time", "Robert Jordan", "Tor", "cover", 260, 45),
+            result("The Great Hunt: Book Two of The Wheel of Time", "Robert Jordan", "Tor", "cover", 230, 40),
+            result("The Dragon Reborn: Book Three of The Wheel of Time", "Robert Jordan", "Tor", "cover", 220, 38),
+        )
+        val secondary = listOf(
+            result("Wheel of Time 14 Books Collection", "Robert Jordan", "Tor", "cover", 420, 80),
+            result("Wheel of Time Complete Series Box Set", "Robert Jordan", "Tor", "cover", 400, 75),
+            result("Wheel of Time Unofficial Companion", "Guide Press", "Guide Press", "cover", 180, 20),
+        )
+
+        val ranked = rankOpenLibraryResultsForSearch(
+            query = "wheel of time",
+            results = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue("${novel.title} should rank before generic collections", ranked.indexOf(novel) < firstSecondaryIndex)
         }
     }
 

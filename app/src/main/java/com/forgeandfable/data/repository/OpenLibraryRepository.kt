@@ -62,22 +62,37 @@ class OpenLibraryRepository(
 internal fun rankOpenLibraryResultsForSearch(
     query: String,
     results: List<OpenLibrarySearchResult>,
-): List<OpenLibrarySearchResult> =
-    results.sortedWith(openLibraryComparator(query))
+): List<OpenLibrarySearchResult> {
+    val dominantAuthors = BookSearchRanking.inferDominantAuthors(
+        query = query,
+        candidates = results.map {
+            BookSearchRanking.AuthorEvidence(
+                title = it.title,
+                author = it.author,
+                editionCount = it.editionCount,
+                ebookCount = it.ebookCount,
+            )
+        },
+    )
+    return results.sortedWith(openLibraryComparator(query, dominantAuthors))
+}
 
-private fun openLibraryComparator(query: String): Comparator<OpenLibrarySearchResult> {
+private fun openLibraryComparator(
+    query: String,
+    dominantAuthors: Set<String>,
+): Comparator<OpenLibrarySearchResult> {
     return compareByDescending<OpenLibrarySearchResult> { result ->
-        openLibraryQualityScore(result, query)
+        openLibraryQualityScore(result, query, dominantAuthors)
     }.thenBy { it.title.normalizedForBookSearch() }
 }
 
 private fun openLibraryQualityScore(
     result: OpenLibrarySearchResult,
     query: String,
+    dominantAuthors: Set<String>,
 ): Int {
     val normalizedQuery = BookSearchRanking.comparableQueryForTitle(query, result.title)
     val title = BookSearchRanking.comparableTitleForQuery(query, result.title)
-    val author = result.author.orEmpty().normalizedForBookSearch()
     val secondaryPenalty = BookSearchRanking.secondaryResultPenalty(
         query,
         result.title,
@@ -87,6 +102,7 @@ private fun openLibraryQualityScore(
     )
     return listOf(
         BookSearchRanking.canonicalSeriesBoost(query, result.title, result.author),
+        BookSearchRanking.dominantAuthorBoost(result.author, dominantAuthors),
         if (title == normalizedQuery) 90 else 0,
         if (title.startsWith(normalizedQuery)) 60 else 0,
         if (title.contains(normalizedQuery)) 40 else 0,
@@ -97,12 +113,20 @@ private fun openLibraryQualityScore(
             author = result.author,
             editionCount = result.editionCount,
             ebookCount = result.ebookCount,
+            dominantAuthors = dominantAuthors,
         ),
-        if (author.contains("rowling")) 25 else 0,
         if (!result.coverUrl.isNullOrBlank()) 50 else 0,
         result.editionCount.coerceAtMost(75),
         result.ebookCount.coerceAtMost(25),
         -BookSearchRanking.broadSeriesTitlePenalty(query, result.title),
+        -BookSearchRanking.translationPenalty(query, result.title),
+        -BookSearchRanking.missingQueryTitlePenalty(query, result.title),
+        -BookSearchRanking.dominantAuthorMismatchPenalty(
+            query = query,
+            title = result.title,
+            author = result.author,
+            dominantAuthors = dominantAuthors,
+        ),
         -secondaryPenalty,
     ).sum()
 }

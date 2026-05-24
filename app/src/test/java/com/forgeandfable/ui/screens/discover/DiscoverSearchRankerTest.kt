@@ -44,17 +44,22 @@ class DiscoverSearchRankerTest {
     }
 
     @Test
-    fun broadMistbornQueryRanksNovelsAboveCompanionActivityAndBoxSetItems() {
+    fun broadMistbornQueryRanksSandersonNovelsAboveOpenLibrarySecondaryAndMetaItems() {
         val novels = listOf(
+            item("Mistborn", "Brandon Sanderson", sourceId = "mistborn", coverUrl = "cover"),
             item("Mistborn: The Final Empire", "Brandon Sanderson", sourceId = "final-empire", coverUrl = "cover"),
             item("Mistborn: The Well of Ascension", "Brandon Sanderson", sourceId = "well", coverUrl = "cover"),
-            item("Mistborn: The Hero of Ages", "Brandon Sanderson", sourceId = "hero", coverUrl = "cover"),
+            item("The Hero of Ages: Book Three of Mistborn", "Brandon Sanderson", sourceId = "hero", coverUrl = "cover"),
+            item("The Alloy of Law: A Mistborn Novel", "Brandon Sanderson", sourceId = "alloy", coverUrl = "cover"),
         )
         val secondary = listOf(
-            item("Mistborn Companion", "Guide Press", sourceId = "companion", coverUrl = "cover"),
-            item("Mistborn Unofficial Trivia Quiz", "Trivia Press", sourceId = "trivia", coverUrl = "cover"),
-            item("Mistborn Coloring Book", "Activity Press", sourceId = "coloring", coverUrl = "cover"),
+            item("Mistborn: A BookCaps Study Guide", "BookCaps", sourceId = "bookcaps", coverUrl = "cover"),
+            item("Mistborn 7 Books Collection", "Brandon Sanderson", sourceId = "seven-books", coverUrl = "cover"),
+            item("Mistborn Saga 7 Book Series", "Collection Press", sourceId = "saga-series", coverUrl = "cover"),
+            item("Mistborn Segunda Era Collection", "Brandon Sanderson", sourceId = "segunda-era", coverUrl = "cover"),
             item("Mistborn Trilogy Boxed Set", "Brandon Sanderson", sourceId = "boxed", coverUrl = "cover"),
+            item("Mistborn Complete Series Collection", "Brandon Sanderson", sourceId = "complete", coverUrl = "cover"),
+            item("Brandon Sanderson's Fantasy Worlds", "Fantasy Guide Press", sourceId = "meta", coverUrl = "cover"),
         )
 
         val ranked = DiscoverSearchRanker.rank(
@@ -66,6 +71,31 @@ class DiscoverSearchRankerTest {
         novels.forEach { novel ->
             assertTrue("${novel.title} should rank before secondary results", ranked.indexOf(novel) < firstSecondaryIndex)
         }
+    }
+
+    @Test
+    fun requestedMistbornSecondaryIntentCanRankBoxedSetAndCompanionItems() {
+        val boxedSet = item("Mistborn Trilogy Boxed Set", "Brandon Sanderson", sourceId = "boxed", coverUrl = "cover")
+        val boxSet = item("Mistborn Trilogy Box Set", "Brandon Sanderson", sourceId = "box", coverUrl = "cover")
+        val companion = item("Mistborn Companion", "Guide Press", sourceId = "companion", coverUrl = "cover")
+        val novel = item("Mistborn: The Final Empire", "Brandon Sanderson", sourceId = "novel", coverUrl = "cover")
+
+        val boxedResult = DiscoverSearchRanker.rank(
+            query = "mistborn boxed set",
+            items = listOf(novel, boxedSet),
+        )
+        val boxResult = DiscoverSearchRanker.rank(
+            query = "mistborn boxed set",
+            items = listOf(novel, boxSet),
+        )
+        val companionResult = DiscoverSearchRanker.rank(
+            query = "mistborn companion",
+            items = listOf(novel, companion),
+        )
+
+        assertEquals(boxedSet, boxedResult.first())
+        assertEquals(boxSet, boxResult.first())
+        assertEquals(companion, companionResult.first())
     }
 
     @Test
@@ -90,6 +120,30 @@ class DiscoverSearchRankerTest {
         val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
         novels.forEach { novel ->
             assertTrue("${novel.title} should rank before secondary results", ranked.indexOf(novel) < firstSecondaryIndex)
+        }
+    }
+
+    @Test
+    fun broadPercyJacksonQueryRanksPrimaryNovelsAboveGenericCollections() {
+        val novels = listOf(
+            item("Percy Jackson and the Lightning Thief", "Rick Riordan", sourceId = "lightning", coverUrl = "cover"),
+            item("Percy Jackson and the Sea of Monsters", "Rick Riordan", sourceId = "sea", coverUrl = "cover"),
+            item("Percy Jackson and the Titan's Curse", "Rick Riordan", sourceId = "titan", coverUrl = "cover"),
+        )
+        val secondary = listOf(
+            item("Percy Jackson 5 Books Collection", "Rick Riordan", sourceId = "collection", coverUrl = "cover"),
+            item("Percy Jackson Complete Series Box Set", "Rick Riordan", sourceId = "box", coverUrl = "cover"),
+            item("Percy Jackson Unofficial Trivia Quiz", "Trivia Press", sourceId = "trivia", coverUrl = "cover"),
+        )
+
+        val ranked = DiscoverSearchRanker.rank(
+            query = "percy jackson",
+            items = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue("${novel.title} should rank before generic collections", ranked.indexOf(novel) < firstSecondaryIndex)
         }
     }
 
