@@ -13,7 +13,7 @@ import kotlin.coroutines.suspendCoroutine
  * OkHttp-based client for the public Google Books volumes API.
  *
  * Endpoint used:
- *   - https://www.googleapis.com/books/v1/volumes?q=...&printType=books
+ *   - https://www.googleapis.com/books/v1/volumes?q=...&printType=books&orderBy=relevance
  *
  * No API key required for this lightweight metadata lookup.
  */
@@ -31,6 +31,7 @@ class GoogleBooksApi(
             "q" to query,
             "printType" to "books",
             "maxResults" to maxResults.coerceIn(1, 40).toString(),
+            "orderBy" to "relevance",
         )
         val queryString = params.entries.joinToString("&") {
             "${it.key}=${it.value.encodeUrl()}"

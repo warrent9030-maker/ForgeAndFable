@@ -63,6 +63,40 @@ class DiscoverResultDeduperTest {
         assertEquals(320, result.single().pageCount)
     }
 
+    @Test
+    fun dedupePrefersGoogleBooksForCrossSourceEbookDuplicateAndUsesOpenLibraryFallbackFields() {
+        val googleBooks = item(
+            title = "Mistborn: The Final Empire",
+            author = "Brandon Sanderson",
+            source = ContentSource.GOOGLE_BOOKS,
+            sourceId = "google-final-empire",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            coverUrl = null,
+            description = "",
+            pageCount = 0,
+        )
+        val openLibrary = item(
+            title = "Mistborn: The Final Empire",
+            author = "Brandon Sanderson",
+            source = ContentSource.OPEN_LIBRARY,
+            sourceId = "OL-final-empire",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            coverUrl = "https://covers.openlibrary.org/final.jpg",
+            description = "Open Library description",
+            pageCount = 541,
+        )
+
+        val result = DiscoverResultDeduper.dedupe(listOf(googleBooks, openLibrary)).single()
+
+        assertEquals(ContentSource.GOOGLE_BOOKS, result.source)
+        assertEquals("google-final-empire", result.sourceId)
+        assertEquals("https://covers.openlibrary.org/final.jpg", result.coverUrl)
+        assertEquals("Open Library description", result.description)
+        assertEquals(541, result.pageCount)
+    }
+
     private fun item(
         title: String,
         author: String = "Author",

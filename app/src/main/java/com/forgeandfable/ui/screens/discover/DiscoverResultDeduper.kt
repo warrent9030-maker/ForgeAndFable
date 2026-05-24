@@ -1,7 +1,9 @@
 package com.forgeandfable.ui.screens.discover
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.search.BookSearchRanking
 
 object DiscoverResultDeduper {
 
@@ -43,7 +45,13 @@ object DiscoverResultDeduper {
     }
 
     private fun mergeBetter(existing: LibraryItemEntity, candidate: LibraryItemEntity): LibraryItemEntity {
-        val primary = if (qualityScore(candidate) > qualityScore(existing)) candidate else existing
+        val primary = if (isGoogleOpenLibraryEbookDuplicate(existing, candidate)) {
+            listOf(existing, candidate).first { it.source == ContentSource.GOOGLE_BOOKS }
+        } else if (qualityScore(candidate) > qualityScore(existing)) {
+            candidate
+        } else {
+            existing
+        }
         val secondary = if (primary == existing) candidate else existing
         return primary.copy(
             description = primary.description.ifBlank { secondary.description },
@@ -51,6 +59,15 @@ object DiscoverResultDeduper {
             pageCount = primary.pageCount.takeIf { it > 0 } ?: secondary.pageCount,
             remoteUrl = primary.remoteUrl ?: secondary.remoteUrl,
         )
+    }
+
+    private fun isGoogleOpenLibraryEbookDuplicate(
+        existing: LibraryItemEntity,
+        candidate: LibraryItemEntity,
+    ): Boolean {
+        if (existing.mediaType != MediaType.EBOOK || candidate.mediaType != MediaType.EBOOK) return false
+        val sources = setOf(existing.source, candidate.source)
+        return sources == setOf(ContentSource.GOOGLE_BOOKS, ContentSource.OPEN_LIBRARY)
     }
 
     private fun qualityScore(item: LibraryItemEntity): Int {
@@ -64,13 +81,13 @@ object DiscoverResultDeduper {
     private fun String.normalizedAuthorForMatch(): String {
         val normalized = normalizedForMatch()
         return normalized
+            .removeSuffix(" junior")
+            .removeSuffix(" senior")
             .removeSuffix(" jr")
             .removeSuffix(" sr")
+            .trim()
     }
 
     private fun String.normalizedForMatch(): String =
-        lowercase()
-            .replace(Regex("[^a-z0-9]+"), " ")
-            .trim()
-            .replace(Regex("\\s+"), " ")
+        BookSearchRanking.normalize(this)
 }

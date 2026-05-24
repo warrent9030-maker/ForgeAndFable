@@ -157,20 +157,34 @@ class DiscoverViewModel @Inject constructor(
                 )
             }
             if (filter == SearchMediaFilter.ALL || filter == SearchMediaFilter.EBOOKS) {
-                var ebookSearchFailed = false
-                openLibraryRepository.search(query).fold(
-                    onSuccess = { items -> results.addAll(items) },
-                    onFailure = { error ->
-                        ebookSearchFailed = true
+                var googleBooksFailed = false
+                var openLibraryFailed = false
+                val googleBooksItems = googleBooksRepository.search(query).fold(
+                    onSuccess = { items -> items },
+                    onFailure = {
+                        googleBooksFailed = true
+                        emptyList()
                     },
                 )
-                googleBooksRepository.search(query).fold(
-                    onSuccess = { items -> results.addAll(items) },
-                    onFailure = { error ->
-                        ebookSearchFailed = true
+                val openLibraryItems = openLibraryRepository.search(query).fold(
+                    onSuccess = { items -> items },
+                    onFailure = {
+                        openLibraryFailed = true
+                        emptyList()
                     },
                 )
-                if (filter == SearchMediaFilter.EBOOKS && results.isEmpty() && ebookSearchFailed) {
+                results.addAll(
+                    DiscoverEbookResultMerger.merge(
+                        googleBooks = googleBooksItems,
+                        openLibrary = openLibraryItems,
+                    ),
+                )
+                if (
+                    filter == SearchMediaFilter.EBOOKS &&
+                    results.isEmpty() &&
+                    googleBooksFailed &&
+                    openLibraryFailed
+                ) {
                     _uiState.value = _uiState.value.copy(
                         searchResults = emptyList(),
                         searchLoading = false,
