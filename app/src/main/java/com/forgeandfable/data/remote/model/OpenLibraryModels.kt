@@ -27,6 +27,10 @@ data class OpenLibraryDoc(
     val isbn: List<String>? = null,
     val language: List<String>? = null,
     val publisher: List<String>? = null,
+    @SerialName("edition_count")
+    val editionCount: Int? = null,
+    @SerialName("ebook_count_i")
+    val ebookCount: Int? = null,
 )
 
 // ─── OpenLibrary Works (/{key}.json) ───────────────────────────
@@ -60,4 +64,6 @@ data class OpenLibrarySearchResult(
     val isbn: String? = null,
     val description: String? = null,
     val publisher: String? = null,
+    val editionCount: Int = 0,
+    val ebookCount: Int = 0,
 )

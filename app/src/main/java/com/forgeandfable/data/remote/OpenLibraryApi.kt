@@ -14,7 +14,7 @@ import kotlin.coroutines.suspendCoroutine
  * OkHttp-based client for the Open Library public API.
  *
  * Endpoints used:
- *   - SEARCH:  https://openlibrary.org/search.json?title=...&author=...
+ *   - SEARCH:  https://openlibrary.org/search.json?q=...&author=...
  *   - WORKS:   https://openlibrary.org/{workKey}.json
  *   - COVERS:  https://covers.openlibrary.org/b/OLID/{olid}-L.jpg
  *              https://covers.openlibrary.org/b/id/{coverId}-L.jpg
@@ -33,13 +33,16 @@ class OpenLibraryApi(
     }
 
     /**
-     * Search Open Library for books by title and optionally author.
+     * Search Open Library for books by broad query and optionally author.
      */
     suspend fun search(
-        title: String,
+        query: String,
         author: String? = null,
     ): Result<List<OpenLibrarySearchResult>> = runCatching {
-        val params = mutableMapOf("title" to title)
+        val params = mutableMapOf(
+            "q" to query,
+            "fields" to "key,title,author_name,first_publish_year,cover_edition_key,cover_i,isbn,language,publisher,edition_count,ebook_count_i",
+        )
         if (!author.isNullOrBlank()) params["author"] = author
 
         val queryString = params.entries.joinToString("&") {
@@ -76,6 +79,8 @@ class OpenLibraryApi(
                 isbn = isbnStr,
                 publisher = doc.publisher?.firstOrNull(),
                 description = null, // Fetched separately if needed
+                editionCount = doc.editionCount ?: 0,
+                ebookCount = doc.ebookCount ?: 0,
             )
         }
     }

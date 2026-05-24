@@ -10,6 +10,7 @@ import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.remote.AudibleApi
+import com.forgeandfable.data.remote.GoogleBooksApi
 import com.forgeandfable.data.remote.OpenLibraryApi
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.data.remote.TorBoxApi
@@ -18,6 +19,7 @@ import com.forgeandfable.data.remote.auth.TokenInterceptor
 import com.forgeandfable.data.remote.auth.TokenProvider
 import okhttp3.MediaType.Companion.toMediaType
 import com.forgeandfable.data.repository.AudibleRepository
+import com.forgeandfable.data.repository.GoogleBooksRepository
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
@@ -188,6 +190,18 @@ object AppModule {
     @Singleton
     fun provideOpenLibraryRepository(openLibraryApi: OpenLibraryApi): OpenLibraryRepository =
         OpenLibraryRepository(openLibraryApi)
+
+    // ── Google Books API ─────────────────────────────────────────
+
+    @Provides
+    @Singleton
+    fun provideGoogleBooksApi(@PublicApiClient okHttpClient: OkHttpClient): GoogleBooksApi =
+        GoogleBooksApi(okHttpClient)
+
+    @Provides
+    @Singleton
+    fun provideGoogleBooksRepository(googleBooksApi: GoogleBooksApi): GoogleBooksRepository =
+        GoogleBooksRepository(googleBooksApi)
 
     // ── Shared state ─────────────────────────────────────────────
 

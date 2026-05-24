@@ -30,17 +30,58 @@ class DiscoverResultDeduperTest {
         assertEquals(listOf(first, other), result)
     }
 
+    @Test
+    fun dedupeMergesOpenLibraryAndGoogleBooksEbooksByTitleAndAuthor() {
+        val openLibrary = item(
+            title = "Harry Potter and the Sorcerer's Stone",
+            author = "J. K. Rowling",
+            source = ContentSource.OPEN_LIBRARY,
+            sourceId = "OL123W",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            coverUrl = null,
+            description = "",
+        )
+        val googleBooks = item(
+            title = "Harry Potter and the Sorcerer's Stone",
+            author = "J. K. Rowling",
+            source = ContentSource.GOOGLE_BOOKS,
+            sourceId = "google123",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            coverUrl = "https://books.google.com/cover.jpg",
+            description = "A young wizard discovers his legacy.",
+            pageCount = 320,
+        )
+
+        val result = DiscoverResultDeduper.dedupe(listOf(openLibrary, googleBooks))
+
+        assertEquals(1, result.size)
+        assertEquals(ContentSource.GOOGLE_BOOKS, result.single().source)
+        assertEquals("https://books.google.com/cover.jpg", result.single().coverUrl)
+        assertEquals("A young wizard discovers his legacy.", result.single().description)
+        assertEquals(320, result.single().pageCount)
+    }
+
     private fun item(
         title: String,
         author: String = "Author",
         source: ContentSource = ContentSource.AUDIBLE,
         sourceId: String,
+        mediaType: MediaType = MediaType.AUDIOBOOK,
+        format: MediaFormat = MediaFormat.MP3,
+        coverUrl: String? = null,
+        description: String = "",
+        pageCount: Int = 0,
     ) = LibraryItemEntity(
         title = title,
         author = author,
-        mediaType = MediaType.AUDIOBOOK,
-        format = MediaFormat.MP3,
+        description = description,
+        coverUrl = coverUrl,
+        mediaType = mediaType,
+        format = format,
         source = source,
         sourceId = sourceId,
+        pageCount = pageCount,
     )
 }

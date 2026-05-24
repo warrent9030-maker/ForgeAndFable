@@ -38,7 +38,7 @@ enum class MediaFormat {
 }
 
 enum class ContentSource {
-    TORBOX, CUSTOM_SCRAPER, AUDIBLE, OPEN_LIBRARY, LOCAL
+    TORBOX, CUSTOM_SCRAPER, AUDIBLE, OPEN_LIBRARY, GOOGLE_BOOKS, LOCAL
 }
 
 enum class DownloadStatus {

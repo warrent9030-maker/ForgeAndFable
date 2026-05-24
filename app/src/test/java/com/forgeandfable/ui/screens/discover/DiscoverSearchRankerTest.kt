@@ -91,6 +91,44 @@ class DiscoverSearchRankerTest {
         assertEquals(listOf(weakTitleMatch, authorMatch, nonMatch), result)
     }
 
+    @Test
+    fun harryPotterQueryPrefersCanonicalCoveredRowlingBookOverTriviaAndPosters() {
+        val poster = item(
+            title = "Harry Potter and the Sorcerer's Stone Poster Kit",
+            author = "Unknown Author",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.OPEN_LIBRARY,
+            sourceId = "poster",
+            coverUrl = null,
+        )
+        val trivia = item(
+            title = "Harry Potter and the Sorcerer's Stone Trivia",
+            author = "Trivia Press",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.GOOGLE_BOOKS,
+            sourceId = "trivia",
+            coverUrl = "https://example.com/trivia.jpg",
+        )
+        val canonical = item(
+            title = "Harry Potter and the Sorcerer's Stone",
+            author = "J. K. Rowling",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.GOOGLE_BOOKS,
+            sourceId = "canonical",
+            coverUrl = "https://example.com/canonical.jpg",
+        )
+
+        val result = DiscoverSearchRanker.rank(
+            query = "Harry potter sorcerer",
+            items = listOf(poster, trivia, canonical),
+        )
+
+        assertEquals(listOf(canonical, trivia, poster), result)
+    }
+
     private fun item(
         title: String,
         author: String = "Author",
@@ -98,6 +136,7 @@ class DiscoverSearchRankerTest {
         format: MediaFormat = MediaFormat.MP3,
         source: ContentSource = ContentSource.AUDIBLE,
         sourceId: String,
+        coverUrl: String? = null,
     ) = LibraryItemEntity(
         title = title,
         author = author,
@@ -105,5 +144,6 @@ class DiscoverSearchRankerTest {
         format = format,
         source = source,
         sourceId = sourceId,
+        coverUrl = coverUrl,
     )
 }

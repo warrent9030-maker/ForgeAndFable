@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.AudibleRepository
+import com.forgeandfable.data.repository.GoogleBooksRepository
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
@@ -44,6 +45,7 @@ class DiscoverViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val audibleRepository: AudibleRepository,
     private val openLibraryRepository: OpenLibraryRepository,
+    private val googleBooksRepository: GoogleBooksRepository,
     private val selectedItemHolder: SelectedItemHolder,
 ) : ViewModel() {
 
@@ -155,19 +157,27 @@ class DiscoverViewModel @Inject constructor(
                 )
             }
             if (filter == SearchMediaFilter.ALL || filter == SearchMediaFilter.EBOOKS) {
+                var ebookSearchFailed = false
                 openLibraryRepository.search(query).fold(
                     onSuccess = { items -> results.addAll(items) },
                     onFailure = { error ->
-                        if (filter == SearchMediaFilter.EBOOKS) {
-                            _uiState.value = _uiState.value.copy(
-                                searchResults = emptyList(),
-                                searchLoading = false,
-                                searchError = "Open Library search failed: ${error.message ?: "search failed"}",
-                            )
-                            return@launch
-                        }
+                        ebookSearchFailed = true
                     },
                 )
+                googleBooksRepository.search(query).fold(
+                    onSuccess = { items -> results.addAll(items) },
+                    onFailure = { error ->
+                        ebookSearchFailed = true
+                    },
+                )
+                if (filter == SearchMediaFilter.EBOOKS && results.isEmpty() && ebookSearchFailed) {
+                    _uiState.value = _uiState.value.copy(
+                        searchResults = emptyList(),
+                        searchLoading = false,
+                        searchError = "Ebook search failed.",
+                    )
+                    return@launch
+                }
             }
 
             val deduped = DiscoverSearchRanker.rank(
