@@ -119,7 +119,7 @@ fun SourcesScreen(
                 ToggleCard(
                     icon = Icons.Filled.Cloud,
                     title = "TorBox Connection",
-                    subtitle = "Browse & add from your TorBox in Discover",
+                    subtitle = "Browse & add from your TorBox library",
                     isChecked = uiState.isTorBoxEnabled,
                     onCheckedChange = { viewModel.toggleTorBox(it) },
                 )
