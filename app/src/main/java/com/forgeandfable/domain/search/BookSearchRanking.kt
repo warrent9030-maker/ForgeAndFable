@@ -98,18 +98,26 @@ object BookSearchRanking {
         val normalizedAuthor = normalize(author.orEmpty())
         val queryTokens = significantTokens(normalizedQuery)
         val titleTokens = normalizedTitle.split(" ").filter { it.isNotBlank() }
+        val hasNovelTitleSignal = titleTokens.size > queryTokens.size ||
+            NOVEL_SUBTITLE_PATTERNS.any { it.containsMatchIn(normalizedTitle) } ||
+            SERIES_NUMBER_PATTERNS.any { it.containsMatchIn(normalizedTitle) } ||
+            SERIES_NOVEL_PATTERNS.any { it.containsMatchIn(normalizedTitle) }
+        val matchesDominantAuthor = authorMatchesAny(normalizedAuthor, dominantAuthors)
 
         if (queryTokens.isEmpty()) return 0
-        if (!containsAllQueryTokens(normalizedTitle, normalizedQuery)) return 0
         if (secondaryResultPenalty(query, title, author) > 0) return 0
-        if (normalizedTitle == normalizedQuery && queryTokens.size > 1) return 0
+        if (normalizedTitle == normalizedQuery) return 0
+        if (
+            !containsAllQueryTokens(normalizedTitle, normalizedQuery) &&
+            !(matchesDominantAuthor && queryTokens.size == 1 && hasNovelTitleSignal)
+        ) return 0
 
         return listOf(
             if (titleTokens.size > queryTokens.size) 45 else 0,
             if (NOVEL_SUBTITLE_PATTERNS.any { it.containsMatchIn(normalizedTitle) }) 95 else 0,
             if (SERIES_NUMBER_PATTERNS.any { it.containsMatchIn(normalizedTitle) }) 65 else 0,
             if (SERIES_NOVEL_PATTERNS.any { it.containsMatchIn(normalizedTitle) }) 80 else 0,
-            if (authorMatchesAny(normalizedAuthor, dominantAuthors)) 75 else 0,
+            if (matchesDominantAuthor) 75 else 0,
             if (editionCount >= 20) 35 else if (editionCount >= 8) 20 else 0,
             if (ebookCount >= 5) 20 else if (ebookCount >= 2) 10 else 0,
         ).sum().coerceAtMost(260)
@@ -118,10 +126,8 @@ object BookSearchRanking {
     fun broadSeriesTitlePenalty(query: String, title: String): Int {
         val normalizedQuery = comparableQueryForTitle(query, title)
         val normalizedTitle = comparableTitleForQuery(query, title)
-        val queryTokens = significantTokens(normalizedQuery)
 
         return when {
-            queryTokens.size < 2 -> 0
             normalizedTitle != normalizedQuery -> 0
             queryAsksForSecondaryItem(normalizedQuery) -> 0
             NOVEL_SUBTITLE_PATTERNS.any { it.containsMatchIn(normalizedTitle) } -> 0
@@ -322,6 +328,7 @@ object BookSearchRanking {
         "series collection",
         "boxed set",
         "box set",
+        "trilogy",
         "saga",
         "exhibition",
         "artifact vault",
@@ -410,6 +417,7 @@ object BookSearchRanking {
         "bundle",
         "saga",
         "series",
+        "trilogy",
     )
     private val mediaIntent = listOf(
         "cinematic",
@@ -473,6 +481,7 @@ object BookSearchRanking {
         SecondaryPattern("score", mediaIntent, penalty = 150),
         SecondaryPattern("boxed set", collectionIntent, penalty = 170),
         SecondaryPattern("box set", collectionIntent, penalty = 170),
+        SecondaryPattern("trilogy", collectionIntent, penalty = 160),
         SecondaryPattern("complete collection", collectionIntent, penalty = 170),
         SecondaryPattern("complete series", collectionIntent, penalty = 190),
         SecondaryPattern("books collection", collectionIntent, penalty = 190),

@@ -131,9 +131,25 @@ class DiscoverEbookResultMergerTest {
     @Test
     fun finalEbookResultListUsesOpenLibraryFallbackWhenGoogleBooksFailsOrIsEmpty() {
         val openLibraryResults = listOf(
-            item("Mistborn", "Brandon Sanderson", ContentSource.OPEN_LIBRARY, "mistborn"),
+            item(
+                "Mistborn",
+                "Brandon Sanderson",
+                ContentSource.OPEN_LIBRARY,
+                "mistborn-collection",
+                coverUrl = "cover",
+                description = "The Mistborn Trilogy boxed collection",
+            ),
+            item("Mistborn", "Unknown Author", ContentSource.OPEN_LIBRARY, "placeholder"),
+            item("Mistborn Segunda Era Collection", "Brandon Sanderson", ContentSource.OPEN_LIBRARY, "segunda", coverUrl = "cover"),
+            item("Mistborn Trilogy Boxed Set", "Brandon Sanderson", ContentSource.OPEN_LIBRARY, "boxed", coverUrl = "cover"),
+            item("The Final Empire", "Brandon Sanderson", ContentSource.OPEN_LIBRARY, "final", coverUrl = "cover"),
+            item("The Well of Ascension", "Brandon Sanderson", ContentSource.OPEN_LIBRARY, "well", coverUrl = "cover"),
+            item("The Hero of Ages: Book Three of Mistborn", "Brandon Sanderson", ContentSource.OPEN_LIBRARY, "hero", coverUrl = "cover"),
+            item("The Alloy of Law: A Mistborn Novel", "Brandon Sanderson", ContentSource.OPEN_LIBRARY, "alloy", coverUrl = "cover"),
         )
 
+        // Google Books public volumes can rate-limit as an empty result path; fallback quality
+        // still depends on Open Library ranking before these rows are shown in Discover.
         val visibleResults = DiscoverSearchRanker.rank(
             query = "mistborn",
             items = DiscoverResultDeduper.dedupe(
@@ -145,7 +161,16 @@ class DiscoverEbookResultMergerTest {
         )
 
         assertTrue(visibleResults.isNotEmpty())
-        assertEquals(ContentSource.OPEN_LIBRARY, visibleResults.single().source)
+        assertEquals(ContentSource.OPEN_LIBRARY, visibleResults.first().source)
+        assertEquals("The Final Empire", visibleResults.first().title)
+        assertTrue(
+            visibleResults.indexOfFirst { it.sourceId == "boxed" } >
+                visibleResults.indexOfFirst { it.sourceId == "alloy" },
+        )
+        assertTrue(
+            visibleResults.indexOfFirst { it.sourceId == "placeholder" } >
+                visibleResults.indexOfFirst { it.sourceId == "hero" },
+        )
     }
 
     private fun item(

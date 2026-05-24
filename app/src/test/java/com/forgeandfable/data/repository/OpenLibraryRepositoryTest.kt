@@ -42,13 +42,18 @@ class OpenLibraryRepositoryTest {
     @Test
     fun broadMistbornQueryRanksSandersonNovelsAboveOpenLibrarySecondaryAndMetaItems() {
         val novels = listOf(
-            result("Mistborn", "Brandon Sanderson", "Tor", "cover", 220, 40),
-            result("Mistborn: The Final Empire", "Brandon Sanderson", "Tor", "cover", 180, 35),
-            result("Mistborn: The Well of Ascension", "Brandon Sanderson", "Tor", "cover", 140, 28),
+            result("The Final Empire", "Brandon Sanderson", "Tor", "cover", 180, 35),
+            result("The Well of Ascension", "Brandon Sanderson", "Tor", "cover", 140, 28),
             result("The Hero of Ages: Book Three of Mistborn", "Brandon Sanderson", "Tor", "cover", 130, 26),
             result("The Alloy of Law: A Mistborn Novel", "Brandon Sanderson", "Tor", "cover", 120, 24),
+            result("Shadows of Self: A Mistborn Novel", "Brandon Sanderson", "Tor", "cover", 110, 22),
+            result("The Bands of Mourning: A Mistborn Novel", "Brandon Sanderson", "Tor", "cover", 100, 20),
+            result("The Lost Metal: A Mistborn Novel", "Brandon Sanderson", "Tor", "cover", 90, 18),
         )
         val secondary = listOf(
+            result("Mistborn", "Brandon Sanderson", "Tor", "cover", 220, 40)
+                .copy(description = "The Mistborn Trilogy boxed collection"),
+            result("Mistborn", null, "Open Library", null, 1, 0),
             result("Mistborn: A BookCaps Study Guide", "BookCaps", "BookCaps", "cover", 60, 8),
             result("Mistborn 7 Books Collection", "Brandon Sanderson", "Tor", "cover", 300, 50),
             result("Mistborn Saga 7 Book Series", "Collection Press", "Collection Press", "cover", 260, 45),
@@ -73,8 +78,9 @@ class OpenLibraryRepositoryTest {
     fun requestedMistbornSecondaryIntentCanRankOpenLibraryBoxedSetAndCompanionItems() {
         val boxedSet = result("Mistborn Trilogy Boxed Set", "Brandon Sanderson", "Tor", "cover", 320, 55)
         val boxSet = result("Mistborn Trilogy Box Set", "Brandon Sanderson", "Tor", "cover", 320, 55)
+        val trilogy = result("Mistborn Trilogy", "Brandon Sanderson", "Tor", "cover", 320, 55)
         val companion = result("Mistborn Companion", "Guide Press", "Guide Press", "cover", 60, 8)
-        val novel = result("Mistborn: The Final Empire", "Brandon Sanderson", "Tor", "cover", 180, 35)
+        val novel = result("The Final Empire", "Brandon Sanderson", "Tor", "cover", 180, 35)
 
         val boxedRanked = rankOpenLibraryResultsForSearch(
             query = "mistborn boxed set",
@@ -88,10 +94,15 @@ class OpenLibraryRepositoryTest {
             query = "mistborn companion",
             results = listOf(novel, companion),
         )
+        val trilogyRanked = rankOpenLibraryResultsForSearch(
+            query = "mistborn trilogy",
+            results = listOf(novel, trilogy),
+        )
 
         assertEquals(boxedSet, boxedRanked.first())
         assertEquals(boxSet, boxRanked.first())
         assertEquals(companion, companionRanked.first())
+        assertEquals(trilogy, trilogyRanked.first())
     }
 
     @Test
@@ -113,6 +124,7 @@ class OpenLibraryRepositoryTest {
             results = secondary + novels,
         )
 
+        assertEquals(novels.first(), ranked.first())
         val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
         novels.forEach { novel ->
             assertTrue("${novel.title} should rank before secondary results", ranked.indexOf(novel) < firstSecondaryIndex)
@@ -202,7 +214,7 @@ class OpenLibraryRepositoryTest {
 
     private fun result(
         title: String,
-        author: String,
+        author: String?,
         publisher: String,
         coverUrl: String?,
         editionCount: Int,

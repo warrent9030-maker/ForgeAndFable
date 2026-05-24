@@ -46,13 +46,18 @@ class DiscoverSearchRankerTest {
     @Test
     fun broadMistbornQueryRanksSandersonNovelsAboveOpenLibrarySecondaryAndMetaItems() {
         val novels = listOf(
-            item("Mistborn", "Brandon Sanderson", sourceId = "mistborn", coverUrl = "cover"),
-            item("Mistborn: The Final Empire", "Brandon Sanderson", sourceId = "final-empire", coverUrl = "cover"),
-            item("Mistborn: The Well of Ascension", "Brandon Sanderson", sourceId = "well", coverUrl = "cover"),
+            item("The Final Empire", "Brandon Sanderson", sourceId = "final-empire", coverUrl = "cover"),
+            item("The Well of Ascension", "Brandon Sanderson", sourceId = "well", coverUrl = "cover"),
             item("The Hero of Ages: Book Three of Mistborn", "Brandon Sanderson", sourceId = "hero", coverUrl = "cover"),
             item("The Alloy of Law: A Mistborn Novel", "Brandon Sanderson", sourceId = "alloy", coverUrl = "cover"),
+            item("Shadows of Self: A Mistborn Novel", "Brandon Sanderson", sourceId = "shadows", coverUrl = "cover"),
+            item("The Bands of Mourning: A Mistborn Novel", "Brandon Sanderson", sourceId = "bands", coverUrl = "cover"),
+            item("The Lost Metal: A Mistborn Novel", "Brandon Sanderson", sourceId = "lost-metal", coverUrl = "cover"),
         )
         val secondary = listOf(
+            item("Mistborn", "Brandon Sanderson", sourceId = "mistborn-collection", coverUrl = "cover")
+                .copy(description = "The Mistborn Trilogy boxed collection"),
+            item("Mistborn", "Unknown Author", sourceId = "mistborn-placeholder", coverUrl = null),
             item("Mistborn: A BookCaps Study Guide", "BookCaps", sourceId = "bookcaps", coverUrl = "cover"),
             item("Mistborn 7 Books Collection", "Brandon Sanderson", sourceId = "seven-books", coverUrl = "cover"),
             item("Mistborn Saga 7 Book Series", "Collection Press", sourceId = "saga-series", coverUrl = "cover"),
@@ -77,8 +82,9 @@ class DiscoverSearchRankerTest {
     fun requestedMistbornSecondaryIntentCanRankBoxedSetAndCompanionItems() {
         val boxedSet = item("Mistborn Trilogy Boxed Set", "Brandon Sanderson", sourceId = "boxed", coverUrl = "cover")
         val boxSet = item("Mistborn Trilogy Box Set", "Brandon Sanderson", sourceId = "box", coverUrl = "cover")
+        val trilogy = item("Mistborn Trilogy", "Brandon Sanderson", sourceId = "trilogy", coverUrl = "cover")
         val companion = item("Mistborn Companion", "Guide Press", sourceId = "companion", coverUrl = "cover")
-        val novel = item("Mistborn: The Final Empire", "Brandon Sanderson", sourceId = "novel", coverUrl = "cover")
+        val novel = item("The Final Empire", "Brandon Sanderson", sourceId = "novel", coverUrl = "cover")
 
         val boxedResult = DiscoverSearchRanker.rank(
             query = "mistborn boxed set",
@@ -92,10 +98,15 @@ class DiscoverSearchRankerTest {
             query = "mistborn companion",
             items = listOf(novel, companion),
         )
+        val trilogyResult = DiscoverSearchRanker.rank(
+            query = "mistborn trilogy",
+            items = listOf(novel, trilogy),
+        )
 
         assertEquals(boxedSet, boxedResult.first())
         assertEquals(boxSet, boxResult.first())
         assertEquals(companion, companionResult.first())
+        assertEquals(trilogy, trilogyResult.first())
     }
 
     @Test
@@ -117,6 +128,7 @@ class DiscoverSearchRankerTest {
             items = secondary + novels,
         )
 
+        assertEquals(novels.first(), ranked.first())
         val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
         novels.forEach { novel ->
             assertTrue("${novel.title} should rank before secondary results", ranked.indexOf(novel) < firstSecondaryIndex)

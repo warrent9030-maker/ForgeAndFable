@@ -18,14 +18,18 @@ object DiscoverSearchRanker {
             },
         )
         return items.sortedWith(
-            compareBy<LibraryItemEntity> { relevanceBucket(it, query) }
+            compareBy<LibraryItemEntity> { relevanceBucket(it, query, dominantAuthors) }
                 .thenBy { mediaTypeRank(it) }
                 .thenByDescending { qualityScore(it, query, dominantAuthors) }
                 .thenBy { BookSearchRanking.normalize(it.title) },
         )
     }
 
-    private fun relevanceBucket(item: LibraryItemEntity, query: String): Int {
+    private fun relevanceBucket(
+        item: LibraryItemEntity,
+        query: String,
+        dominantAuthors: Set<String>,
+    ): Int {
         val normalizedQuery = BookSearchRanking.comparableQueryForTitle(query, item.title)
         if (normalizedQuery.isBlank()) return NON_MATCH
 
@@ -41,7 +45,18 @@ object DiscoverSearchRanker {
             else -> NON_MATCH
         }
         return when {
+            bucket == NON_MATCH &&
+                BookSearchRanking.dominantAuthorBoost(item.author, dominantAuthors) > 0 &&
+                BookSearchRanking.likelyNovelBoost(
+                    query = query,
+                    title = item.title,
+                    author = item.author,
+                    dominantAuthors = dominantAuthors,
+                ) > 0 -> TITLE_TOKEN_MATCH
             bucket < NON_MATCH && isLowValueResult(item, query) -> LOW_VALUE_MATCH
+            bucket == EXACT_TITLE &&
+                dominantAuthors.isNotEmpty() &&
+                BookSearchRanking.dominantAuthorBoost(item.author, dominantAuthors) == 0 -> TITLE_TOKEN_MATCH
             bucket == EXACT_TITLE && BookSearchRanking.broadSeriesTitlePenalty(query, item.title) > 0 -> TITLE_TOKEN_MATCH
             else -> bucket
         }
@@ -73,6 +88,8 @@ object DiscoverSearchRanker {
             author != "unknown author" && author.isNotBlank() -> 15
             else -> 0
         }
+        val dominantAuthorBoost = BookSearchRanking.dominantAuthorBoost(item.author, dominantAuthors)
+        val missingQueryTitlePenalty = BookSearchRanking.missingQueryTitlePenalty(query, item.title)
         val titleScore = when {
             title == normalizedQuery -> 80
             title.startsWith(normalizedQuery) -> 55
@@ -87,7 +104,7 @@ object DiscoverSearchRanker {
             else -> 0
         }
         return BookSearchRanking.canonicalSeriesBoost(query, item.title, item.author) +
-            BookSearchRanking.dominantAuthorBoost(item.author, dominantAuthors) +
+            dominantAuthorBoost +
             BookSearchRanking.likelyNovelBoost(
                 query = query,
                 title = item.title,
@@ -96,7 +113,7 @@ object DiscoverSearchRanker {
             ) + titleScore + coverScore + authorScore + metadataScore + sourceScore -
             BookSearchRanking.broadSeriesTitlePenalty(query, item.title) -
             BookSearchRanking.translationPenalty(query, item.title) -
-            BookSearchRanking.missingQueryTitlePenalty(query, item.title) -
+            missingQueryTitlePenalty.coerceAtMost(if (dominantAuthorBoost > 0) 45 else 140) -
             BookSearchRanking.dominantAuthorMismatchPenalty(
                 query = query,
                 title = item.title,
