@@ -75,6 +75,190 @@ class OpenLibraryRepositoryTest {
     }
 
     @Test
+    fun broadMistbornQueryClustersDuplicateOpenLibraryEditionsByWork() {
+        val finalEmpireEnglish = result(
+            title = "Mistborn: The Final Empire",
+            author = "Brandon Sanderson",
+            publisher = "Tor",
+            coverUrl = "cover",
+            editionCount = 180,
+            ebookCount = 35,
+            workKey = "/works/OL-final-empire",
+            editionKey = "OL1M",
+            languages = listOf("eng"),
+            hasFullText = true,
+            publicScan = true,
+            internetArchiveIds = listOf("mistbornfinalempire"),
+        )
+        val finalEmpirePlaceholder = result(
+            title = "Mistborn: The Final Empire",
+            author = "Brandon Sanderson",
+            publisher = "Open Library",
+            coverUrl = null,
+            editionCount = 180,
+            ebookCount = 35,
+            workKey = "/works/OL-final-empire",
+            editionKey = "OL2M",
+        )
+        val finalEmpireTranslation = result(
+            title = "Mistborn: El imperio final",
+            author = "Brandon Sanderson",
+            publisher = "Nova",
+            coverUrl = "cover",
+            editionCount = 180,
+            ebookCount = 35,
+            workKey = "/works/OL-final-empire",
+            editionKey = "OL3M",
+            languages = listOf("spa"),
+        )
+        val nextNovel = result(
+            title = "The Well of Ascension: Book Two of Mistborn",
+            author = "Brandon Sanderson",
+            publisher = "Tor",
+            coverUrl = "cover",
+            editionCount = 140,
+            ebookCount = 28,
+            workKey = "/works/OL-well",
+            editionKey = "OL4M",
+            languages = listOf("eng"),
+        )
+
+        val ranked = rankOpenLibraryResultsForSearch(
+            query = "mistborn",
+            results = listOf(finalEmpirePlaceholder, finalEmpireTranslation, nextNovel, finalEmpireEnglish),
+        )
+
+        assertEquals(2, ranked.size)
+        assertEquals(finalEmpireEnglish, ranked.first())
+        assertTrue(finalEmpirePlaceholder !in ranked)
+        assertTrue(finalEmpireTranslation !in ranked)
+    }
+
+    @Test
+    fun explicitSecondaryIntentKeepsDescriptionOnlySecondaryCandidateInSharedWorkCluster() {
+        val novel = result(
+            title = "Emberfall",
+            author = "Alex Vale",
+            publisher = "Northstar",
+            coverUrl = "cover",
+            editionCount = 60,
+            ebookCount = 12,
+            workKey = "/works/OL-emberfall",
+            editionKey = "OL1M",
+            languages = listOf("eng"),
+        )
+        val studyGuide = result(
+            title = "Emberfall",
+            author = "Reader Notes",
+            publisher = "Reader Notes",
+            coverUrl = "cover",
+            editionCount = 8,
+            ebookCount = 2,
+            workKey = "/works/OL-emberfall",
+            editionKey = "OL2M",
+            languages = listOf("eng"),
+            description = "Unofficial study guide and chapter summary for Emberfall",
+        )
+
+        val ranked = rankOpenLibraryResultsForSearch(
+            query = "emberfall study guide",
+            results = listOf(novel, studyGuide),
+        )
+
+        assertEquals(2, ranked.size)
+        assertEquals(studyGuide, ranked.first())
+        assertTrue(novel in ranked)
+    }
+
+    @Test
+    fun explicitSecondaryIntentKeepsPublisherOnlySecondaryCandidateInTitleAuthorCluster() {
+        val novel = result(
+            title = "Riverlight",
+            author = "Sam Archer",
+            publisher = "Northstar",
+            coverUrl = "cover",
+            editionCount = 80,
+            ebookCount = 20,
+            editionKey = "OL1M",
+            languages = listOf("eng"),
+        )
+        val companion = result(
+            title = "Riverlight",
+            author = "Sam Archer",
+            publisher = "Reference Companion Press",
+            coverUrl = "cover",
+            editionCount = 7,
+            ebookCount = 1,
+            editionKey = "OL2M",
+            languages = listOf("eng"),
+        )
+
+        val ranked = rankOpenLibraryResultsForSearch(
+            query = "riverlight companion",
+            results = listOf(novel, companion),
+        )
+
+        assertEquals(2, ranked.size)
+        assertEquals(companion, ranked.first())
+        assertTrue(novel in ranked)
+    }
+
+    @Test
+    fun genericSeriesQueryRanksPrimaryNovelsAboveCollectionsAndStudyGuides() {
+        val novels = listOf(
+            result(
+                title = "Emberfall: The First Crown",
+                author = "Alex Vale",
+                publisher = "Northstar",
+                coverUrl = "cover",
+                editionCount = 45,
+                ebookCount = 9,
+                workKey = "/works/OL-emberfall-1",
+                languages = listOf("eng"),
+            ),
+            result(
+                title = "Ashbound: An Emberfall Novel",
+                author = "Alex Vale",
+                publisher = "Northstar",
+                coverUrl = "cover",
+                editionCount = 38,
+                ebookCount = 8,
+                workKey = "/works/OL-emberfall-2",
+                languages = listOf("eng"),
+            ),
+            result(
+                title = "The Glass War: Book Three of Emberfall",
+                author = "Alex Vale",
+                publisher = "Northstar",
+                coverUrl = "cover",
+                editionCount = 34,
+                ebookCount = 7,
+                workKey = "/works/OL-emberfall-3",
+                languages = listOf("eng"),
+            ),
+        )
+        val secondary = listOf(
+            result("Emberfall 3 Books Collection", "Alex Vale", "Northstar", "cover", 70, 15),
+            result("Emberfall Complete Series Box Set", "Alex Vale", "Northstar", "cover", 72, 16),
+            result("Emberfall Unofficial Study Guide", "Reader Notes", "Reader Notes", "cover", 30, 4),
+            result("Emberfall Companion", "Reference House", "Reference House", "cover", 25, 3),
+        )
+
+        val ranked = rankOpenLibraryResultsForSearch(
+            query = "emberfall",
+            results = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue(
+                "${novel.title} should rank before generic secondary results",
+                ranked.indexOf(novel) < firstSecondaryIndex,
+            )
+        }
+    }
+
+    @Test
     fun requestedMistbornSecondaryIntentCanRankOpenLibraryBoxedSetAndCompanionItems() {
         val boxedSet = result("Mistborn Trilogy Boxed Set", "Brandon Sanderson", "Tor", "cover", 320, 55)
         val boxSet = result("Mistborn Trilogy Box Set", "Brandon Sanderson", "Tor", "cover", 320, 55)
@@ -176,6 +360,76 @@ class OpenLibraryRepositoryTest {
     }
 
     @Test
+    fun broadQueryDoesNotPenalizeNormalNovelForBroadMediaOrEducationSubjects() {
+        val novel = result(
+            title = "Riverlight",
+            author = "Sam Archer",
+            publisher = "Northstar",
+            coverUrl = "cover",
+            editionCount = 80,
+            ebookCount = 20,
+            languages = listOf("eng"),
+            subjects = listOf("fiction", "media tie-in", "education"),
+        )
+        val boxedSet = result(
+            title = "Riverlight Boxed Set",
+            author = "Sam Archer",
+            publisher = "Northstar",
+            coverUrl = "cover",
+            editionCount = 90,
+            ebookCount = 25,
+            languages = listOf("eng"),
+        )
+
+        val ranked = rankOpenLibraryResultsForSearch(
+            query = "riverlight",
+            results = listOf(boxedSet, novel),
+        )
+
+        assertEquals(novel, ranked.first())
+    }
+
+    @Test
+    fun openLibrarySourceIdPrefersEditionThenWorkThenTitle() {
+        assertEquals(
+            "OL-edition",
+            result(
+                title = "Riverlight",
+                author = "Sam Archer",
+                publisher = "Northstar",
+                coverUrl = "cover",
+                editionCount = 1,
+                ebookCount = 1,
+                editionKey = "OL-edition",
+                workKey = "/works/OL-work",
+            ).openLibrarySourceId(),
+        )
+        assertEquals(
+            "OL-work",
+            result(
+                title = "Riverlight",
+                author = "Sam Archer",
+                publisher = "Northstar",
+                coverUrl = "cover",
+                editionCount = 1,
+                ebookCount = 1,
+                workKey = "/works/OL-work",
+            ).openLibrarySourceId(),
+        )
+        assertEquals(
+            "Riverlight",
+            result(
+                title = "Riverlight",
+                author = "Sam Archer",
+                publisher = "Northstar",
+                coverUrl = "cover",
+                editionCount = 1,
+                ebookCount = 1,
+            ).openLibrarySourceId(),
+        )
+    }
+
+    @Test
     fun harryPotterSorcererQueryRanksPhilosopherStoneRowlingWorkAboveSoundtrackAndKit() {
         val soundtrack = result(
             title = "Harry Potter and Sorcerer Stone Soundtrack",
@@ -219,6 +473,14 @@ class OpenLibraryRepositoryTest {
         coverUrl: String?,
         editionCount: Int,
         ebookCount: Int,
+        editionKey: String? = null,
+        workKey: String? = null,
+        languages: List<String> = emptyList(),
+        hasFullText: Boolean = false,
+        publicScan: Boolean = false,
+        internetArchiveIds: List<String> = emptyList(),
+        subjects: List<String> = emptyList(),
+        description: String? = null,
     ) = OpenLibrarySearchResult(
         title = title,
         author = author,
@@ -226,5 +488,13 @@ class OpenLibraryRepositoryTest {
         coverUrl = coverUrl,
         editionCount = editionCount,
         ebookCount = ebookCount,
+        editionKey = editionKey,
+        workKey = workKey,
+        languages = languages,
+        hasFullText = hasFullText,
+        publicScan = publicScan,
+        internetArchiveIds = internetArchiveIds,
+        subjects = subjects,
+        description = description,
     )
 }

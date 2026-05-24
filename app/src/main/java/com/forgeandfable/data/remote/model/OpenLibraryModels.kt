@@ -21,12 +21,24 @@ data class OpenLibraryDoc(
     val firstPublishYear: Int? = null,
     @SerialName("cover_edition_key")
     val coverEditionKey: String? = null,
+    @SerialName("edition_key")
+    val editionKey: List<String>? = null,
     @SerialName("cover_i")
     val coverI: Long? = null,
     val key: String = "",
     val isbn: List<String>? = null,
     val language: List<String>? = null,
     val publisher: List<String>? = null,
+    val subject: List<String>? = null,
+    @SerialName("subject_key")
+    val subjectKey: List<String>? = null,
+    val ia: List<String>? = null,
+    @SerialName("has_fulltext")
+    val hasFullText: Boolean? = null,
+    @SerialName("public_scan_b")
+    val publicScan: Boolean? = null,
+    @SerialName("lending_identifier_s")
+    val lendingIdentifier: String? = null,
     @SerialName("edition_count")
     val editionCount: Int? = null,
     @SerialName("ebook_count_i")
@@ -64,6 +76,12 @@ data class OpenLibrarySearchResult(
     val isbn: String? = null,
     val description: String? = null,
     val publisher: String? = null,
+    val languages: List<String> = emptyList(),
+    val subjects: List<String> = emptyList(),
+    val internetArchiveIds: List<String> = emptyList(),
+    val hasFullText: Boolean = false,
+    val publicScan: Boolean = false,
+    val lendingIdentifier: String? = null,
     val editionCount: Int = 0,
     val ebookCount: Int = 0,
 )

@@ -41,7 +41,26 @@ class OpenLibraryApi(
     ): Result<List<OpenLibrarySearchResult>> = runCatching {
         val params = mutableMapOf(
             "q" to query,
-            "fields" to "key,title,author_name,first_publish_year,cover_edition_key,cover_i,isbn,language,publisher,edition_count,ebook_count_i",
+            "lang" to "en",
+            "fields" to listOf(
+                "key",
+                "title",
+                "author_name",
+                "first_publish_year",
+                "cover_edition_key",
+                "edition_key",
+                "cover_i",
+                "isbn",
+                "language",
+                "publisher",
+                "subject_key",
+                "ia",
+                "has_fulltext",
+                "public_scan_b",
+                "lending_identifier_s",
+                "edition_count",
+                "ebook_count_i",
+            ).joinToString(","),
         )
         if (!author.isNullOrBlank()) params["author"] = author
 
@@ -74,11 +93,17 @@ class OpenLibraryApi(
                 author = authorStr,
                 publishedYear = publishedYear,
                 coverUrl = coverUrl,
-                editionKey = doc.coverEditionKey,
+                editionKey = doc.coverEditionKey ?: doc.editionKey?.firstOrNull { it.isNotBlank() },
                 workKey = doc.key,
                 isbn = isbnStr,
                 publisher = doc.publisher?.firstOrNull(),
                 description = null, // Fetched separately if needed
+                languages = doc.language.orEmpty().filter { it.isNotBlank() },
+                subjects = (doc.subjectKey ?: doc.subject).orEmpty().filter { it.isNotBlank() },
+                internetArchiveIds = doc.ia.orEmpty().filter { it.isNotBlank() },
+                hasFullText = doc.hasFullText == true,
+                publicScan = doc.publicScan == true,
+                lendingIdentifier = doc.lendingIdentifier,
                 editionCount = doc.editionCount ?: 0,
                 ebookCount = doc.ebookCount ?: 0,
             )

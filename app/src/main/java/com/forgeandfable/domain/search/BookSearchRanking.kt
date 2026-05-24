@@ -85,6 +85,31 @@ object BookSearchRanking {
         return termPenalty + authorPenalty + publisherPenalty
     }
 
+    fun requestedSecondaryIntentBoost(query: String, vararg metadata: String?): Int {
+        val normalizedQuery = normalize(query)
+        val fields = metadata.map { normalize(it.orEmpty()) }.filter { it.isNotBlank() }
+        if (fields.isEmpty()) return 0
+
+        val title = fields.first()
+        val combined = fields.joinToString(" ")
+        val titleBoost = SECONDARY_PATTERNS.maxOf { pattern ->
+            when {
+                !pattern.intentTerms.any { normalizedQuery.contains(it) } -> 0
+                title.contains(pattern.term) -> pattern.penalty + 50
+                else -> 0
+            }
+        }
+        val metadataBoost = SECONDARY_PATTERNS.maxOf { pattern ->
+            when {
+                !pattern.intentTerms.any { normalizedQuery.contains(it) } -> 0
+                combined.contains(pattern.term) -> pattern.penalty + 25
+                else -> 0
+            }
+        }
+
+        return maxOf(titleBoost, metadataBoost)
+    }
+
     fun likelyNovelBoost(
         query: String,
         title: String,
@@ -129,7 +154,7 @@ object BookSearchRanking {
 
         return when {
             normalizedTitle != normalizedQuery -> 0
-            queryAsksForSecondaryItem(normalizedQuery) -> 0
+            queryAsksForSecondaryIntent(normalizedQuery) -> 0
             NOVEL_SUBTITLE_PATTERNS.any { it.containsMatchIn(normalizedTitle) } -> 0
             else -> 180
         }
@@ -138,7 +163,7 @@ object BookSearchRanking {
     fun inferDominantAuthors(query: String, candidates: List<AuthorEvidence>): Set<String> {
         val normalizedQuery = normalize(query)
         if (significantTokens(normalizedQuery).isEmpty()) return emptySet()
-        if (queryAsksForSecondaryItem(normalizedQuery)) return emptySet()
+        if (queryAsksForSecondaryIntent(normalizedQuery)) return emptySet()
 
         val scores = mutableMapOf<String, Int>()
         val workCounts = mutableMapOf<String, Int>()
@@ -284,10 +309,12 @@ object BookSearchRanking {
     private fun isHarryPotterQuery(normalizedQuery: String): Boolean =
         normalizedQuery.hasToken("harry") && normalizedQuery.hasToken("potter")
 
-    private fun queryAsksForSecondaryItem(normalizedQuery: String): Boolean =
-        SECONDARY_PATTERNS.any { pattern ->
+    fun queryAsksForSecondaryIntent(query: String): Boolean {
+        val normalizedQuery = normalize(query)
+        return SECONDARY_PATTERNS.any { pattern ->
             pattern.intentTerms.any { normalizedQuery.contains(it) }
         }
+    }
 
     private fun normalizeForCanonicalTitle(title: String): String =
         normalize(title)

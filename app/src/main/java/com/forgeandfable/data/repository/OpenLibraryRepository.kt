@@ -49,9 +49,7 @@ class OpenLibraryRepository(
                 mediaType = MediaType.EBOOK,
                 format = MediaFormat.EPUB,
                 source = ContentSource.OPEN_LIBRARY,
-                sourceId = result.editionKey
-                    ?: result.workKey?.substringAfterLast("/")
-                    ?: result.title,
+                sourceId = result.openLibrarySourceId(),
                 remoteUrl = result.coverUrl,
             )
         }
@@ -63,9 +61,10 @@ internal fun rankOpenLibraryResultsForSearch(
     query: String,
     results: List<OpenLibrarySearchResult>,
 ): List<OpenLibrarySearchResult> {
+    val organizedResults = organizeOpenLibraryResultsForSearch(query, results)
     val dominantAuthors = BookSearchRanking.inferDominantAuthors(
         query = query,
-        candidates = results.map {
+        candidates = organizedResults.map {
             BookSearchRanking.AuthorEvidence(
                 title = it.title,
                 author = it.author,
@@ -74,7 +73,87 @@ internal fun rankOpenLibraryResultsForSearch(
             )
         },
     )
-    return results.sortedWith(openLibraryComparator(query, dominantAuthors))
+    return organizedResults.sortedWith(openLibraryComparator(query, dominantAuthors))
+}
+
+internal fun OpenLibrarySearchResult.openLibrarySourceId(): String =
+    editionKey
+        ?: workKey?.substringAfterLast("/")
+        ?: title
+
+private fun organizeOpenLibraryResultsForSearch(
+    query: String,
+    results: List<OpenLibrarySearchResult>,
+): List<OpenLibrarySearchResult> {
+    if (results.size < 2) return results
+    if (BookSearchRanking.queryAsksForSecondaryIntent(query)) return results
+
+    return results
+        .groupBy { it.workClusterKey() }
+        .values
+        .map { cluster ->
+            cluster.maxWithOrNull(openLibraryRepresentativeComparator(query)) ?: cluster.first()
+        }
+}
+
+private fun OpenLibrarySearchResult.workClusterKey(): String {
+    val workKey = workKey?.takeIf { it.isNotBlank() }
+    if (workKey != null) return "work:$workKey"
+
+    val normalizedTitle = BookSearchRanking.normalize(title)
+    val normalizedAuthor = BookSearchRanking.normalize(author.orEmpty())
+    if (normalizedTitle.isNotBlank() && normalizedAuthor.isNotBlank()) {
+        return "title-author:$normalizedTitle:$normalizedAuthor"
+    }
+
+    return "title:$normalizedTitle"
+}
+
+private fun openLibraryRepresentativeComparator(
+    query: String,
+): Comparator<OpenLibrarySearchResult> {
+    return compareBy<OpenLibrarySearchResult> {
+        openLibraryRepresentativeScore(query, it)
+    }.thenBy {
+        // Prefer stable work identifiers over edition-only placeholders inside a cluster.
+        !it.workKey.isNullOrBlank()
+    }.thenBy {
+        it.title.normalizedForBookSearch()
+    }
+}
+
+private fun openLibraryRepresentativeScore(
+    query: String,
+    result: OpenLibrarySearchResult,
+): Int {
+    val normalizedQuery = BookSearchRanking.comparableQueryForTitle(query, result.title)
+    val title = BookSearchRanking.comparableTitleForQuery(query, result.title)
+    val hasEnglishLanguage = result.languages.any { it.equals("eng", ignoreCase = true) }
+    val hasOnlyNonEnglishLanguages = result.languages.isNotEmpty() && !hasEnglishLanguage
+
+    return listOf(
+        if (title == normalizedQuery) 70 else 0,
+        if (title.startsWith(normalizedQuery)) 45 else 0,
+        if (BookSearchRanking.containsAllQueryTokens(title, normalizedQuery)) 35 else 0,
+        if (!result.coverUrl.isNullOrBlank()) 35 else 0,
+        if (!result.author.isNullOrBlank()) 20 else 0,
+        if (hasEnglishLanguage) 25 else 0,
+        if (result.hasFullText) 25 else 0,
+        if (result.publicScan) 20 else 0,
+        if (!result.lendingIdentifier.isNullOrBlank()) 15 else 0,
+        if (result.internetArchiveIds.isNotEmpty()) 15 else 0,
+        result.editionCount.coerceAtMost(40),
+        result.ebookCount.coerceAtMost(25),
+        -if (hasOnlyNonEnglishLanguages) 35 else 0,
+        -BookSearchRanking.translationPenalty(query, result.title),
+        -BookSearchRanking.secondaryResultPenalty(
+            query,
+            result.title,
+            result.author,
+            result.publisher,
+            result.description,
+        ),
+    ).sum()
 }
 
 private fun openLibraryComparator(
@@ -105,6 +184,14 @@ private fun openLibraryQualityScore(
     return listOf(
         BookSearchRanking.canonicalSeriesBoost(query, result.title, result.author),
         dominantAuthorBoost,
+        BookSearchRanking.requestedSecondaryIntentBoost(
+            query,
+            result.title,
+            result.author,
+            result.publisher,
+            result.description,
+            result.subjects.joinToString(" "),
+        ),
         if (title == normalizedQuery) 90 else 0,
         if (title.startsWith(normalizedQuery)) 60 else 0,
         if (title.contains(normalizedQuery)) 40 else 0,
@@ -118,6 +205,15 @@ private fun openLibraryQualityScore(
             dominantAuthors = dominantAuthors,
         ),
         if (!result.coverUrl.isNullOrBlank()) 50 else 0,
+        if (result.languages.any { it.equals("eng", ignoreCase = true) }) 18 else 0,
+        if (
+            result.languages.isNotEmpty() &&
+            result.languages.none { it.equals("eng", ignoreCase = true) }
+        ) -30 else 0,
+        if (result.hasFullText) 18 else 0,
+        if (result.publicScan) 14 else 0,
+        if (!result.lendingIdentifier.isNullOrBlank()) 10 else 0,
+        if (result.internetArchiveIds.isNotEmpty()) 10 else 0,
         result.editionCount.coerceAtMost(75),
         result.ebookCount.coerceAtMost(25),
         -BookSearchRanking.broadSeriesTitlePenalty(query, result.title),
