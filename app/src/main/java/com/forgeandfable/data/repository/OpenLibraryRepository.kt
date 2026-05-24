@@ -3,9 +3,11 @@ package com.forgeandfable.data.repository
 import android.text.Html
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.OpenLibraryApi
+import com.forgeandfable.data.remote.model.OpenLibrarySearchResult
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.search.BookSearchRanking
 
 /**
  * Wraps [OpenLibraryApi] and maps responses to [LibraryItemEntity]
@@ -31,7 +33,7 @@ class OpenLibraryRepository(
     ): Result<List<LibraryItemEntity>> = runCatching {
         val results = openLibraryApi.search(query, author).getOrThrow()
 
-        results.sortedWith(openLibraryComparator(query)).map { result ->
+        rankOpenLibraryResultsForSearch(query, results).map { result ->
             val description = if (fetchDescriptions && result.workKey != null) {
                 openLibraryApi.fetchDescription(result.workKey)
                     ?: result.description
@@ -55,31 +57,44 @@ class OpenLibraryRepository(
         }
     }
 
-    private fun openLibraryComparator(query: String): Comparator<com.forgeandfable.data.remote.model.OpenLibrarySearchResult> {
-        val normalizedQuery = query.normalizedForBookSearch()
-        return compareByDescending<com.forgeandfable.data.remote.model.OpenLibrarySearchResult> { result ->
-            openLibraryQualityScore(result, normalizedQuery)
-        }.thenBy { it.title.normalizedForBookSearch() }
-    }
+}
 
-    private fun openLibraryQualityScore(
-        result: com.forgeandfable.data.remote.model.OpenLibrarySearchResult,
-        normalizedQuery: String,
-    ): Int {
-        val title = result.title.normalizedForBookSearch()
-        val author = result.author.orEmpty().normalizedForBookSearch()
-        val badResultPenalty = LOW_VALUE_RESULT_TERMS.count { term -> title.contains(term) } * 35
-        return listOf(
-            if (title == normalizedQuery) 70 else 0,
-            if (title.startsWith(normalizedQuery)) 45 else 0,
-            if (title.contains(normalizedQuery)) 30 else 0,
-            if (author.contains("rowling")) 25 else 0,
-            if (!result.coverUrl.isNullOrBlank()) 50 else 0,
-            result.editionCount.coerceAtMost(75),
-            result.ebookCount.coerceAtMost(25),
-            -badResultPenalty,
-        ).sum()
-    }
+internal fun rankOpenLibraryResultsForSearch(
+    query: String,
+    results: List<OpenLibrarySearchResult>,
+): List<OpenLibrarySearchResult> =
+    results.sortedWith(openLibraryComparator(query))
+
+private fun openLibraryComparator(query: String): Comparator<OpenLibrarySearchResult> {
+    return compareByDescending<OpenLibrarySearchResult> { result ->
+        openLibraryQualityScore(result, query)
+    }.thenBy { it.title.normalizedForBookSearch() }
+}
+
+private fun openLibraryQualityScore(
+    result: OpenLibrarySearchResult,
+    query: String,
+): Int {
+    val normalizedQuery = BookSearchRanking.comparableQueryForTitle(query, result.title)
+    val title = BookSearchRanking.comparableTitleForQuery(query, result.title)
+    val author = result.author.orEmpty().normalizedForBookSearch()
+    val badResultPenalty = BookSearchRanking.lowValuePenalty(
+        result.title,
+        result.author,
+        result.publisher,
+        result.description,
+    )
+    return listOf(
+        if (title == normalizedQuery) 90 else 0,
+        if (title.startsWith(normalizedQuery)) 60 else 0,
+        if (title.contains(normalizedQuery)) 40 else 0,
+        if (BookSearchRanking.containsAllQueryTokens(title, normalizedQuery)) 35 else 0,
+        if (author.contains("rowling")) 70 else 0,
+        if (!result.coverUrl.isNullOrBlank()) 50 else 0,
+        result.editionCount.coerceAtMost(75),
+        result.ebookCount.coerceAtMost(25),
+        -badResultPenalty,
+    ).sum()
 }
 
 private fun String.stripHtml(): String {
@@ -87,21 +102,4 @@ private fun String.stripHtml(): String {
 }
 
 private fun String.normalizedForBookSearch(): String =
-    lowercase()
-        .replace(Regex("[^a-z0-9]+"), " ")
-        .trim()
-        .replace(Regex("\\s+"), " ")
-
-private val LOW_VALUE_RESULT_TERMS = listOf(
-    "trivia",
-    "quiz",
-    "poster",
-    "posters",
-    "kit",
-    "study guide",
-    "lesson plan",
-    "soundtrack",
-    "summary",
-    "companion",
-    "unofficial",
-)
+    BookSearchRanking.normalize(this)

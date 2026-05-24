@@ -5,6 +5,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DiscoverSearchRankerTest {
@@ -127,6 +128,46 @@ class DiscoverSearchRankerTest {
         )
 
         assertEquals(listOf(canonical, trivia, poster), result)
+    }
+
+    @Test
+    fun harryPotterSorcererQueryRanksPhilosopherStoneRowlingBookAboveSoundtrackAndKit() {
+        val soundtrack = item(
+            title = "Harry Potter and Sorcerer Stone Soundtrack",
+            author = "Various Artists",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.OPEN_LIBRARY,
+            sourceId = "soundtrack",
+            coverUrl = "https://example.com/soundtrack.jpg",
+        )
+        val kit = item(
+            title = "Harry Potter Sorcerer Stone Kit",
+            author = "Delta Education",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.OPEN_LIBRARY,
+            sourceId = "kit",
+            coverUrl = "https://example.com/kit.jpg",
+        )
+        val canonical = item(
+            title = "Harry Potter and the Philosopher Stone",
+            author = "J. K. Rowling",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.OPEN_LIBRARY,
+            sourceId = "canonical",
+            coverUrl = "https://example.com/canonical.jpg",
+        )
+
+        val result = DiscoverSearchRanker.rank(
+            query = "Harry potter sorcerer",
+            items = listOf(soundtrack, kit, canonical),
+        )
+
+        assertEquals(canonical, result.first())
+        assertTrue(result.indexOf(canonical) < result.indexOf(soundtrack))
+        assertTrue(result.indexOf(canonical) < result.indexOf(kit))
     }
 
     private fun item(
