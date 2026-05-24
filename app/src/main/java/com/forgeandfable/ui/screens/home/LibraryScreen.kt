@@ -117,7 +117,7 @@ fun LibraryScreen(
                     .verticalScroll(scrollState)
                     .padding(horizontal = 20.dp),
             ) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(6.dp))
 
                 // ── Continue Reading (horizontal row) ──────────
                 if (uiState.inProgressItems.isNotEmpty()) {

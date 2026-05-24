@@ -138,13 +138,13 @@ fun ForgeTopAppBar(
             .fillMaxWidth()
             .statusBarsPadding()
             .background(Background.copy(alpha = 0.98f))
-            .padding(start = 18.dp, top = 0.dp, end = 18.dp, bottom = 4.dp),
+            .padding(start = 18.dp, top = 0.dp, end = 18.dp, bottom = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineSmall,
             color = OnSurface,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f),
@@ -190,7 +190,7 @@ private fun TopBarIcon(
 ) {
     Box(
         modifier = modifier
-            .size(34.dp)
+            .size(32.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(background),
         contentAlignment = Alignment.Center,
@@ -199,7 +199,7 @@ private fun TopBarIcon(
             imageVector = imageVector,
             contentDescription = contentDescription,
             tint = OnSurface,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(17.dp),
         )
     }
 }
