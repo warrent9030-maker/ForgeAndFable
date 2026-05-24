@@ -133,7 +133,7 @@ fun SettingsScreen(
                     value = uiState.torBoxApiKey,
                     onValueChange = { viewModel.updateApiKey(it) },
                     placeholder = {
-                        Text("Enter your TorBox API key", color = OnSurfaceVariant.copy(alpha = 0.5f))
+                        Text("Enter your TorBox API key", color = OnSurface.copy(alpha = 0.65f))
                     },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
@@ -396,7 +396,7 @@ private fun ToggleSetting(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant,
+                color = OnSurface.copy(alpha = 0.7f),
             )
         }
         Spacer(Modifier.width(12.dp))

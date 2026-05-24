@@ -1,6 +1,5 @@
 package com.forgeandfable.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -18,6 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -41,7 +42,6 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,57 +84,42 @@ fun ForgeBottomNavBar(
     onSelect: (BottomNavDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    NavigationBar(
         modifier = modifier
-            .fillMaxWidth()
-            .background(
-                color = Background.copy(alpha = 0.97f),
-            )
-            .navigationBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceAround,
-        verticalAlignment = Alignment.CenterVertically,
+            .fillMaxWidth(),
+        containerColor = Background.copy(alpha = 0.97f),
+        contentColor = OnSurfaceVariant,
     ) {
         BottomNavDestination.entries.forEach { dest ->
             val isSelected = dest == selected
-            val tint by animateColorAsState(
-                targetValue = if (isSelected) Primary else OnSurfaceVariant,
-                label = "tint",
-            )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .width(68.dp)
-                    .clickable { onSelect(dest) },
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .then(
-                            if (isSelected) Modifier
-                                .background(Primary.copy(alpha = 0.08f))
-                            else Modifier
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
+            NavigationBarItem(
+                selected = isSelected,
+                onClick = { onSelect(dest) },
+                icon = {
                     Icon(
                         imageVector = dest.icon,
                         contentDescription = dest.label,
-                        tint = tint,
                         modifier = Modifier.size(18.dp),
                     )
-                }
-                Spacer(Modifier.height(1.dp))
-                Text(
-                    text = dest.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tint,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                },
+                label = {
+                    Text(
+                        text = dest.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Primary,
+                    selectedTextColor = Primary,
+                    indicatorColor = Primary.copy(alpha = 0.12f),
+                    unselectedIconColor = OnSurfaceVariant,
+                    unselectedTextColor = OnSurfaceVariant,
+                ),
+            )
         }
     }
 }
@@ -306,10 +291,10 @@ fun ProviderCard(
 ) {
     val metaColor = when (status) {
         ProviderStatus.ACTIVE -> Primary.copy(alpha = 0.8f)
-        ProviderStatus.TESTING -> OnSurfaceVariant
+        ProviderStatus.TESTING -> OnSurface.copy(alpha = 0.7f)
         ProviderStatus.WARNING -> PrimaryContainer
         ProviderStatus.ERROR -> MaterialTheme.colorScheme.error
-        ProviderStatus.DISABLED -> OnSurfaceVariant
+        ProviderStatus.DISABLED -> OnSurface.copy(alpha = 0.65f)
     }
     val statusTint = when (status) {
         ProviderStatus.ACTIVE -> Primary
@@ -520,7 +505,7 @@ fun MiniPlayer(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant,
+                            color = OnSurface.copy(alpha = 0.7f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
@@ -529,7 +514,7 @@ fun MiniPlayer(
                             Text(
                                 text = " · $trailingSubtitle",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = OnSurfaceVariant,
+                                color = OnSurface.copy(alpha = 0.7f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

@@ -3,12 +3,10 @@ package com.forgeandfable.ui.screens.stats
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.repository.LibraryRepository
-import com.forgeandfable.domain.player.ForgePlayerManager
-import com.forgeandfable.domain.player.PlaybackState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.ZoneId
@@ -21,7 +19,6 @@ data class StatsUiState(
         today = LocalDate.now(),
         zoneId = ZoneId.systemDefault(),
     ),
-    val playbackState: PlaybackState = PlaybackState(),
     val weeklyListeningText: String = "0",
     val weeklyListeningUnit: String = "hrs",
     val weeklyPagesText: String = "0",
@@ -40,51 +37,31 @@ enum class StatsBadgeType { Completed, Library, Hours, Pages, ActiveDays, InProg
 @HiltViewModel
 class StatsViewModel @Inject constructor(
     libraryRepository: LibraryRepository,
-    private val playerManager: ForgePlayerManager,
 ) : ViewModel() {
 
     private val zoneId = ZoneId.systemDefault()
 
     val uiState: StateFlow<StatsUiState> =
-        combine(
-            libraryRepository.observeAll(),
-            playerManager.playbackState,
-        ) { items, playbackState ->
-            val summary = StatsCalculator.calculate(
-                items = items,
-                today = LocalDate.now(zoneId),
-                zoneId = zoneId,
-            )
-            StatsUiState(
-                summary = summary,
-                playbackState = playbackState,
-                weeklyListeningText = formatHours(summary.weeklyListeningMs),
-                weeklyListeningUnit = "hrs",
-                weeklyPagesText = summary.weeklyPagesRead.toString(),
-                badges = summary.toBadges(),
-                isLoading = false,
-            )
-        }.stateIn(
+        libraryRepository.observeAll()
+            .map { items ->
+                val summary = StatsCalculator.calculate(
+                    items = items,
+                    today = LocalDate.now(zoneId),
+                    zoneId = zoneId,
+                )
+                StatsUiState(
+                    summary = summary,
+                    weeklyListeningText = formatHours(summary.weeklyListeningMs),
+                    weeklyListeningUnit = "hrs",
+                    weeklyPagesText = summary.weeklyPagesRead.toString(),
+                    badges = summary.toBadges(),
+                    isLoading = false,
+                )
+            }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = StatsUiState(),
         )
-
-    fun togglePlayPause() {
-        playerManager.togglePlayPause()
-    }
-
-    fun previousChapter() {
-        playerManager.seekToPreviousChapter()
-    }
-
-    fun nextChapter() {
-        playerManager.seekToNextChapter()
-    }
-
-    fun stopPlayback() {
-        playerManager.stop()
-    }
 
     private fun StatsSummary.toBadges(): List<StatsBadgeUi> =
         listOf(

@@ -39,8 +39,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.domain.model.ScraperStatus
-import com.forgeandfable.ui.components.BottomNavDestination
-import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeTopAppBar
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
@@ -68,9 +66,6 @@ import com.forgeandfable.ui.theme.SurfaceDim
 fun SourcesScreen(
     viewModel: SourcesViewModel,
     onNavigateToSettings: () -> Unit,
-    onNavigateToLibrary: () -> Unit,
-    onNavigateToDiscover: () -> Unit,
-    onNavigateToStats: () -> Unit,
     onNavigateToTorBoxQueue: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -92,8 +87,7 @@ fun SourcesScreen(
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = 80.dp),
+                .fillMaxSize(),
         ) {
             ForgeTopAppBar(
                 title = "Forge & Fable",
@@ -167,7 +161,7 @@ fun SourcesScreen(
                         Text(
                             "Enter URL or raw JSON",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = OnSurfaceVariant.copy(alpha = 0.5f),
+                            color = OnSurface.copy(alpha = 0.65f),
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -228,7 +222,7 @@ fun SourcesScreen(
                     Text(
                         "No providers configured yet. Add one above.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = OnSurfaceVariant.copy(alpha = 0.6f),
+                        color = OnSurface.copy(alpha = 0.7f),
                         modifier = Modifier.padding(vertical = 24.dp),
                     )
                 }
@@ -256,19 +250,6 @@ fun SourcesScreen(
                 }
             }
         }
-
-        ForgeBottomNavBar(
-            selected = BottomNavDestination.SOURCES,
-            onSelect = { dest ->
-                when (dest) {
-                    BottomNavDestination.LIBRARY -> onNavigateToLibrary()
-                    BottomNavDestination.DISCOVER -> onNavigateToDiscover()
-                    BottomNavDestination.STATS -> onNavigateToStats()
-                    else -> { }
-                }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
     }
 }
 

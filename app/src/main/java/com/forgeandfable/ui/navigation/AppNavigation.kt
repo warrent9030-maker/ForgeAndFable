@@ -44,7 +44,7 @@ object Routes {
 }
 
 /** Navigate between bottom-nav tabs with state preservation. */
-private fun NavHostController.navigateToTab(route: String) {
+fun NavHostController.navigateToBottomTab(route: String) {
     val options = NavOptions.Builder()
         .setPopUpTo(graph.findStartDestination().id, inclusive = false, saveState = true)
         .setLaunchSingleTop(true)
@@ -70,11 +70,7 @@ fun AppNavigation(
                     navController.navigate("bookdetail/$itemId")
                 },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
-                onNavigateToDiscover = { navController.navigateToTab(Routes.DISCOVER) },
-                onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },
-                onNavigateToStats = { navController.navigateToTab(Routes.STATS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
-                onNavigateToPlayer = { navController.navigate(Routes.PLAYER) },
             )
         }
 
@@ -83,9 +79,6 @@ fun AppNavigation(
             val discoverViewModel: DiscoverViewModel = hiltViewModel()
             DiscoverScreen(
                 viewModel = discoverViewModel,
-                onNavigateToLibrary = { navController.navigateToTab(Routes.HOME) },
-                onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },
-                onNavigateToStats = { navController.navigateToTab(Routes.STATS) },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                 onNavigateToBookDetail = { itemId ->
@@ -100,9 +93,6 @@ fun AppNavigation(
             SourcesScreen(
                 viewModel = sourcesViewModel,
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
-                onNavigateToLibrary = { navController.navigateToTab(Routes.HOME) },
-                onNavigateToDiscover = { navController.navigateToTab(Routes.DISCOVER) },
-                onNavigateToStats = { navController.navigateToTab(Routes.STATS) },
                 onNavigateToTorBoxQueue = { navController.navigate(Routes.TORBOX_QUEUE) },
             )
         }
@@ -120,12 +110,8 @@ fun AppNavigation(
             val statsViewModel: StatsViewModel = hiltViewModel()
             StatsScreen(
                 viewModel = statsViewModel,
-                onNavigateToLibrary = { navController.navigateToTab(Routes.HOME) },
-                onNavigateToDiscover = { navController.navigateToTab(Routes.DISCOVER) },
-                onNavigateToSources = { navController.navigateToTab(Routes.SOURCES) },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
-                onNavigateToPlayer = { navController.navigate(Routes.PLAYER) },
             )
         }
 

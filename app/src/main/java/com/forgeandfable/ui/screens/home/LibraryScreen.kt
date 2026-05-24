@@ -1,6 +1,7 @@
 package com.forgeandfable.ui.screens.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -14,21 +15,39 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,12 +61,9 @@ import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.domain.model.DownloadStatus
-import com.forgeandfable.domain.player.PlaybackUx
-import com.forgeandfable.ui.components.BottomNavDestination
-import com.forgeandfable.ui.components.ForgeBottomNavBar
+import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeTopAppBar
-import com.forgeandfable.ui.components.MiniPlayer
 import com.forgeandfable.ui.model.LibrarySeriesDownloadBadgeKind
 import com.forgeandfable.ui.model.LibrarySeriesDownloadBadgeState
 import com.forgeandfable.ui.model.isDownloadedToDevice
@@ -69,11 +85,7 @@ fun LibraryScreen(
     viewModel: LibraryViewModel,
     onNavigateToBookDetail: (Long) -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateToDiscover: () -> Unit,
-    onNavigateToSources: () -> Unit,
-    onNavigateToStats: () -> Unit,
     onNavigateToSearch: () -> Unit,
-    onNavigateToPlayer: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -83,8 +95,7 @@ fun LibraryScreen(
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = 80.dp),
+                .fillMaxSize(),
         ) {
             // TopAppBar
             ForgeTopAppBar(
@@ -153,8 +164,8 @@ fun LibraryScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     uiState.librarySummaryLabel(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurface.copy(alpha = 0.7f),
                 )
                 Spacer(Modifier.height(12.dp))
 
@@ -209,45 +220,6 @@ fun LibraryScreen(
             }
         }
 
-        // ── Live MiniPlayer ──────────────────────────────────
-        val playerState by viewModel.playerManager.playbackState.collectAsState()
-        if (playerState.isPlaying || playerState.durationMs > 0L) {
-            val playbackProgress = PlaybackUx.progressMetrics(playerState)
-            val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(playerState)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 20.dp, end = 20.dp, bottom = 76.dp),
-            ) {
-                MiniPlayer(
-                    title = playerState.currentTitle.ifBlank { "Nothing playing" },
-                    subtitle = currentChapterLabel.ifBlank { playerState.currentAuthor },
-                    progressFraction = playbackProgress.chapterProgressFraction,
-                    trailingSubtitle = PlaybackUx.bookRemainingLabel(playbackProgress.bookRemainingMs),
-                    isPlaying = playerState.isPlaying,
-                    coverUrl = playerState.coverUrl,
-                    onPlayPauseClick = { viewModel.togglePlayPause() },
-                    onReplay10Click = { viewModel.previousChapter() },
-                    onForward10Click = { viewModel.nextChapter() },
-                    onClick = onNavigateToPlayer,
-                )
-            }
-        }
-
-        // Bottom nav
-        ForgeBottomNavBar(
-            selected = BottomNavDestination.LIBRARY,
-            onSelect = { dest ->
-                when (dest) {
-                    BottomNavDestination.DISCOVER -> onNavigateToDiscover()
-                    BottomNavDestination.SOURCES -> onNavigateToSources()
-                    BottomNavDestination.STATS -> onNavigateToStats()
-                    else -> { }
-                }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
-
         pendingDelete?.let { item ->
             ConfirmDeleteDialog(
                 item = item,
@@ -276,6 +248,7 @@ fun LibraryScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SeriesChooserDialog(
     shelf: LibrarySeriesShelf,
@@ -283,13 +256,24 @@ private fun SeriesChooserDialog(
     onDismiss: () -> Unit,
     onRemove: (LibraryItemEntity) -> Unit,
 ) {
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
+        sheetState = sheetState,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        containerColor = SurfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        ) {
             Column {
                 Text(
                     shelf.name,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     color = OnSurface,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -297,40 +281,30 @@ private fun SeriesChooserDialog(
                 )
                 Text(
                     "${shelf.items.size} ${if (shelf.items.size == 1) "item" else "items"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurface.copy(alpha = 0.7f),
                 )
             }
-        },
-        text = {
-            Column {
-                shelf.items.forEachIndexed { index, wp ->
+
+            Spacer(Modifier.height(16.dp))
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(420.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(shelf.items) { _, wp ->
                     SeriesChooserItem(
                         item = wp.item,
                         progress = wp.progress?.progress ?: 0.0,
                         onClick = { onItemClick(wp.item) },
                         onRemove = { onRemove(wp.item) },
                     )
-                    if (index < shelf.items.lastIndex) {
-                        Spacer(Modifier.height(8.dp))
-                    }
                 }
             }
-        },
-        confirmButton = {
-            Text(
-                "Close",
-                color = Primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onDismiss)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-        },
-        containerColor = SurfaceContainer,
-        titleContentColor = OnSurface,
-        textContentColor = OnSurfaceVariant,
-    )
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -372,8 +346,8 @@ private fun SeriesChooserItem(
             )
             Text(
                 item.author,
-                style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurface.copy(alpha = 0.7f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -425,49 +399,82 @@ private fun TorBoxInboxSection(
 ) {
     if (!uiState.torBoxInboxEnabled) return
 
-    Text(
-        "USER SOURCE INBOX",
-        style = MaterialTheme.typography.labelSmall,
-        color = Primary,
-        fontWeight = FontWeight.Bold,
-    )
-    Spacer(Modifier.height(6.dp))
-    Text(
-        "TorBox Inbox",
-        style = MaterialTheme.typography.headlineMedium,
-        color = OnSurface,
-    )
-    Spacer(Modifier.height(4.dp))
-    Text(
-        "Book and audiobook torrents available to add to your library.",
-        style = MaterialTheme.typography.bodySmall,
-        color = OnSurfaceVariant,
-    )
-    Spacer(Modifier.height(12.dp))
+    var expanded by rememberSaveable { mutableStateOf(false) }
 
-    when {
-        uiState.torBoxInboxLoading -> {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+            contentColor = OnSurface,
+        ),
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+        ) {
             Text(
-                "Loading TorBox inbox...",
-                style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant,
+                "USER SOURCE INBOX",
+                style = MaterialTheme.typography.labelSmall,
+                color = Primary,
+                fontWeight = FontWeight.Bold,
             )
-        }
-        uiState.torBoxInboxError != null -> {
-            Text(
-                uiState.torBoxInboxError,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        uiState.torBoxInboxItems.isNotEmpty() -> {
-            uiState.torBoxInboxItems.forEach { torrent ->
-                TorBoxInboxRow(
-                    torrent = torrent,
-                    added = uiState.torBoxAddedItemId == "${torrent.id}",
-                    onAdd = { onAdd(torrent) },
-                )
-                Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "TorBox Inbox",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = OnSurface,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Book and audiobook torrents available to add to your library.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OnSurface.copy(alpha = 0.7f),
+                    )
+                }
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (expanded) "Collapse TorBox Inbox" else "Expand TorBox Inbox",
+                        tint = OnSurfaceVariant,
+                    )
+                }
+            }
+
+            if (expanded) {
+                Spacer(Modifier.height(12.dp))
+                when {
+                    uiState.torBoxInboxLoading -> {
+                        Text(
+                            "Loading TorBox inbox...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = OnSurface.copy(alpha = 0.7f),
+                        )
+                    }
+                    uiState.torBoxInboxError != null -> {
+                        Text(
+                            uiState.torBoxInboxError,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    uiState.torBoxInboxItems.isNotEmpty() -> {
+                        uiState.torBoxInboxItems.forEach { torrent ->
+                            TorBoxInboxRow(
+                                torrent = torrent,
+                                added = uiState.torBoxAddedItemId == "${torrent.id}",
+                                onAdd = { onAdd(torrent) },
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                }
             }
         }
     }
@@ -500,8 +507,8 @@ private fun TorBoxInboxRow(
             if (torrent.size != null) {
                 Text(
                     formatSize(torrent.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurface.copy(alpha = 0.7f),
                 )
             }
         }
@@ -620,8 +627,8 @@ private fun ContinueReadingRow(
             )
             Text(
                 item.author,
-                style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurface.copy(alpha = 0.7f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -707,6 +714,12 @@ private fun LibraryGridItem(
                     .align(Alignment.TopStart)
                     .padding(6.dp),
             )
+            LibraryMediaTypeBadge(
+                item = item,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -718,10 +731,33 @@ private fun LibraryGridItem(
         )
         Text(
             item.author,
-            style = MaterialTheme.typography.bodySmall,
-            color = OnSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            color = OnSurface.copy(alpha = 0.7f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LibraryMediaTypeBadge(
+    item: LibraryItemEntity,
+    modifier: Modifier = Modifier,
+) {
+    val isAudio = item.mediaType == MediaType.AUDIOBOOK
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = Background.copy(alpha = 0.76f),
+        contentColor = OnSurface,
+    ) {
+        Icon(
+            imageVector = if (isAudio) Icons.Filled.Headphones else Icons.Filled.MenuBook,
+            contentDescription = if (isAudio) "Audiobook" else "Ebook",
+            modifier = Modifier
+                .padding(4.dp)
+                .size(13.dp),
+            tint = OnSurface.copy(alpha = 0.82f),
         )
     }
 }
@@ -811,8 +847,8 @@ private fun SeriesGridItem(
         )
         Text(
             "${shelf.items.size} ${if (shelf.items.size == 1) "book" else "books"}",
-            style = MaterialTheme.typography.bodySmall,
-            color = OnSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            color = OnSurface.copy(alpha = 0.7f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

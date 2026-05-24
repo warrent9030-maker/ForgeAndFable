@@ -47,11 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.ui.screens.search.SearchResultCard
-import com.forgeandfable.ui.components.BottomNavDestination
-import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeTopAppBar
-import com.forgeandfable.ui.components.MiniPlayer
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.Error
 import com.forgeandfable.ui.theme.OnSurface
@@ -82,9 +79,6 @@ import com.forgeandfable.ui.theme.WhiteOverlay5
 @Composable
 fun DiscoverScreen(
     viewModel: DiscoverViewModel,
-    onNavigateToLibrary: () -> Unit,
-    onNavigateToSources: () -> Unit,
-    onNavigateToStats: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToSearch: () -> Unit = {},
     onNavigateToBookDetail: (Long) -> Unit = {},
@@ -107,8 +101,7 @@ fun DiscoverScreen(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = 80.dp),
+                .fillMaxSize(),
         ) {
             ForgeTopAppBar(
                 title = "Forge & Fable",
@@ -338,38 +331,6 @@ fun DiscoverScreen(
                 Spacer(Modifier.height(32.dp))
             }
         }
-
-        // 6. MiniPlayer overlay
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-        ) {
-            MiniPlayer(
-                title = "The Obsidian Spire",
-                subtitle = "Chapter 4: The Ascent",
-                progressFraction = 0.35f,
-                trailingSubtitle = "5:18:09 left in book",
-                isPlaying = true,
-                onPlayPauseClick = { },
-                onReplay10Click = { },
-                onForward10Click = { },
-            )
-        }
-
-        // 7. BottomNav
-        ForgeBottomNavBar(
-            selected = BottomNavDestination.DISCOVER,
-            onSelect = { dest ->
-                when (dest) {
-                    BottomNavDestination.LIBRARY -> onNavigateToLibrary()
-                    BottomNavDestination.SOURCES -> onNavigateToSources()
-                    BottomNavDestination.STATS -> onNavigateToStats()
-                    else -> { }
-                }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
     }
 }
 

@@ -36,11 +36,7 @@ import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.Icon
-import com.forgeandfable.domain.player.PlaybackUx
-import com.forgeandfable.ui.components.BottomNavDestination
-import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.ForgeTopAppBar
-import com.forgeandfable.ui.components.MiniPlayer
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
@@ -65,18 +61,12 @@ import com.forgeandfable.ui.theme.Tertiary
 @Composable
 fun StatsScreen(
     viewModel: StatsViewModel,
-    onNavigateToLibrary: () -> Unit,
-    onNavigateToDiscover: () -> Unit,
-    onNavigateToSources: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToSearch: () -> Unit,
-    onNavigateToPlayer: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val summary = uiState.summary
-    val playerState = uiState.playbackState
     val scrollState = rememberScrollState()
-    val hasMiniPlayer = playerState.libraryItemId != null && playerState.durationMs > 0L
 
     Box(
         modifier = Modifier
@@ -85,8 +75,7 @@ fun StatsScreen(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = if (hasMiniPlayer) 156.dp else 80.dp),
+                .fillMaxSize(),
         ) {
             ForgeTopAppBar(
                 title = "Forge & Fable",
@@ -153,42 +142,6 @@ fun StatsScreen(
                 Spacer(Modifier.height(32.dp))
             }
         }
-
-        if (hasMiniPlayer) {
-            val playbackProgress = PlaybackUx.progressMetrics(playerState)
-            val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(playerState)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 20.dp, end = 20.dp, bottom = 76.dp),
-            ) {
-                MiniPlayer(
-                    title = playerState.currentTitle.ifBlank { "Nothing playing" },
-                    subtitle = currentChapterLabel.ifBlank { playerState.currentAuthor },
-                    progressFraction = playbackProgress.chapterProgressFraction,
-                    trailingSubtitle = PlaybackUx.bookRemainingLabel(playbackProgress.bookRemainingMs),
-                    isPlaying = playerState.isPlaying,
-                    coverUrl = playerState.coverUrl,
-                    onPlayPauseClick = viewModel::togglePlayPause,
-                    onReplay10Click = viewModel::previousChapter,
-                    onForward10Click = viewModel::nextChapter,
-                    onClick = onNavigateToPlayer,
-                )
-            }
-        }
-
-        ForgeBottomNavBar(
-            selected = BottomNavDestination.STATS,
-            onSelect = { dest ->
-                when (dest) {
-                    BottomNavDestination.LIBRARY -> onNavigateToLibrary()
-                    BottomNavDestination.DISCOVER -> onNavigateToDiscover()
-                    BottomNavDestination.SOURCES -> onNavigateToSources()
-                    else -> { }
-                }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
     }
 }
 
