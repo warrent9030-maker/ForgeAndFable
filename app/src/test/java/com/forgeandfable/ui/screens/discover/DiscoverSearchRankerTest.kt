@@ -44,6 +44,76 @@ class DiscoverSearchRankerTest {
     }
 
     @Test
+    fun broadMistbornQueryRanksNovelsAboveCompanionActivityAndBoxSetItems() {
+        val novels = listOf(
+            item("Mistborn: The Final Empire", "Brandon Sanderson", sourceId = "final-empire", coverUrl = "cover"),
+            item("Mistborn: The Well of Ascension", "Brandon Sanderson", sourceId = "well", coverUrl = "cover"),
+            item("Mistborn: The Hero of Ages", "Brandon Sanderson", sourceId = "hero", coverUrl = "cover"),
+        )
+        val secondary = listOf(
+            item("Mistborn Companion", "Guide Press", sourceId = "companion", coverUrl = "cover"),
+            item("Mistborn Unofficial Trivia Quiz", "Trivia Press", sourceId = "trivia", coverUrl = "cover"),
+            item("Mistborn Coloring Book", "Activity Press", sourceId = "coloring", coverUrl = "cover"),
+            item("Mistborn Trilogy Boxed Set", "Brandon Sanderson", sourceId = "boxed", coverUrl = "cover"),
+        )
+
+        val ranked = DiscoverSearchRanker.rank(
+            query = "mistborn",
+            items = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue("${novel.title} should rank before secondary results", ranked.indexOf(novel) < firstSecondaryIndex)
+        }
+    }
+
+    @Test
+    fun broadDuneQueryRanksNovelsAboveReferenceMediaAndMerchItems() {
+        val novels = listOf(
+            item("Dune", "Frank Herbert", sourceId = "dune", coverUrl = "cover"),
+            item("Dune Messiah", "Frank Herbert", sourceId = "messiah", coverUrl = "cover"),
+            item("Children of Dune", "Frank Herbert", sourceId = "children", coverUrl = "cover"),
+        )
+        val secondary = listOf(
+            item("The Dune Encyclopedia", "Willis E. McNelly", sourceId = "encyclopedia", coverUrl = "cover"),
+            item("Dune: The Official Movie Graphic Novel", "Brian Herbert", sourceId = "movie", coverUrl = "cover"),
+            item("Dune Soundtrack: Piano Solo", "Hans Zimmer", sourceId = "music", coverUrl = "cover"),
+            item("Dune Poster Collection", "Poster Press", sourceId = "poster", coverUrl = "cover"),
+        )
+
+        val ranked = DiscoverSearchRanker.rank(
+            query = "dune",
+            items = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue("${novel.title} should rank before secondary results", ranked.indexOf(novel) < firstSecondaryIndex)
+        }
+    }
+
+    @Test
+    fun requestedSecondaryIntentCanRankSecondaryDiscoverItems() {
+        val encyclopedia = item("The Dune Encyclopedia", "Willis E. McNelly", sourceId = "encyclopedia", coverUrl = "cover")
+        val novel = item("Dune", "Frank Herbert", sourceId = "dune", coverUrl = "cover")
+        val coloring = item("Harry Potter Coloring Book", "Scholastic", sourceId = "coloring", coverUrl = "cover")
+        val potterNovel = item("Harry Potter and the Chamber of Secrets", "J. K. Rowling", sourceId = "hp2", coverUrl = "cover")
+
+        val duneResult = DiscoverSearchRanker.rank(
+            query = "Dune encyclopedia",
+            items = listOf(novel, encyclopedia),
+        )
+        val coloringResult = DiscoverSearchRanker.rank(
+            query = "Harry Potter coloring book",
+            items = listOf(potterNovel, coloring),
+        )
+
+        assertEquals(encyclopedia, duneResult.first())
+        assertEquals(coloring, coloringResult.first())
+    }
+
+    @Test
     fun mistbornTitleMatchRanksAboveUnrelatedAudiobooks() {
         val unrelatedMist = item(title = "A Court of Mist and Fury", sourceId = "mist")
         val unrelatedBestie = item(title = "Be Your Own Bestie", sourceId = "bestie")

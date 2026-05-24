@@ -78,12 +78,7 @@ private fun openLibraryQualityScore(
     val normalizedQuery = BookSearchRanking.comparableQueryForTitle(query, result.title)
     val title = BookSearchRanking.comparableTitleForQuery(query, result.title)
     val author = result.author.orEmpty().normalizedForBookSearch()
-    val badResultPenalty = BookSearchRanking.lowValuePenalty(
-        result.title,
-        result.author,
-        result.publisher,
-        result.description,
-    ) + BookSearchRanking.queryAwareSecondaryPenalty(
+    val secondaryPenalty = BookSearchRanking.secondaryResultPenalty(
         query,
         result.title,
         result.author,
@@ -96,11 +91,19 @@ private fun openLibraryQualityScore(
         if (title.startsWith(normalizedQuery)) 60 else 0,
         if (title.contains(normalizedQuery)) 40 else 0,
         if (BookSearchRanking.containsAllQueryTokens(title, normalizedQuery)) 35 else 0,
-        if (author.contains("rowling")) 70 else 0,
+        BookSearchRanking.likelyNovelBoost(
+            query = query,
+            title = result.title,
+            author = result.author,
+            editionCount = result.editionCount,
+            ebookCount = result.ebookCount,
+        ),
+        if (author.contains("rowling")) 25 else 0,
         if (!result.coverUrl.isNullOrBlank()) 50 else 0,
         result.editionCount.coerceAtMost(75),
         result.ebookCount.coerceAtMost(25),
-        -badResultPenalty,
+        -BookSearchRanking.broadSeriesTitlePenalty(query, result.title),
+        -secondaryPenalty,
     ).sum()
 }
 

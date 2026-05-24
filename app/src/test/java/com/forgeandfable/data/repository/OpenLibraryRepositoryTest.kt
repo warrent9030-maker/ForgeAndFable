@@ -40,6 +40,76 @@ class OpenLibraryRepositoryTest {
     }
 
     @Test
+    fun broadMistbornQueryRanksNovelsAboveCompanionActivityAndBoxSetItems() {
+        val novels = listOf(
+            result("Mistborn: The Final Empire", "Brandon Sanderson", "Tor", "cover", 180, 35),
+            result("Mistborn: The Well of Ascension", "Brandon Sanderson", "Tor", "cover", 140, 28),
+            result("Mistborn: The Hero of Ages", "Brandon Sanderson", "Tor", "cover", 130, 26),
+        )
+        val secondary = listOf(
+            result("Mistborn Companion", "Guide Press", "Guide Press", "cover", 60, 8),
+            result("Mistborn Unofficial Trivia Quiz", "Trivia Press", "Trivia Press", "cover", 90, 12),
+            result("Mistborn Coloring Book", "Activity Press", "Activity Press", "cover", 110, 18),
+            result("Mistborn Trilogy Boxed Set", "Brandon Sanderson", "Tor", "cover", 260, 45),
+        )
+
+        val ranked = rankOpenLibraryResultsForSearch(
+            query = "mistborn",
+            results = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue("${novel.title} should rank before secondary results", ranked.indexOf(novel) < firstSecondaryIndex)
+        }
+    }
+
+    @Test
+    fun broadDuneQueryRanksNovelsAboveReferenceMediaAndMerchItems() {
+        val novels = listOf(
+            result("Dune", "Frank Herbert", "Ace", "cover", 620, 80),
+            result("Dune Messiah", "Frank Herbert", "Ace", "cover", 300, 50),
+            result("Children of Dune", "Frank Herbert", "Ace", "cover", 290, 45),
+        )
+        val secondary = listOf(
+            result("The Dune Encyclopedia", "Willis E. McNelly", "Berkley", "cover", 200, 30),
+            result("Dune: The Official Movie Graphic Novel", "Brian Herbert", "Abrams", "cover", 190, 28),
+            result("Dune Soundtrack: Piano Solo", "Hans Zimmer", "Hal Leonard", "cover", 180, 25),
+            result("Dune Poster Collection", "Poster Press", "Poster Press", "cover", 170, 22),
+        )
+
+        val ranked = rankOpenLibraryResultsForSearch(
+            query = "dune",
+            results = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue("${novel.title} should rank before secondary results", ranked.indexOf(novel) < firstSecondaryIndex)
+        }
+    }
+
+    @Test
+    fun requestedSecondaryIntentCanRankOpenLibrarySecondaryItems() {
+        val encyclopedia = result("The Dune Encyclopedia", "Willis E. McNelly", "Berkley", "cover", 200, 30)
+        val novel = result("Dune", "Frank Herbert", "Ace", "cover", 620, 80)
+        val coloring = result("Harry Potter Coloring Book", "Scholastic", "Scholastic", "cover", 150, 20)
+        val potterNovel = result("Harry Potter and the Chamber of Secrets", "J. K. Rowling", "Bloomsbury", "cover", 470, 55)
+
+        val duneRanked = rankOpenLibraryResultsForSearch(
+            query = "Dune encyclopedia",
+            results = listOf(novel, encyclopedia),
+        )
+        val coloringRanked = rankOpenLibraryResultsForSearch(
+            query = "Harry Potter coloring book",
+            results = listOf(potterNovel, coloring),
+        )
+
+        assertEquals(encyclopedia, duneRanked.first())
+        assertEquals(coloring, coloringRanked.first())
+    }
+
+    @Test
     fun harryPotterSorcererQueryRanksPhilosopherStoneRowlingWorkAboveSoundtrackAndKit() {
         val soundtrack = result(
             title = "Harry Potter and Sorcerer Stone Soundtrack",

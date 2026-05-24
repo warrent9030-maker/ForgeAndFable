@@ -33,6 +33,7 @@ object DiscoverSearchRanker {
         }
         return when {
             bucket < NON_MATCH && isLowValueResult(item, query) -> LOW_VALUE_MATCH
+            bucket == EXACT_TITLE && BookSearchRanking.broadSeriesTitlePenalty(query, item.title) > 0 -> TITLE_TOKEN_MATCH
             else -> bucket
         }
     }
@@ -47,12 +48,7 @@ object DiscoverSearchRanker {
         val normalizedQuery = BookSearchRanking.comparableQueryForTitle(query, item.title)
         val title = BookSearchRanking.comparableTitleForQuery(query, item.title)
         val author = BookSearchRanking.normalize(item.author)
-        val lowValuePenalty = BookSearchRanking.lowValuePenalty(
-            item.title,
-            item.author,
-            item.description,
-            item.sourceId,
-        ) + BookSearchRanking.queryAwareSecondaryPenalty(
+        val secondaryPenalty = BookSearchRanking.secondaryResultPenalty(
             query,
             item.title,
             item.author,
@@ -61,8 +57,6 @@ object DiscoverSearchRanker {
         )
         val coverScore = if (!item.coverUrl.isNullOrBlank()) 80 else 0
         val authorScore = when {
-            normalizedQuery.contains("harry potter") && author.contains("rowling") -> 80
-            author.contains("rowling") -> 35
             author != "unknown author" && author.isNotBlank() -> 15
             else -> 0
         }
@@ -80,19 +74,19 @@ object DiscoverSearchRanker {
             else -> 0
         }
         return BookSearchRanking.canonicalSeriesBoost(query, item.title, item.author) +
-            titleScore + coverScore + authorScore + metadataScore + sourceScore - lowValuePenalty
+            BookSearchRanking.likelyNovelBoost(
+                query = query,
+                title = item.title,
+                author = item.author,
+            ) + titleScore + coverScore + authorScore + metadataScore + sourceScore -
+            BookSearchRanking.broadSeriesTitlePenalty(query, item.title) - secondaryPenalty
     }
 
     private fun String.hasTokenPhrase(normalizedQuery: String): Boolean =
         normalizedQuery.isNotBlank() && " $this ".contains(" $normalizedQuery ")
 
     private fun isLowValueResult(item: LibraryItemEntity, query: String): Boolean =
-        BookSearchRanking.lowValuePenalty(
-            item.title,
-            item.author,
-            item.description,
-            item.sourceId,
-        ) + BookSearchRanking.queryAwareSecondaryPenalty(
+        BookSearchRanking.secondaryResultPenalty(
             query,
             item.title,
             item.author,
