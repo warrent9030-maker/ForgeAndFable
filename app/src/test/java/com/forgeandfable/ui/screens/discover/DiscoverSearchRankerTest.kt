@@ -83,6 +83,9 @@ class DiscoverSearchRankerTest {
         val boxedSet = item("Mistborn Trilogy Boxed Set", "Brandon Sanderson", sourceId = "boxed", coverUrl = "cover")
         val boxSet = item("Mistborn Trilogy Box Set", "Brandon Sanderson", sourceId = "box", coverUrl = "cover")
         val trilogy = item("Mistborn Trilogy", "Brandon Sanderson", sourceId = "trilogy", coverUrl = "cover")
+        val completeSeries = item("Mistborn Complete Series Collection", "Brandon Sanderson", sourceId = "complete", coverUrl = "cover")
+        val collection = item("Mistborn 7 Books Collection", "Brandon Sanderson", sourceId = "collection", coverUrl = "cover")
+        val bookSeries = item("Mistborn Saga 7 Book Series", "Brandon Sanderson", sourceId = "book-series", coverUrl = "cover")
         val companion = item("Mistborn Companion", "Guide Press", sourceId = "companion", coverUrl = "cover")
         val novel = item("The Final Empire", "Brandon Sanderson", sourceId = "novel", coverUrl = "cover")
 
@@ -91,7 +94,7 @@ class DiscoverSearchRankerTest {
             items = listOf(novel, boxedSet),
         )
         val boxResult = DiscoverSearchRanker.rank(
-            query = "mistborn boxed set",
+            query = "mistborn box set",
             items = listOf(novel, boxSet),
         )
         val companionResult = DiscoverSearchRanker.rank(
@@ -102,11 +105,26 @@ class DiscoverSearchRankerTest {
             query = "mistborn trilogy",
             items = listOf(novel, trilogy),
         )
+        val completeSeriesResult = DiscoverSearchRanker.rank(
+            query = "mistborn complete series",
+            items = listOf(novel, completeSeries),
+        )
+        val collectionResult = DiscoverSearchRanker.rank(
+            query = "mistborn collection",
+            items = listOf(novel, collection),
+        )
+        val bookSeriesResult = DiscoverSearchRanker.rank(
+            query = "mistborn book series",
+            items = listOf(novel, bookSeries),
+        )
 
         assertEquals(boxedSet, boxedResult.first())
         assertEquals(boxSet, boxResult.first())
         assertEquals(companion, companionResult.first())
         assertEquals(trilogy, trilogyResult.first())
+        assertEquals(completeSeries, completeSeriesResult.first())
+        assertEquals(collection, collectionResult.first())
+        assertEquals(bookSeries, bookSeriesResult.first())
     }
 
     @Test
@@ -156,6 +174,59 @@ class DiscoverSearchRankerTest {
         val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
         novels.forEach { novel ->
             assertTrue("${novel.title} should rank before generic collections", ranked.indexOf(novel) < firstSecondaryIndex)
+        }
+    }
+
+    @Test
+    fun queryUsingSeriesRanksPrimaryNovelsAboveGenericCollections() {
+        val novels = listOf(
+            item("Emberfall: The First Crown", "Alex Vale", sourceId = "first", coverUrl = "cover"),
+            item("Ashbound: An Emberfall Novel", "Alex Vale", sourceId = "ashbound", coverUrl = "cover"),
+        )
+        val secondary = listOf(
+            item("Emberfall Series", "Collection Press", sourceId = "series", coverUrl = "cover"),
+            item("Emberfall 3 Books Collection", "Alex Vale", sourceId = "collection", coverUrl = "cover"),
+            item("Emberfall Complete Series Box Set", "Alex Vale", sourceId = "box", coverUrl = "cover"),
+            item("Emberfall Saga 3 Book Series", "Collection Press", sourceId = "saga-series", coverUrl = "cover"),
+        )
+
+        val ranked = DiscoverSearchRanker.rank(
+            query = "emberfall series",
+            items = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue(
+                "${novel.title} should rank before generic collection results",
+                ranked.indexOf(novel) < firstSecondaryIndex,
+            )
+        }
+    }
+
+    @Test
+    fun queryUsingSagaRanksPrimaryNovelsAboveGenericCollections() {
+        val novels = listOf(
+            item("Moonforge: Book One of Starfall", "Lena Ward", sourceId = "moonforge", coverUrl = "cover"),
+            item("Sunspire: A Starfall Novel", "Lena Ward", sourceId = "sunspire", coverUrl = "cover"),
+        )
+        val secondary = listOf(
+            item("Starfall Saga", "Collection Press", sourceId = "saga", coverUrl = "cover"),
+            item("Starfall Saga 2 Book Series", "Collection Press", sourceId = "saga-series", coverUrl = "cover"),
+            item("Starfall Complete Series Collection", "Lena Ward", sourceId = "complete", coverUrl = "cover"),
+        )
+
+        val ranked = DiscoverSearchRanker.rank(
+            query = "starfall saga",
+            items = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue(
+                "${novel.title} should rank before generic collection results",
+                ranked.indexOf(novel) < firstSecondaryIndex,
+            )
         }
     }
 

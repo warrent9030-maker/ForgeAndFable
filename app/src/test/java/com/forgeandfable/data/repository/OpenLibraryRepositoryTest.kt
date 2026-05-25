@@ -259,10 +259,102 @@ class OpenLibraryRepositoryTest {
     }
 
     @Test
+    fun queryUsingSeriesStillRanksPrimaryNovelsAboveCollections() {
+        val novels = listOf(
+            result(
+                title = "Emberfall: The First Crown",
+                author = "Alex Vale",
+                publisher = "Northstar",
+                coverUrl = "cover",
+                editionCount = 45,
+                ebookCount = 9,
+                workKey = "/works/OL-emberfall-1",
+                languages = listOf("eng"),
+            ),
+            result(
+                title = "Ashbound: An Emberfall Novel",
+                author = "Alex Vale",
+                publisher = "Northstar",
+                coverUrl = "cover",
+                editionCount = 38,
+                ebookCount = 8,
+                workKey = "/works/OL-emberfall-2",
+                languages = listOf("eng"),
+            ),
+        )
+        val secondary = listOf(
+            result("Emberfall Series", "Collection Press", "Collection Press", "cover", 90, 20),
+            result("Emberfall 3 Books Collection", "Alex Vale", "Northstar", "cover", 70, 15),
+            result("Emberfall Complete Series Box Set", "Alex Vale", "Northstar", "cover", 72, 16),
+            result("Emberfall Saga 3 Book Series", "Collection Press", "Collection Press", "cover", 75, 18),
+        )
+
+        val ranked = rankOpenLibraryResultsForSearch(
+            query = "emberfall series",
+            results = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue(
+                "${novel.title} should rank before generic collection results",
+                ranked.indexOf(novel) < firstSecondaryIndex,
+            )
+        }
+    }
+
+    @Test
+    fun queryUsingSagaStillRanksPrimaryNovelsAboveCollections() {
+        val novels = listOf(
+            result(
+                title = "Moonforge: Book One of Starfall",
+                author = "Lena Ward",
+                publisher = "Northstar",
+                coverUrl = "cover",
+                editionCount = 45,
+                ebookCount = 9,
+                workKey = "/works/OL-starfall-1",
+                languages = listOf("eng"),
+            ),
+            result(
+                title = "Sunspire: A Starfall Novel",
+                author = "Lena Ward",
+                publisher = "Northstar",
+                coverUrl = "cover",
+                editionCount = 38,
+                ebookCount = 8,
+                workKey = "/works/OL-starfall-2",
+                languages = listOf("eng"),
+            ),
+        )
+        val secondary = listOf(
+            result("Starfall Saga", "Collection Press", "Collection Press", "cover", 90, 20),
+            result("Starfall Saga 2 Book Series", "Collection Press", "Collection Press", "cover", 75, 18),
+            result("Starfall Complete Series Collection", "Lena Ward", "Northstar", "cover", 72, 16),
+        )
+
+        val ranked = rankOpenLibraryResultsForSearch(
+            query = "starfall saga",
+            results = secondary + novels,
+        )
+
+        val firstSecondaryIndex = secondary.minOf { ranked.indexOf(it) }
+        novels.forEach { novel ->
+            assertTrue(
+                "${novel.title} should rank before generic collection results",
+                ranked.indexOf(novel) < firstSecondaryIndex,
+            )
+        }
+    }
+
+    @Test
     fun requestedMistbornSecondaryIntentCanRankOpenLibraryBoxedSetAndCompanionItems() {
         val boxedSet = result("Mistborn Trilogy Boxed Set", "Brandon Sanderson", "Tor", "cover", 320, 55)
         val boxSet = result("Mistborn Trilogy Box Set", "Brandon Sanderson", "Tor", "cover", 320, 55)
         val trilogy = result("Mistborn Trilogy", "Brandon Sanderson", "Tor", "cover", 320, 55)
+        val completeSeries = result("Mistborn Complete Series Collection", "Brandon Sanderson", "Tor", "cover", 340, 60)
+        val collection = result("Mistborn 7 Books Collection", "Brandon Sanderson", "Tor", "cover", 330, 58)
+        val bookSeries = result("Mistborn Saga 7 Book Series", "Brandon Sanderson", "Tor", "cover", 330, 58)
         val companion = result("Mistborn Companion", "Guide Press", "Guide Press", "cover", 60, 8)
         val novel = result("The Final Empire", "Brandon Sanderson", "Tor", "cover", 180, 35)
 
@@ -271,7 +363,7 @@ class OpenLibraryRepositoryTest {
             results = listOf(novel, boxedSet),
         )
         val boxRanked = rankOpenLibraryResultsForSearch(
-            query = "mistborn boxed set",
+            query = "mistborn box set",
             results = listOf(novel, boxSet),
         )
         val companionRanked = rankOpenLibraryResultsForSearch(
@@ -282,11 +374,26 @@ class OpenLibraryRepositoryTest {
             query = "mistborn trilogy",
             results = listOf(novel, trilogy),
         )
+        val completeSeriesRanked = rankOpenLibraryResultsForSearch(
+            query = "mistborn complete series",
+            results = listOf(novel, completeSeries),
+        )
+        val collectionRanked = rankOpenLibraryResultsForSearch(
+            query = "mistborn collection",
+            results = listOf(novel, collection),
+        )
+        val bookSeriesRanked = rankOpenLibraryResultsForSearch(
+            query = "mistborn book series",
+            results = listOf(novel, bookSeries),
+        )
 
         assertEquals(boxedSet, boxedRanked.first())
         assertEquals(boxSet, boxRanked.first())
         assertEquals(companion, companionRanked.first())
         assertEquals(trilogy, trilogyRanked.first())
+        assertEquals(completeSeries, completeSeriesRanked.first())
+        assertEquals(collection, collectionRanked.first())
+        assertEquals(bookSeries, bookSeriesRanked.first())
     }
 
     @Test

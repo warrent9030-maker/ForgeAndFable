@@ -27,11 +27,12 @@ object BookSearchRanking {
     fun comparableQueryForTitle(query: String, title: String): String {
         val normalizedQuery = normalize(query)
         val normalizedTitle = normalize(title)
-        return when {
+        val comparableQuery = when {
             isHarryPotterBookOneAlias(normalizedQuery, normalizedTitle) ->
                 normalizedQuery.replaceToken("philosopher", "sorcerer")
             else -> normalizedQuery
         }
+        return trimBroadSeriesQueryModifiers(comparableQuery, exactTitle = normalizedTitle)
     }
 
     fun lowValuePenalty(vararg metadata: String?): Int {
@@ -149,19 +150,23 @@ object BookSearchRanking {
     }
 
     fun broadSeriesTitlePenalty(query: String, title: String): Int {
-        val normalizedQuery = comparableQueryForTitle(query, title)
+        val rawComparableQuery = comparableQueryForTitleWithoutBroadTrim(query, title)
+        val normalizedQuery = trimBroadSeriesQueryModifiers(rawComparableQuery)
         val normalizedTitle = comparableTitleForQuery(query, title)
+        val queryAsksForSecondaryIntent = queryAsksForSecondaryIntent(rawComparableQuery)
 
         return when {
-            normalizedTitle != normalizedQuery -> 0
-            queryAsksForSecondaryIntent(normalizedQuery) -> 0
+            normalizedQuery == rawComparableQuery -> 0
+            queryAsksForSecondaryIntent -> 0
             NOVEL_SUBTITLE_PATTERNS.any { it.containsMatchIn(normalizedTitle) } -> 0
-            else -> 180
+            normalizedTitle == normalizedQuery -> 180
+            normalizedTitle == rawComparableQuery -> 180
+            else -> 0
         }
     }
 
     fun inferDominantAuthors(query: String, candidates: List<AuthorEvidence>): Set<String> {
-        val normalizedQuery = normalize(query)
+        val normalizedQuery = trimBroadSeriesQueryModifiers(normalize(query))
         if (significantTokens(normalizedQuery).isEmpty()) return emptySet()
         if (queryAsksForSecondaryIntent(normalizedQuery)) return emptySet()
 
@@ -286,6 +291,37 @@ object BookSearchRanking {
             .replace("boxed set", "box set")
             .replace("colouring", "coloring")
             .replace("encyclopaedia", "encyclopedia")
+
+    private fun comparableQueryForTitleWithoutBroadTrim(query: String, title: String): String {
+        val normalizedQuery = normalize(query)
+        val normalizedTitle = normalize(title)
+        return when {
+            isHarryPotterBookOneAlias(normalizedQuery, normalizedTitle) ->
+                normalizedQuery.replaceToken("philosopher", "sorcerer")
+            else -> normalizedQuery
+        }
+    }
+
+    private fun trimBroadSeriesQueryModifiers(
+        normalizedText: String,
+        exactTitle: String? = null,
+    ): String {
+        if (queryAsksForSecondaryIntent(normalizedText)) return normalizedText
+        if (exactTitle == normalizedText && !hasGenericBroadSeriesSuffix(normalizedText)) return normalizedText
+
+        val tokens = normalizedText.split(" ").filter { it.isNotBlank() }.toMutableList()
+        while (tokens.lastOrNull()?.let { it in BROAD_SERIES_QUERY_MODIFIERS } == true) {
+            tokens.removeAt(tokens.lastIndex)
+        }
+        return tokens.joinToString(" ").ifBlank { normalizedText }
+    }
+
+    private fun hasGenericBroadSeriesSuffix(normalizedText: String): Boolean {
+        val tokens = normalizedText.split(" ").filter { it.isNotBlank() }
+        if (tokens.lastOrNull() !in BROAD_SERIES_QUERY_MODIFIERS) return false
+
+        return tokens.dropLast(1).any { it.length > 2 }
+    }
 
     private fun isHarryPotterBookOneAlias(normalizedQuery: String, normalizedTitle: String): Boolean {
         val combined = "$normalizedQuery $normalizedTitle"
@@ -440,12 +476,12 @@ object BookSearchRanking {
         "collection",
         "complete collection",
         "complete series",
+        "book series",
         "omnibus",
         "bundle",
-        "saga",
-        "series",
         "trilogy",
     )
+    private val BROAD_SERIES_QUERY_MODIFIERS = setOf("series", "saga")
     private val mediaIntent = listOf(
         "cinematic",
         "film",
@@ -508,11 +544,13 @@ object BookSearchRanking {
         SecondaryPattern("score", mediaIntent, penalty = 150),
         SecondaryPattern("boxed set", collectionIntent, penalty = 170),
         SecondaryPattern("box set", collectionIntent, penalty = 170),
+        SecondaryPattern("boxed collection", collectionIntent, penalty = 170),
         SecondaryPattern("trilogy", collectionIntent, penalty = 160),
         SecondaryPattern("complete collection", collectionIntent, penalty = 170),
         SecondaryPattern("complete series", collectionIntent, penalty = 190),
         SecondaryPattern("books collection", collectionIntent, penalty = 190),
         SecondaryPattern("series collection", collectionIntent, penalty = 190),
+        SecondaryPattern("collection", collectionIntent, penalty = 140, titleOnly = true),
         SecondaryPattern("book series", collectionIntent, penalty = 150),
         SecondaryPattern("saga", collectionIntent, penalty = 150),
         SecondaryPattern("omnibus", collectionIntent, penalty = 150),

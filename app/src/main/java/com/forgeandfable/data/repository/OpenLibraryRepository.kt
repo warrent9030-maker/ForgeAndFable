@@ -181,6 +181,9 @@ private fun openLibraryQualityScore(
     )
     val dominantAuthorBoost = BookSearchRanking.dominantAuthorBoost(result.author, dominantAuthors)
     val missingQueryTitlePenalty = BookSearchRanking.missingQueryTitlePenalty(query, result.title)
+    val isExactPrimaryTitle = title == normalizedQuery &&
+        secondaryPenalty == 0 &&
+        (dominantAuthors.isEmpty() || dominantAuthorBoost > 0)
     return listOf(
         BookSearchRanking.canonicalSeriesBoost(query, result.title, result.author),
         dominantAuthorBoost,
@@ -192,7 +195,7 @@ private fun openLibraryQualityScore(
             result.description,
             result.subjects.joinToString(" "),
         ),
-        if (title == normalizedQuery) 90 else 0,
+        if (isExactPrimaryTitle) 260 else if (title == normalizedQuery) 90 else 0,
         if (title.startsWith(normalizedQuery)) 60 else 0,
         if (title.contains(normalizedQuery)) 40 else 0,
         if (BookSearchRanking.containsAllQueryTokens(title, normalizedQuery)) 35 else 0,
