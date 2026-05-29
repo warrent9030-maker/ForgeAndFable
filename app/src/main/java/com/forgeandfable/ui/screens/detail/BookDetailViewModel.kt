@@ -686,7 +686,17 @@ class BookDetailViewModel @Inject constructor(
             sourceActionError = null,
         )
 
-        appStorageDownloader.downloadToAppStorage(downloadUrl, directTorBoxFileName(savedItem)) { progress ->
+        val token = tokenProvider.getToken().orEmpty()
+        if (token.isBlank()) {
+            markDownloadFailed(savedItem, "Add your TorBox API key in Settings before downloading.")
+            return
+        }
+
+        appStorageDownloader.downloadToAppStorage(
+            url = downloadUrl,
+            fileNameHint = directTorBoxFileName(savedItem),
+            bearerToken = token,
+        ) { progress ->
             _uiState.update { state ->
                 state.copy(downloadProgress = progress)
             }
@@ -775,7 +785,11 @@ class BookDetailViewModel @Inject constructor(
             return
         }
 
-        appStorageDownloader.downloadToAppStorage(downloadUrl, file.name) { progress ->
+        appStorageDownloader.downloadToAppStorage(
+            url = downloadUrl,
+            fileNameHint = file.name,
+            bearerToken = token,
+        ) { progress ->
             _uiState.update { state ->
                 state.copy(downloadProgress = progress)
             }

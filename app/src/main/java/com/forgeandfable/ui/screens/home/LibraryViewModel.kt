@@ -216,6 +216,12 @@ class LibraryViewModel @Inject constructor(
             return
         }
 
+        val token = tokenProvider.getToken().orEmpty()
+        if (token.isBlank()) {
+            markTorBoxDownloadFailed(item, "Add your TorBox API key in Settings before downloading.")
+            return
+        }
+
         val downloading = item.copy(
             downloadStatus = DownloadStatus.DOWNLOADING,
             downloadError = null,
@@ -227,7 +233,11 @@ class LibraryViewModel @Inject constructor(
             torBoxDownloadError = null,
         )
 
-        appStorageDownloader.downloadToAppStorage(downloadUrl, directTorBoxFileName(downloading)) { progress ->
+        appStorageDownloader.downloadToAppStorage(
+            url = downloadUrl,
+            fileNameHint = directTorBoxFileName(downloading),
+            bearerToken = token,
+        ) { progress ->
             _uiState.value = _uiState.value.copy(
                 torBoxDownloadingId = "${downloading.id}",
                 torBoxDownloadProgress = progress,

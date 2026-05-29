@@ -16,13 +16,20 @@ class AppStorageDownloader(
     suspend fun downloadToAppStorage(
         url: String,
         fileNameHint: String,
+        bearerToken: String? = null,
         onProgress: (Float) -> Unit = {},
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val targetFile = createTargetFile(fileNameHint)
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(url)
                 .header("User-Agent", "ForgeAndFable/1.0")
+
+            if (!bearerToken.isNullOrBlank()) {
+                requestBuilder.header("Authorization", "Bearer $bearerToken")
+            }
+
+            val request = requestBuilder
                 .build()
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
