@@ -2,6 +2,7 @@ package com.forgeandfable.ui.screens.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
@@ -10,6 +11,8 @@ import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.player.ForgePlayerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -31,6 +34,9 @@ data class LibraryUiState(
     val torBoxInboxEnabled: Boolean = false,
     val torBoxInboxError: String? = null,
     val torBoxAddedItemId: String? = null,
+    val torBoxDownloadingId: String? = null,
+    val torBoxDownloadProgress: Float? = null,
+    val torBoxDownloadError: String? = null,
 )
 
 @HiltViewModel
@@ -40,6 +46,7 @@ class LibraryViewModel @Inject constructor(
     private val torBoxRepository: TorBoxRepository,
     private val userSettingsDao: UserSettingsDao,
     private val tokenProvider: TokenProvider,
+    private val appStorageDownloader: AppStorageDownloader,
     val playerManager: ForgePlayerManager,
 ) : ViewModel() {
 
@@ -167,7 +174,10 @@ class LibraryViewModel @Inject constructor(
                     item.sourceId,
                 )
                 if (existing == null) {
-                    libraryRepository.insert(item)
+                    val newId = libraryRepository.insert(item)
+                    val savedItem = item.copy(id = newId)
+                    val enrichedItem = enrichMetadataIfNeeded(savedItem)
+                    downloadDirectTorBoxSource(enrichedItem)
                     added = true
                 }
             }
@@ -178,6 +188,103 @@ class LibraryViewModel @Inject constructor(
                 delay(2000)
                 _uiState.value = _uiState.value.copy(torBoxAddedItemId = null)
             }
+        }
+    }
+
+    private suspend fun enrichMetadataIfNeeded(item: LibraryItemEntity): LibraryItemEntity {
+        val needsCover = item.coverUrl.isNullOrBlank()
+        val needsDescription = item.description.isBlank()
+        if (!needsCover && !needsDescription) return item
+
+        val audibleMatch = audibleRepository.search(item.title, item.author, "us")
+            .getOrNull()
+            ?.firstOrNull()
+            ?: return item
+
+        val enriched = item.copy(
+            coverUrl = if (needsCover) audibleMatch.coverUrl else item.coverUrl,
+            description = if (needsDescription) audibleMatch.description else item.description,
+        )
+        libraryRepository.update(enriched)
+        return enriched
+    }
+
+    private suspend fun downloadDirectTorBoxSource(item: LibraryItemEntity) {
+        val downloadUrl = item.remoteUrl.orEmpty()
+        if (downloadUrl.isBlank()) {
+            markTorBoxDownloadFailed(item, "TorBox did not provide a download URL.")
+            return
+        }
+
+        val downloading = item.copy(
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+        _uiState.value = _uiState.value.copy(
+            torBoxDownloadingId = "${downloading.id}",
+            torBoxDownloadProgress = 0f,
+            torBoxDownloadError = null,
+        )
+
+        appStorageDownloader.downloadToAppStorage(downloadUrl, directTorBoxFileName(downloading)) { progress ->
+            _uiState.value = _uiState.value.copy(
+                torBoxDownloadingId = "${downloading.id}",
+                torBoxDownloadProgress = progress,
+                torBoxDownloadError = null,
+            )
+        }.fold(
+            onSuccess = { path ->
+                val downloaded = downloading.copy(
+                    localFilePath = path,
+                    remoteUrl = downloadUrl,
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                    downloadError = null,
+                )
+                libraryRepository.update(downloaded)
+                _uiState.value = _uiState.value.copy(
+                    torBoxDownloadingId = null,
+                    torBoxDownloadProgress = null,
+                    torBoxDownloadError = null,
+                )
+            },
+            onFailure = { error ->
+                markTorBoxDownloadFailed(
+                    downloading,
+                    error.message ?: "Failed to download file",
+                )
+            },
+        )
+    }
+
+    private suspend fun markTorBoxDownloadFailed(item: LibraryItemEntity, message: String) {
+        val failed = item.copy(
+            downloadStatus = DownloadStatus.FAILED,
+            downloadError = message,
+        )
+        libraryRepository.update(failed)
+        _uiState.value = _uiState.value.copy(
+            torBoxDownloadingId = null,
+            torBoxDownloadProgress = null,
+            torBoxDownloadError = message,
+        )
+    }
+
+    private fun directTorBoxFileName(item: LibraryItemEntity): String {
+        val title = item.title.ifBlank { item.sourceId.ifBlank { "download" } }
+        val extension = when (item.format) {
+            MediaFormat.EPUB -> ".epub"
+            MediaFormat.PDF -> ".pdf"
+            MediaFormat.MP3 -> ".mp3"
+            MediaFormat.M4B -> ".m4b"
+            MediaFormat.OGG -> ".ogg"
+            MediaFormat.AAC -> ".aac"
+            MediaFormat.UNKNOWN -> ""
+        }
+        return if (extension.isNotBlank() && !title.endsWith(extension, ignoreCase = true)) {
+            "$title$extension"
+        } else {
+            title
         }
     }
 
