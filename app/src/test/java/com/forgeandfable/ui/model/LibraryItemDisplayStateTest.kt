@@ -18,7 +18,7 @@ class LibraryItemDisplayStateTest {
 
         assertFalse(item.isSavedInLibrary())
         assertFalse(item.isDownloadedToDevice())
-        assertEquals("Add to Library", item.libraryActionLabel())
+        assertEquals("Add & Download", item.libraryActionLabel())
         assertEquals("Not downloaded", item.downloadStateLabel())
         assertEquals("Not downloaded", item.libraryGridDownloadBadgeLabel())
     }

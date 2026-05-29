@@ -9,7 +9,7 @@ fun LibraryItemEntity.isDownloadedToDevice(): Boolean =
     !localFilePath.isNullOrBlank() || downloadStatus == DownloadStatus.DOWNLOADED
 
 fun LibraryItemEntity.libraryActionLabel(): String =
-    if (isSavedInLibrary()) "In Library" else "Add to Library"
+    if (isSavedInLibrary()) "In Library" else "Add & Download"
 
 fun LibraryItemEntity.downloadStateLabel(progress: Float? = null): String =
     when {

@@ -283,20 +283,21 @@ class BookDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val sourceId = libraryIdentitySourceId(currentItem)
             val existing = libraryRepository.findBySource(currentItem.source.name, sourceId)
-            val savedItem = if (existing != null) {
-                existing
+            val savedItem: LibraryItemEntity
+            val shouldAttemptDownload: Boolean
+            if (existing != null) {
+                savedItem = existing
+                shouldAttemptDownload = false
             } else {
-                val metadataOnlyItem = currentItem.copy(
+                val itemToSave = currentItem.copy(
                     id = 0L,
                     sourceId = sourceId,
                     localFilePath = null,
-                    torBoxTorrentId = null,
-                    torBoxFileId = null,
-                    downloadStatus = DownloadStatus.NONE,
                     downloadError = null,
                 )
-                val newId = libraryRepository.insert(metadataOnlyItem)
-                metadataOnlyItem.copy(id = newId)
+                val newId = libraryRepository.insert(itemToSave)
+                savedItem = itemToSave.copy(id = newId)
+                shouldAttemptDownload = true
             }
 
             _uiState.value = _uiState.value.copy(
@@ -305,6 +306,9 @@ class BookDetailViewModel @Inject constructor(
                 sourceActionError = null,
             )
             markMatchingSource(savedItem)
+            if (shouldAttemptDownload) {
+                addSource(savedItem)
+            }
         }
     }
 
