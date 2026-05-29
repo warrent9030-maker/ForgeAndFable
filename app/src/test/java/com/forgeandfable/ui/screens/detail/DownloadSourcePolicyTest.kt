@@ -34,4 +34,66 @@ class DownloadSourcePolicyTest {
 
         assertTrue(DownloadSourcePolicy.canStartTorBoxDownload(item))
     }
+
+    @Test
+    fun torBoxSourceWithDirectUrlCanDownload() {
+        val item = LibraryItemEntity(
+            title = "Book.epub",
+            author = "Author",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.TORBOX,
+            remoteUrl = "https://storage.torbox.app/file.epub",
+            torBoxTorrentId = 123,
+            torBoxFileId = 456,
+        )
+
+        assertTrue(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
+        assertTrue(DownloadSourcePolicy.canStartTorBoxDownload(item))
+    }
+
+    @Test
+    fun torBoxSourceWithDirectUrlCanDownloadWithoutIds() {
+        val item = LibraryItemEntity(
+            title = "Book.pdf",
+            author = "Author",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.PDF,
+            source = ContentSource.TORBOX,
+            remoteUrl = "https://storage.torbox.app/file.pdf",
+        )
+
+        assertTrue(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
+        assertTrue(DownloadSourcePolicy.canStartTorBoxDownload(item))
+    }
+
+    @Test
+    fun externalDirectHttpUrlRemainsUnsupported() {
+        val item = LibraryItemEntity(
+            title = "Book",
+            author = "Author",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.CUSTOM_SCRAPER,
+            remoteUrl = "https://example.com/book.epub",
+        )
+
+        assertFalse(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
+        assertFalse(DownloadSourcePolicy.canStartTorBoxDownload(item))
+    }
+
+    @Test
+    fun torBoxMagnetStillUsesTorBoxQueuePath() {
+        val item = LibraryItemEntity(
+            title = "Book",
+            author = "Author",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.TORBOX,
+            remoteUrl = "magnet:?xt=urn:btih:abc123&dn=Book",
+        )
+
+        assertFalse(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
+        assertTrue(DownloadSourcePolicy.canStartTorBoxDownload(item))
+    }
 }

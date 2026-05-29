@@ -15,6 +15,7 @@ import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.domain.player.ForgePlayerManager
@@ -387,7 +388,9 @@ class BookDetailViewModel @Inject constructor(
                 sourceActionMessage = null,
             )
 
-            if (target.torBoxTorrentId != null && !DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
+            if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)) {
+                downloadDirectTorBoxSource(target, remote.orEmpty())
+            } else if (target.torBoxTorrentId != null && !DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
                 val queuedItem = target.copy(
                     downloadStatus = DownloadStatus.QUEUED,
                     downloadError = null,
@@ -592,6 +595,10 @@ class BookDetailViewModel @Inject constructor(
     private suspend fun resumeSavedDownload(item: LibraryItemEntity, manual: Boolean) {
         val savedItem = item.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: item
         if (!savedItem.shouldResumeDownload()) return
+        if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(savedItem)) {
+            downloadDirectTorBoxSource(savedItem, savedItem.remoteUrl.orEmpty())
+            return
+        }
         _uiState.value = _uiState.value.copy(
             item = _uiState.value.item?.mergeDownloadState(savedItem),
             sourceAddingId = savedItem.sourceId,
@@ -623,6 +630,74 @@ class BookDetailViewModel @Inject constructor(
             sourceActionError = null,
         )
         return waiting
+    }
+
+    private suspend fun downloadDirectTorBoxSource(
+        item: LibraryItemEntity,
+        downloadUrl: String,
+    ) {
+        val downloading = prepareDirectTorBoxItem(item).copy(
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        val newId = upsertLibraryItem(downloading)
+        val savedItem = downloading.copy(id = newId)
+        markMatchingSource(savedItem)
+        _uiState.value = _uiState.value.copy(
+            item = _uiState.value.item?.mergeDownloadState(savedItem),
+            sourceAddingId = savedItem.sourceId,
+            pendingFiles = emptyList(),
+            pendingLibraryItemId = null,
+            pendingTorrentId = null,
+            downloadProgress = 0f,
+            sourceActionMessage = "Downloading ${directTorBoxFileName(savedItem)}",
+            sourceActionError = null,
+        )
+
+        appStorageDownloader.downloadToAppStorage(downloadUrl, directTorBoxFileName(savedItem)) { progress ->
+            _uiState.update { state ->
+                state.copy(downloadProgress = progress)
+            }
+        }.fold(
+            onSuccess = { path ->
+                val downloaded = savedItem.copy(
+                    localFilePath = path,
+                    remoteUrl = downloadUrl,
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                    downloadError = null,
+                )
+                libraryRepository.update(downloaded)
+                markMatchingSource(downloaded)
+                _uiState.value = _uiState.value.copy(
+                    item = _uiState.value.item?.mergeDownloadState(downloaded),
+                    sourceAddingId = null,
+                    downloadProgress = null,
+                    sourceActionMessage = "Ready to play",
+                    sourceActionError = null,
+                )
+            },
+            onFailure = { error ->
+                markDownloadFailed(savedItem, error.message ?: "Failed to download file")
+            },
+        )
+    }
+
+    private fun directTorBoxFileName(item: LibraryItemEntity): String {
+        val title = item.title.ifBlank { item.sourceId.ifBlank { "download" } }
+        val extension = when (item.format) {
+            MediaFormat.EPUB -> ".epub"
+            MediaFormat.PDF -> ".pdf"
+            MediaFormat.MP3 -> ".mp3"
+            MediaFormat.M4B -> ".m4b"
+            MediaFormat.OGG -> ".ogg"
+            MediaFormat.AAC -> ".aac"
+            MediaFormat.UNKNOWN -> ""
+        }
+        return if (extension.isNotBlank() && !title.endsWith(extension, ignoreCase = true)) {
+            "$title$extension"
+        } else {
+            title
+        }
     }
 
     private suspend fun downloadTorBoxFile(
@@ -786,6 +861,36 @@ class BookDetailViewModel @Inject constructor(
         )
     }
 
+    private suspend fun prepareDirectTorBoxItem(target: LibraryItemEntity): LibraryItemEntity {
+        val existing = libraryRepository.findBySource(target.source.name, target.sourceId)
+        val metadata = _uiState.value.item
+        val savedMetadata = metadata?.takeIf { it.id > 0L }
+        val baseItem = existing ?: savedMetadata ?: target
+        val identitySource = if (existing == null && savedMetadata != null) savedMetadata.source else target.source
+        val identitySourceId = if (existing == null && savedMetadata != null) {
+            libraryIdentitySourceId(savedMetadata)
+        } else {
+            target.sourceId.ifBlank { target.remoteUrl.orEmpty().hashCode().toString() }
+        }
+
+        return baseItem.copy(
+            title = metadata?.title ?: target.title,
+            author = metadata?.author ?: target.author,
+            description = target.description.ifBlank { metadata?.description.orEmpty() },
+            seriesName = metadata?.seriesName ?: target.seriesName,
+            seriesNumber = metadata?.seriesNumber ?: target.seriesNumber,
+            coverUrl = target.coverUrl ?: metadata?.coverUrl,
+            mediaType = target.mediaType,
+            format = target.format,
+            source = identitySource,
+            sourceId = identitySourceId,
+            fileSize = target.fileSize,
+            remoteUrl = target.remoteUrl,
+            torBoxTorrentId = target.torBoxTorrentId,
+            torBoxFileId = target.torBoxFileId,
+        )
+    }
+
     private suspend fun upsertLibraryItem(item: LibraryItemEntity): Long {
         val existing = libraryRepository.findBySource(item.source.name, item.sourceId)
         return if (existing != null) {
@@ -853,7 +958,7 @@ class BookDetailViewModel @Inject constructor(
     private fun LibraryItemEntity.shouldResumeDownload(): Boolean =
         localFilePath.isNullOrBlank() &&
             downloadStatus in resumableDownloadStatuses &&
-            (torBoxTorrentId != null || DownloadSourcePolicy.canStartTorBoxDownload(remoteUrl))
+            DownloadSourcePolicy.canStartTorBoxDownload(this)
 
     private fun LibraryItemEntity.matchesSourceItem(other: LibraryItemEntity): Boolean {
         return source == other.source &&

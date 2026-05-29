@@ -723,9 +723,10 @@ private fun actionLabel(item: LibraryItemEntity, isAdding: Boolean): String {
         item.downloadStatus == DownloadStatus.WAITING ||
             item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
         item.downloadStatus == DownloadStatus.DOWNLOADING -> "Resume"
-        item.downloadStatus == DownloadStatus.READY -> "Download from TorBox"
-        item.torBoxTorrentId != null -> "Download from TorBox"
-        DownloadSourcePolicy.canStartTorBoxDownload(item) -> "Add to TorBox"
+        item.downloadStatus == DownloadStatus.READY -> "Download"
+        DownloadSourcePolicy.isMagnetUrl(item.remoteUrl) -> "Add to TorBox"
+        item.torBoxTorrentId != null -> "Download"
+        DownloadSourcePolicy.canDirectDownloadTorBoxSource(item) -> "Download"
         item.remoteUrl.isNullOrBlank() -> "Unavailable"
         else -> "TorBox only"
     }
