@@ -89,6 +89,30 @@ class TorBoxRepository(
         }
     }
 
+    suspend fun resolveDownloadUrl(
+        token: String,
+        torrentId: Int?,
+        fileId: Int?,
+        remoteUrl: String?,
+    ): Result<TorBoxDownloadUrlResolution> {
+        val fallbackUrl = remoteUrl?.takeIf { it.isNotBlank() }
+        if (torrentId == null) {
+            return fallbackUrl?.let { Result.success(TorBoxDownloadUrlResolution(it)) }
+                ?: Result.failure(IllegalStateException("TorBox did not provide a torrent ID or download URL."))
+        }
+
+        val requestResult = requestDownloadUrl(token, torrentId, fileId ?: 0)
+        val requestedUrl = requestResult.getOrNull()
+        if (!requestedUrl.isNullOrBlank()) {
+            return Result.success(TorBoxDownloadUrlResolution(requestedUrl))
+        }
+
+        val requestError = requestResult.exceptionOrNull()?.message ?: "Failed to request TorBox download URL"
+        return fallbackUrl?.let {
+            Result.success(TorBoxDownloadUrlResolution(it, requestError))
+        } ?: Result.failure(IllegalStateException(requestError))
+    }
+
     /** Quick auth check — verifies the API key is valid. */
     suspend fun checkAuth(): Result<Boolean> = runCatching {
         val response = torBoxApi.getUser()
@@ -400,6 +424,11 @@ sealed interface TorBoxReadiness {
     data class Waiting(val status: String) : TorBoxReadiness
     data class Failed(val reason: String) : TorBoxReadiness
 }
+
+data class TorBoxDownloadUrlResolution(
+    val url: String,
+    val requestError: String? = null,
+)
 
 data class TorBoxCreateResult(
     val torrentId: Int? = null,

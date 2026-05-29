@@ -421,7 +421,7 @@ class BookDetailViewModel @Inject constructor(
             )
 
             if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)) {
-                downloadDirectTorBoxSource(target, remote.orEmpty())
+                downloadDirectTorBoxSource(target)
             } else if (target.torBoxTorrentId != null && !DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
                 val queuedItem = target.copy(
                     downloadStatus = DownloadStatus.QUEUED,
@@ -628,7 +628,7 @@ class BookDetailViewModel @Inject constructor(
         val savedItem = item.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: item
         if (!savedItem.shouldResumeDownload()) return
         if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(savedItem)) {
-            downloadDirectTorBoxSource(savedItem, savedItem.remoteUrl.orEmpty())
+            downloadDirectTorBoxSource(savedItem)
             return
         }
         _uiState.value = _uiState.value.copy(
@@ -664,10 +664,7 @@ class BookDetailViewModel @Inject constructor(
         return waiting
     }
 
-    private suspend fun downloadDirectTorBoxSource(
-        item: LibraryItemEntity,
-        downloadUrl: String,
-    ) {
+    private suspend fun downloadDirectTorBoxSource(item: LibraryItemEntity) {
         val downloading = prepareDirectTorBoxItem(item).copy(
             downloadStatus = DownloadStatus.DOWNLOADING,
             downloadError = null,
@@ -692,8 +689,18 @@ class BookDetailViewModel @Inject constructor(
             return
         }
 
+        val resolvedUrl = torBoxRepository.resolveDownloadUrl(
+            token = token,
+            torrentId = savedItem.torBoxTorrentId,
+            fileId = savedItem.torBoxFileId,
+            remoteUrl = savedItem.remoteUrl,
+        ).getOrElse { error ->
+            markDownloadFailed(savedItem, error.message ?: "Failed to request TorBox download URL")
+            return
+        }
+
         appStorageDownloader.downloadToAppStorage(
-            url = downloadUrl,
+            url = resolvedUrl.url,
             fileNameHint = directTorBoxFileName(savedItem),
             bearerToken = token,
         ) { progress ->
@@ -704,7 +711,7 @@ class BookDetailViewModel @Inject constructor(
             onSuccess = { path ->
                 val downloaded = savedItem.copy(
                     localFilePath = path,
-                    remoteUrl = downloadUrl,
+                    remoteUrl = resolvedUrl.url,
                     downloadStatus = DownloadStatus.DOWNLOADED,
                     downloadError = null,
                 )
@@ -719,9 +726,18 @@ class BookDetailViewModel @Inject constructor(
                 )
             },
             onFailure = { error ->
-                markDownloadFailed(savedItem, error.message ?: "Failed to download file")
+                markDownloadFailed(savedItem, torBoxDownloadFailureMessage(resolvedUrl.requestError, error))
             },
         )
+    }
+
+    private fun torBoxDownloadFailureMessage(requestError: String?, downloadError: Throwable): String {
+        val downloadMessage = downloadError.message ?: "Failed to download file"
+        return if (requestError.isNullOrBlank()) {
+            downloadMessage
+        } else {
+            "TorBox requestdl failed: $requestError. Fallback download also failed: $downloadMessage"
+        }
     }
 
     private fun directTorBoxFileName(item: LibraryItemEntity): String {
@@ -775,18 +791,18 @@ class BookDetailViewModel @Inject constructor(
             return
         }
 
-        val downloadUrlResult = if (!file.downloadUrl.isNullOrBlank()) {
-            Result.success(file.downloadUrl)
-        } else {
-            torBoxRepository.requestDownloadUrl(token, torrentId, file.id)
-        }
-        val downloadUrl = downloadUrlResult.getOrElse { error ->
+        val resolvedUrl = torBoxRepository.resolveDownloadUrl(
+            token = token,
+            torrentId = torrentId,
+            fileId = file.id,
+            remoteUrl = file.downloadUrl,
+        ).getOrElse { error ->
             markDownloadFailed(downloading, error.message ?: "Failed to request download URL")
             return
         }
 
         appStorageDownloader.downloadToAppStorage(
-            url = downloadUrl,
+            url = resolvedUrl.url,
             fileNameHint = file.name,
             bearerToken = token,
         ) { progress ->
@@ -797,7 +813,7 @@ class BookDetailViewModel @Inject constructor(
             onSuccess = { path ->
                 val downloaded = downloading.copy(
                     localFilePath = path,
-                    remoteUrl = downloadUrl,
+                    remoteUrl = resolvedUrl.url,
                     downloadStatus = DownloadStatus.DOWNLOADED,
                     downloadError = null,
                 )
@@ -812,7 +828,7 @@ class BookDetailViewModel @Inject constructor(
                 )
             },
             onFailure = { error ->
-                markDownloadFailed(downloading, error.message ?: "Failed to download file")
+                markDownloadFailed(downloading, torBoxDownloadFailureMessage(resolvedUrl.requestError, error))
             },
         )
     }

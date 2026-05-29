@@ -210,15 +210,19 @@ class LibraryViewModel @Inject constructor(
     }
 
     private suspend fun downloadDirectTorBoxSource(item: LibraryItemEntity) {
-        val downloadUrl = item.remoteUrl.orEmpty()
-        if (downloadUrl.isBlank()) {
-            markTorBoxDownloadFailed(item, "TorBox did not provide a download URL.")
-            return
-        }
-
         val token = tokenProvider.getToken().orEmpty()
         if (token.isBlank()) {
             markTorBoxDownloadFailed(item, "Add your TorBox API key in Settings before downloading.")
+            return
+        }
+
+        val resolvedUrl = torBoxRepository.resolveDownloadUrl(
+            token = token,
+            torrentId = item.torBoxTorrentId,
+            fileId = item.torBoxFileId,
+            remoteUrl = item.remoteUrl,
+        ).getOrElse { error ->
+            markTorBoxDownloadFailed(item, error.message ?: "Failed to request TorBox download URL")
             return
         }
 
@@ -234,7 +238,7 @@ class LibraryViewModel @Inject constructor(
         )
 
         appStorageDownloader.downloadToAppStorage(
-            url = downloadUrl,
+            url = resolvedUrl.url,
             fileNameHint = directTorBoxFileName(downloading),
             bearerToken = token,
         ) { progress ->
@@ -247,7 +251,7 @@ class LibraryViewModel @Inject constructor(
             onSuccess = { path ->
                 val downloaded = downloading.copy(
                     localFilePath = path,
-                    remoteUrl = downloadUrl,
+                    remoteUrl = resolvedUrl.url,
                     downloadStatus = DownloadStatus.DOWNLOADED,
                     downloadError = null,
                 )
@@ -259,12 +263,22 @@ class LibraryViewModel @Inject constructor(
                 )
             },
             onFailure = { error ->
+                val message = torBoxDownloadFailureMessage(resolvedUrl.requestError, error)
                 markTorBoxDownloadFailed(
                     downloading,
-                    error.message ?: "Failed to download file",
+                    message,
                 )
             },
         )
+    }
+
+    private fun torBoxDownloadFailureMessage(requestError: String?, downloadError: Throwable): String {
+        val downloadMessage = downloadError.message ?: "Failed to download file"
+        return if (requestError.isNullOrBlank()) {
+            downloadMessage
+        } else {
+            "TorBox requestdl failed: $requestError. Fallback download also failed: $downloadMessage"
+        }
     }
 
     private suspend fun markTorBoxDownloadFailed(item: LibraryItemEntity, message: String) {

@@ -4,6 +4,7 @@ import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.model.TorBoxCacheResponse
 import com.forgeandfable.data.remote.model.TorBoxCreateTorrentData
 import com.forgeandfable.data.remote.model.TorBoxCreateTorrentResponse
+import com.forgeandfable.data.remote.model.TorBoxDownloadData
 import com.forgeandfable.data.remote.model.TorBoxDownloadResponse
 import com.forgeandfable.data.remote.model.TorBoxFile
 import com.forgeandfable.data.remote.model.TorBoxMyListResponse
@@ -116,6 +117,98 @@ class TorBoxRepositoryTest {
         assertTrue(
             result.exceptionOrNull()?.message.orEmpty()
                 .contains("Request download URL failed (HTTP 400). TorBox says: torrent_id is required"),
+        )
+    }
+
+    @Test
+    fun resolveDownloadUrlPrefersFreshRequestWhenIdsExist() {
+        val api = FakeTorBoxApi(
+            requestDownloadResponse = Response.success(
+                TorBoxDownloadResponse(
+                    success = true,
+                    data = TorBoxDownloadData(url = "https://fresh.torbox/download.epub"),
+                ),
+            ),
+        )
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking {
+            repository.resolveDownloadUrl(
+                token = "token",
+                torrentId = 42,
+                fileId = 10,
+                remoteUrl = "https://stale.torbox/download.epub",
+            )
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals("https://fresh.torbox/download.epub", result.getOrNull()?.url)
+        assertNull(result.getOrNull()?.requestError)
+        assertEquals(42, api.lastRequestDownloadTorrentId)
+        assertEquals(10, api.lastRequestDownloadFileId)
+    }
+
+    @Test
+    fun resolveDownloadUrlFallsBackToRemoteUrlWhenRequestFails() {
+        val repository = TorBoxRepository(
+            FakeTorBoxApi(
+                requestDownloadResponse = Response.error(
+                    400,
+                    """{"detail":"expired"}""".jsonResponseBody(),
+                ),
+            ),
+        )
+
+        val result = runBlocking {
+            repository.resolveDownloadUrl(
+                token = "token",
+                torrentId = 42,
+                fileId = null,
+                remoteUrl = "https://stale.torbox/download.epub",
+            )
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals("https://stale.torbox/download.epub", result.getOrNull()?.url)
+        assertTrue(result.getOrNull()?.requestError.orEmpty().contains("expired"))
+    }
+
+    @Test
+    fun resolveDownloadUrlUsesRemoteUrlWhenNoTorrentIdExists() {
+        val api = FakeTorBoxApi()
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking {
+            repository.resolveDownloadUrl(
+                token = "token",
+                torrentId = null,
+                fileId = 10,
+                remoteUrl = "https://remote.example/download.epub",
+            )
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals("https://remote.example/download.epub", result.getOrNull()?.url)
+        assertNull(api.lastRequestDownloadTorrentId)
+    }
+
+    @Test
+    fun resolveDownloadUrlFailsClearlyWhenNoTorrentIdOrRemoteUrlExists() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+
+        val result = runBlocking {
+            repository.resolveDownloadUrl(
+                token = "token",
+                torrentId = null,
+                fileId = null,
+                remoteUrl = "   ",
+            )
+        }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            result.exceptionOrNull()?.message.orEmpty()
+                .contains("TorBox did not provide a torrent ID or download URL."),
         )
     }
 
@@ -338,6 +431,10 @@ class TorBoxRepositoryTest {
     ) : TorBoxApi {
         var lastAuthorizationHeader: String? = null
             private set
+        var lastRequestDownloadTorrentId: Int? = null
+            private set
+        var lastRequestDownloadFileId: Int? = null
+            private set
 
         override suspend fun myDownloads(
             offset: Int,
@@ -359,7 +456,11 @@ class TorBoxRepositoryTest {
             fileId: Int,
             zipLink: Boolean,
             redirect: Boolean,
-        ): Response<TorBoxDownloadResponse> = requestDownloadResponse
+        ): Response<TorBoxDownloadResponse> {
+            lastRequestDownloadTorrentId = torrentId
+            lastRequestDownloadFileId = fileId
+            return requestDownloadResponse
+        }
 
         override suspend fun createTorrent(
             magnet: RequestBody,
