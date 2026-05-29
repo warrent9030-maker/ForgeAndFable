@@ -300,16 +300,44 @@ class BookDetailViewModel @Inject constructor(
                 shouldAttemptDownload = true
             }
 
+            val enrichedItem = enrichSavedLibraryMetadata(savedItem)
+
             _uiState.value = _uiState.value.copy(
-                item = savedItem,
+                item = enrichedItem,
                 sourceActionMessage = null,
                 sourceActionError = null,
             )
-            markMatchingSource(savedItem)
+            markMatchingSource(enrichedItem)
             if (shouldAttemptDownload) {
-                addSource(savedItem)
+                _uiState.value = _uiState.value.copy(sourceActionMessage = "Starting download...")
+                addSource(enrichedItem)
             }
         }
+    }
+
+    private suspend fun enrichSavedLibraryMetadata(item: LibraryItemEntity): LibraryItemEntity {
+        val needsCover = item.coverUrl.isNullOrBlank()
+        val needsDescription = item.description.isBlank()
+        if (!needsCover && !needsDescription) return item
+
+        val audibleResult = audibleRepository
+            .search(item.title, item.author, "us")
+            .getOrNull()
+            ?.firstOrNull()
+            ?: return item
+
+        val enrichedItem = item.copy(
+            coverUrl = if (needsCover) audibleResult.coverUrl?.takeIf { it.isNotBlank() } else item.coverUrl,
+            description = if (needsDescription) {
+                audibleResult.description.takeIf { it.isNotBlank() } ?: item.description
+            } else {
+                item.description
+            },
+        )
+        if (enrichedItem == item) return item
+
+        libraryRepository.update(enrichedItem)
+        return enrichedItem
     }
 
     private suspend fun findSavedLibraryItem(item: LibraryItemEntity): LibraryItemEntity? =
@@ -389,7 +417,7 @@ class BookDetailViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 sourceAddingId = target.sourceId,
                 sourceActionError = null,
-                sourceActionMessage = null,
+                sourceActionMessage = "Starting download...",
             )
 
             if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)) {
