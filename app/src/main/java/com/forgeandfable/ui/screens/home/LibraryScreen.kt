@@ -521,7 +521,7 @@ private fun TorBoxInboxRow(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
             Text(
-                if (added) "Added" else "Add",
+                if (added) "Added" else "Add & Download",
                 style = MaterialTheme.typography.labelMedium,
                 color = if (added) SurfaceDim else OnSurface,
             )
