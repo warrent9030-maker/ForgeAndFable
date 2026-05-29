@@ -23,7 +23,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         UserSettingsEntity::class,
         PlaybackSpeedOverrideEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -68,6 +68,14 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "CREATE UNIQUE INDEX IF NOT EXISTS index_playback_speed_overrides_library_item_id ON playback_speed_overrides(library_item_id)",
+                )
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE user_settings ADD COLUMN resume_rewind_seconds INTEGER NOT NULL DEFAULT 10",
                 )
             }
         }

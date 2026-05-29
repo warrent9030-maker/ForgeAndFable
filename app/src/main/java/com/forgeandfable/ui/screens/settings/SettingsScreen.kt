@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.domain.player.PlaybackUx
+import com.forgeandfable.domain.player.ResumeRewindResolver
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.Error
 import com.forgeandfable.ui.theme.OnSurface
@@ -220,6 +221,39 @@ fun SettingsScreen(
                             contentPadding = ButtonDefaults.ContentPadding,
                         ) {
                             Text(PlaybackUx.formatSpeed(speed), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                Text(
+                    text = "Rewind after pause: ${ResumeRewindResolver.label(uiState.resumeRewindSeconds)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ResumeRewindResolver.allowedSeconds.forEach { seconds ->
+                        val selected = seconds == uiState.resumeRewindSeconds
+                        Button(
+                            onClick = { viewModel.updateResumeRewindSeconds(seconds) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selected) Primary else SurfaceContainerHighest,
+                                contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = ButtonDefaults.ContentPadding,
+                        ) {
+                            Text(
+                                ResumeRewindResolver.label(seconds),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
                         }
                     }
                 }

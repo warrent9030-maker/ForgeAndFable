@@ -7,6 +7,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
+import com.forgeandfable.domain.player.ResumeRewindResolver
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ data class SettingsUiState(
     val torBoxApiKey: String = "",
     val torBoxEnabled: Boolean = false,
     val playbackSpeed: Float = 1.0f,
+    val resumeRewindSeconds: Int = ResumeRewindResolver.DEFAULT_SECONDS,
     val fontSize: Int = 16,
     val fontFamily: String = "Inter",
     val autoDownload: Boolean = false,
@@ -46,6 +48,7 @@ class SettingsViewModel @Inject constructor(
                 torBoxApiKey = tokenProvider.getToken().orEmpty(),
                 torBoxEnabled = settings.torBoxEnabled,
                 playbackSpeed = PlaybackSpeedResolver.settingsSpeed(settings.playbackSpeed),
+                resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(settings.resumeRewindSeconds),
                 fontSize = settings.fontSize,
                 fontFamily = settings.fontFamily,
                 autoDownload = settings.autoDownload,
@@ -67,6 +70,12 @@ class SettingsViewModel @Inject constructor(
 
     fun updatePlaybackSpeed(speed: Float) {
         _uiState.value = _uiState.value.copy(playbackSpeed = PlaybackSpeedResolver.settingsSpeed(speed))
+    }
+
+    fun updateResumeRewindSeconds(seconds: Int) {
+        _uiState.value = _uiState.value.copy(
+            resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(seconds),
+        )
     }
 
     fun updateFontSize(size: Int) {
@@ -91,6 +100,7 @@ class SettingsViewModel @Inject constructor(
                 val entity = (existing ?: UserSettingsEntity()).copy(
                     torBoxEnabled = state.torBoxEnabled,
                     playbackSpeed = PlaybackSpeedResolver.settingsSpeed(state.playbackSpeed),
+                    resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(state.resumeRewindSeconds),
                     fontSize = state.fontSize,
                     fontFamily = state.fontFamily,
                     autoDownload = state.autoDownload,

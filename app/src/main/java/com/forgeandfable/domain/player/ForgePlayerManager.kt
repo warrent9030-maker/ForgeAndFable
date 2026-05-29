@@ -77,6 +77,8 @@ class ForgePlayerManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressTicker: Job? = null
     private var sleepTimerJob: Job? = null
+    private var resumeJob: Job? = null
+    private var shouldApplyResumeRewind = false
     private val chapters = mutableListOf<PlayerChapter>()
     private var playbackSpeed = 1.0f
     private var currentMediaUrl: String = ""
@@ -151,6 +153,7 @@ class ForgePlayerManager @Inject constructor(
         currentMediaAuthor = author
         currentArtworkUri = coverUrl?.let { Uri.parse(it) }
         lastPublishedChapterIndex = -1
+        shouldApplyResumeRewind = false
         exoPlayer.apply {
             chapters.clear()
             chapters.addAll(parseLocalChapters(url))
@@ -197,16 +200,34 @@ class ForgePlayerManager @Inject constructor(
         if (exoPlayer.playbackState == Player.STATE_READY ||
             exoPlayer.playbackState == Player.STATE_ENDED
         ) {
-            exoPlayer.play()
-            ensurePlaybackService()
+            if (exoPlayer.isPlaying) return
+            if (resumeJob?.isActive == true) return
+            val applyResumeRewind = shouldApplyResumeRewind
+            shouldApplyResumeRewind = false
+            resumeJob = scope.launch {
+                val rewindMs = if (applyResumeRewind) resolveResumeRewindMs() else 0L
+                if (!exoPlayer.isPlaying && rewindMs > 0L) {
+                    exoPlayer.seekTo((exoPlayer.currentPosition - rewindMs).coerceAtLeast(0L))
+                }
+                if (!exoPlayer.isPlaying) {
+                    exoPlayer.play()
+                    ensurePlaybackService()
+                }
+            }
         }
     }
 
     fun pause() {
+        resumeJob?.cancel()
+        if (exoPlayer.isPlaying) {
+            shouldApplyResumeRewind = true
+        }
         exoPlayer.pause()
     }
 
     fun stop() {
+        resumeJob?.cancel()
+        shouldApplyResumeRewind = false
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         stopProgressTicker()
@@ -313,6 +334,7 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun release() {
+        resumeJob?.cancel()
         stopProgressTicker()
         sleepTimerJob?.cancel()
         exoPlayer.release()
@@ -364,6 +386,13 @@ class ForgePlayerManager @Inject constructor(
                 itemOverrideSpeed = overrideSpeed,
                 globalDefaultSpeed = settingsSpeed,
             )
+        }
+
+    private suspend fun resolveResumeRewindMs(): Long =
+        withContext(Dispatchers.IO) {
+            val seconds = userSettingsDao.get()?.resumeRewindSeconds
+                ?: UserSettingsEntity().resumeRewindSeconds
+            ResumeRewindResolver.settingsSeconds(seconds) * 1_000L
         }
 
     private fun applyPlaybackSpeed(speed: Float) {

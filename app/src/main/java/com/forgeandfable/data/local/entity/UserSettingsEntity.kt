@@ -19,6 +19,9 @@ data class UserSettingsEntity(
     @ColumnInfo(name = "playback_speed")
     val playbackSpeed: Float = 1.0f,
 
+    @ColumnInfo(name = "resume_rewind_seconds")
+    val resumeRewindSeconds: Int = 10,
+
     @ColumnInfo(name = "font_size")
     val fontSize: Int = 16,
 
