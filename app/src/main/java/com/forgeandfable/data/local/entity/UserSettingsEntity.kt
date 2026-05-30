@@ -34,6 +34,9 @@ data class UserSettingsEntity(
     @ColumnInfo(name = "auto_download")
     val autoDownload: Boolean = false,
 
+    @ColumnInfo(name = "allow_mobile_data_downloads")
+    val allowMobileDataDownloads: Boolean = false,
+
     @ColumnInfo(name = "download_quality")
     val downloadQuality: String = "medium",
 )

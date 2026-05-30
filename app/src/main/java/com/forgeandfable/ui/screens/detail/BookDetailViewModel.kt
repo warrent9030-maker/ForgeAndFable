@@ -3,6 +3,7 @@ package com.forgeandfable.ui.screens.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.download.AppStorageDownloader
+import com.forgeandfable.data.download.AutoDownloadPolicy
 import com.forgeandfable.data.download.DownloadNetworkPolicy
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
@@ -1206,7 +1207,7 @@ class BookDetailViewModel @Inject constructor(
                 item = _uiState.value.item?.mergeDownloadState(ready),
                 sourceAddingId = null,
                 downloadProgress = null,
-                sourceActionMessage = "Ready in TorBox. Connect to WiFi or tap Download.",
+                sourceActionMessage = readyToDownloadMessage("TorBox"),
                 sourceActionError = null,
             )
             return
@@ -1237,7 +1238,7 @@ class BookDetailViewModel @Inject constructor(
                 item = _uiState.value.item?.mergeDownloadState(ready),
                 sourceAddingId = null,
                 downloadProgress = null,
-                sourceActionMessage = "Ready in Real-Debrid. Connect to WiFi or tap Download.",
+                sourceActionMessage = readyToDownloadMessage("Real-Debrid"),
                 sourceActionError = null,
             )
             return
@@ -1248,8 +1249,16 @@ class BookDetailViewModel @Inject constructor(
 
     private suspend fun canAutoDownload(): Boolean {
         val settings = userSettingsDao.get()
-        return settings?.autoDownload == true && downloadNetworkPolicy.isWifiConnected()
+        return AutoDownloadPolicy.canAutoDownload(
+            autoDownloadEnabled = settings?.autoDownload == true,
+            allowMobileDataDownloads = settings?.allowMobileDataDownloads == true,
+            isWifiConnected = downloadNetworkPolicy.isWifiConnected(),
+            hasInternetConnection = downloadNetworkPolicy.hasInternetConnection(),
+        )
     }
+
+    private fun readyToDownloadMessage(provider: String): String =
+        "Ready in $provider. Tap Download to save it to this device."
 
     private suspend fun markDownloadFailed(item: LibraryItemEntity, message: String) {
         val failed = item.copy(

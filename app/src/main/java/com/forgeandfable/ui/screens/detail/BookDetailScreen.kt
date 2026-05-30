@@ -350,7 +350,7 @@ private fun PrimaryDetailAction(
         hasLocalFile && isAudio -> "Play"
         hasLocalFile -> "Read"
         item.downloadStatus == DownloadStatus.DOWNLOADING -> "Downloading"
-        item.downloadStatus == DownloadStatus.READY -> "Downloading"
+        item.downloadStatus == DownloadStatus.READY -> "Download"
         item.downloadStatus == DownloadStatus.WAITING ||
             item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
         item.downloadStatus == DownloadStatus.FAILED -> "Retry in Sources"

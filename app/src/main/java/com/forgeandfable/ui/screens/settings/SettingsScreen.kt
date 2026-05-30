@@ -395,10 +395,17 @@ fun SettingsScreen(
                 SectionHeader("Downloads")
 
                 ToggleSetting(
-                    label = "Auto-download on WiFi",
-                    subtitle = "Queue downloads automatically when connected",
+                    label = "Auto-download ready files",
+                    subtitle = "Automatically save ready downloads on WiFi",
                     checked = uiState.autoDownload,
                     onCheckedChange = { viewModel.toggleAutoDownload(it) },
+                )
+
+                ToggleSetting(
+                    label = "Allow mobile data downloads",
+                    subtitle = "May use cellular data when auto-download is on",
+                    checked = uiState.allowMobileDataDownloads,
+                    onCheckedChange = { viewModel.toggleAllowMobileDataDownloads(it) },
                 )
 
                 Spacer(Modifier.height(32.dp))

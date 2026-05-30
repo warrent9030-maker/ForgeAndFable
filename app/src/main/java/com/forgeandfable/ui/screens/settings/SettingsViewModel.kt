@@ -27,6 +27,7 @@ data class SettingsUiState(
     val fontSize: Int = 16,
     val fontFamily: String = "Inter",
     val autoDownload: Boolean = false,
+    val allowMobileDataDownloads: Boolean = false,
     val isSaving: Boolean = false,
     val isTestingTorBoxConnection: Boolean = false,
     val isTestingRealDebridConnection: Boolean = false,
@@ -62,6 +63,7 @@ class SettingsViewModel @Inject constructor(
                 fontSize = settings.fontSize,
                 fontFamily = settings.fontFamily,
                 autoDownload = settings.autoDownload,
+                allowMobileDataDownloads = settings.allowMobileDataDownloads,
             )
         }
     }
@@ -112,6 +114,10 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(autoDownload = enabled)
     }
 
+    fun toggleAllowMobileDataDownloads(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(allowMobileDataDownloads = enabled)
+    }
+
     fun saveSettings() {
         val state = _uiState.value
         if (state.isTestingTorBoxConnection || state.isTestingRealDebridConnection) return
@@ -127,6 +133,7 @@ class SettingsViewModel @Inject constructor(
                     fontSize = state.fontSize,
                     fontFamily = state.fontFamily,
                     autoDownload = state.autoDownload,
+                    allowMobileDataDownloads = state.allowMobileDataDownloads,
                 )
                 userSettingsDao.upsert(entity)
                 // Also save the API key to the encrypted token provider
