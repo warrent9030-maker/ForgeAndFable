@@ -141,6 +141,47 @@ class TorBoxApiTest {
     }
 
     @Test
+    fun queuedDownloadsUsesSourceTypeQuery() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":[]}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":[]}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":[]}"""),
+        )
+
+        runBlocking {
+            api.queuedDownloads(type = "torrent", offset = 0, limit = 1000)
+            api.queuedDownloads(type = "usenet", offset = 1, limit = 25)
+            api.queuedDownloads(type = "webdl", offset = 2, limit = 50)
+        }
+
+        assertEquals(
+            "/v1/api/queued/getqueued?type=torrent&offset=0&limit=1000",
+            server.takeRequest().path,
+        )
+        assertEquals(
+            "/v1/api/queued/getqueued?type=usenet&offset=1&limit=25",
+            server.takeRequest().path,
+        )
+        assertEquals(
+            "/v1/api/queued/getqueued?type=webdl&offset=2&limit=50",
+            server.takeRequest().path,
+        )
+    }
+
+    @Test
     fun sourceSpecificRequestDownloadUsesExpectedIdQuery() {
         server.enqueue(
             MockResponse()

@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.Error as ErrorColor
 import com.forgeandfable.ui.theme.OnSurface
@@ -79,7 +80,7 @@ fun TorBoxQueueScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Live status from your TorBox downloads and torrent queue.",
+                    "Live status from your TorBox torrents, Usenet, and WebDL queues.",
                     style = MaterialTheme.typography.bodySmall,
                     color = OnSurfaceVariant,
                 )
@@ -204,13 +205,20 @@ private fun QueueItemRow(item: TorBoxQueueStatusItem) {
         StatusIcon(state = item.lifecycleState)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                item.name,
-                style = MaterialTheme.typography.labelLarge,
-                color = OnSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SourceChip(sourceType = item.sourceType)
+                Text(
+                    item.name,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = OnSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.height(3.dp))
             Text(
                 item.detailLine(),
@@ -220,6 +228,25 @@ private fun QueueItemRow(item: TorBoxQueueStatusItem) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+@Composable
+private fun SourceChip(sourceType: TorBoxSourceType) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(Primary.copy(alpha = 0.12f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = sourceType.queueSourceLabel(),
+            style = MaterialTheme.typography.labelSmall,
+            color = Primary,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 
@@ -315,6 +342,12 @@ private fun TorBoxQueueStatusItem.detailLine(): String {
     sizeBytes?.takeIf { it > 0 }?.let { parts += formatBytes(it) }
     updatedAt?.takeIf { it.isNotBlank() }?.let { parts += "Updated $it" }
     return parts.joinToString(" • ")
+}
+
+fun TorBoxSourceType.queueSourceLabel(): String = when (this) {
+    TorBoxSourceType.TORRENT -> "Torrent"
+    TorBoxSourceType.USENET -> "Usenet"
+    TorBoxSourceType.WEBDL -> "WebDL"
 }
 
 private fun formatBytes(bytes: Long): String {

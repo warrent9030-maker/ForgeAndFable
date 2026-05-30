@@ -26,14 +26,18 @@ class TorBoxQueueViewModel @Inject constructor(
     val uiState: StateFlow<TorBoxQueueUiState> = _uiState.asStateFlow()
 
     init {
-        refresh()
+        loadQueue(bypassCache = false)
     }
 
     fun refresh() {
+        loadQueue(bypassCache = true)
+    }
+
+    private fun loadQueue(bypassCache: Boolean) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            val downloadsDeferred = async { torBoxRepository.fetchRawTorrents() }
-            val queuedDeferred = async { torBoxRepository.fetchQueuedDownloads() }
+            val downloadsDeferred = async { torBoxRepository.fetchRemoteQueueDownloads(bypassCache = bypassCache) }
+            val queuedDeferred = async { torBoxRepository.fetchAllQueuedDownloads() }
             val downloads = downloadsDeferred.await()
             val queued = queuedDeferred.await()
 
@@ -45,7 +49,7 @@ class TorBoxQueueViewModel @Inject constructor(
             } else {
                 TorBoxQueueUiState(
                     isLoading = false,
-                    items = TorBoxQueueStatusMapper.map(
+                    items = TorBoxQueueStatusMapper.mapRemote(
                         downloads = downloads.getOrThrow(),
                         queued = queued.getOrThrow(),
                     ),

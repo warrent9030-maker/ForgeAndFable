@@ -398,6 +398,55 @@ class TorBoxRepositoryTest {
     }
 
     @Test
+    fun fetchAllRemoteQueueItemsIncludesTorrentUsenetAndWebDlItems() {
+        val api = FakeTorBoxApi(
+            queuedResponses = mapOf(
+                "torrent" to TorBoxQueuedResponse(
+                    success = true,
+                    data = listOf(TorBoxQueuedTorrent(id = 1, name = "Torrent Book")),
+                ),
+                "usenet" to TorBoxQueuedResponse(
+                    success = true,
+                    data = listOf(TorBoxQueuedTorrent(id = 2, name = "Usenet Book")),
+                ),
+                "webdl" to TorBoxQueuedResponse(
+                    success = true,
+                    data = listOf(TorBoxQueuedTorrent(id = 3, name = "WebDL Book")),
+                ),
+            ),
+        )
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking { repository.fetchAllQueuedDownloads() }
+
+        assertTrue(result.isSuccess)
+        assertEquals(
+            listOf(TorBoxSourceType.TORRENT, TorBoxSourceType.USENET, TorBoxSourceType.WEBDL),
+            result.getOrThrow().map { it.sourceType },
+        )
+        assertEquals(listOf("torrent", "usenet", "webdl"), api.queuedTypes)
+    }
+
+    @Test
+    fun fetchRemoteQueueItemsCanFetchSingleSourceType() {
+        val api = FakeTorBoxApi(
+            queuedResponses = mapOf(
+                "usenet" to TorBoxQueuedResponse(
+                    success = true,
+                    data = listOf(TorBoxQueuedTorrent(id = 2, name = "Usenet Book")),
+                ),
+            ),
+        )
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking { repository.fetchQueuedDownloads(TorBoxSourceType.USENET) }
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf(TorBoxSourceType.USENET), result.getOrThrow().map { it.sourceType })
+        assertEquals(listOf("usenet"), api.queuedTypes)
+    }
+
+    @Test
     fun filterBrowseableBookRemoteItemsKeepsUsenetAndWebDlBooks() {
         val repository = TorBoxRepository(FakeTorBoxApi())
         val remoteItems = listOf(
@@ -552,6 +601,7 @@ class TorBoxRepositoryTest {
             TorBoxMyListResponse(success = true, data = emptyList()),
         private val queuedResponse: TorBoxQueuedResponse =
             TorBoxQueuedResponse(success = true, data = emptyList()),
+        private val queuedResponses: Map<String, TorBoxQueuedResponse> = emptyMap(),
     ) : TorBoxApi {
         var lastAuthorizationHeader: String? = null
             private set
@@ -565,6 +615,7 @@ class TorBoxRepositoryTest {
             private set
         var lastWebDlBypassCache: Boolean? = null
             private set
+        val queuedTypes = mutableListOf<String>()
 
         override suspend fun myDownloads(
             offset: Int,
@@ -597,7 +648,10 @@ class TorBoxRepositoryTest {
             type: String,
             offset: Int,
             limit: Int,
-        ): TorBoxQueuedResponse = queuedResponse
+        ): TorBoxQueuedResponse {
+            queuedTypes += type
+            return queuedResponses[type] ?: queuedResponse
+        }
 
         override suspend fun checkCached(hash: String): TorBoxCacheResponse = error("Not used")
 

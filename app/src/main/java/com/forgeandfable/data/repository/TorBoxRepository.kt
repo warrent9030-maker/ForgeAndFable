@@ -197,12 +197,28 @@ class TorBoxRepository(
     }
 
     /** Fetch raw torrent list for browsing (no auto-import). */
-    suspend fun fetchRawTorrents(): Result<List<TorBoxTorrent>> = runCatching {
-        val response = torBoxApi.myDownloads()
+    suspend fun fetchRawTorrents(bypassCache: Boolean = false): Result<List<TorBoxTorrent>> = runCatching {
+        val response = torBoxApi.myDownloads(bypassCache = bypassCache)
         if (!response.success || response.data == null) {
             throw Exception(response.detail ?: "Failed to fetch TorBox library")
         }
         response.data
+    }
+
+    suspend fun fetchRemoteQueueDownloads(bypassCache: Boolean = false): Result<List<TorBoxRemoteItem>> = runCatching {
+        val torrents = torBoxApi.myDownloads(bypassCache = bypassCache).remoteItemsOrThrow(
+            sourceType = TorBoxSourceType.TORRENT,
+            failureLabel = "TorBox torrents library",
+        )
+        val usenet = torBoxApi.usenetDownloads(bypassCache = bypassCache).remoteItemsOrThrow(
+            sourceType = TorBoxSourceType.USENET,
+            failureLabel = "TorBox Usenet library",
+        )
+        val webDl = torBoxApi.webDownloads(bypassCache = bypassCache).remoteItemsOrThrow(
+            sourceType = TorBoxSourceType.WEBDL,
+            failureLabel = "TorBox WebDL library",
+        )
+        torrents + usenet + webDl
     }
 
     suspend fun fetchRemoteInboxItems(bypassCache: Boolean = false): Result<List<TorBoxRemoteItem>> = runCatching {
@@ -230,11 +246,23 @@ class TorBoxRepository(
 
     /** Fetch raw queued torrents for status screens and targeted queue checks. */
     suspend fun fetchQueuedDownloads(): Result<List<TorBoxQueuedTorrent>> = runCatching {
-        val response = torBoxApi.queuedDownloads()
+        fetchQueuedDownloads(TorBoxSourceType.TORRENT).getOrThrow().map { it.item }
+    }
+
+    suspend fun fetchQueuedDownloads(
+        sourceType: TorBoxSourceType,
+    ): Result<List<TorBoxQueuedRemoteItem>> = runCatching {
+        val response = torBoxApi.queuedDownloads(type = sourceType.queueType)
         if (!response.success || response.data == null) {
-            throw Exception(response.detail ?: "Failed to fetch TorBox queue")
+            throw Exception(response.detail ?: "Failed to fetch TorBox ${sourceType.label} queue")
         }
-        response.data
+        response.data.map { item -> TorBoxQueuedRemoteItem(sourceType, item) }
+    }
+
+    suspend fun fetchAllQueuedDownloads(): Result<List<TorBoxQueuedRemoteItem>> = runCatching {
+        TorBoxSourceType.entries.flatMap { sourceType ->
+            fetchQueuedDownloads(sourceType).getOrThrow()
+        }
     }
 
     suspend fun fetchTorrent(torrentId: Int): Result<TorBoxTorrent?> = runCatching {
@@ -518,10 +546,11 @@ data class TorBoxCreateResult(
 enum class TorBoxSourceType(
     val label: String,
     private val idNamespace: String,
+    val queueType: String,
 ) {
-    TORRENT("Torrent", "torrent"),
-    USENET("Usenet", "usenet"),
-    WEBDL("WebDL", "webdl");
+    TORRENT("Torrent", "torrent", "torrent"),
+    USENET("Usenet", "usenet", "usenet"),
+    WEBDL("WebDL", "webdl", "webdl");
 
     fun sourceId(itemId: Int, fileId: Int? = null): String =
         if (this == TORRENT) {
@@ -548,5 +577,15 @@ data class TorBoxRemoteItem(
     val id: Int get() = item.id
     val name: String get() = item.name
     val size: Long? get() = item.size
+    val displaySource: String get() = sourceType.label
+}
+
+data class TorBoxQueuedRemoteItem(
+    val sourceType: TorBoxSourceType,
+    val item: TorBoxQueuedTorrent,
+) {
+    val id: Int? get() = item.id
+    val name: String? get() = item.name
+    val hash: String? get() = item.hash
     val displaySource: String get() = sourceType.label
 }
