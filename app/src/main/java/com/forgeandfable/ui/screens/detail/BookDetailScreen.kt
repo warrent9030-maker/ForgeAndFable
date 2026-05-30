@@ -44,7 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.KeyboardType
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.data.repository.TorBoxDownloadableFile
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.player.PlaybackUx
@@ -277,7 +276,7 @@ fun BookDetailScreen(
                     Spacer(Modifier.height(8.dp))
                     PendingFilePicker(
                         files = uiState.pendingFiles,
-                        onSelect = viewModel::chooseTorBoxFile,
+                        onSelect = viewModel::chooseDebridFile,
                     )
                 }
                 uiState.sourceActionError?.let { message ->
@@ -688,8 +687,8 @@ private fun addDistinctDetail(details: MutableList<String>, value: String?) {
 
 @Composable
 private fun PendingFilePicker(
-    files: List<TorBoxDownloadableFile>,
-    onSelect: (TorBoxDownloadableFile) -> Unit,
+    files: List<DebridDownloadableFile>,
+    onSelect: (DebridDownloadableFile) -> Unit,
 ) {
     Column(
         modifier = Modifier

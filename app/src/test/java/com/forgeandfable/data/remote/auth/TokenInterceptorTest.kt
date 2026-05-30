@@ -6,6 +6,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -42,11 +43,100 @@ class TokenInterceptorTest {
         assertEquals(listOf("Bearer typed-token"), authorizationHeaders)
     }
 
+    @Test
+    fun realDebridInterceptorUsesRealDebridToken() {
+        server.enqueue(MockResponse().setResponseCode(200))
+        val client = OkHttpClient.Builder()
+            .addInterceptor(
+                TokenInterceptor(
+                    FakeTokenProvider(
+                        torBoxToken = "torbox-token",
+                        realDebridToken = "real-debrid-token",
+                    ),
+                    DebridProviderKey.REAL_DEBRID,
+                ),
+            )
+            .build()
+
+        client.newCall(
+            Request.Builder()
+                .url(server.url("/rest/1.0/user"))
+                .build(),
+        ).execute().close()
+
+        assertEquals("Bearer real-debrid-token", server.takeRequest().getHeader("Authorization"))
+    }
+
+    @Test
+    fun torBoxInterceptorStillUsesTorBoxTokenByDefault() {
+        server.enqueue(MockResponse().setResponseCode(200))
+        val client = OkHttpClient.Builder()
+            .addInterceptor(
+                TokenInterceptor(
+                    FakeTokenProvider(
+                        torBoxToken = "torbox-token",
+                        realDebridToken = "real-debrid-token",
+                    ),
+                ),
+            )
+            .build()
+
+        client.newCall(
+            Request.Builder()
+                .url(server.url("/v1/api/user/me"))
+                .build(),
+        ).execute().close()
+
+        assertEquals("Bearer torbox-token", server.takeRequest().getHeader("Authorization"))
+    }
+
+    @Test
+    fun providerTokenWritesAndClearsAreIsolated() = kotlinx.coroutines.runBlocking {
+        val provider = FakeTokenProvider(
+            torBoxToken = "existing-torbox-token",
+            realDebridToken = null,
+        )
+
+        provider.saveToken(DebridProviderKey.REAL_DEBRID, "real-debrid-token")
+        assertEquals("existing-torbox-token", provider.getToken())
+        assertEquals("real-debrid-token", provider.getToken(DebridProviderKey.REAL_DEBRID))
+
+        provider.clearToken(DebridProviderKey.REAL_DEBRID)
+        assertEquals("existing-torbox-token", provider.getToken())
+        assertNull(provider.getToken(DebridProviderKey.REAL_DEBRID))
+    }
+
     private class FakeTokenProvider(
-        private val token: String?,
+        torBoxToken: String? = null,
+        realDebridToken: String? = null,
     ) : TokenProvider {
-        override suspend fun getToken(): String? = token
-        override suspend fun saveToken(token: String) = Unit
-        override suspend fun clearToken() = Unit
+        constructor(token: String?) : this(torBoxToken = token)
+
+        private var torBoxToken: String? = torBoxToken
+        private var realDebridToken: String? = realDebridToken
+
+        override suspend fun getToken(): String? = torBoxToken
+        override suspend fun saveToken(token: String) {
+            torBoxToken = token
+        }
+        override suspend fun clearToken() {
+            torBoxToken = null
+        }
+        override suspend fun getToken(provider: DebridProviderKey): String? = when (provider) {
+            DebridProviderKey.TORBOX -> torBoxToken
+            DebridProviderKey.REAL_DEBRID -> realDebridToken
+        }
+        override suspend fun saveToken(provider: DebridProviderKey, token: String) {
+            when (provider) {
+                DebridProviderKey.TORBOX -> torBoxToken = token
+                DebridProviderKey.REAL_DEBRID -> realDebridToken = token
+            }
+        }
+        override suspend fun clearToken(provider: DebridProviderKey) {
+            when (provider) {
+                DebridProviderKey.TORBOX -> torBoxToken = null
+                DebridProviderKey.REAL_DEBRID -> realDebridToken = null
+            }
+        }
     }
 }

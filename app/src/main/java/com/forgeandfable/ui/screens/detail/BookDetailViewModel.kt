@@ -6,8 +6,14 @@ import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.download.DownloadNetworkPolicy
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.remote.auth.DebridProviderKey
+import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.RealDebridCreateResult
+import com.forgeandfable.data.repository.RealDebridDownloadableFile
+import com.forgeandfable.data.repository.RealDebridReadiness
+import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxCreateResult
 import com.forgeandfable.data.repository.TorBoxDownloadableFile
 import com.forgeandfable.data.repository.TorBoxReadiness
@@ -18,11 +24,11 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.model.RealDebridSourceIdentity
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.scraper.ScraperEngine
-import com.forgeandfable.data.remote.auth.TokenProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -52,12 +58,26 @@ data class BookDetailUiState(
     val sources: List<SourceResult> = emptyList(),
     val sourcesLoading: Boolean = false,
     val sourceAddingId: String? = null,
-    val pendingFiles: List<TorBoxDownloadableFile> = emptyList(),
+    val pendingFiles: List<DebridDownloadableFile> = emptyList(),
     val pendingLibraryItemId: Long? = null,
-    val pendingTorrentId: Int? = null,
+    val pendingTorrentId: String? = null,
     val downloadProgress: Float? = null,
     val sourceActionMessage: String? = null,
     val sourceActionError: String? = null,
+)
+
+enum class DownloadProvider { TORBOX, REAL_DEBRID }
+
+data class DebridDownloadableFile(
+    val provider: DownloadProvider,
+    val id: Int,
+    val name: String,
+    val path: String? = null,
+    val size: Long = 0L,
+    val mediaType: MediaType,
+    val format: MediaFormat,
+    val downloadUrl: String? = null,
+    val linkIndex: Int? = null,
 )
 
 private data class ParsedTorBoxSourceId(
@@ -71,6 +91,7 @@ class BookDetailViewModel @Inject constructor(
     private val scraperConfigRepository: ScraperConfigRepository,
     private val scraperEngine: ScraperEngine,
     private val torBoxRepository: TorBoxRepository,
+    private val realDebridRepository: RealDebridRepository,
     private val audibleRepository: AudibleRepository,
     private val tokenProvider: TokenProvider,
     private val userSettingsDao: UserSettingsDao,
@@ -416,6 +437,7 @@ class BookDetailViewModel @Inject constructor(
             if (
                 remote.isNullOrBlank() &&
                 target.torBoxTorrentId == null &&
+                target.realDebridTorrentId == null &&
                 !DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)
             ) {
                 _uiState.value = _uiState.value.copy(
@@ -431,7 +453,15 @@ class BookDetailViewModel @Inject constructor(
                 sourceActionMessage = "Starting download...",
             )
 
-            if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)) {
+            val settings = userSettingsDao.get() ?: com.forgeandfable.data.local.entity.UserSettingsEntity()
+            val shouldUseRealDebrid = DownloadSourcePolicy.canStartRealDebridDownload(target) &&
+                (target.realDebridTorrentId != null ||
+                    target.source == ContentSource.REAL_DEBRID ||
+                    (!settings.torBoxEnabled && settings.realDebridEnabled))
+
+            if (shouldUseRealDebrid) {
+                startRealDebridSource(target, remote.orEmpty())
+            } else if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)) {
                 downloadDirectTorBoxSource(target)
             } else if (target.torBoxTorrentId != null && !DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
                 val queuedItem = target.copy(
@@ -485,11 +515,21 @@ class BookDetailViewModel @Inject constructor(
     }
 
     fun chooseTorBoxFile(file: TorBoxDownloadableFile) {
+        chooseDebridFile(file.toPendingFile())
+    }
+
+    fun chooseDebridFile(file: DebridDownloadableFile) {
         viewModelScope.launch {
             val itemId = _uiState.value.pendingLibraryItemId ?: return@launch
             val torrentId = _uiState.value.pendingTorrentId ?: return@launch
             val item = libraryRepository.getById(itemId) ?: return@launch
-            downloadTorBoxFile(item, torrentId, file)
+            when (file.provider) {
+                DownloadProvider.TORBOX -> {
+                    val torBoxTorrentId = torrentId.toIntOrNull() ?: return@launch
+                    downloadTorBoxFile(item, torBoxTorrentId, file.toTorBoxFile())
+                }
+                DownloadProvider.REAL_DEBRID -> downloadRealDebridFile(item, torrentId, file.toRealDebridFile())
+            }
         }
     }
 
@@ -513,6 +553,79 @@ class BookDetailViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 sourceAddingId = null,
                 sourceActionError = error?.message ?: "Failed to queue torrent on TorBox",
+                sourceActionMessage = null,
+            )
+            return null
+        }
+        return createResult
+    }
+
+    private suspend fun startRealDebridSource(target: LibraryItemEntity, remote: String) {
+        val token = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).orEmpty()
+        if (token.isBlank()) {
+            _uiState.value = _uiState.value.copy(
+                sourceAddingId = null,
+                sourceActionError = "Add your Real-Debrid API token in Settings before downloading.",
+                sourceActionMessage = null,
+            )
+            return
+        }
+
+        if (target.realDebridTorrentId != null || target.source == ContentSource.REAL_DEBRID) {
+            val prepared = prepareDirectRealDebridItem(target).copy(
+                downloadStatus = DownloadStatus.QUEUED,
+                downloadError = null,
+            )
+            val newId = upsertLibraryItem(prepared)
+            val savedItem = prepared.copy(id = newId)
+            markMatchingSource(savedItem)
+            _uiState.value = _uiState.value.copy(
+                item = _uiState.value.item?.mergeDownloadState(savedItem),
+                sourceActionMessage = "Checking Real-Debrid",
+                sourceActionError = null,
+            )
+            waitForRealDebridAndMaybeDownload(savedItem, manual = true)
+            return
+        }
+
+        if (DownloadSourcePolicy.isMagnetUrl(remote)) {
+            val preparedItem = prepareRealDebridLibraryItem(target, remote)
+            val createResult = submitRealDebridMagnet(remote) ?: return
+            val queuedItem = preparedItem.copy(
+                source = ContentSource.REAL_DEBRID,
+                sourceId = RealDebridSourceIdentity.torrentSourceId(createResult.torrentId),
+                realDebridTorrentId = createResult.torrentId,
+                downloadStatus = DownloadStatus.QUEUED,
+                downloadError = null,
+            )
+            val newId = upsertLibraryItem(queuedItem)
+            val savedItem = queuedItem.copy(id = newId)
+            markMatchingSource(savedItem)
+            _uiState.value = _uiState.value.copy(
+                item = _uiState.value.item?.mergeDownloadState(savedItem),
+                sourceActionMessage = "Checking Real-Debrid",
+                sourceActionError = null,
+            )
+            waitForRealDebridAndMaybeDownload(savedItem, manual = false)
+        } else {
+            val prepared = prepareRealDebridLibraryItem(target, remote).copy(
+                source = ContentSource.REAL_DEBRID,
+                sourceId = stableSourceId(target, remote),
+                downloadStatus = DownloadStatus.DOWNLOADING,
+                downloadError = null,
+            )
+            val newId = upsertLibraryItem(prepared)
+            downloadDirectRealDebridLink(prepared.copy(id = newId), remote)
+        }
+    }
+
+    private suspend fun submitRealDebridMagnet(remote: String): RealDebridCreateResult? {
+        val result = realDebridRepository.addMagnet(remote)
+        val createResult = result.getOrNull()
+        if (result.isFailure || createResult == null) {
+            _uiState.value = _uiState.value.copy(
+                sourceAddingId = null,
+                sourceActionError = result.exceptionOrNull()?.message ?: "Failed to add magnet to Real-Debrid",
                 sourceActionMessage = null,
             )
             return null
@@ -582,9 +695,9 @@ class BookDetailViewModel @Inject constructor(
                         } else {
                             _uiState.value = _uiState.value.copy(
                                 sourceAddingId = null,
-                                pendingFiles = readiness.files,
+                                pendingFiles = readiness.files.map { it.toPendingFile() },
                                 pendingLibraryItemId = currentItem.id,
-                                pendingTorrentId = torrent.id,
+                                pendingTorrentId = torrent.id.toString(),
                                 sourceActionMessage = "Choose a file to download",
                                 sourceActionError = null,
                             )
@@ -615,6 +728,76 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    private suspend fun waitForRealDebridAndMaybeDownload(
+        item: LibraryItemEntity,
+        manual: Boolean = false,
+    ) {
+        var currentItem = item
+        val torrentId = currentItem.realDebridTorrentId
+        if (torrentId.isNullOrBlank()) {
+            markDownloadFailed(currentItem, "Real-Debrid did not provide a torrent ID.")
+            return
+        }
+
+        repeat(REAL_DEBRID_POLL_ATTEMPTS) { attempt ->
+            val torrentResult = realDebridRepository.fetchTorrent(torrentId)
+            val torrent = torrentResult.getOrNull()
+            if (torrentResult.isFailure) {
+                markDownloadFailed(currentItem, torrentResult.exceptionOrNull()?.message ?: "Failed to check Real-Debrid")
+                return
+            }
+            if (torrent == null) {
+                currentItem = updateWaiting(currentItem, "Waiting for Real-Debrid to show queued item")
+            } else {
+                when (val readiness = realDebridRepository.readiness(torrent)) {
+                    is RealDebridReadiness.Failed -> {
+                        markDownloadFailed(currentItem, readiness.reason)
+                        return
+                    }
+                    is RealDebridReadiness.Waiting -> {
+                        currentItem = updateWaiting(currentItem, readiness.status)
+                    }
+                    is RealDebridReadiness.Ready -> {
+                        currentItem = currentItem.copy(
+                            realDebridTorrentId = torrent.id,
+                            downloadStatus = DownloadStatus.READY,
+                            downloadError = null,
+                        )
+                        libraryRepository.update(currentItem)
+                        if (readiness.files.isEmpty()) {
+                            markDownloadFailed(currentItem, "Real-Debrid is ready but no book/audio files were found.")
+                            return
+                        }
+                        val selectedFile = currentItem.realDebridFileId?.let { fileId ->
+                            readiness.files.firstOrNull { it.id == fileId }
+                        }
+                        if (selectedFile != null) {
+                            maybeDownloadRealDebridFile(currentItem, torrent.id, selectedFile, manual)
+                        } else if (readiness.files.size == 1) {
+                            maybeDownloadRealDebridFile(currentItem, torrent.id, readiness.files.first(), manual)
+                        } else {
+                            _uiState.value = _uiState.value.copy(
+                                sourceAddingId = null,
+                                pendingFiles = readiness.files.map { it.toPendingFile() },
+                                pendingLibraryItemId = currentItem.id,
+                                pendingTorrentId = torrent.id,
+                                sourceActionMessage = "Choose a file to download",
+                                sourceActionError = null,
+                            )
+                        }
+                        return
+                    }
+                }
+            }
+
+            if (attempt < REAL_DEBRID_POLL_ATTEMPTS - 1) {
+                delay(REAL_DEBRID_POLL_DELAY_MS)
+            }
+        }
+
+        updateWaiting(currentItem, "Still waiting for Real-Debrid. Retry later.")
+    }
+
     private fun autoResumeDownloads(sourceResults: List<SourceResult>) {
         sourceResults
             .flatMap { it.items }
@@ -638,6 +821,23 @@ class BookDetailViewModel @Inject constructor(
     private suspend fun resumeSavedDownload(item: LibraryItemEntity, manual: Boolean) {
         val savedItem = item.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: item
         if (!savedItem.shouldResumeDownload()) return
+        if (savedItem.realDebridTorrentId != null || savedItem.source == ContentSource.REAL_DEBRID) {
+            if (savedItem.realDebridTorrentId.isNullOrBlank() &&
+                !DownloadSourcePolicy.isMagnetUrl(savedItem.remoteUrl) &&
+                !savedItem.remoteUrl.isNullOrBlank()
+            ) {
+                downloadDirectRealDebridLink(savedItem, savedItem.remoteUrl)
+                return
+            }
+            _uiState.value = _uiState.value.copy(
+                item = _uiState.value.item?.mergeDownloadState(savedItem),
+                sourceAddingId = savedItem.sourceId,
+                sourceActionMessage = "Checking Real-Debrid",
+                sourceActionError = null,
+            )
+            waitForRealDebridAndMaybeDownload(savedItem, manual)
+            return
+        }
         if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(savedItem)) {
             downloadDirectTorBoxSource(savedItem)
             return
@@ -770,6 +970,67 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    private suspend fun downloadDirectRealDebridLink(item: LibraryItemEntity, remote: String) {
+        val downloading = item.copy(
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+        markMatchingSource(downloading)
+        _uiState.value = _uiState.value.copy(
+            item = _uiState.value.item?.mergeDownloadState(downloading),
+            sourceAddingId = downloading.sourceId,
+            pendingFiles = emptyList(),
+            pendingLibraryItemId = null,
+            pendingTorrentId = null,
+            downloadProgress = 0f,
+            sourceActionMessage = "Downloading ${directTorBoxFileName(downloading)}",
+            sourceActionError = null,
+        )
+
+        val resolvedUrl = realDebridRepository.unrestrict(remote).getOrElse { error ->
+            markDownloadFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL")
+            return
+        }
+        val fileName = resolvedUrl.fileName ?: directTorBoxFileName(downloading)
+        val downloadingWithSize = downloading.copy(
+            fileSize = resolvedUrl.fileSize ?: downloading.fileSize,
+        )
+        if (downloadingWithSize != downloading) {
+            libraryRepository.update(downloadingWithSize)
+        }
+
+        appStorageDownloader.downloadToAppStorage(
+            url = resolvedUrl.downloadUrl,
+            fileNameHint = fileName,
+        ) { progress ->
+            _uiState.update { state ->
+                state.copy(downloadProgress = progress)
+            }
+        }.fold(
+            onSuccess = { path ->
+                val downloaded = downloadingWithSize.copy(
+                    localFilePath = path,
+                    remoteUrl = resolvedUrl.downloadUrl,
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                    downloadError = null,
+                )
+                libraryRepository.update(downloaded)
+                markMatchingSource(downloaded)
+                _uiState.value = _uiState.value.copy(
+                    item = _uiState.value.item?.mergeDownloadState(downloaded),
+                    sourceAddingId = null,
+                    downloadProgress = null,
+                    sourceActionMessage = "Ready to play",
+                    sourceActionError = null,
+                )
+            },
+            onFailure = { error ->
+                markDownloadFailed(downloadingWithSize, error.message ?: "Failed to download file")
+            },
+        )
+    }
+
     private suspend fun downloadTorBoxFile(
         item: LibraryItemEntity,
         torrentId: Int,
@@ -845,6 +1106,84 @@ class BookDetailViewModel @Inject constructor(
         )
     }
 
+    private suspend fun downloadRealDebridFile(
+        item: LibraryItemEntity,
+        torrentId: String,
+        file: RealDebridDownloadableFile,
+    ) {
+        val downloading = item.copy(
+            realDebridTorrentId = torrentId,
+            realDebridFileId = file.id,
+            mediaType = file.mediaType,
+            format = file.format,
+            fileSize = file.size,
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+        markMatchingSource(downloading)
+        _uiState.value = _uiState.value.copy(
+            item = _uiState.value.item?.mergeDownloadState(downloading),
+            sourceAddingId = downloading.sourceId,
+            pendingFiles = emptyList(),
+            pendingLibraryItemId = null,
+            pendingTorrentId = null,
+            downloadProgress = 0f,
+            sourceActionMessage = "Downloading ${file.name}",
+            sourceActionError = null,
+        )
+
+        val resolvedUrl = realDebridRepository.resolveDownloadUrl(
+            torrentId = torrentId,
+            fileId = file.id,
+        ).getOrElse { error ->
+            markDownloadFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL")
+            return
+        }
+        val resolvedFile = resolvedUrl.file ?: file
+        val fileName = resolvedUrl.fileName ?: resolvedFile.name
+        val downloadingResolved = downloading.copy(
+            realDebridFileId = resolvedFile.id,
+            mediaType = resolvedFile.mediaType,
+            format = resolvedFile.format,
+            fileSize = resolvedUrl.fileSize ?: resolvedFile.size,
+        )
+        if (downloadingResolved != downloading) {
+            libraryRepository.update(downloadingResolved)
+            markMatchingSource(downloadingResolved)
+        }
+
+        appStorageDownloader.downloadToAppStorage(
+            url = resolvedUrl.downloadUrl,
+            fileNameHint = fileName,
+        ) { progress ->
+            _uiState.update { state ->
+                state.copy(downloadProgress = progress)
+            }
+        }.fold(
+            onSuccess = { path ->
+                val downloaded = downloadingResolved.copy(
+                    localFilePath = path,
+                    remoteUrl = resolvedUrl.downloadUrl,
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                    downloadError = null,
+                )
+                libraryRepository.update(downloaded)
+                markMatchingSource(downloaded)
+                _uiState.value = _uiState.value.copy(
+                    item = _uiState.value.item?.mergeDownloadState(downloaded),
+                    sourceAddingId = null,
+                    downloadProgress = null,
+                    sourceActionMessage = "Ready to play",
+                    sourceActionError = null,
+                )
+            },
+            onFailure = { error ->
+                markDownloadFailed(downloadingResolved, error.message ?: "Failed to download file")
+            },
+        )
+    }
+
     private suspend fun maybeDownloadTorBoxFile(
         item: LibraryItemEntity,
         torrentId: Int,
@@ -874,6 +1213,37 @@ class BookDetailViewModel @Inject constructor(
         }
 
         downloadTorBoxFile(item, torrentId, file)
+    }
+
+    private suspend fun maybeDownloadRealDebridFile(
+        item: LibraryItemEntity,
+        torrentId: String,
+        file: RealDebridDownloadableFile,
+        manual: Boolean,
+    ) {
+        if (!manual && !canAutoDownload()) {
+            val ready = item.copy(
+                realDebridTorrentId = torrentId,
+                realDebridFileId = file.id,
+                mediaType = file.mediaType,
+                format = file.format,
+                fileSize = file.size,
+                downloadStatus = DownloadStatus.READY,
+                downloadError = null,
+            )
+            libraryRepository.update(ready)
+            markMatchingSource(ready)
+            _uiState.value = _uiState.value.copy(
+                item = _uiState.value.item?.mergeDownloadState(ready),
+                sourceAddingId = null,
+                downloadProgress = null,
+                sourceActionMessage = "Ready in Real-Debrid. Connect to WiFi or tap Download.",
+                sourceActionError = null,
+            )
+            return
+        }
+
+        downloadRealDebridFile(item, torrentId, file)
     }
 
     private suspend fun canAutoDownload(): Boolean {
@@ -933,6 +1303,45 @@ class BookDetailViewModel @Inject constructor(
             sourceId = identitySourceId,
             fileSize = target.fileSize.takeIf { it > 0L } ?: baseItem.fileSize,
             remoteUrl = remote,
+        )
+    }
+
+    private suspend fun prepareRealDebridLibraryItem(
+        target: LibraryItemEntity,
+        remote: String,
+    ): LibraryItemEntity =
+        prepareLibraryItem(target, remote).copy(
+            realDebridTorrentId = target.realDebridTorrentId,
+            realDebridFileId = target.realDebridFileId,
+        )
+
+    private suspend fun prepareDirectRealDebridItem(target: LibraryItemEntity): LibraryItemEntity {
+        val existing = libraryRepository.findBySource(target.source.name, target.sourceId)
+        val metadata = _uiState.value.item
+        val savedMetadata = metadata?.takeIf { it.id > 0L }
+        val baseItem = existing ?: savedMetadata ?: target
+        val identitySource = if (existing == null && savedMetadata != null) savedMetadata.source else target.source
+        val identitySourceId = if (existing == null && savedMetadata != null) {
+            libraryIdentitySourceId(savedMetadata)
+        } else {
+            target.sourceId.ifBlank { target.remoteUrl.orEmpty().hashCode().toString() }
+        }
+
+        return baseItem.copy(
+            title = metadata?.title ?: target.title,
+            author = metadata?.author ?: target.author,
+            description = target.description.ifBlank { metadata?.description.orEmpty() },
+            seriesName = metadata?.seriesName ?: target.seriesName,
+            seriesNumber = metadata?.seriesNumber ?: target.seriesNumber,
+            coverUrl = target.coverUrl ?: metadata?.coverUrl,
+            mediaType = target.mediaType,
+            format = target.format,
+            source = identitySource,
+            sourceId = identitySourceId,
+            fileSize = target.fileSize.takeIf { it > 0L } ?: baseItem.fileSize,
+            remoteUrl = target.remoteUrl,
+            realDebridTorrentId = target.realDebridTorrentId,
+            realDebridFileId = target.realDebridFileId,
         )
     }
 
@@ -1019,6 +1428,8 @@ class BookDetailViewModel @Inject constructor(
             localFilePath = download.localFilePath,
             torBoxTorrentId = download.torBoxTorrentId,
             torBoxFileId = download.torBoxFileId,
+            realDebridTorrentId = download.realDebridTorrentId,
+            realDebridFileId = download.realDebridFileId,
             downloadStatus = download.downloadStatus,
             downloadError = download.downloadError,
         )
@@ -1039,6 +1450,8 @@ class BookDetailViewModel @Inject constructor(
                                     id = savedItem.id,
                                     torBoxTorrentId = savedItem.torBoxTorrentId,
                                     torBoxFileId = savedItem.torBoxFileId,
+                                    realDebridTorrentId = savedItem.realDebridTorrentId,
+                                    realDebridFileId = savedItem.realDebridFileId,
                                     downloadStatus = savedItem.downloadStatus,
                                     downloadError = savedItem.downloadError,
                                     localFilePath = savedItem.localFilePath,
@@ -1056,7 +1469,53 @@ class BookDetailViewModel @Inject constructor(
     private fun LibraryItemEntity.shouldResumeDownload(): Boolean =
         localFilePath.isNullOrBlank() &&
             downloadStatus in resumableDownloadStatuses &&
-            DownloadSourcePolicy.canStartTorBoxDownload(this)
+            (DownloadSourcePolicy.canStartTorBoxDownload(this) || DownloadSourcePolicy.canStartRealDebridDownload(this))
+
+    private fun TorBoxDownloadableFile.toPendingFile(): DebridDownloadableFile =
+        DebridDownloadableFile(
+            provider = DownloadProvider.TORBOX,
+            id = id,
+            name = name,
+            path = path,
+            size = size,
+            mediaType = mediaType,
+            format = format,
+            downloadUrl = downloadUrl,
+        )
+
+    private fun RealDebridDownloadableFile.toPendingFile(): DebridDownloadableFile =
+        DebridDownloadableFile(
+            provider = DownloadProvider.REAL_DEBRID,
+            id = id,
+            name = name,
+            path = path,
+            size = size,
+            mediaType = mediaType,
+            format = format,
+            linkIndex = linkIndex,
+        )
+
+    private fun DebridDownloadableFile.toTorBoxFile(): TorBoxDownloadableFile =
+        TorBoxDownloadableFile(
+            id = id,
+            name = name,
+            path = path,
+            size = size,
+            mediaType = mediaType,
+            format = format,
+            downloadUrl = downloadUrl,
+        )
+
+    private fun DebridDownloadableFile.toRealDebridFile(): RealDebridDownloadableFile =
+        RealDebridDownloadableFile(
+            id = id,
+            name = name,
+            path = path,
+            size = size,
+            mediaType = mediaType,
+            format = format,
+            linkIndex = linkIndex,
+        )
 
     private fun LibraryItemEntity.matchesSourceItem(other: LibraryItemEntity): Boolean {
         return source == other.source &&
@@ -1109,6 +1568,8 @@ class BookDetailViewModel @Inject constructor(
     private companion object {
         const val TORBOX_POLL_ATTEMPTS = 6
         const val TORBOX_POLL_DELAY_MS = 5_000L
+        const val REAL_DEBRID_POLL_ATTEMPTS = 6
+        const val REAL_DEBRID_POLL_DELAY_MS = 5_000L
         val resumableDownloadStatuses = setOf(
             DownloadStatus.QUEUED,
             DownloadStatus.WAITING,

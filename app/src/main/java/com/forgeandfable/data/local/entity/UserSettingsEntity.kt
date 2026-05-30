@@ -16,6 +16,9 @@ data class UserSettingsEntity(
     @ColumnInfo(name = "tor_box_enabled")
     val torBoxEnabled: Boolean = false,
 
+    @ColumnInfo(name = "real_debrid_enabled")
+    val realDebridEnabled: Boolean = false,
+
     @ColumnInfo(name = "playback_speed")
     val playbackSpeed: Float = 1.0f,
 

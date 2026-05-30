@@ -23,7 +23,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         UserSettingsEntity::class,
         PlaybackSpeedOverrideEntity::class,
     ],
-    version = 6,
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -77,6 +77,21 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE user_settings ADD COLUMN resume_rewind_seconds INTEGER NOT NULL DEFAULT 10",
                 )
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE user_settings ADD COLUMN real_debrid_enabled INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE library_items ADD COLUMN real_debrid_torrent_id TEXT")
+                db.execSQL("ALTER TABLE library_items ADD COLUMN real_debrid_file_id INTEGER")
             }
         }
     }

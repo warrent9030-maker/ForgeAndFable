@@ -18,28 +18,60 @@ class EncryptedTokenProvider(
         .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
         .build()
 
-    private val prefs = EncryptedSharedPreferences.create(
+    private val torBoxPrefs = EncryptedSharedPreferences.create(
         context,
-        PREFS_FILE,
+        TORBOX_PREFS_FILE,
+        masterKey,
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+    )
+
+    private val realDebridPrefs = EncryptedSharedPreferences.create(
+        context,
+        REAL_DEBRID_PREFS_FILE,
         masterKey,
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
     override suspend fun getToken(): String? {
-        return prefs.getString(KEY_API_TOKEN, null)
+        return getToken(DebridProviderKey.TORBOX)
     }
 
     override suspend fun saveToken(token: String) {
-        prefs.edit().putString(KEY_API_TOKEN, token).apply()
+        saveToken(DebridProviderKey.TORBOX, token)
     }
 
     override suspend fun clearToken() {
-        prefs.edit().remove(KEY_API_TOKEN).apply()
+        clearToken(DebridProviderKey.TORBOX)
     }
 
+    override suspend fun getToken(provider: DebridProviderKey): String? {
+        return provider.prefs.getString(provider.prefKey, null)
+    }
+
+    override suspend fun saveToken(provider: DebridProviderKey, token: String) {
+        provider.prefs.edit().putString(provider.prefKey, token).apply()
+    }
+
+    override suspend fun clearToken(provider: DebridProviderKey) {
+        provider.prefs.edit().remove(provider.prefKey).apply()
+    }
+
+    private val DebridProviderKey.prefs
+        get() = when (this) {
+            DebridProviderKey.TORBOX -> torBoxPrefs
+            DebridProviderKey.REAL_DEBRID -> realDebridPrefs
+        }
+
     companion object {
-        private const val PREFS_FILE = "forge_torbox_secure"
-        private const val KEY_API_TOKEN = "torbox_api_token"
+        private const val TORBOX_PREFS_FILE = "forge_torbox_secure"
+        private const val REAL_DEBRID_PREFS_FILE = "forge_real_debrid_secure"
     }
 }
+
+private val DebridProviderKey.prefKey: String
+    get() = when (this) {
+        DebridProviderKey.TORBOX -> "torbox_api_token"
+        DebridProviderKey.REAL_DEBRID -> "real_debrid_api_token"
+    }

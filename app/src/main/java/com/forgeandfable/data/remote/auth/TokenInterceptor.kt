@@ -6,10 +6,11 @@ import okhttp3.Response
 
 /**
  * OkHttp interceptor that attaches the Bearer token to every
- * TorBox API request.  Reads the token from [TokenProvider].
+ * debrid API request. Reads the token for the configured provider.
  */
 class TokenInterceptor(
-    private val tokenProvider: TokenProvider,
+    private val tokenProvider: DebridTokenProvider,
+    private val provider: DebridProviderKey = DebridProviderKey.TORBOX,
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -18,7 +19,7 @@ class TokenInterceptor(
             return chain.proceed(originalRequest)
         }
 
-        val token = runBlocking { tokenProvider.getToken() }
+        val token = runBlocking { tokenProvider.getToken(provider) }
 
         val request = if (token.isNullOrBlank()) {
             originalRequest
@@ -31,9 +32,28 @@ class TokenInterceptor(
     }
 }
 
-/** Abstraction over wherever the token lives (DataStore, Room, EncryptedPrefs). */
-interface TokenProvider {
+enum class DebridProviderKey { TORBOX, REAL_DEBRID }
+
+interface DebridTokenProvider {
+    suspend fun getToken(provider: DebridProviderKey): String?
+    suspend fun saveToken(provider: DebridProviderKey, token: String)
+    suspend fun clearToken(provider: DebridProviderKey)
+}
+
+/** TorBox compatibility wrapper for existing call sites. */
+interface TokenProvider : DebridTokenProvider {
     suspend fun getToken(): String?
     suspend fun saveToken(token: String)
     suspend fun clearToken()
+
+    override suspend fun getToken(provider: DebridProviderKey): String? =
+        if (provider == DebridProviderKey.TORBOX) getToken() else null
+
+    override suspend fun saveToken(provider: DebridProviderKey, token: String) {
+        if (provider == DebridProviderKey.TORBOX) saveToken(token)
+    }
+
+    override suspend fun clearToken(provider: DebridProviderKey) {
+        if (provider == DebridProviderKey.TORBOX) clearToken()
+    }
 }

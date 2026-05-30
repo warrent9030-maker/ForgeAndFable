@@ -26,6 +26,8 @@ data class LibraryItem(
     val localFilePath: String? = null,
     val torBoxTorrentId: Int? = null,
     val torBoxFileId: Int? = null,
+    val realDebridTorrentId: String? = null,
+    val realDebridFileId: Int? = null,
     val downloadStatus: DownloadStatus = DownloadStatus.NONE,
     val downloadError: String? = null,
     val progress: Double = 0.0,      // 0.0 … 1.0
@@ -38,7 +40,7 @@ enum class MediaFormat {
 }
 
 enum class ContentSource {
-    TORBOX, CUSTOM_SCRAPER, AUDIBLE, OPEN_LIBRARY, GOOGLE_BOOKS, LOCAL
+    TORBOX, REAL_DEBRID, CUSTOM_SCRAPER, AUDIBLE, OPEN_LIBRARY, GOOGLE_BOOKS, LOCAL
 }
 
 enum class DownloadStatus {

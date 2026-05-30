@@ -6,12 +6,18 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 
 object DownloadSourcePolicy {
-    const val TORBOX_ONLY_ERROR = "Downloads are only supported through TorBox."
+    const val TORBOX_ONLY_ERROR = "Downloads are only supported through TorBox or Real-Debrid."
 
     fun canStartTorBoxDownload(remoteUrl: String?): Boolean = isMagnetUrl(remoteUrl)
 
     fun canStartTorBoxDownload(item: LibraryItemEntity): Boolean =
         item.torBoxTorrentId != null || canStartTorBoxDownload(item.remoteUrl) || canDirectDownloadTorBoxSource(item)
+
+    fun canStartRealDebridDownload(remoteUrl: String?): Boolean =
+        isMagnetUrl(remoteUrl) || !remoteUrl.isNullOrBlank()
+
+    fun canStartRealDebridDownload(item: LibraryItemEntity): Boolean =
+        item.realDebridTorrentId != null || item.source == ContentSource.REAL_DEBRID || canStartRealDebridDownload(item.remoteUrl)
 
     fun canDirectDownloadTorBoxSource(item: LibraryItemEntity): Boolean {
         if (isMagnetUrl(item.remoteUrl)) return false
@@ -26,7 +32,12 @@ object DownloadSourcePolicy {
         }
     }
 
-    fun actionLabel(item: LibraryItemEntity, isAdding: Boolean): String {
+    fun actionLabel(
+        item: LibraryItemEntity,
+        isAdding: Boolean,
+        torBoxEnabled: Boolean = true,
+        realDebridEnabled: Boolean = false,
+    ): String {
         if (isAdding) {
             return when (item.downloadStatus) {
                 DownloadStatus.WAITING,
@@ -42,11 +53,14 @@ object DownloadSourcePolicy {
                 item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
             item.downloadStatus == DownloadStatus.DOWNLOADING -> "Resume"
             item.downloadStatus == DownloadStatus.READY -> "Download"
-            isMagnetUrl(item.remoteUrl) -> "Add to TorBox"
+            item.realDebridTorrentId != null || item.source == ContentSource.REAL_DEBRID -> "Download"
+            isMagnetUrl(item.remoteUrl) && torBoxEnabled -> "Add to TorBox"
+            isMagnetUrl(item.remoteUrl) && realDebridEnabled -> "Add to Real-Debrid"
             item.torBoxTorrentId != null -> "Download"
             canDirectDownloadTorBoxSource(item) -> "Download"
+            !item.remoteUrl.isNullOrBlank() && realDebridEnabled -> "Add to Real-Debrid"
             item.remoteUrl.isNullOrBlank() -> "Unavailable"
-            else -> "TorBox only"
+            else -> if (realDebridEnabled) "TorBox/Real-Debrid required" else "TorBox only"
         }
     }
 

@@ -12,8 +12,11 @@ import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.remote.AudibleApi
 import com.forgeandfable.data.remote.GoogleBooksApi
 import com.forgeandfable.data.remote.OpenLibraryApi
+import com.forgeandfable.data.remote.RealDebridApi
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.data.remote.TorBoxApi
+import com.forgeandfable.data.remote.auth.DebridProviderKey
+import com.forgeandfable.data.remote.auth.DebridTokenProvider
 import com.forgeandfable.data.remote.auth.EncryptedTokenProvider
 import com.forgeandfable.data.remote.auth.TokenInterceptor
 import com.forgeandfable.data.remote.auth.TokenProvider
@@ -23,6 +26,7 @@ import com.forgeandfable.data.repository.GoogleBooksRepository
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
+import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.domain.scraper.ScraperEngine
@@ -48,6 +52,10 @@ annotation class PublicApiClient
 @Retention(AnnotationRetention.BINARY)
 annotation class TorBoxApiClient
 
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class RealDebridApiClient
+
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
@@ -67,6 +75,8 @@ object AppModule {
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7,
+                AppDatabase.MIGRATION_7_8,
             )
             .fallbackToDestructiveMigration()
             .build()
@@ -86,6 +96,10 @@ object AppModule {
     fun provideTokenProvider(@ApplicationContext context: Context): TokenProvider =
         EncryptedTokenProvider(context)
 
+    @Provides
+    @Singleton
+    fun provideDebridTokenProvider(tokenProvider: TokenProvider): DebridTokenProvider = tokenProvider
+
     // ── OkHttp ───────────────────────────────────────────────────
 
     @Provides
@@ -102,6 +116,26 @@ object AppModule {
         }
         return OkHttpClient.Builder()
             .addInterceptor(TokenInterceptor(tokenProvider))
+            .addInterceptor(logging)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    @Provides
+    @Singleton
+    @RealDebridApiClient
+    fun provideRealDebridOkHttpClient(debridTokenProvider: DebridTokenProvider): OkHttpClient {
+        val logging = HttpLoggingInterceptor().apply {
+            level = if (BuildConfig.DEBUG) {
+                redactHeader("Authorization")
+                HttpLoggingInterceptor.Level.BASIC
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
+        }
+        return OkHttpClient.Builder()
+            .addInterceptor(TokenInterceptor(debridTokenProvider, DebridProviderKey.REAL_DEBRID))
             .addInterceptor(logging)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -140,6 +174,18 @@ object AppModule {
             .create(TorBoxApi::class.java)
     }
 
+    @Provides
+    @Singleton
+    fun provideRealDebridApi(@RealDebridApiClient okHttpClient: OkHttpClient): RealDebridApi {
+        val json = Json { ignoreUnknownKeys = true }
+        return Retrofit.Builder()
+            .baseUrl("https://api.real-debrid.com/rest/1.0/")
+            .client(okHttpClient)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(RealDebridApi::class.java)
+    }
+
     // ── Repositories ─────────────────────────────────────────────
 
     @Provides
@@ -159,6 +205,11 @@ object AppModule {
     @Singleton
     fun provideTorBoxRepository(torBoxApi: TorBoxApi): TorBoxRepository =
         TorBoxRepository(torBoxApi)
+
+    @Provides
+    @Singleton
+    fun provideRealDebridRepository(realDebridApi: RealDebridApi): RealDebridRepository =
+        RealDebridRepository(realDebridApi)
 
     @Provides
     @Singleton

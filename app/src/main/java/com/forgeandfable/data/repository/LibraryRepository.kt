@@ -117,6 +117,8 @@ class LibraryRepository(
         localFilePath = localFilePath,
         torBoxTorrentId = torBoxTorrentId,
         torBoxFileId = torBoxFileId,
+        realDebridTorrentId = realDebridTorrentId,
+        realDebridFileId = realDebridFileId,
         downloadStatus = downloadStatus,
         downloadError = downloadError,
     )

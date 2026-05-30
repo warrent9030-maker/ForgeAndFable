@@ -186,9 +186,80 @@ fun SettingsScreen(
 
                 uiState.torBoxConnectionMessage?.let { message ->
                     Spacer(Modifier.height(10.dp))
-                    TorBoxConnectionFeedback(
+                    ConnectionFeedback(
                         message = message,
                         isError = uiState.torBoxConnectionError,
+                    )
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                SectionHeader("Real-Debrid")
+
+                Text(
+                    "Real-Debrid API token",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                OutlinedTextField(
+                    value = uiState.realDebridApiKey,
+                    onValueChange = { viewModel.updateRealDebridApiKey(it) },
+                    placeholder = {
+                        Text("Enter your Real-Debrid API token", color = OnSurface.copy(alpha = 0.65f))
+                    },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Next,
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Primary,
+                        unfocusedBorderColor = SurfaceContainerHighest,
+                        cursorColor = Primary,
+                    ),
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                ToggleSetting(
+                    label = "Enable Real-Debrid",
+                    subtitle = "Use Real-Debrid for magnet and hosted source downloads",
+                    checked = uiState.realDebridEnabled,
+                    onCheckedChange = { viewModel.toggleRealDebrid(it) },
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Button(
+                    onClick = { viewModel.testRealDebridConnection() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    enabled = !uiState.isTestingRealDebridConnection && !uiState.isSaving,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SurfaceContainerHigh,
+                        contentColor = Primary,
+                        disabledContainerColor = SurfaceContainerHighest,
+                        disabledContentColor = OnSurfaceVariant,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text(
+                        if (uiState.isTestingRealDebridConnection) "Testing..." else "Test Real-Debrid",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                uiState.realDebridConnectionMessage?.let { message ->
+                    Spacer(Modifier.height(10.dp))
+                    ConnectionFeedback(
+                        message = message,
+                        isError = uiState.realDebridConnectionError,
                     )
                 }
 
@@ -338,7 +409,9 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                    enabled = !uiState.isSaving && !uiState.isTestingTorBoxConnection,
+                    enabled = !uiState.isSaving &&
+                        !uiState.isTestingTorBoxConnection &&
+                        !uiState.isTestingRealDebridConnection,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryContainer,
                         contentColor = SurfaceDim,
@@ -374,7 +447,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun TorBoxConnectionFeedback(
+private fun ConnectionFeedback(
     message: String,
     isError: Boolean,
 ) {

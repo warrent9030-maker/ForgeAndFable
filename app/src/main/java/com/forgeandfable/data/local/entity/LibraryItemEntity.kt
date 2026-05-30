@@ -73,6 +73,12 @@ data class LibraryItemEntity(
     @ColumnInfo(name = "torbox_file_id")
     val torBoxFileId: Int? = null,
 
+    @ColumnInfo(name = "real_debrid_torrent_id")
+    val realDebridTorrentId: String? = null,
+
+    @ColumnInfo(name = "real_debrid_file_id")
+    val realDebridFileId: Int? = null,
+
     @ColumnInfo(name = "download_status")
     val downloadStatus: DownloadStatus = DownloadStatus.NONE,
 

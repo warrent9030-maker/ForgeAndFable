@@ -12,4 +12,10 @@ class RoomTokenProvider : TokenProvider {
     override suspend fun saveToken(token: String) = Unit
 
     override suspend fun clearToken() = Unit
+
+    override suspend fun getToken(provider: DebridProviderKey): String? = null
+
+    override suspend fun saveToken(provider: DebridProviderKey, token: String) = Unit
+
+    override suspend fun clearToken(provider: DebridProviderKey) = Unit
 }
