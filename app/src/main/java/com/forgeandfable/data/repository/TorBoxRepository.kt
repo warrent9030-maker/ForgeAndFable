@@ -2,8 +2,7 @@ package com.forgeandfable.data.repository
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.TorBoxApi
-import com.forgeandfable.data.remote.model.TorBoxCreateTorrentData
-import com.forgeandfable.data.remote.model.TorBoxCreateTorrentResponse
+import com.forgeandfable.data.remote.model.TorBoxMyListResponse
 import com.forgeandfable.data.remote.model.TorBoxQueuedTorrent
 import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.data.remote.model.resolvedTorrentId
@@ -59,7 +58,7 @@ class TorBoxRepository(
             magnet = magnet.toRequestBody("text/plain".toMediaType()),
             asQueued = "false".toRequestBody("text/plain".toMediaType()),
             seed = "1".toRequestBody("text/plain".toMediaType()),
-        ).bodyOrThrowAllowQueued("Create torrent", magnet)
+        ).bodyOrThrow("Create torrent")
         if (response.success) {
             TorBoxCreateResult(
                 torrentId = response.data?.resolvedTorrentId,
@@ -89,6 +88,37 @@ class TorBoxRepository(
         }
     }
 
+    /** Request a download URL for a source-specific TorBox file. */
+    suspend fun requestDownloadUrl(
+        token: String,
+        sourceType: TorBoxSourceType,
+        itemId: Int,
+        fileId: Int = 0,
+    ): Result<String> = runCatching {
+        val response = when (sourceType) {
+            TorBoxSourceType.TORRENT -> torBoxApi.requestDownload(
+                token = token,
+                torrentId = itemId,
+                fileId = fileId,
+            )
+            TorBoxSourceType.USENET -> torBoxApi.requestUsenetDownload(
+                token = token,
+                usenetId = itemId,
+                fileId = fileId,
+            )
+            TorBoxSourceType.WEBDL -> torBoxApi.requestWebDownload(
+                token = token,
+                webId = itemId,
+                fileId = fileId,
+            )
+        }.bodyOrThrow("Request download URL")
+        if (response.success && response.data != null) {
+            response.data.url ?: throw Exception("No download URL returned")
+        } else {
+            throw Exception(torBoxMessage(response.detail, response.error, "Download request failed"))
+        }
+    }
+
     suspend fun resolveDownloadUrl(
         token: String,
         torrentId: Int?,
@@ -102,6 +132,40 @@ class TorBoxRepository(
         }
 
         val requestResult = requestDownloadUrl(token, torrentId, fileId ?: 0)
+        val requestedUrl = requestResult.getOrNull()
+        if (!requestedUrl.isNullOrBlank()) {
+            return Result.success(TorBoxDownloadUrlResolution(requestedUrl))
+        }
+
+        val requestError = requestResult.exceptionOrNull()?.message ?: "Failed to request TorBox download URL"
+        return fallbackUrl?.let {
+            Result.success(TorBoxDownloadUrlResolution(it, requestError))
+        } ?: Result.failure(IllegalStateException(requestError))
+    }
+
+    suspend fun resolveDownloadUrl(
+        token: String,
+        sourceType: TorBoxSourceType,
+        itemId: Int?,
+        fileId: Int?,
+        remoteUrl: String?,
+    ): Result<TorBoxDownloadUrlResolution> {
+        if (sourceType == TorBoxSourceType.TORRENT) {
+            return resolveDownloadUrl(
+                token = token,
+                torrentId = itemId,
+                fileId = fileId,
+                remoteUrl = remoteUrl,
+            )
+        }
+
+        val fallbackUrl = remoteUrl?.takeIf { it.isNotBlank() }
+        if (itemId == null) {
+            return fallbackUrl?.let { Result.success(TorBoxDownloadUrlResolution(it)) }
+                ?: Result.failure(IllegalStateException("TorBox did not provide a ${sourceType.label} ID or download URL."))
+        }
+
+        val requestResult = requestDownloadUrl(token, sourceType, itemId, fileId ?: 0)
         val requestedUrl = requestResult.getOrNull()
         if (!requestedUrl.isNullOrBlank()) {
             return Result.success(TorBoxDownloadUrlResolution(requestedUrl))
@@ -141,9 +205,28 @@ class TorBoxRepository(
         response.data
     }
 
+    suspend fun fetchRemoteInboxItems(bypassCache: Boolean = false): Result<List<TorBoxRemoteItem>> = runCatching {
+        val torrents = torBoxApi.myDownloads(bypassCache = bypassCache).remoteItemsOrThrow(
+            sourceType = TorBoxSourceType.TORRENT,
+            failureLabel = "TorBox torrents library",
+        )
+        val usenet = torBoxApi.usenetDownloads(bypassCache = bypassCache).remoteItemsOrThrow(
+            sourceType = TorBoxSourceType.USENET,
+            failureLabel = "TorBox Usenet library",
+        )
+        val webDl = torBoxApi.webDownloads(bypassCache = bypassCache).remoteItemsOrThrow(
+            sourceType = TorBoxSourceType.WEBDL,
+            failureLabel = "TorBox WebDL library",
+        )
+        torrents + usenet + webDl
+    }
+
     /** Filter raw torrents to book/audiobook candidates before Discover renders them. */
     fun filterBrowseableBookTorrents(torrents: List<TorBoxTorrent>): List<TorBoxTorrent> =
         torrents.filter { torrent -> isBookTorrent(torrent) }
+
+    fun filterBrowseableBookRemoteItems(items: List<TorBoxRemoteItem>): List<TorBoxRemoteItem> =
+        items.filter { remoteItem -> isBookTorrent(remoteItem.item) }
 
     /** Fetch raw queued torrents for status screens and targeted queue checks. */
     suspend fun fetchQueuedDownloads(): Result<List<TorBoxQueuedTorrent>> = runCatching {
@@ -179,6 +262,9 @@ class TorBoxRepository(
 
     /** Map a single TorBox torrent to library item entities (public for discover). */
     fun mapTorrentToItems(torrent: TorBoxTorrent): List<LibraryItemEntity> = mapTorrent(torrent)
+
+    fun mapRemoteItemToItems(item: TorBoxRemoteItem): List<LibraryItemEntity> =
+        mapTorrent(item.item, item.sourceType)
 
     fun listDownloadableFiles(torrent: TorBoxTorrent): List<TorBoxDownloadableFile> =
         torrent.files.orEmpty()
@@ -267,7 +353,20 @@ class TorBoxRepository(
                 ?.takeIf { it.isNotBlank() }
     }
 
-    private fun mapTorrent(torrent: TorBoxTorrent): List<LibraryItemEntity> {
+    private fun TorBoxMyListResponse.remoteItemsOrThrow(
+        sourceType: TorBoxSourceType,
+        failureLabel: String,
+    ): List<TorBoxRemoteItem> {
+        if (!success || data == null) {
+            throw Exception(detail ?: "Failed to fetch $failureLabel")
+        }
+        return data.map { item -> TorBoxRemoteItem(sourceType, item) }
+    }
+
+    private fun mapTorrent(
+        torrent: TorBoxTorrent,
+        sourceType: TorBoxSourceType = TorBoxSourceType.TORRENT,
+    ): List<LibraryItemEntity> {
         // Skip torrents that are clearly video — no files listed but name looks like video
         val files = torrent.files ?: emptyList()
         if (files.isEmpty()) {
@@ -283,7 +382,7 @@ class TorBoxRepository(
                     mediaType = inferMediaType(torrent.name),
                     format = inferFormat(torrent.name),
                     source = ContentSource.TORBOX,
-                    sourceId = torrent.id.toString(),
+                    sourceId = sourceType.sourceId(torrent.id),
                     fileSize = torrent.size ?: 0L,
                     remoteUrl = torrent.downloadUrl,
                     torBoxTorrentId = torrent.id,
@@ -302,7 +401,7 @@ class TorBoxRepository(
                 mediaType = inferMediaType(file.name),
                 format = inferFormat(file.name),
                 source = ContentSource.TORBOX,
-                sourceId = "${torrent.id}_${file.id}",
+                sourceId = sourceType.sourceId(torrent.id, file.id),
                 fileSize = file.size ?: 0L,
                 remoteUrl = file.downloadUrl,
                 torBoxTorrentId = torrent.id,
@@ -373,26 +472,6 @@ class TorBoxRepository(
         }
     }
 
-    private fun Response<TorBoxCreateTorrentResponse>.bodyOrThrowAllowQueued(
-        action: String,
-        magnet: String,
-    ): TorBoxCreateTorrentResponse {
-        if (isSuccessful) {
-            return body() ?: throw Exception("$action failed: empty TorBox response")
-        }
-
-        val rawError = errorBody()?.stringSafely()
-        val torBoxError = rawError?.parseTorBoxErrorMessage()
-        if (code() == 400 && torBoxError?.contains("queued", ignoreCase = true) == true) {
-            return TorBoxCreateTorrentResponse(
-                success = true,
-                data = TorBoxCreateTorrentData(hash = extractInfoHash(magnet)),
-                detail = torBoxError,
-            )
-        }
-        throw Exception(buildHttpErrorMessage(action, code(), rawError))
-    }
-
     private fun torBoxMessage(detail: String?, error: String?, fallback: String): String =
         listOf(detail, error).firstOrNull { !it.isNullOrBlank() } ?: fallback
 
@@ -435,3 +514,39 @@ data class TorBoxCreateResult(
     val hash: String? = null,
     val detail: String? = null,
 )
+
+enum class TorBoxSourceType(
+    val label: String,
+    private val idNamespace: String,
+) {
+    TORRENT("Torrent", "torrent"),
+    USENET("Usenet", "usenet"),
+    WEBDL("WebDL", "webdl");
+
+    fun sourceId(itemId: Int, fileId: Int? = null): String =
+        if (this == TORRENT) {
+            if (fileId == null) itemId.toString() else "${itemId}_$fileId"
+        } else {
+            listOfNotNull("torbox", idNamespace, itemId.toString(), fileId?.toString())
+                .joinToString(":")
+        }
+
+    companion object {
+        fun fromSourceId(sourceId: String): TorBoxSourceType =
+            when {
+                sourceId.startsWith("torbox:usenet:") -> USENET
+                sourceId.startsWith("torbox:webdl:") -> WEBDL
+                else -> TORRENT
+            }
+    }
+}
+
+data class TorBoxRemoteItem(
+    val sourceType: TorBoxSourceType,
+    val item: TorBoxTorrent,
+) {
+    val id: Int get() = item.id
+    val name: String get() = item.name
+    val size: Long? get() = item.size
+    val displaySource: String get() = sourceType.label
+}

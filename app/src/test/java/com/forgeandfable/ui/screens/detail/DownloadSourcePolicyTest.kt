@@ -68,6 +68,23 @@ class DownloadSourcePolicyTest {
     }
 
     @Test
+    fun torBoxUsenetSourceCanRequestDownloadWithoutStoredUrl() {
+        val item = LibraryItemEntity(
+            title = "Book.m4b",
+            author = "Author",
+            mediaType = MediaType.AUDIOBOOK,
+            format = MediaFormat.M4B,
+            source = ContentSource.TORBOX,
+            sourceId = "torbox:usenet:42:10",
+            torBoxTorrentId = 42,
+            torBoxFileId = 10,
+        )
+
+        assertTrue(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
+        assertTrue(DownloadSourcePolicy.canStartTorBoxDownload(item))
+    }
+
+    @Test
     fun externalDirectHttpUrlRemainsUnsupported() {
         val item = LibraryItemEntity(
             title = "Book",

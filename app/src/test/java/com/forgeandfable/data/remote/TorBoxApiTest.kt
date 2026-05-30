@@ -109,6 +109,66 @@ class TorBoxApiTest {
             request.path,
         )
     }
+
+    @Test
+    fun usenetAndWebDlMyListUseExpectedPaths() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":[]}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":[]}"""),
+        )
+
+        runBlocking {
+            api.usenetDownloads(offset = 1, limit = 25, bypassCache = true)
+            api.webDownloads(offset = 2, limit = 50, bypassCache = true)
+        }
+
+        assertEquals(
+            "/v1/api/usenet/mylist?offset=1&limit=25&bypass_cache=true",
+            server.takeRequest().path,
+        )
+        assertEquals(
+            "/v1/api/webdl/mylist?offset=2&limit=50&bypass_cache=true",
+            server.takeRequest().path,
+        )
+    }
+
+    @Test
+    fun sourceSpecificRequestDownloadUsesExpectedIdQuery() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":"https://example.com/usenet.m4b"}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":"https://example.com/web.epub"}"""),
+        )
+
+        runBlocking {
+            api.requestUsenetDownload(token = "token-123", usenetId = 10, fileId = 5)
+            api.requestWebDownload(token = "token-123", webId = 11, fileId = 6)
+        }
+
+        assertEquals(
+            "/v1/api/usenet/requestdl?token=token-123&usenet_id=10&file_id=5&zip_link=false&redirect=false",
+            server.takeRequest().path,
+        )
+        assertEquals(
+            "/v1/api/webdl/requestdl?token=token-123&web_id=11&file_id=6&zip_link=false&redirect=false",
+            server.takeRequest().path,
+        )
+    }
 }
 
 private fun String.plainTextBody(): RequestBody =

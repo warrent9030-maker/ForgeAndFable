@@ -13,6 +13,7 @@ import com.forgeandfable.data.repository.TorBoxDownloadableFile
 import com.forgeandfable.data.repository.TorBoxReadiness
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
+import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
@@ -691,7 +692,8 @@ class BookDetailViewModel @Inject constructor(
 
         val resolvedUrl = torBoxRepository.resolveDownloadUrl(
             token = token,
-            torrentId = savedItem.torBoxTorrentId,
+            sourceType = TorBoxSourceType.fromSourceId(savedItem.sourceId),
+            itemId = savedItem.torBoxTorrentId,
             fileId = savedItem.torBoxFileId,
             remoteUrl = savedItem.remoteUrl,
         ).getOrElse { error ->

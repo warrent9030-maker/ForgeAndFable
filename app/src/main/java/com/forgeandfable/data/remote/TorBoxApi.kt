@@ -34,6 +34,22 @@ interface TorBoxApi {
         @Query("bypass_cache") bypassCache: Boolean = false,
     ): TorBoxMyListResponse
 
+    /** List the user's Usenet downloads. */
+    @GET("usenet/mylist")
+    suspend fun usenetDownloads(
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+        @Query("bypass_cache") bypassCache: Boolean = false,
+    ): TorBoxMyListResponse
+
+    /** List the user's WebDL downloads. */
+    @GET("webdl/mylist")
+    suspend fun webDownloads(
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+        @Query("bypass_cache") bypassCache: Boolean = false,
+    ): TorBoxMyListResponse
+
     @GET("queued/getqueued")
     suspend fun queuedDownloads(
         @Query("type") type: String = "torrent",
@@ -52,6 +68,26 @@ interface TorBoxApi {
     suspend fun requestDownload(
         @Query("token") token: String,
         @Query("torrent_id") torrentId: Int,
+        @Query("file_id") fileId: Int = 0,
+        @Query("zip_link") zipLink: Boolean = false,
+        @Query("redirect") redirect: Boolean = false,
+    ): Response<TorBoxDownloadResponse>
+
+    /** Request a download URL for a Usenet file. */
+    @GET("usenet/requestdl")
+    suspend fun requestUsenetDownload(
+        @Query("token") token: String,
+        @Query("usenet_id") usenetId: Int,
+        @Query("file_id") fileId: Int = 0,
+        @Query("zip_link") zipLink: Boolean = false,
+        @Query("redirect") redirect: Boolean = false,
+    ): Response<TorBoxDownloadResponse>
+
+    /** Request a download URL for a WebDL file. */
+    @GET("webdl/requestdl")
+    suspend fun requestWebDownload(
+        @Query("token") token: String,
+        @Query("web_id") webId: Int,
         @Query("file_id") fileId: Int = 0,
         @Query("zip_link") zipLink: Boolean = false,
         @Query("redirect") redirect: Boolean = false,

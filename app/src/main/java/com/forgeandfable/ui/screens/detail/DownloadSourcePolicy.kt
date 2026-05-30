@@ -13,7 +13,11 @@ object DownloadSourcePolicy {
 
     fun canDirectDownloadTorBoxSource(item: LibraryItemEntity): Boolean =
         item.source == ContentSource.TORBOX &&
-            !item.remoteUrl.isNullOrBlank() &&
+            (
+                !item.remoteUrl.isNullOrBlank() ||
+                    item.sourceId.startsWith("torbox:usenet:") ||
+                    item.sourceId.startsWith("torbox:webdl:")
+                ) &&
             !isMagnetUrl(item.remoteUrl)
 
     fun isMagnetUrl(remoteUrl: String?): Boolean {

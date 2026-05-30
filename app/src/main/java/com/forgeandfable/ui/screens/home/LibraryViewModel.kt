@@ -7,10 +7,11 @@ import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.auth.TokenProvider
-import com.forgeandfable.data.remote.model.TorBoxTorrent
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.TorBoxRemoteItem
 import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.player.ForgePlayerManager
@@ -29,7 +30,7 @@ data class LibraryUiState(
     val isLoading: Boolean = true,
     val nowPlayingItemId: Long? = null,
     val isPlaying: Boolean = false,
-    val torBoxInboxItems: List<TorBoxTorrent> = emptyList(),
+    val torBoxInboxItems: List<TorBoxRemoteItem> = emptyList(),
     val torBoxInboxLoading: Boolean = false,
     val torBoxInboxEnabled: Boolean = false,
     val torBoxInboxError: String? = null,
@@ -140,14 +141,14 @@ class LibraryViewModel @Inject constructor(
                 torBoxInboxLoading = true,
                 torBoxInboxError = null,
             )
-            torBoxRepository.fetchRawTorrents().fold(
-                onSuccess = { torrents ->
-                    val browseableBooks = torBoxRepository.filterBrowseableBookTorrents(torrents)
+            torBoxRepository.fetchRemoteInboxItems(bypassCache = true).fold(
+                onSuccess = { remoteItems ->
+                    val browseableBooks = torBoxRepository.filterBrowseableBookRemoteItems(remoteItems)
                     _uiState.value = _uiState.value.copy(
                         torBoxInboxItems = browseableBooks,
                         torBoxInboxLoading = false,
                         torBoxInboxError = if (browseableBooks.isEmpty()) {
-                            "No book or audiobook torrents found in TorBox."
+                            "No book or audiobook items found in TorBox."
                         } else {
                             null
                         },
@@ -164,9 +165,9 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun addTorrentToLibrary(torrent: TorBoxTorrent) {
+    fun addTorrentToLibrary(torrent: TorBoxRemoteItem) {
         viewModelScope.launch {
-            val items = torBoxRepository.mapTorrentToItems(torrent)
+            val items = torBoxRepository.mapRemoteItemToItems(torrent)
             var added = false
             items.forEach { item ->
                 val existing = libraryRepository.findBySource(
@@ -183,7 +184,7 @@ class LibraryViewModel @Inject constructor(
             }
             if (added) {
                 _uiState.value = _uiState.value.copy(
-                    torBoxAddedItemId = "${torrent.id}",
+                    torBoxAddedItemId = torrent.sourceType.sourceId(torrent.id),
                 )
                 delay(2000)
                 _uiState.value = _uiState.value.copy(torBoxAddedItemId = null)
@@ -216,9 +217,11 @@ class LibraryViewModel @Inject constructor(
             return
         }
 
+        val sourceType = TorBoxSourceType.fromSourceId(item.sourceId)
         val resolvedUrl = torBoxRepository.resolveDownloadUrl(
             token = token,
-            torrentId = item.torBoxTorrentId,
+            sourceType = sourceType,
+            itemId = item.torBoxTorrentId,
             fileId = item.torBoxFileId,
             remoteUrl = item.remoteUrl,
         ).getOrElse { error ->

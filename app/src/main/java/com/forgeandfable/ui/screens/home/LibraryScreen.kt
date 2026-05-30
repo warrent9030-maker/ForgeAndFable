@@ -59,7 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.data.remote.model.TorBoxTorrent
+import com.forgeandfable.data.repository.TorBoxRemoteItem
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.ui.components.ForgeCoverImage
@@ -395,7 +395,7 @@ private fun LibraryUiState.librarySummaryLabel(): String {
 @Composable
 private fun TorBoxInboxSection(
     uiState: LibraryUiState,
-    onAdd: (TorBoxTorrent) -> Unit,
+    onAdd: (TorBoxRemoteItem) -> Unit,
 ) {
     if (!uiState.torBoxInboxEnabled) return
 
@@ -433,7 +433,7 @@ private fun TorBoxInboxSection(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Book and audiobook torrents available to add to your library.",
+                        "Book and audiobook items available to add to your library.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = OnSurface.copy(alpha = 0.7f),
                     )
@@ -467,8 +467,8 @@ private fun TorBoxInboxSection(
                     uiState.torBoxInboxItems.isNotEmpty() -> {
                         uiState.torBoxInboxItems.forEach { torrent ->
                             TorBoxInboxRow(
-                                torrent = torrent,
-                                added = uiState.torBoxAddedItemId == "${torrent.id}",
+                                item = torrent,
+                                added = uiState.torBoxAddedItemId == torrent.sourceType.sourceId(torrent.id),
                                 onAdd = { onAdd(torrent) },
                             )
                             Spacer(Modifier.height(6.dp))
@@ -484,7 +484,7 @@ private fun TorBoxInboxSection(
 
 @Composable
 private fun TorBoxInboxRow(
-    torrent: TorBoxTorrent,
+    item: TorBoxRemoteItem,
     added: Boolean,
     onAdd: () -> Unit,
 ) {
@@ -498,18 +498,34 @@ private fun TorBoxInboxRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                torrent.name,
+                item.name,
                 style = MaterialTheme.typography.labelLarge,
                 color = OnSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (torrent.size != null) {
-                Text(
-                    formatSize(torrent.size),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurface.copy(alpha = 0.7f),
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    color = SurfaceVariant,
+                    contentColor = OnSurfaceVariant,
+                    shape = RoundedCornerShape(6.dp),
+                ) {
+                    Text(
+                        item.displaySource,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                if (item.size != null) {
+                    Text(
+                        formatSize(item.size),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OnSurface.copy(alpha = 0.7f),
+                    )
+                }
             }
         }
         Spacer(Modifier.width(8.dp))

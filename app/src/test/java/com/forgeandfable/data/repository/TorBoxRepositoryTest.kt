@@ -235,7 +235,7 @@ class TorBoxRepositoryTest {
     }
 
     @Test
-    fun submitTorrentTreatsQueuedErrorAsAccepted() {
+    fun submitTorrentDoesNotTreatQueuedErrorAsAccepted() {
         val repository = TorBoxRepository(
             FakeTorBoxApi(
                 createTorrentResponse = Response.error(
@@ -249,9 +249,8 @@ class TorBoxRepositoryTest {
             repository.submitTorrent("magnet:?xt=urn:btih:abcdef&dn=Book")
         }
 
-        assertTrue(result.isSuccess)
-        assertTrue(result.getOrNull()?.hash == "abcdef")
-        assertTrue(result.getOrNull()?.detail.orEmpty().contains("queued", ignoreCase = true))
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Torrent is already queued"))
     }
 
     @Test
@@ -369,6 +368,113 @@ class TorBoxRepositoryTest {
     }
 
     @Test
+    fun fetchRemoteInboxItemsIncludesTorrentUsenetAndWebDlItems() {
+        val api = FakeTorBoxApi(
+            myDownloadsResponse = TorBoxMyListResponse(
+                success = true,
+                data = listOf(TorBoxTorrent(id = 1, name = "Torrent Book.epub")),
+            ),
+            usenetDownloadsResponse = TorBoxMyListResponse(
+                success = true,
+                data = listOf(TorBoxTorrent(id = 2, name = "Usenet Audiobook.m4b")),
+            ),
+            webDownloadsResponse = TorBoxMyListResponse(
+                success = true,
+                data = listOf(TorBoxTorrent(id = 3, name = "WebDL Novel.pdf")),
+            ),
+        )
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking { repository.fetchRemoteInboxItems(bypassCache = true) }
+
+        assertTrue(result.isSuccess)
+        assertEquals(
+            listOf(TorBoxSourceType.TORRENT, TorBoxSourceType.USENET, TorBoxSourceType.WEBDL),
+            result.getOrThrow().map { it.sourceType },
+        )
+        assertEquals(true, api.lastTorrentBypassCache)
+        assertEquals(true, api.lastUsenetBypassCache)
+        assertEquals(true, api.lastWebDlBypassCache)
+    }
+
+    @Test
+    fun filterBrowseableBookRemoteItemsKeepsUsenetAndWebDlBooks() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val remoteItems = listOf(
+            TorBoxRemoteItem(
+                sourceType = TorBoxSourceType.USENET,
+                item = TorBoxTorrent(
+                    id = 10,
+                    name = "Usenet Pack",
+                    files = listOf(TorBoxFile(id = 100, name = "Project Hail Mary.m4b")),
+                ),
+            ),
+            TorBoxRemoteItem(
+                sourceType = TorBoxSourceType.WEBDL,
+                item = TorBoxTorrent(
+                    id = 11,
+                    name = "Web Pack",
+                    files = listOf(TorBoxFile(id = 101, name = "The Martian.epub")),
+                ),
+            ),
+            TorBoxRemoteItem(
+                sourceType = TorBoxSourceType.WEBDL,
+                item = TorBoxTorrent(
+                    id = 12,
+                    name = "Movie Pack",
+                    files = listOf(TorBoxFile(id = 102, name = "Movie.1080p.mkv")),
+                ),
+            ),
+        )
+
+        val result = repository.filterBrowseableBookRemoteItems(remoteItems)
+
+        assertEquals(
+            listOf(TorBoxSourceType.USENET, TorBoxSourceType.WEBDL),
+            result.map { it.sourceType },
+        )
+        assertEquals(listOf(10, 11), result.map { it.item.id })
+    }
+
+    @Test
+    fun filterBrowseableBookRemoteItemsExcludesObviousVideoAcrossSources() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val remoteItems = listOf(
+            TorBoxRemoteItem(TorBoxSourceType.TORRENT, TorBoxTorrent(id = 1, name = "Movie.2160p.BluRay.x265")),
+            TorBoxRemoteItem(TorBoxSourceType.USENET, TorBoxTorrent(id = 2, name = "Series S01E04 WEB-DL")),
+            TorBoxRemoteItem(TorBoxSourceType.WEBDL, TorBoxTorrent(id = 3, name = "Feature Film.mp4")),
+            TorBoxRemoteItem(TorBoxSourceType.USENET, TorBoxTorrent(id = 4, name = "Novel by Author")),
+        )
+
+        val result = repository.filterBrowseableBookRemoteItems(remoteItems)
+
+        assertEquals(listOf(4), result.map { it.item.id })
+    }
+
+    @Test
+    fun mapRemoteItemToItemsNamespacesSourceIds() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val usenetItem = TorBoxRemoteItem(
+            sourceType = TorBoxSourceType.USENET,
+            item = TorBoxTorrent(
+                id = 42,
+                name = "Usenet Book",
+                files = listOf(TorBoxFile(id = 10, name = "Usenet Book.epub")),
+            ),
+        )
+        val webDlItem = TorBoxRemoteItem(
+            sourceType = TorBoxSourceType.WEBDL,
+            item = TorBoxTorrent(id = 99, name = "Web Novel by Author"),
+        )
+
+        val usenetLibraryItem = repository.mapRemoteItemToItems(usenetItem).single()
+        val webDlLibraryItem = repository.mapRemoteItemToItems(webDlItem).single()
+
+        assertEquals("torbox:usenet:42:10", usenetLibraryItem.sourceId)
+        assertEquals("torbox:webdl:99", webDlLibraryItem.sourceId)
+    }
+
+    @Test
     fun mapTorrentToItemsKeepsTorBoxIdsForDownloadResume() {
         val repository = TorBoxRepository(FakeTorBoxApi())
         val torrent = TorBoxTorrent(
@@ -381,6 +487,20 @@ class TorBoxRepositoryTest {
 
         assertTrue(item.torBoxTorrentId == 42)
         assertTrue(item.torBoxFileId == 10)
+    }
+
+    @Test
+    fun mapTorrentToItemsKeepsExistingTorrentSourceIdCompatibility() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val torrent = TorBoxTorrent(
+            id = 42,
+            name = "The Martian",
+            files = listOf(TorBoxFile(id = 10, name = "The Martian.m4b", size = 100)),
+        )
+
+        val item = repository.mapTorrentToItems(torrent).single()
+
+        assertEquals("42_10", item.sourceId)
     }
 
     @Test
@@ -426,6 +546,10 @@ class TorBoxRepositoryTest {
         private val getUserWithAuthError: Throwable? = null,
         private val myDownloadsResponse: TorBoxMyListResponse =
             TorBoxMyListResponse(success = true, data = emptyList()),
+        private val usenetDownloadsResponse: TorBoxMyListResponse =
+            TorBoxMyListResponse(success = true, data = emptyList()),
+        private val webDownloadsResponse: TorBoxMyListResponse =
+            TorBoxMyListResponse(success = true, data = emptyList()),
         private val queuedResponse: TorBoxQueuedResponse =
             TorBoxQueuedResponse(success = true, data = emptyList()),
     ) : TorBoxApi {
@@ -435,12 +559,39 @@ class TorBoxRepositoryTest {
             private set
         var lastRequestDownloadFileId: Int? = null
             private set
+        var lastTorrentBypassCache: Boolean? = null
+            private set
+        var lastUsenetBypassCache: Boolean? = null
+            private set
+        var lastWebDlBypassCache: Boolean? = null
+            private set
 
         override suspend fun myDownloads(
             offset: Int,
             limit: Int,
             bypassCache: Boolean,
-        ): TorBoxMyListResponse = myDownloadsResponse
+        ): TorBoxMyListResponse {
+            lastTorrentBypassCache = bypassCache
+            return myDownloadsResponse
+        }
+
+        override suspend fun usenetDownloads(
+            offset: Int,
+            limit: Int,
+            bypassCache: Boolean,
+        ): TorBoxMyListResponse {
+            lastUsenetBypassCache = bypassCache
+            return usenetDownloadsResponse
+        }
+
+        override suspend fun webDownloads(
+            offset: Int,
+            limit: Int,
+            bypassCache: Boolean,
+        ): TorBoxMyListResponse {
+            lastWebDlBypassCache = bypassCache
+            return webDownloadsResponse
+        }
 
         override suspend fun queuedDownloads(
             type: String,
@@ -458,6 +609,30 @@ class TorBoxRepositoryTest {
             redirect: Boolean,
         ): Response<TorBoxDownloadResponse> {
             lastRequestDownloadTorrentId = torrentId
+            lastRequestDownloadFileId = fileId
+            return requestDownloadResponse
+        }
+
+        override suspend fun requestUsenetDownload(
+            token: String,
+            usenetId: Int,
+            fileId: Int,
+            zipLink: Boolean,
+            redirect: Boolean,
+        ): Response<TorBoxDownloadResponse> {
+            lastRequestDownloadTorrentId = usenetId
+            lastRequestDownloadFileId = fileId
+            return requestDownloadResponse
+        }
+
+        override suspend fun requestWebDownload(
+            token: String,
+            webId: Int,
+            fileId: Int,
+            zipLink: Boolean,
+            redirect: Boolean,
+        ): Response<TorBoxDownloadResponse> {
+            lastRequestDownloadTorrentId = webId
             lastRequestDownloadFileId = fileId
             return requestDownloadResponse
         }
