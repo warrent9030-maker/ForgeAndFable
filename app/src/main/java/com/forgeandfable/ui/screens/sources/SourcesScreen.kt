@@ -48,7 +48,9 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Rocket
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Source
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import com.forgeandfable.ui.components.ProviderCard
 import com.forgeandfable.ui.components.ProviderStatus
 import com.forgeandfable.ui.components.ToggleCard
@@ -58,6 +60,7 @@ import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.Error
+import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
@@ -72,6 +75,7 @@ fun SourcesScreen(
     val scrollState = rememberScrollState()
     val focusManager = LocalFocusManager.current
     var scraperInput by remember { mutableStateOf("") }
+    var pendingDeleteProvider by remember { mutableStateOf<ScraperConfigEntity?>(null) }
 
     LaunchedEffect(uiState.successMessage, uiState.error, uiState.inputError, uiState.deletedProviderMessage) {
         if (uiState.successMessage != null ||
@@ -238,7 +242,7 @@ fun SourcesScreen(
                         meta = metaString(provider, healthUi),
                         status = healthUi.toProviderStatus(),
                         healthLabel = healthUi.label,
-                        onDeleteClick = { viewModel.deleteProvider(provider.id) },
+                        onDeleteClick = { pendingDeleteProvider = provider },
                         onRefreshClick = if (provider.status == ScraperStatus.ERROR) {
                             { viewModel.retryProvider(provider.id) }
                         } else null,
@@ -250,7 +254,61 @@ fun SourcesScreen(
                 }
             }
         }
+
+        pendingDeleteProvider?.let { provider ->
+            ConfirmDeleteSourceDialog(
+                providerName = provider.name,
+                onDismiss = { pendingDeleteProvider = null },
+                onConfirm = {
+                    viewModel.deleteProvider(provider.id)
+                    pendingDeleteProvider = null
+                },
+            )
+        }
     }
+}
+
+@Composable
+private fun ConfirmDeleteSourceDialog(
+    providerName: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "Delete source?",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = {
+            Text(
+                "Remove $providerName from Sources? You can add it again later from its URL or JSON.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    "Delete",
+                    color = Error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    "Cancel",
+                    color = OnSurfaceVariant,
+                )
+            }
+        },
+        containerColor = SurfaceContainer,
+        titleContentColor = OnSurface,
+        textContentColor = OnSurfaceVariant,
+    )
 }
 
 @Composable
