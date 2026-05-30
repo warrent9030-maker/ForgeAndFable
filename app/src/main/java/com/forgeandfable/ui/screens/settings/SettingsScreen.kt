@@ -156,7 +156,7 @@ fun SettingsScreen(
                 // Enabled toggle
                 ToggleSetting(
                     label = "Enable TorBox",
-                    subtitle = "Sync content via TorBox gateway",
+                    subtitle = "Use TorBox for magnet and hosted source downloads",
                     checked = uiState.torBoxEnabled,
                     onCheckedChange = { viewModel.toggleTorBox(it) },
                 )
