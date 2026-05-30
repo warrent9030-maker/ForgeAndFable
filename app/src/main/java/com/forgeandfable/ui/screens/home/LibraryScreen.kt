@@ -427,7 +427,7 @@ private fun TorBoxInboxSection(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "TorBox Inbox",
+                        "Debrid Inbox",
                         style = MaterialTheme.typography.titleLarge,
                         color = OnSurface,
                     )
@@ -441,7 +441,7 @@ private fun TorBoxInboxSection(
                 IconButton(onClick = { expanded = !expanded }) {
                     Icon(
                         imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        contentDescription = if (expanded) "Collapse TorBox Inbox" else "Expand TorBox Inbox",
+                        contentDescription = if (expanded) "Collapse Debrid Inbox" else "Expand Debrid Inbox",
                         tint = OnSurfaceVariant,
                     )
                 }
@@ -452,7 +452,7 @@ private fun TorBoxInboxSection(
                 when {
                     uiState.torBoxInboxLoading -> {
                         Text(
-                            "Loading TorBox inbox...",
+                            "Loading debrid inbox...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = OnSurface.copy(alpha = 0.7f),
                         )

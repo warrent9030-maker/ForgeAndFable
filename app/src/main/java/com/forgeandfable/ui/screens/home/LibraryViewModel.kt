@@ -132,7 +132,7 @@ class LibraryViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     torBoxInboxItems = emptyList(),
                     torBoxInboxLoading = false,
-                    torBoxInboxError = "Add your TorBox API key in Settings to show the inbox.",
+                    torBoxInboxError = "Add a debrid API key in Settings to show the inbox.",
                 )
                 return@launch
             }
@@ -148,7 +148,7 @@ class LibraryViewModel @Inject constructor(
                         torBoxInboxItems = browseableBooks,
                         torBoxInboxLoading = false,
                         torBoxInboxError = if (browseableBooks.isEmpty()) {
-                            "No book or audiobook items found in TorBox."
+                            "No book or audiobook items found in your debrid inbox."
                         } else {
                             null
                         },
@@ -350,9 +350,9 @@ class LibraryViewModel @Inject constructor(
         val message = error.message.orEmpty()
         return when {
             message.contains("401") || message.contains("403", ignoreCase = true) ->
-                "TorBox rejected the API key. Check it in Settings."
-            message.isBlank() -> "TorBox request failed. Check your connection and try again."
-            else -> "TorBox request failed: $message"
+                "The debrid provider rejected the API key. Check it in Settings."
+            message.isBlank() -> "Debrid request failed. Check your connection and try again."
+            else -> "Debrid request failed: $message"
         }
     }
 }
