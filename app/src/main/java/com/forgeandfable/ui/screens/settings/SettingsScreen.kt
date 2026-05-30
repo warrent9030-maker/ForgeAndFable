@@ -521,7 +521,7 @@ private fun ToggleSetting(
                 modifier = Modifier
                     .size(20.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (checked) SurfaceDim else OnSurface),
+                    .background(OnSurface),
             )
         }
     }
