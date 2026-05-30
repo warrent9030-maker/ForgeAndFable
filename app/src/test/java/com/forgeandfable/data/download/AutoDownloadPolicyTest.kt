@@ -7,10 +7,9 @@ import org.junit.Test
 class AutoDownloadPolicyTest {
 
     @Test
-    fun disabledAutoDownloadNeverAllowsDownload() {
-        assertFalse(
+    fun wifiAllowsAutoDownloadWithoutUserPreference() {
+        assertTrue(
             AutoDownloadPolicy.canAutoDownload(
-                autoDownloadEnabled = false,
                 allowMobileDataDownloads = true,
                 isWifiConnected = true,
                 hasInternetConnection = true,
@@ -19,10 +18,9 @@ class AutoDownloadPolicyTest {
     }
 
     @Test
-    fun wifiAllowsAutoDownloadWhenEnabled() {
+    fun wifiAllowsAutoDownloadWithoutMobileDataOptIn() {
         assertTrue(
             AutoDownloadPolicy.canAutoDownload(
-                autoDownloadEnabled = true,
                 allowMobileDataDownloads = false,
                 isWifiConnected = true,
                 hasInternetConnection = true,
@@ -34,7 +32,6 @@ class AutoDownloadPolicyTest {
     fun mobileDataAllowsAutoDownloadOnlyWhenOptedInAndOnline() {
         assertTrue(
             AutoDownloadPolicy.canAutoDownload(
-                autoDownloadEnabled = true,
                 allowMobileDataDownloads = true,
                 isWifiConnected = false,
                 hasInternetConnection = true,
@@ -46,7 +43,6 @@ class AutoDownloadPolicyTest {
     fun mobileDataDoesNotAutoDownloadWhenUserHasNotOptedIn() {
         assertFalse(
             AutoDownloadPolicy.canAutoDownload(
-                autoDownloadEnabled = true,
                 allowMobileDataDownloads = false,
                 isWifiConnected = false,
                 hasInternetConnection = true,
@@ -58,9 +54,19 @@ class AutoDownloadPolicyTest {
     fun offlineDoesNotAutoDownloadEvenWhenMobileDataIsAllowed() {
         assertFalse(
             AutoDownloadPolicy.canAutoDownload(
-                autoDownloadEnabled = true,
                 allowMobileDataDownloads = true,
                 isWifiConnected = false,
+                hasInternetConnection = false,
+            ),
+        )
+    }
+
+    @Test
+    fun offlineDoesNotAutoDownloadEvenOnWifi() {
+        assertFalse(
+            AutoDownloadPolicy.canAutoDownload(
+                allowMobileDataDownloads = true,
+                isWifiConnected = true,
                 hasInternetConnection = false,
             ),
         )

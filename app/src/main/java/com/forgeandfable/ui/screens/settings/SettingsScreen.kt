@@ -395,15 +395,8 @@ fun SettingsScreen(
                 SectionHeader("Downloads")
 
                 ToggleSetting(
-                    label = "Auto-download ready files",
-                    subtitle = "Automatically save ready downloads on WiFi",
-                    checked = uiState.autoDownload,
-                    onCheckedChange = { viewModel.toggleAutoDownload(it) },
-                )
-
-                ToggleSetting(
                     label = "Allow mobile data downloads",
-                    subtitle = "May use cellular data when auto-download is on",
+                    subtitle = "Download over cellular when adding ready files",
                     checked = uiState.allowMobileDataDownloads,
                     onCheckedChange = { viewModel.toggleAllowMobileDataDownloads(it) },
                 )

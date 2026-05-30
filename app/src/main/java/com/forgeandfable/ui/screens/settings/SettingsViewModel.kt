@@ -26,7 +26,6 @@ data class SettingsUiState(
     val resumeRewindSeconds: Int = ResumeRewindResolver.DEFAULT_SECONDS,
     val fontSize: Int = 16,
     val fontFamily: String = "Inter",
-    val autoDownload: Boolean = false,
     val allowMobileDataDownloads: Boolean = false,
     val isSaving: Boolean = false,
     val isTestingTorBoxConnection: Boolean = false,
@@ -62,7 +61,6 @@ class SettingsViewModel @Inject constructor(
                 resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(settings.resumeRewindSeconds),
                 fontSize = settings.fontSize,
                 fontFamily = settings.fontFamily,
-                autoDownload = settings.autoDownload,
                 allowMobileDataDownloads = settings.allowMobileDataDownloads,
             )
         }
@@ -110,10 +108,6 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(fontFamily = family)
     }
 
-    fun toggleAutoDownload(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(autoDownload = enabled)
-    }
-
     fun toggleAllowMobileDataDownloads(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(allowMobileDataDownloads = enabled)
     }
@@ -132,7 +126,6 @@ class SettingsViewModel @Inject constructor(
                     resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(state.resumeRewindSeconds),
                     fontSize = state.fontSize,
                     fontFamily = state.fontFamily,
-                    autoDownload = state.autoDownload,
                     allowMobileDataDownloads = state.allowMobileDataDownloads,
                 )
                 userSettingsDao.upsert(entity)

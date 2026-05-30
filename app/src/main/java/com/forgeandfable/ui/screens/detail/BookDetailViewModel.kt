@@ -1250,7 +1250,6 @@ class BookDetailViewModel @Inject constructor(
     private suspend fun canAutoDownload(): Boolean {
         val settings = userSettingsDao.get()
         return AutoDownloadPolicy.canAutoDownload(
-            autoDownloadEnabled = settings?.autoDownload == true,
             allowMobileDataDownloads = settings?.allowMobileDataDownloads == true,
             isWifiConnected = downloadNetworkPolicy.isWifiConnected(),
             hasInternetConnection = downloadNetworkPolicy.hasInternetConnection(),
