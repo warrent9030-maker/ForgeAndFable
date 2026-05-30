@@ -396,7 +396,7 @@ fun SettingsScreen(
 
                 ToggleSetting(
                     label = "Allow mobile data downloads",
-                    subtitle = "Download over cellular when adding ready files",
+                    subtitle = "When off, automatic downloads wait for WiFi. Manual downloads still work.",
                     checked = uiState.allowMobileDataDownloads,
                     onCheckedChange = { viewModel.toggleAllowMobileDataDownloads(it) },
                 )
