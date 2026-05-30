@@ -4,6 +4,7 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -68,6 +69,23 @@ class DownloadSourcePolicyTest {
     }
 
     @Test
+    fun torBoxBestSearchStyleDirectUrlShowsDownloadAction() {
+        val item = LibraryItemEntity(
+            title = "Book.m4b",
+            author = "Author",
+            mediaType = MediaType.AUDIOBOOK,
+            format = MediaFormat.M4B,
+            source = ContentSource.CUSTOM_SCRAPER,
+            sourceId = "torbox-result-1",
+            remoteUrl = "https://storage.torbox.app/file.m4b",
+        )
+
+        assertTrue(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
+        assertTrue(DownloadSourcePolicy.canStartTorBoxDownload(item))
+        assertEquals("Download", DownloadSourcePolicy.actionLabel(item, isAdding = false))
+    }
+
+    @Test
     fun torBoxUsenetSourceCanRequestDownloadWithoutStoredUrl() {
         val item = LibraryItemEntity(
             title = "Book.m4b",
@@ -97,6 +115,7 @@ class DownloadSourcePolicyTest {
 
         assertFalse(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
         assertFalse(DownloadSourcePolicy.canStartTorBoxDownload(item))
+        assertEquals("TorBox only", DownloadSourcePolicy.actionLabel(item, isAdding = false))
     }
 
     @Test
@@ -112,5 +131,6 @@ class DownloadSourcePolicyTest {
 
         assertFalse(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
         assertTrue(DownloadSourcePolicy.canStartTorBoxDownload(item))
+        assertEquals("Add to TorBox", DownloadSourcePolicy.actionLabel(item, isAdding = false))
     }
 }

@@ -19,6 +19,7 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.SelectedItemHolder
+import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.data.remote.auth.TokenProvider
@@ -57,6 +58,11 @@ data class BookDetailUiState(
     val downloadProgress: Float? = null,
     val sourceActionMessage: String? = null,
     val sourceActionError: String? = null,
+)
+
+private data class ParsedTorBoxSourceId(
+    val itemId: Int,
+    val fileId: Int?,
 )
 
 @HiltViewModel
@@ -407,7 +413,11 @@ class BookDetailViewModel @Inject constructor(
             }
 
             val remote = target.remoteUrl
-            if (remote.isNullOrBlank() && target.torBoxTorrentId == null) {
+            if (
+                remote.isNullOrBlank() &&
+                target.torBoxTorrentId == null &&
+                !DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)
+            ) {
                 _uiState.value = _uiState.value.copy(
                     sourceActionError = "This source has no downloadable URL.",
                     sourceActionMessage = null,
@@ -692,7 +702,7 @@ class BookDetailViewModel @Inject constructor(
 
         val resolvedUrl = torBoxRepository.resolveDownloadUrl(
             token = token,
-            sourceType = TorBoxSourceType.fromSourceId(savedItem.sourceId),
+            sourceType = TorBoxSourceType.fromSourceId(item.torBoxRequestSourceId(savedItem)),
             itemId = savedItem.torBoxTorrentId,
             fileId = savedItem.torBoxFileId,
             remoteUrl = savedItem.remoteUrl,
@@ -921,6 +931,7 @@ class BookDetailViewModel @Inject constructor(
             format = target.format,
             source = identitySource,
             sourceId = identitySourceId,
+            fileSize = target.fileSize.takeIf { it > 0L } ?: baseItem.fileSize,
             remoteUrl = remote,
         )
     }
@@ -936,6 +947,7 @@ class BookDetailViewModel @Inject constructor(
         } else {
             target.sourceId.ifBlank { target.remoteUrl.orEmpty().hashCode().toString() }
         }
+        val torBoxSourceId = parseTorBoxSourceId(target.sourceId)
 
         return baseItem.copy(
             title = metadata?.title ?: target.title,
@@ -948,12 +960,25 @@ class BookDetailViewModel @Inject constructor(
             format = target.format,
             source = identitySource,
             sourceId = identitySourceId,
-            fileSize = target.fileSize,
+            fileSize = target.fileSize.takeIf { it > 0L } ?: baseItem.fileSize,
             remoteUrl = target.remoteUrl,
-            torBoxTorrentId = target.torBoxTorrentId,
-            torBoxFileId = target.torBoxFileId,
+            torBoxTorrentId = target.torBoxTorrentId ?: torBoxSourceId?.itemId,
+            torBoxFileId = target.torBoxFileId ?: torBoxSourceId?.fileId,
         )
     }
+
+    private fun parseTorBoxSourceId(sourceId: String): ParsedTorBoxSourceId? {
+        val parts = sourceId.split(":")
+        if (parts.size < 3 || !parts[0].equals("torbox", ignoreCase = true)) {
+            return null
+        }
+        val itemId = parts.getOrNull(2)?.toIntOrNull() ?: return null
+        val fileId = parts.getOrNull(3)?.toIntOrNull()
+        return ParsedTorBoxSourceId(itemId, fileId)
+    }
+
+    private fun LibraryItemEntity.torBoxRequestSourceId(savedItem: LibraryItemEntity): String =
+        if (TorBoxSourceIdentity.hasTorBoxSourceId(sourceId)) sourceId else savedItem.sourceId
 
     private suspend fun upsertLibraryItem(item: LibraryItemEntity): Long {
         val existing = libraryRepository.findBySource(item.source.name, item.sourceId)
@@ -970,12 +995,21 @@ class BookDetailViewModel @Inject constructor(
 
     private suspend fun hydrateSourceItem(sourceItem: LibraryItemEntity): LibraryItemEntity {
         val sourceId = stableSourceId(sourceItem, sourceItem.remoteUrl.orEmpty())
-        val saved = libraryRepository.findBySource(ContentSource.CUSTOM_SCRAPER.name, sourceId)
+        val saved = findSavedSourceDownload(sourceItem.source, sourceId)
             ?: sourceItem.remoteUrl?.let { remote ->
-                libraryRepository.findBySource(ContentSource.CUSTOM_SCRAPER.name, remote.hashCode().toString())
+                findSavedSourceDownload(sourceItem.source, remote.hashCode().toString())
             }
         return saved?.let { sourceItem.mergeDownloadState(it) } ?: sourceItem
     }
+
+    private suspend fun findSavedSourceDownload(
+        source: ContentSource,
+        sourceId: String,
+    ): LibraryItemEntity? =
+        libraryRepository.findBySource(source.name, sourceId)
+            ?: source.takeIf { it != ContentSource.CUSTOM_SCRAPER }?.let {
+                libraryRepository.findBySource(ContentSource.CUSTOM_SCRAPER.name, sourceId)
+            }
 
     private fun LibraryItemEntity.mergeDownloadState(download: LibraryItemEntity): LibraryItemEntity =
         copy(

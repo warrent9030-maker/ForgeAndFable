@@ -601,30 +601,35 @@ private fun SourceResultCard(
                     .clip(RoundedCornerShape(8.dp))
                     .background(SurfaceContainerHigh)
                     .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                val isAdding = addingSourceId == item.sourceId
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                ) {
                     Text(
-                        text = item.title,
+                        text = sourcePrimaryLine(item),
                         style = MaterialTheme.typography.bodyMedium,
                         color = OnSurface,
-                        maxLines = 1,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = item.author,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = OnSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    sourceDetailLines(item, source.scraperName).forEach { line ->
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                Spacer(Modifier.width(8.dp))
-                MetadataChip(label = item.format.name)
-                Spacer(Modifier.width(8.dp))
-                val isAdding = addingSourceId == item.sourceId
                 ActionButton(
-                    label = actionLabel(item, isAdding),
+                    label = DownloadSourcePolicy.actionLabel(item, isAdding),
                     enabled = !isAdding &&
                         DownloadSourcePolicy.canStartTorBoxDownload(item) &&
                         item.downloadStatus !in inactiveDownloadStatuses &&
@@ -633,6 +638,51 @@ private fun SourceResultCard(
                 )
             }
         }
+    }
+}
+
+private fun sourcePrimaryLine(item: LibraryItemEntity): String {
+    val title = item.title.trim()
+    val author = item.author.trim()
+    return when {
+        title.isBlank() -> author.ifBlank { "Untitled source" }
+        author.isBlank() ||
+            author.equals("Unknown", ignoreCase = true) ||
+            title.equals(author, ignoreCase = true) -> title
+        title.contains(author, ignoreCase = true) -> title
+        else -> "$title by $author"
+    }
+}
+
+private fun sourceDetailLines(item: LibraryItemEntity, scraperName: String): List<String> {
+    val details = mutableListOf<String>()
+    val metadata = mutableListOf<String>()
+    addDistinctDetail(metadata, item.format.name)
+    addDistinctDetail(metadata, item.mediaType.name.lowercase().replaceFirstChar { it.uppercase() })
+    item.fileSize.takeIf { it > 0L }?.let { addDistinctDetail(metadata, formatFileSize(it)) }
+    splitSourceDescription(item.description, item).forEach { addDistinctDetail(metadata, it) }
+    addDistinctDetail(details, metadata.joinToString(" • ").takeIf { it.isNotBlank() })
+    addDistinctDetail(details, scraperName.takeUnless { it.equals(item.title, ignoreCase = true) })
+    return details.take(2)
+}
+
+private fun splitSourceDescription(description: String, item: LibraryItemEntity): List<String> {
+    val primary = sourcePrimaryLine(item)
+    return description
+        .split("•", "|", "\n")
+        .map { it.trim() }
+        .filter { part ->
+            part.isNotBlank() &&
+                !part.equals(item.title, ignoreCase = true) &&
+                !part.equals(item.author, ignoreCase = true) &&
+                !part.equals(primary, ignoreCase = true)
+        }
+}
+
+private fun addDistinctDetail(details: MutableList<String>, value: String?) {
+    val cleaned = value?.trim()?.takeIf { it.isNotBlank() } ?: return
+    if (details.none { it.equals(cleaned, ignoreCase = true) }) {
+        details += cleaned
     }
 }
 
@@ -705,30 +755,6 @@ private fun ActionButton(
             style = MaterialTheme.typography.labelSmall,
             color = if (enabled) SurfaceDim else OnSurfaceVariant,
         )
-    }
-}
-
-private fun actionLabel(item: LibraryItemEntity, isAdding: Boolean): String {
-    if (isAdding) {
-        return when (item.downloadStatus) {
-            DownloadStatus.WAITING,
-            DownloadStatus.QUEUED -> "Waiting"
-            DownloadStatus.DOWNLOADING -> "Downloading"
-            else -> "Adding"
-        }
-    }
-    return when {
-        item.downloadStatus == DownloadStatus.DOWNLOADED -> "Ready"
-        item.downloadStatus == DownloadStatus.FAILED -> "Retry"
-        item.downloadStatus == DownloadStatus.WAITING ||
-            item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
-        item.downloadStatus == DownloadStatus.DOWNLOADING -> "Resume"
-        item.downloadStatus == DownloadStatus.READY -> "Download"
-        DownloadSourcePolicy.isMagnetUrl(item.remoteUrl) -> "Add to TorBox"
-        item.torBoxTorrentId != null -> "Download"
-        DownloadSourcePolicy.canDirectDownloadTorBoxSource(item) -> "Download"
-        item.remoteUrl.isNullOrBlank() -> "Unavailable"
-        else -> "TorBox only"
     }
 }
 

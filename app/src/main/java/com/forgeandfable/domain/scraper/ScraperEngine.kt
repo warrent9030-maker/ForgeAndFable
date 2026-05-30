@@ -5,11 +5,14 @@ import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -62,7 +65,7 @@ class ScraperEngine(
         } ?: throw Exception("Items path '${endpoint.responseMapping.itemsPath}' not found")
 
         items.mapNotNull { element ->
-            mapToLibraryItem(element, endpoint.responseMapping, contract.baseUrl)
+            mapToLibraryItem(element, endpoint.responseMapping, config, contract)
         }
     }
 
@@ -155,8 +158,10 @@ class ScraperEngine(
     private fun mapToLibraryItem(
         element: JsonElement,
         mapping: com.forgeandfable.domain.scraper.ResponseMapping,
-        baseUrl: String,
+        config: ScraperConfigEntity,
+        contract: ScraperContract,
     ): LibraryItemEntity? {
+        val baseUrl = contract.baseUrl
         val obj = element as? JsonObject ?: return null
         val title = resolveJsonPath(obj, mapping.titlePath)?.jsonPrimitive?.content ?: return null
 
@@ -169,6 +174,11 @@ class ScraperEngine(
         val mediaUrl = resolveMediaUrl(obj, mapping)
             ?.let { normalizeDownloadUrl(it) }
             ?.let { resolveAgainstBaseUrl(baseUrl, it) }
+        val source = if (isTorBoxBackedResult(config, contract, id, mediaUrl)) {
+            ContentSource.TORBOX
+        } else {
+            ContentSource.CUSTOM_SCRAPER
+        }
 
         val mediaTypeStr = mapping.mediaTypePath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
             ?: mapping.mediaTypeValue
@@ -189,20 +199,131 @@ class ScraperEngine(
 
         val duration = mapping.durationPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content?.toLongOrNull() } ?: 0L
         val pages = mapping.pageCountPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content?.toIntOrNull() } ?: 0
+        val fileSize = mapping.fileSizePath?.let { resolveStringPath(obj, it)?.toLongOrNull() } ?: 0L
+        val sourceDetails = buildSourceDetails(obj, mapping)
+        val itemDescription = description.ifBlank { sourceDetails }
 
         return LibraryItemEntity(
             title = title,
             author = author,
-            description = description,
+            description = itemDescription,
             coverUrl = coverUrl,
             mediaType = mediaType,
             format = format,
-            source = ContentSource.CUSTOM_SCRAPER,
+            source = source,
             sourceId = "$id",
+            fileSize = fileSize,
             durationMs = duration,
             pageCount = pages,
             remoteUrl = mediaUrl ?: coverUrl,
         )
+    }
+
+    private fun buildSourceDetails(
+        obj: JsonObject,
+        mapping: com.forgeandfable.domain.scraper.ResponseMapping,
+    ): String {
+        val details = mutableListOf<String>()
+        addDistinct(details, mapping.serviceLabelPath?.let { resolveDisplayPath(obj, it) })
+        addDistinct(details, mapping.supportedServicesPath?.let { resolveDisplayPath(obj, it) })
+        addDistinct(details, mapping.sourceLabelPath?.let { resolveDisplayPath(obj, it) })
+        addDistinct(details, mapping.resolverLabelPath?.let { resolveDisplayPath(obj, it) })
+        addDistinct(details, mapping.compatibilityLabelPath?.let { resolveDisplayPath(obj, it) })
+        addDistinct(details, mapping.qualityTierPath?.let { resolveDisplayPath(obj, it) })
+        mapping.qualityScorePath
+            ?.let { resolveDisplayPath(obj, it) }
+            ?.let { addDistinct(details, "Score $it") }
+        mapping.debridCachePath
+            ?.let { resolveBooleanPath(obj, it) }
+            ?.let { addDistinct(details, if (it) "Cached" else "Not cached") }
+        mapping.requiresTorBoxProPath
+            ?.let { resolveBooleanPath(obj, it) }
+            ?.takeIf { it }
+            ?.let { addDistinct(details, "TorBox Pro") }
+        mapping.usenetOnlyPath
+            ?.let { resolveBooleanPath(obj, it) }
+            ?.takeIf { it }
+            ?.let { addDistinct(details, "Usenet") }
+        mapping.seedersPath
+            ?.let { resolveStringPath(obj, it)?.toIntOrNull() }
+            ?.takeIf { it > 0 }
+            ?.let { addDistinct(details, "$it seeders") }
+        addDistinct(details, mapping.fileSizePath?.let { resolveStringPath(obj, it)?.toLongOrNull() }?.let { formatBytes(it) })
+        addDistinct(details, mapping.postedDatePath?.let { resolveDisplayPath(obj, it) }?.let { "Posted $it" })
+        mapping.tagsPath
+            ?.let { resolveDisplayPath(obj, it) }
+            ?.split(",", "•")
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.take(3)
+            ?.forEach { addDistinct(details, it) }
+
+        return details.joinToString(" • ")
+    }
+
+    private fun addDistinct(details: MutableList<String>, value: String?) {
+        val cleaned = value?.trim()?.takeIf { it.isNotBlank() } ?: return
+        if (details.none { it.equals(cleaned, ignoreCase = true) }) {
+            details += cleaned
+        }
+    }
+
+    private fun resolveDisplayPath(obj: JsonObject, path: String): String? {
+        val element = resolveJsonPath(obj, path) ?: return null
+        return when (element) {
+            is JsonArray -> element.mapNotNull { it.displayText() }.joinToString(", ")
+            else -> element.displayText()
+        }?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun JsonElement.displayText(): String? =
+        when (this) {
+            is JsonPrimitive -> contentOrNull
+            is JsonArray -> mapNotNull { it.displayText() }.joinToString(", ")
+            else -> null
+        }
+
+    private fun resolveBooleanPath(obj: JsonObject, path: String): Boolean? {
+        val primitive = resolveJsonPath(obj, path)?.jsonPrimitive ?: return null
+        primitive.booleanOrNull?.let { return it }
+        return when (primitive.contentOrNull?.trim()?.lowercase()) {
+            "true", "yes", "y", "1", "cached" -> true
+            "false", "no", "n", "0", "uncached", "not cached" -> false
+            else -> null
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes <= 0L) return ""
+        val mb = bytes / (1024.0 * 1024.0)
+        val gb = mb / 1024.0
+        return if (gb >= 1.0) {
+            String.format("%.1f GB", gb)
+        } else {
+            String.format("%.0f MB", mb)
+        }
+    }
+
+    private fun isTorBoxBackedResult(
+        config: ScraperConfigEntity,
+        contract: ScraperContract,
+        sourceId: String,
+        mediaUrl: String?,
+    ): Boolean {
+        val hasTorBoxResultTarget = TorBoxSourceIdentity.isTorBoxDirectUrl(mediaUrl) ||
+            TorBoxSourceIdentity.hasTorBoxSourceId(sourceId)
+        return hasTorBoxResultTarget &&
+            (
+                TorBoxSourceIdentity.isClearlyTorBoxBacked(
+                    config.name,
+                    config.description,
+                    config.sourceUrl,
+                    contract.name,
+                    contract.description,
+                    contract.baseUrl,
+                ) ||
+                    TorBoxSourceIdentity.hasTorBoxSourceId(sourceId)
+                )
     }
 
     private fun resolveMediaUrl(

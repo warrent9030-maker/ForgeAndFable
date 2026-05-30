@@ -1,6 +1,7 @@
 package com.forgeandfable.domain.scraper
 
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
+import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.ScraperSourceType
 import okhttp3.OkHttpClient
@@ -187,6 +188,146 @@ class ScraperEngineTest {
         assertEquals(server.url("/downloads/book.m4b").toString(), item.remoteUrl)
     }
 
+    @Test
+    fun torBoxBackedConfigMapsDirectStorageResultAsTorBoxSource() {
+        val torBoxUrl = "https://storage.torbox.app/direct/book.m4b"
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "id": "torbox-result-1",
+                          "title": "The Direct Path",
+                          "author": "Elara Vance",
+                          "url": "$torBoxUrl",
+                          "format": "m4b"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val config = ScraperConfigEntity(
+            name = "Forge & Fable Best Search - Audiobooks + Ebooks (TorBox)",
+            description = "TorBox-backed best search",
+            configJson = internalPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            ScraperEngine(OkHttpClient()).search(config, "Direct")
+        }
+
+        assertTrue(result.isSuccess)
+        val item = result.getOrThrow().single()
+        assertEquals(ContentSource.TORBOX, item.source)
+        assertEquals(torBoxUrl, item.sourceId)
+        assertEquals(torBoxUrl, item.remoteUrl)
+    }
+
+    @Test
+    fun torBoxNamedConfigDoesNotMapExternalHttpResultAsTorBoxSource() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "id": "external-result-1",
+                          "title": "The External Path",
+                          "author": "Elara Vance",
+                          "url": "https://example.com/book.m4b",
+                          "format": "m4b"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val config = ScraperConfigEntity(
+            name = "Forge & Fable Best Search - Audiobooks + Ebooks (TorBox)",
+            description = "TorBox-backed best search",
+            configJson = internalPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            ScraperEngine(OkHttpClient()).search(config, "External")
+        }
+
+        assertTrue(result.isSuccess)
+        val item = result.getOrThrow().single()
+        assertEquals(ContentSource.CUSTOM_SCRAPER, item.source)
+        assertEquals("https://example.com/book.m4b", item.remoteUrl)
+    }
+
+    @Test
+    fun searchMapsOptionalSourceMetadataToFileSizeAndDescription() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "id": "best-search-1",
+                          "title": "The Useful Result",
+                          "author": "Elara Vance",
+                          "url": "https://example.com/book.m4b",
+                          "format": "m4b",
+                          "sizeBytes": 1610612736,
+                          "posted": "2026-05-28",
+                          "sourceLabel": "Forge & Fable Best Search",
+                          "serviceLabel": "TorBox",
+                          "resolverLabel": "Direct",
+                          "compatibilityLabel": "Audiobook",
+                          "qualityTier": "Standard",
+                          "qualityScore": 84,
+                          "debridCache": true,
+                          "requiresTorBoxPro": true,
+                          "usenetOnly": true,
+                          "seeders": 12,
+                          "tags": ["MP3", "Unabridged"]
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val config = ScraperConfigEntity(
+            name = "Metadata Source",
+            configJson = metadataConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            ScraperEngine(OkHttpClient()).search(config, "Useful")
+        }
+
+        assertTrue(result.isSuccess)
+        val item = result.getOrThrow().single()
+        assertEquals(1_610_612_736L, item.fileSize)
+        assertTrue(item.description.contains("TorBox"))
+        assertTrue(item.description.contains("Forge & Fable Best Search"))
+        assertTrue(item.description.contains("Standard"))
+        assertTrue(item.description.contains("Cached"))
+        assertTrue(item.description.contains("TorBox Pro"))
+        assertTrue(item.description.contains("Usenet"))
+        assertTrue(item.description.contains("12 seeders"))
+        assertTrue(item.description.contains("1.5 GB"))
+        assertTrue(item.description.contains("Posted 2026-05-28"))
+        assertTrue(item.description.contains("MP3"))
+    }
+
     private fun internalPostConfig(baseUrl: String): String =
         """
         {
@@ -232,6 +373,43 @@ class ScraperEngineTest {
                 "idPath": "$.id",
                 "formatPath": "$.format",
                 "mediaTypeValue": "audiobook"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun metadataConfig(baseUrl: String): String =
+        """
+        {
+          "name": "Metadata Source",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "GET",
+              "path": "/search",
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.id",
+                "mediaUrlPath": "$.url",
+                "formatPath": "$.format",
+                "mediaTypeValue": "audiobook",
+                "fileSizePath": "$.sizeBytes",
+                "postedDatePath": "$.posted",
+                "sourceLabelPath": "$.sourceLabel",
+                "serviceLabelPath": "$.serviceLabel",
+                "resolverLabelPath": "$.resolverLabel",
+                "compatibilityLabelPath": "$.compatibilityLabel",
+                "qualityTierPath": "$.qualityTier",
+                "qualityScorePath": "$.qualityScore",
+                "debridCachePath": "$.debridCache",
+                "requiresTorBoxProPath": "$.requiresTorBoxPro",
+                "usenetOnlyPath": "$.usenetOnly",
+                "seedersPath": "$.seeders",
+                "tagsPath": "$.tags"
               }
             }
           }

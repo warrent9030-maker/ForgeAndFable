@@ -67,6 +67,11 @@ class ScraperConfigImporterTest {
 
         val parsed = JsonScraperParser.validate(config.configJson)
         assertTrue(parsed is JsonScraperParser.ValidationResult.Valid)
+        val mapping = (parsed as JsonScraperParser.ValidationResult.Valid).contract.endpoints.search.responseMapping
+        assertEquals("$.sizeBytes", mapping.fileSizePath)
+        assertEquals("$.posted", mapping.postedDatePath)
+        assertEquals("$.seeders", mapping.seedersPath)
+        assertEquals("$.debridCache", mapping.debridCachePath)
     }
 
     @Test
