@@ -27,6 +27,9 @@ object DownloadSourcePolicy {
         (torBoxEnabled && canStartTorBoxDownload(item)) ||
             (realDebridEnabled && canStartRealDebridDownload(item))
 
+    fun canStartDownload(item: LibraryItemEntity): Boolean =
+        canStartTorBoxDownload(item) || canStartRealDebridDownload(item)
+
     fun canDirectDownloadTorBoxSource(item: LibraryItemEntity): Boolean {
         if (isMagnetUrl(item.remoteUrl)) return false
 
@@ -66,6 +69,7 @@ object DownloadSourcePolicy {
             isMagnetUrl(item.remoteUrl) && realDebridEnabled -> "Add to Real-Debrid"
             item.torBoxTorrentId != null -> "Download"
             canDirectDownloadTorBoxSource(item) -> "Download"
+            !item.remoteUrl.isNullOrBlank() && !canStartTorBoxDownload(item) -> "Add to Real-Debrid"
             !item.remoteUrl.isNullOrBlank() && realDebridEnabled -> "Add to Real-Debrid"
             item.remoteUrl.isNullOrBlank() -> "Unavailable"
             else -> if (realDebridEnabled) "TorBox/Real-Debrid required" else "TorBox only"
