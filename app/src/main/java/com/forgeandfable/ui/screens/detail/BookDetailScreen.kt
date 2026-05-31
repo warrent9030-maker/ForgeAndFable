@@ -363,7 +363,7 @@ private fun BookDetailControlPanel(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(SurfaceContainerHighest)
-            .padding(horizontal = 8.dp, vertical = 14.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -437,8 +437,8 @@ private fun RowScope.PrimaryControlPanelButton(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .weight(1f)
-            .size(104.dp)
-            .clip(RoundedCornerShape(52.dp))
+            .size(86.dp)
+            .clip(RoundedCornerShape(43.dp))
             .clickable(enabled = state.enabled, onClick = onClick),
     ) {
         CircularProgressIndicator(
