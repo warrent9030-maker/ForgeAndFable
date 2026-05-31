@@ -67,6 +67,8 @@ data class BookDetailUiState(
     val downloadProgress: Float? = null,
     val sourceActionMessage: String? = null,
     val sourceActionError: String? = null,
+    val torBoxEnabled: Boolean = false,
+    val realDebridEnabled: Boolean = false,
 )
 
 enum class DownloadProvider { TORBOX, REAL_DEBRID }
@@ -155,7 +157,12 @@ class BookDetailViewModel @Inject constructor(
      * to populate the Sources section.
      */
     private suspend fun searchSources(item: LibraryItemEntity) {
-        _uiState.value = _uiState.value.copy(sourcesLoading = true)
+        val settings = userSettingsDao.get()
+        _uiState.value = _uiState.value.copy(
+            sourcesLoading = true,
+            torBoxEnabled = settings?.torBoxEnabled == true,
+            realDebridEnabled = settings?.realDebridEnabled == true,
+        )
 
         val activeScrapers = scraperConfigRepository.observeActive().first()
 

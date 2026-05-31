@@ -269,6 +269,8 @@ fun BookDetailScreen(
                         SourceResultCard(
                             source = source,
                             addingSourceId = uiState.sourceAddingId,
+                            torBoxEnabled = uiState.torBoxEnabled,
+                            realDebridEnabled = uiState.realDebridEnabled,
                             onAdd = viewModel::addSource,
                         )
                         Spacer(Modifier.height(8.dp))
@@ -633,6 +635,8 @@ private fun MetadataEditDialog(
 private fun SourceResultCard(
     source: SourceResult,
     addingSourceId: String?,
+    torBoxEnabled: Boolean,
+    realDebridEnabled: Boolean,
     onAdd: (LibraryItemEntity) -> Unit,
 ) {
     Column(
@@ -708,9 +712,18 @@ private fun SourceResultCard(
                     }
                 }
                 ActionButton(
-                    label = DownloadSourcePolicy.actionLabel(item, isAdding),
+                    label = DownloadSourcePolicy.actionLabel(
+                        item = item,
+                        isAdding = isAdding,
+                        torBoxEnabled = torBoxEnabled,
+                        realDebridEnabled = realDebridEnabled,
+                    ),
                     enabled = !isAdding &&
-                        DownloadSourcePolicy.canStartTorBoxDownload(item) &&
+                        DownloadSourcePolicy.canStartDownload(
+                            item = item,
+                            torBoxEnabled = torBoxEnabled,
+                            realDebridEnabled = realDebridEnabled,
+                        ) &&
                         item.downloadStatus !in inactiveDownloadStatuses &&
                         item.downloadStatus != DownloadStatus.DOWNLOADED,
                     onClick = { onAdd(item) },

@@ -119,6 +119,64 @@ class DownloadSourcePolicyTest {
     }
 
     @Test
+    fun externalDirectHttpUrlCanDownloadWithRealDebridEnabled() {
+        val item = LibraryItemEntity(
+            title = "Book",
+            author = "Author",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.CUSTOM_SCRAPER,
+            remoteUrl = "https://example.com/book.epub",
+        )
+
+        assertTrue(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = false,
+                realDebridEnabled = true,
+            ),
+        )
+        assertEquals(
+            "Add to Real-Debrid",
+            DownloadSourcePolicy.actionLabel(
+                item = item,
+                isAdding = false,
+                torBoxEnabled = false,
+                realDebridEnabled = true,
+            ),
+        )
+    }
+
+    @Test
+    fun realDebridSourceCanDownloadEvenWhenTorBoxIsDisabled() {
+        val item = LibraryItemEntity(
+            title = "Book",
+            author = "Author",
+            mediaType = MediaType.AUDIOBOOK,
+            format = MediaFormat.M4B,
+            source = ContentSource.REAL_DEBRID,
+            remoteUrl = "https://real-debrid.com/d/file",
+        )
+
+        assertTrue(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = false,
+                realDebridEnabled = true,
+            ),
+        )
+        assertEquals(
+            "Download",
+            DownloadSourcePolicy.actionLabel(
+                item = item,
+                isAdding = false,
+                torBoxEnabled = false,
+                realDebridEnabled = true,
+            ),
+        )
+    }
+
+    @Test
     fun torBoxMagnetStillUsesTorBoxQueuePath() {
         val item = LibraryItemEntity(
             title = "Book",

@@ -19,6 +19,14 @@ object DownloadSourcePolicy {
     fun canStartRealDebridDownload(item: LibraryItemEntity): Boolean =
         item.realDebridTorrentId != null || item.source == ContentSource.REAL_DEBRID || canStartRealDebridDownload(item.remoteUrl)
 
+    fun canStartDownload(
+        item: LibraryItemEntity,
+        torBoxEnabled: Boolean = true,
+        realDebridEnabled: Boolean = false,
+    ): Boolean =
+        (torBoxEnabled && canStartTorBoxDownload(item)) ||
+            (realDebridEnabled && canStartRealDebridDownload(item))
+
     fun canDirectDownloadTorBoxSource(item: LibraryItemEntity): Boolean {
         if (isMagnetUrl(item.remoteUrl)) return false
 
