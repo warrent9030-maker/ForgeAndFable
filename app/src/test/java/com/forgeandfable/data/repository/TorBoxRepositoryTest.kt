@@ -11,7 +11,9 @@ import com.forgeandfable.data.remote.model.TorBoxMyListResponse
 import com.forgeandfable.data.remote.model.TorBoxQueuedResponse
 import com.forgeandfable.data.remote.model.TorBoxQueuedTorrent
 import com.forgeandfable.data.remote.model.TorBoxTorrent
+import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.model.MediaType
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
@@ -521,6 +523,107 @@ class TorBoxRepositoryTest {
 
         assertEquals("torbox:usenet:42:10", usenetLibraryItem.sourceId)
         assertEquals("torbox:webdl:99", webDlLibraryItem.sourceId)
+    }
+
+    @Test
+    fun mapTorrentToItemsGroupsFolderOfAudioChaptersIntoSingleAudiobook() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val torrent = TorBoxTorrent(
+            id = 42,
+            name = "Book Name by Jane Writer",
+            files = listOf(
+                TorBoxFile(id = 10, name = "01 - Opening.mp3", path = "Book Name/01 - Opening.mp3", size = 1_000),
+                TorBoxFile(id = 11, name = "02 - Chapter Two.mp3", path = "Book Name/02 - Chapter Two.mp3", size = 2_000),
+                TorBoxFile(id = 12, name = "03 - Chapter Three.mp3", path = "Book Name/03 - Chapter Three.mp3", size = 3_000),
+            ),
+        )
+
+        val items = repository.mapTorrentToItems(torrent)
+
+        assertEquals(1, items.size)
+        val audiobook = items.single()
+        assertEquals("Book Name", audiobook.title)
+        assertEquals("Jane Writer", audiobook.author)
+        assertEquals(MediaType.AUDIOBOOK, audiobook.mediaType)
+        assertEquals(MediaFormat.MP3, audiobook.format)
+        assertEquals(ContentSource.TORBOX, audiobook.source)
+        assertEquals("42", audiobook.sourceId)
+        assertEquals(42, audiobook.torBoxTorrentId)
+        assertNull(audiobook.torBoxFileId)
+        assertEquals(6_000, audiobook.fileSize)
+        val parts = TorBoxAudioParts.decode(audiobook.torBoxAudioParts)
+        assertEquals(listOf(10, 11, 12), parts.map { it.id })
+    }
+
+    @Test
+    fun mapTorrentToItemsKeepsEbookSeparateFromGroupedAudioChaptersInMixedFolder() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val torrent = TorBoxTorrent(
+            id = 84,
+            name = "Book Name by Jane Writer",
+            files = listOf(
+                TorBoxFile(id = 20, name = "Book Name.epub", path = "Book Name/Book Name.epub", size = 500),
+                TorBoxFile(id = 21, name = "01 - Opening.mp3", path = "Book Name/01 - Opening.mp3", size = 1_000),
+                TorBoxFile(id = 22, name = "02 - Chapter Two.mp3", path = "Book Name/02 - Chapter Two.mp3", size = 2_000),
+                TorBoxFile(id = 23, name = "cover.jpg", path = "Book Name/cover.jpg", size = 100),
+            ),
+        )
+
+        val items = repository.mapTorrentToItems(torrent)
+
+        assertEquals(2, items.size)
+        val audiobook = items.single { it.mediaType == MediaType.AUDIOBOOK }
+        assertEquals("Book Name", audiobook.title)
+        assertEquals("Jane Writer", audiobook.author)
+        assertEquals(MediaFormat.MP3, audiobook.format)
+        assertEquals("84", audiobook.sourceId)
+        assertEquals(84, audiobook.torBoxTorrentId)
+        assertNull(audiobook.torBoxFileId)
+        assertEquals(3_000, audiobook.fileSize)
+        assertEquals(listOf(21, 22), TorBoxAudioParts.decode(audiobook.torBoxAudioParts).map { it.id })
+
+        val ebook = items.single { it.mediaType == MediaType.EBOOK }
+        assertEquals("Book Name", ebook.title)
+        assertEquals(MediaFormat.EPUB, ebook.format)
+        assertEquals("84_20", ebook.sourceId)
+        assertEquals(84, ebook.torBoxTorrentId)
+        assertEquals(20, ebook.torBoxFileId)
+        assertEquals(500, ebook.fileSize)
+    }
+
+    @Test
+    fun mapTorrentToItemsPreservesSingleFileTorrentSourceIdAndFileId() {
+        val repository = TorBoxRepository(FakeTorBoxApi())
+        val torrent = TorBoxTorrent(
+            id = 42,
+            name = "The Martian",
+            files = listOf(TorBoxFile(id = 10, name = "The Martian.m4b", size = 100)),
+        )
+
+        val item = repository.mapTorrentToItems(torrent).single()
+
+        assertEquals("42_10", item.sourceId)
+        assertEquals(42, item.torBoxTorrentId)
+        assertEquals(10, item.torBoxFileId)
+        assertEquals("The Martian", item.title)
+        assertEquals(MediaType.AUDIOBOOK, item.mediaType)
+        assertEquals(MediaFormat.M4B, item.format)
+        assertEquals(100, item.fileSize)
+    }
+
+    @Test
+    fun torBoxAudioPartsOrdersNaturallyAndRoundTripsLocalPaths() {
+        val parts = listOf(
+            TorBoxAudioPart(id = 10, displayName = "10 - End.mp3", path = "Book/10 - End.mp3"),
+            TorBoxAudioPart(id = 1, displayName = "1 - Start.mp3", path = "Book/1 - Start.mp3"),
+            TorBoxAudioPart(id = 2, displayName = "2 - Middle.mp3", path = "Book/2 - Middle.mp3"),
+        )
+
+        val decoded = TorBoxAudioParts.decode(TorBoxAudioParts.encode(parts))
+
+        assertEquals(listOf(1, 2, 10), decoded.map { it.id })
+        val paths = listOf("/tmp/book/001.mp3", "/tmp/book/002.mp3")
+        assertEquals(paths, TorBoxAudioParts.decodeLocalPaths(TorBoxAudioParts.encodeLocalPaths(paths)))
     }
 
     @Test

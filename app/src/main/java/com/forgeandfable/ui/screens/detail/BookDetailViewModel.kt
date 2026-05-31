@@ -17,6 +17,8 @@ import com.forgeandfable.data.repository.RealDebridReadiness
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxCreateResult
 import com.forgeandfable.data.repository.TorBoxDownloadableFile
+import com.forgeandfable.data.repository.TorBoxAudioPart
+import com.forgeandfable.data.repository.TorBoxAudioParts
 import com.forgeandfable.data.repository.TorBoxReadiness
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
@@ -201,12 +203,13 @@ class BookDetailViewModel @Inject constructor(
 
     fun playDownloadedItem() {
         val item = _uiState.value.item ?: return
-        val url = item.localFilePath ?: return
+        val urls = playbackUrls(item)
+        if (urls.isEmpty()) return
         if (item.mediaType != MediaType.AUDIOBOOK) return
         viewModelScope.launch {
             val audibleChapters = audibleRepository.fetchChaptersForItem(item)
             playerManager.loadAndPlay(
-                url = url,
+                urls = urls,
                 title = item.title,
                 author = item.author,
                 coverUrl = item.coverUrl,
@@ -901,6 +904,17 @@ class BookDetailViewModel @Inject constructor(
             return
         }
 
+        val audioParts = TorBoxAudioParts.decode(savedItem.torBoxAudioParts)
+        if (audioParts.size >= 2) {
+            downloadGroupedTorBoxAudioParts(
+                savedItem = savedItem,
+                parts = audioParts,
+                token = token,
+                sourceType = TorBoxSourceType.fromSourceId(item.torBoxRequestSourceId(savedItem)),
+            )
+            return
+        }
+
         val resolvedUrl = torBoxRepository.resolveDownloadUrl(
             token = token,
             sourceType = TorBoxSourceType.fromSourceId(item.torBoxRequestSourceId(savedItem)),
@@ -944,6 +958,64 @@ class BookDetailViewModel @Inject constructor(
         )
     }
 
+    private suspend fun downloadGroupedTorBoxAudioParts(
+        savedItem: LibraryItemEntity,
+        parts: List<TorBoxAudioPart>,
+        token: String,
+        sourceType: TorBoxSourceType,
+    ) {
+        val downloadedParts = mutableListOf<TorBoxAudioPart>()
+        parts.forEachIndexed { index, part ->
+            val resolvedUrl = torBoxRepository.resolveDownloadUrl(
+                token = token,
+                sourceType = sourceType,
+                itemId = savedItem.torBoxTorrentId,
+                fileId = part.id,
+                remoteUrl = part.downloadUrl,
+            ).getOrElse { error ->
+                markDownloadFailed(savedItem, error.message ?: "Failed to request TorBox download URL")
+                return
+            }
+
+            appStorageDownloader.downloadToAppStorage(
+                url = resolvedUrl.url,
+                fileNameHint = groupedPartFileName(savedItem, index, part),
+                bearerToken = token,
+            ) { progress ->
+                val overall = ((index + progress) / parts.size).coerceIn(0f, 1f)
+                _uiState.update { state ->
+                    state.copy(downloadProgress = overall)
+                }
+            }.fold(
+                onSuccess = { path ->
+                    downloadedParts += part.copy(downloadUrl = resolvedUrl.url, localPath = path)
+                },
+                onFailure = { error ->
+                    markDownloadFailed(savedItem, torBoxDownloadFailureMessage(resolvedUrl.requestError, error))
+                    return
+                },
+            )
+        }
+
+        val paths = downloadedParts.mapNotNull { it.localPath }
+        val downloaded = savedItem.copy(
+            localFilePath = paths.firstOrNull(),
+            localPartPaths = TorBoxAudioParts.encodeLocalPaths(paths),
+            torBoxAudioParts = TorBoxAudioParts.encode(downloadedParts),
+            downloadStatus = DownloadStatus.DOWNLOADED,
+            downloadError = null,
+        )
+        libraryRepository.update(downloaded)
+        markMatchingSource(downloaded)
+        _uiState.value = _uiState.value.copy(
+            item = _uiState.value.item?.mergeDownloadState(downloaded),
+            sourceAddingId = null,
+            downloadProgress = null,
+            sourceActionMessage = "Ready to play",
+            sourceActionError = null,
+        )
+    }
+
     private fun torBoxDownloadFailureMessage(requestError: String?, downloadError: Throwable): String {
         val downloadMessage = downloadError.message ?: "Failed to download file"
         return if (requestError.isNullOrBlank()) {
@@ -970,6 +1042,26 @@ class BookDetailViewModel @Inject constructor(
             title
         }
     }
+
+    private fun groupedPartFileName(item: LibraryItemEntity, index: Int, part: TorBoxAudioPart): String {
+        val extension = part.displayName.substringAfterLast('.', missingDelimiterValue = "")
+            .takeIf { it.isNotBlank() }
+            ?.let { ".$it" }
+            ?: when (part.format) {
+                MediaFormat.MP3 -> ".mp3"
+                MediaFormat.M4B -> ".m4b"
+                MediaFormat.OGG -> ".ogg"
+                MediaFormat.AAC -> ".aac"
+                else -> ""
+            }
+        val partName = part.displayName.substringBeforeLast('.').ifBlank { "Part ${index + 1}" }
+        return "${item.title} ${"%03d".format(index + 1)} $partName$extension"
+    }
+
+    private fun playbackUrls(item: LibraryItemEntity): List<String> =
+        TorBoxAudioParts.decodeLocalPaths(item.localPartPaths)
+            .ifEmpty { TorBoxAudioParts.decode(item.torBoxAudioParts).mapNotNull { it.localPath } }
+            .ifEmpty { listOfNotNull(item.localFilePath).filter { it.isNotBlank() } }
 
     private suspend fun downloadDirectRealDebridLink(item: LibraryItemEntity, remote: String) {
         val downloading = item.copy(
@@ -1330,7 +1422,7 @@ class BookDetailViewModel @Inject constructor(
         val baseItem = existing ?: savedMetadata ?: target
         val identitySource = if (existing == null && savedMetadata != null) savedMetadata.source else target.source
         val identitySourceId = if (existing == null && savedMetadata != null) {
-            libraryIdentitySourceId(savedMetadata)
+            target.sourceId.ifBlank { libraryIdentitySourceId(savedMetadata) }
         } else {
             target.sourceId.ifBlank { target.remoteUrl.orEmpty().hashCode().toString() }
         }
@@ -1379,6 +1471,8 @@ class BookDetailViewModel @Inject constructor(
             sourceId = identitySourceId,
             fileSize = target.fileSize.takeIf { it > 0L } ?: baseItem.fileSize,
             remoteUrl = target.remoteUrl,
+            localPartPaths = target.localPartPaths ?: baseItem.localPartPaths,
+            torBoxAudioParts = target.torBoxAudioParts ?: baseItem.torBoxAudioParts,
             torBoxTorrentId = target.torBoxTorrentId ?: torBoxSourceId?.itemId,
             torBoxFileId = target.torBoxFileId ?: torBoxSourceId?.fileId,
         )
@@ -1434,6 +1528,8 @@ class BookDetailViewModel @Inject constructor(
             coverUrl = coverUrl ?: download.coverUrl,
             remoteUrl = download.remoteUrl,
             localFilePath = download.localFilePath,
+            localPartPaths = download.localPartPaths,
+            torBoxAudioParts = download.torBoxAudioParts,
             torBoxTorrentId = download.torBoxTorrentId,
             torBoxFileId = download.torBoxFileId,
             realDebridTorrentId = download.realDebridTorrentId,
@@ -1463,6 +1559,8 @@ class BookDetailViewModel @Inject constructor(
                                     downloadStatus = savedItem.downloadStatus,
                                     downloadError = savedItem.downloadError,
                                     localFilePath = savedItem.localFilePath,
+                                    localPartPaths = savedItem.localPartPaths,
+                                    torBoxAudioParts = savedItem.torBoxAudioParts,
                                 )
                             } else {
                                 sourceItem

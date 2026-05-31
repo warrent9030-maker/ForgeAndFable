@@ -26,3 +26,5 @@ app/release/
 forgeandfableicon.png
 .codex/
 .codex
+.android-sdk/
+.gradle-home/

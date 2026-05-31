@@ -23,7 +23,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         UserSettingsEntity::class,
         PlaybackSpeedOverrideEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -100,6 +100,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE user_settings ADD COLUMN allow_mobile_data_downloads INTEGER NOT NULL DEFAULT 0",
                 )
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE library_items ADD COLUMN local_part_paths TEXT")
+                db.execSQL("ALTER TABLE library_items ADD COLUMN torbox_audio_parts TEXT")
             }
         }
     }

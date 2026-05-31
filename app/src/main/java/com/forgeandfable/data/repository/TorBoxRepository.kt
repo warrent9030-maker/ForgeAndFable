@@ -418,7 +418,46 @@ class TorBoxRepository(
             )
         }
 
-        return files.filter { file -> isAllowedFile(file.name) }.map { file ->
+        val allowedFiles = files.filter { file -> isAllowedFile(file.name) }
+        val audioFiles = allowedFiles.filter { file -> isAudioFile(file.name) || isAudioFile(file.path.orEmpty()) }
+        val nonGroupedFiles = if (audioFiles.size >= 2) {
+            allowedFiles.filterNot { file -> audioFiles.any { audio -> audio.id == file.id } }
+        } else {
+            allowedFiles
+        }
+
+        val mappedItems = mutableListOf<LibraryItemEntity>()
+        if (audioFiles.size >= 2) {
+            val baseName = stripExt(torrent.name)
+            val (title, author) = parseTitleAuthor(baseName)
+            val formats = audioFiles.map { file -> inferFormat(file.name) }.distinct()
+            val parts = audioFiles.map { file ->
+                TorBoxAudioPart(
+                    id = file.id,
+                    displayName = file.name,
+                    path = file.path,
+                    size = file.size ?: 0L,
+                    format = inferFormat(file.name),
+                    downloadUrl = file.downloadUrl,
+                )
+            }.sortedWith(TorBoxAudioParts.partComparator)
+            mappedItems += LibraryItemEntity(
+                title = title,
+                author = author,
+                description = "",
+                mediaType = MediaType.AUDIOBOOK,
+                format = formats.singleOrNull() ?: MediaFormat.UNKNOWN,
+                source = ContentSource.TORBOX,
+                sourceId = sourceType.sourceId(torrent.id),
+                fileSize = audioFiles.sumOf { it.size ?: 0L },
+                remoteUrl = torrent.downloadUrl,
+                torBoxTorrentId = torrent.id,
+                torBoxFileId = null,
+                torBoxAudioParts = TorBoxAudioParts.encode(parts),
+            )
+        }
+
+        return mappedItems + nonGroupedFiles.map { file ->
             val fileBase = stripExt(file.name)
             val (fileTitle, fileAuthor) = parseTitleAuthor(fileBase)
 
@@ -447,6 +486,11 @@ class TorBoxRepository(
         return result.trim()
     }
 
+    private fun isAudioFile(name: String): Boolean {
+        val lower = name.lowercase()
+        return AUDIO_EXTS.any { lower.endsWith(it) }
+    }
+
     private fun parseTitleAuthor(name: String): Pair<String, String> {
         val byMatch = Regex("""^(.+?)\s+by\s+(.+)$""", RegexOption.IGNORE_CASE)
             .find(name.trim())
@@ -464,7 +508,8 @@ class TorBoxRepository(
     private fun inferMediaType(filename: String): MediaType {
         val lower = filename.lowercase()
         return if (lower.endsWith(".mp3") || lower.endsWith(".m4b") ||
-            lower.endsWith(".aac") || lower.endsWith(".ogg")
+            lower.endsWith(".aac") || lower.endsWith(".ogg") ||
+            lower.endsWith(".wav") || lower.endsWith(".flac")
         ) MediaType.AUDIOBOOK else MediaType.EBOOK
     }
 

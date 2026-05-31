@@ -67,6 +67,12 @@ data class LibraryItemEntity(
     @ColumnInfo(name = "local_file_path")
     val localFilePath: String? = null,
 
+    @ColumnInfo(name = "local_part_paths")
+    val localPartPaths: String? = null,
+
+    @ColumnInfo(name = "torbox_audio_parts")
+    val torBoxAudioParts: String? = null,
+
     @ColumnInfo(name = "torbox_torrent_id")
     val torBoxTorrentId: Int? = null,
 

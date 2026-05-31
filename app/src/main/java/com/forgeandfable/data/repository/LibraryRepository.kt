@@ -115,6 +115,8 @@ class LibraryRepository(
         isFinished = isFinished,
         remoteUrl = remoteUrl,
         localFilePath = localFilePath,
+        localPartPaths = localPartPaths,
+        torBoxAudioParts = torBoxAudioParts,
         torBoxTorrentId = torBoxTorrentId,
         torBoxFileId = torBoxFileId,
         realDebridTorrentId = realDebridTorrentId,

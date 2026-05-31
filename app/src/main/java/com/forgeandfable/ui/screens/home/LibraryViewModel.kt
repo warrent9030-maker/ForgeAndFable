@@ -10,6 +10,8 @@ import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.TorBoxRemoteItem
+import com.forgeandfable.data.repository.TorBoxAudioPart
+import com.forgeandfable.data.repository.TorBoxAudioParts
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.DownloadStatus
@@ -102,8 +104,8 @@ class LibraryViewModel @Inject constructor(
 
     /** Start playback immediately. */
     fun playItem(item: LibraryItemEntity) {
-        val url = item.localFilePath ?: item.remoteUrl
-        if (url.isNullOrBlank()) return
+        val urls = playbackUrls(item)
+        if (urls.isEmpty()) return
 
         viewModelScope.launch {
             val existingProgress = _uiState.value.items
@@ -112,7 +114,7 @@ class LibraryViewModel @Inject constructor(
             val audibleChapters = audibleRepository.fetchChaptersForItem(item)
 
             playerManager.loadAndPlay(
-                url = url,
+                urls = urls,
                 title = item.title,
                 author = item.author,
                 coverUrl = item.coverUrl,
@@ -217,6 +219,12 @@ class LibraryViewModel @Inject constructor(
             return
         }
 
+        val audioParts = TorBoxAudioParts.decode(item.torBoxAudioParts)
+        if (audioParts.size >= 2) {
+            downloadGroupedTorBoxAudioParts(item, audioParts, token)
+            return
+        }
+
         val sourceType = TorBoxSourceType.fromSourceId(item.sourceId)
         val resolvedUrl = torBoxRepository.resolveDownloadUrl(
             token = token,
@@ -275,6 +283,74 @@ class LibraryViewModel @Inject constructor(
         )
     }
 
+    private suspend fun downloadGroupedTorBoxAudioParts(
+        item: LibraryItemEntity,
+        parts: List<TorBoxAudioPart>,
+        token: String,
+    ) {
+        val downloading = item.copy(
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+        _uiState.value = _uiState.value.copy(
+            torBoxDownloadingId = "${downloading.id}",
+            torBoxDownloadProgress = 0f,
+            torBoxDownloadError = null,
+        )
+
+        val sourceType = TorBoxSourceType.fromSourceId(item.sourceId)
+        val downloadedParts = mutableListOf<TorBoxAudioPart>()
+        parts.forEachIndexed { index, part ->
+            val resolvedUrl = torBoxRepository.resolveDownloadUrl(
+                token = token,
+                sourceType = sourceType,
+                itemId = item.torBoxTorrentId,
+                fileId = part.id,
+                remoteUrl = part.downloadUrl,
+            ).getOrElse { error ->
+                markTorBoxDownloadFailed(downloading, error.message ?: "Failed to request TorBox download URL")
+                return
+            }
+
+            appStorageDownloader.downloadToAppStorage(
+                url = resolvedUrl.url,
+                fileNameHint = groupedPartFileName(downloading, index, part),
+                bearerToken = token,
+            ) { progress ->
+                val overall = ((index + progress) / parts.size).coerceIn(0f, 1f)
+                _uiState.value = _uiState.value.copy(
+                    torBoxDownloadingId = "${downloading.id}",
+                    torBoxDownloadProgress = overall,
+                    torBoxDownloadError = null,
+                )
+            }.fold(
+                onSuccess = { path ->
+                    downloadedParts += part.copy(downloadUrl = resolvedUrl.url, localPath = path)
+                },
+                onFailure = { error ->
+                    markTorBoxDownloadFailed(downloading, torBoxDownloadFailureMessage(resolvedUrl.requestError, error))
+                    return
+                },
+            )
+        }
+
+        val paths = downloadedParts.mapNotNull { it.localPath }
+        val downloaded = downloading.copy(
+            localFilePath = paths.firstOrNull(),
+            localPartPaths = TorBoxAudioParts.encodeLocalPaths(paths),
+            torBoxAudioParts = TorBoxAudioParts.encode(downloadedParts),
+            downloadStatus = DownloadStatus.DOWNLOADED,
+            downloadError = null,
+        )
+        libraryRepository.update(downloaded)
+        _uiState.value = _uiState.value.copy(
+            torBoxDownloadingId = null,
+            torBoxDownloadProgress = null,
+            torBoxDownloadError = null,
+        )
+    }
+
     private fun torBoxDownloadFailureMessage(requestError: String?, downloadError: Throwable): String {
         val downloadMessage = downloadError.message ?: "Failed to download file"
         return if (requestError.isNullOrBlank()) {
@@ -314,6 +390,26 @@ class LibraryViewModel @Inject constructor(
             title
         }
     }
+
+    private fun groupedPartFileName(item: LibraryItemEntity, index: Int, part: TorBoxAudioPart): String {
+        val extension = part.displayName.substringAfterLast('.', missingDelimiterValue = "")
+            .takeIf { it.isNotBlank() }
+            ?.let { ".$it" }
+            ?: when (part.format) {
+                MediaFormat.MP3 -> ".mp3"
+                MediaFormat.M4B -> ".m4b"
+                MediaFormat.OGG -> ".ogg"
+                MediaFormat.AAC -> ".aac"
+                else -> ""
+            }
+        val partName = part.displayName.substringBeforeLast('.').ifBlank { "Part ${index + 1}" }
+        return "${item.title} ${"%03d".format(index + 1)} $partName$extension"
+    }
+
+    private fun playbackUrls(item: LibraryItemEntity): List<String> =
+        TorBoxAudioParts.decodeLocalPaths(item.localPartPaths)
+            .ifEmpty { TorBoxAudioParts.decode(item.torBoxAudioParts).mapNotNull { it.localPath } }
+            .ifEmpty { listOfNotNull(item.localFilePath ?: item.remoteUrl).filter { it.isNotBlank() } }
 
     fun togglePlayPause() {
         playerManager.togglePlayPause()

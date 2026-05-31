@@ -141,14 +141,35 @@ class ForgePlayerManager @Inject constructor(
         seekToMs: Long = 0L,
         libraryItemId: Long? = null,
         chapterTitles: List<PlayerChapter> = emptyList(),
+    ) = loadAndPlay(
+        urls = listOf(url),
+        title = title,
+        author = author,
+        chapter = chapter,
+        coverUrl = coverUrl,
+        seekToMs = seekToMs,
+        libraryItemId = libraryItemId,
+        chapterTitles = chapterTitles,
+    )
+
+    /**
+     * Load and start playing a remote or local audio playlist as one logical audiobook.
+     */
+    suspend fun loadAndPlay(
+        urls: List<String>,
+        title: String,
+        author: String = "",
+        chapter: String = "",
+        coverUrl: String? = null,
+        seekToMs: Long = 0L,
+        libraryItemId: Long? = null,
+        chapterTitles: List<PlayerChapter> = emptyList(),
     ) {
+        val playableUrls = urls.filter { it.isNotBlank() }
+        if (playableUrls.isEmpty()) return
         val resolvedSpeed = resolvePlaybackSpeed(libraryItemId)
-        val mediaUri = if (url.startsWith("/")) {
-            Uri.fromFile(java.io.File(url))
-        } else {
-            Uri.parse(url)
-        }
-        currentMediaUrl = url
+        val firstUrl = playableUrls.first()
+        currentMediaUrl = firstUrl
         currentMediaTitle = title
         currentMediaAuthor = author
         currentArtworkUri = coverUrl?.let { Uri.parse(it) }
@@ -156,7 +177,9 @@ class ForgePlayerManager @Inject constructor(
         shouldApplyResumeRewind = false
         exoPlayer.apply {
             chapters.clear()
-            chapters.addAll(parseLocalChapters(url))
+            if (playableUrls.size == 1) {
+                chapters.addAll(parseLocalChapters(firstUrl))
+            }
             applyChapterTitles(chapterTitles)
             val initialChapterLabel = PlaybackUx.displayCurrentChapterLabel(
                 currentChapter = chapters.sortedBy { it.startMs }.firstOrNull()?.title ?: chapter,
@@ -165,12 +188,26 @@ class ForgePlayerManager @Inject constructor(
                     it.startMs == chapters.minOfOrNull(PlayerChapter::startMs)
                 },
             )
-            val mediaItem = MediaItem.Builder()
-                .setUri(mediaUri)
-                .setMediaId(url)
-                .setMediaMetadata(buildMediaMetadata(title, author, initialChapterLabel, currentArtworkUri))
-                .build()
-            setMediaItem(mediaItem)
+            val mediaItems = playableUrls.mapIndexed { index, playableUrl ->
+                val mediaUri = if (playableUrl.startsWith("/")) {
+                    Uri.fromFile(File(playableUrl))
+                } else {
+                    Uri.parse(playableUrl)
+                }
+                MediaItem.Builder()
+                    .setUri(mediaUri)
+                    .setMediaId(playableUrl)
+                    .setMediaMetadata(
+                        buildMediaMetadata(
+                            title,
+                            author,
+                            if (playableUrls.size > 1) "Part ${index + 1}" else initialChapterLabel,
+                            currentArtworkUri,
+                        ),
+                    )
+                    .build()
+            }
+            setMediaItems(mediaItems)
             applyPlaybackSpeed(resolvedSpeed)
             prepare()
             play()

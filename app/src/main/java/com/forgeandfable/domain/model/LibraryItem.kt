@@ -24,6 +24,8 @@ data class LibraryItem(
     val isFinished: Boolean = false,
     val remoteUrl: String? = null,
     val localFilePath: String? = null,
+    val localPartPaths: String? = null,
+    val torBoxAudioParts: String? = null,
     val torBoxTorrentId: Int? = null,
     val torBoxFileId: Int? = null,
     val realDebridTorrentId: String? = null,
