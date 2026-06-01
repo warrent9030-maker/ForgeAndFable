@@ -30,13 +30,20 @@ object AdapterScraperConverter {
             return ConversionResult.Invalid("search.request.url is required")
         }
 
-        val uri = runCatching { java.net.URI(requestUrl.replace("{QUERY}", "query")) }.getOrNull()
+        val uri = runCatching { java.net.URI(requestUrl.prepareTemplateUrlForParsing()) }.getOrNull()
             ?: return ConversionResult.Invalid("source.request.url is not a valid URL")
         val scheme = uri.scheme ?: return ConversionResult.Invalid("source.request.url requires a scheme")
         val host = uri.host ?: return ConversionResult.Invalid("source.request.url requires a host")
+        if (!scheme.equals("http", ignoreCase = true) && !scheme.equals("https", ignoreCase = true)) {
+            return ConversionResult.Invalid("source.request.url must use HTTP or HTTPS")
+        }
+        val headerValidation = ScraperRequestPolicy.validateHeaders(source.request.headers)
+        if (headerValidation is ScraperRequestPolicy.ValidationResult.Invalid) {
+            return ConversionResult.Invalid(headerValidation.reason)
+        }
         val baseUrl = "$scheme://$host${if (uri.port >= 0) ":${uri.port}" else ""}"
         val rawPath = uri.rawPath.takeUnless { it.isNullOrBlank() } ?: "/"
-        val path = uri.rawQuery?.let { "$rawPath?$it" }?.replace("query", "{query}") ?: rawPath
+        val path = (uri.rawQuery?.let { "$rawPath?$it" } ?: rawPath).restoreTemplateUrl()
 
         val body = source.request.body?.let { element ->
             json.encodeToString(element)
@@ -125,10 +132,25 @@ object AdapterScraperConverter {
 
     private fun String.toPath(): String = if (startsWith("$")) this else "$.$this"
 
+    private fun String.prepareTemplateUrlForParsing(): String =
+        replace("{QUERY}", QUERY_PLACEHOLDER_TOKEN)
+            .replace("{query}", QUERY_PLACEHOLDER_TOKEN)
+            .replace("{TITLE}", QUERY_PLACEHOLDER_TOKEN)
+            .replace("{title}", QUERY_PLACEHOLDER_TOKEN)
+            .replace("{AUTHOR}", AUTHOR_PLACEHOLDER_TOKEN)
+            .replace("{author}", AUTHOR_PLACEHOLDER_TOKEN)
+
+    private fun String.restoreTemplateUrl(): String =
+        replace(QUERY_PLACEHOLDER_TOKEN, "{query}")
+            .replace(AUTHOR_PLACEHOLDER_TOKEN, "")
+
     private fun String.toHttpMethod(): HttpMethod = when (uppercase()) {
         "POST" -> HttpMethod.POST
         else -> HttpMethod.GET
     }
+
+    private const val QUERY_PLACEHOLDER_TOKEN = "forgefablequeryplaceholder"
+    private const val AUTHOR_PLACEHOLDER_TOKEN = "forgefableauthorplaceholder"
 
     sealed interface ConversionResult {
         data object NotAdapterSchema : ConversionResult

@@ -9,6 +9,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,7 +57,7 @@ class ScraperEngineTest {
         )
 
         val result = kotlinx.coroutines.runBlocking {
-            ScraperEngine(OkHttpClient()).search(config, "Obsidian")
+            testEngine().search(config, "Obsidian")
         }
 
         assertTrue(result.isSuccess)
@@ -104,7 +105,7 @@ class ScraperEngineTest {
         )
 
         val result = kotlinx.coroutines.runBlocking {
-            ScraperEngine(OkHttpClient()).search(config, "Relative")
+            testEngine().search(config, "Relative")
         }
 
         assertTrue(result.isSuccess)
@@ -142,7 +143,7 @@ class ScraperEngineTest {
         )
 
         val result = kotlinx.coroutines.runBlocking {
-            ScraperEngine(OkHttpClient()).search(config, "Magnetic")
+            testEngine().search(config, "Magnetic")
         }
 
         assertTrue(result.isSuccess)
@@ -180,7 +181,7 @@ class ScraperEngineTest {
         )
 
         val result = kotlinx.coroutines.runBlocking {
-            ScraperEngine(OkHttpClient()).search(config, "Download")
+            testEngine().search(config, "Download")
         }
 
         assertTrue(result.isSuccess)
@@ -219,7 +220,7 @@ class ScraperEngineTest {
         )
 
         val result = kotlinx.coroutines.runBlocking {
-            ScraperEngine(OkHttpClient()).search(config, "Direct")
+            testEngine().search(config, "Direct")
         }
 
         assertTrue(result.isSuccess)
@@ -259,7 +260,7 @@ class ScraperEngineTest {
         )
 
         val result = kotlinx.coroutines.runBlocking {
-            ScraperEngine(OkHttpClient()).search(config, "External")
+            testEngine().search(config, "External")
         }
 
         assertTrue(result.isSuccess)
@@ -310,7 +311,7 @@ class ScraperEngineTest {
         )
 
         val result = kotlinx.coroutines.runBlocking {
-            ScraperEngine(OkHttpClient()).search(config, "Useful")
+            testEngine().search(config, "Useful")
         }
 
         assertTrue(result.isSuccess)
@@ -327,6 +328,116 @@ class ScraperEngineTest {
         assertTrue(item.description.contains("Posted 2026-05-28"))
         assertTrue(item.description.contains("MP3"))
     }
+
+    @Test
+    fun searchEncodesGetQueryParameters() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "id": "encoded-1",
+                          "title": "Harry Potter & Dune",
+                          "author": "Mixed",
+                          "url": "https://example.com/book.epub",
+                          "format": "epub"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val config = ScraperConfigEntity(
+            name = "Encoded Query Source",
+            configJson = getQueryConfig(server.url("/api/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Harry Potter & Dune")
+        }
+
+        assertTrue(result.isSuccess)
+        val request = server.takeRequest()
+        assertEquals("/api/search?q=Harry%20Potter%20%26%20Dune&type=audiobook", request.path)
+    }
+
+    @Test
+    fun searchEncodesInlineQueryTemplate() {
+        server.enqueue(okResponse())
+
+        val config = ScraperConfigEntity(
+            name = "Inline Query Source",
+            configJson = inlineQueryConfig(server.url("/api/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Harry Potter & Dune")
+        }
+
+        assertTrue(result.isSuccess)
+        val request = server.takeRequest()
+        assertEquals("/api/search?q=Harry%20Potter%20%26%20Dune&type=audiobook", request.path)
+    }
+
+    @Test
+    fun searchBlocksPrivateHostsByDefault() {
+        val config = ScraperConfigEntity(
+            name = "Local Source",
+            configJson = getQueryConfig("https://127.0.0.1:1234"),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            ScraperEngine(OkHttpClient()).search(config, "Blocked")
+        }
+
+        assertFalse(result.isSuccess)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("public host"))
+    }
+
+    @Test
+    fun searchBlocksUnsafeHeaders() {
+        val config = ScraperConfigEntity(
+            name = "Unsafe Header Source",
+            configJson = unsafeHeaderConfig(server.url("/api/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Blocked")
+        }
+
+        assertFalse(result.isSuccess)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Authorization"))
+    }
+
+    private fun testEngine(): ScraperEngine =
+        ScraperEngine(OkHttpClient(), allowPrivateHosts = true)
+
+    private fun okResponse(): MockResponse =
+        MockResponse()
+            .setResponseCode(200)
+            .setBody(
+                """
+                {
+                  "results": [
+                    {
+                      "id": "ok-1",
+                      "title": "OK",
+                      "author": "Tester",
+                      "url": "https://example.com/book.epub",
+                      "format": "epub"
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            )
 
     private fun internalPostConfig(baseUrl: String): String =
         """
@@ -410,6 +521,80 @@ class ScraperEngineTest {
                 "usenetOnlyPath": "$.usenetOnly",
                 "seedersPath": "$.seeders",
                 "tagsPath": "$.tags"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun getQueryConfig(baseUrl: String): String =
+        """
+        {
+          "name": "Encoded Query Source",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "GET",
+              "path": "/search",
+              "params": {
+                "q": "{query}",
+                "type": "audiobook"
+              },
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.id",
+                "mediaUrlPath": "$.url",
+                "formatPath": "$.format"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun inlineQueryConfig(baseUrl: String): String =
+        """
+        {
+          "name": "Inline Query Source",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "GET",
+              "path": "/search?q={query}&type=audiobook",
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.id",
+                "mediaUrlPath": "$.url",
+                "formatPath": "$.format"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun unsafeHeaderConfig(baseUrl: String): String =
+        """
+        {
+          "name": "Unsafe Header Source",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "GET",
+              "path": "/search",
+              "headers": {
+                "Authorization": "Bearer embedded-token"
+              },
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.id"
               }
             }
           }

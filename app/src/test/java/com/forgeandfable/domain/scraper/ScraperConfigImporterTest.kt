@@ -133,6 +133,57 @@ class ScraperConfigImporterTest {
         assertEquals("$.downloadUrl", contract.endpoints.search.responseMapping.mediaUrlPath)
     }
 
+    @Test
+    fun buildConfigKeepsFixedPostQueryStringForForgeFableBestSearch() {
+        val result = ScraperConfigImporter.buildConfig(forgeFableBestSearchConfig())
+
+        if (result is ScraperConfigImporter.ImportResult.Invalid) {
+            org.junit.Assert.fail(result.reason)
+        }
+        assertTrue(result is ScraperConfigImporter.ImportResult.Valid)
+        val config = (result as ScraperConfigImporter.ImportResult.Valid).config
+
+        val parsed = JsonScraperParser.validate(config.configJson)
+        assertTrue(parsed is JsonScraperParser.ValidationResult.Valid)
+        val contract = (parsed as JsonScraperParser.ValidationResult.Valid).contract
+        assertEquals("https://inkandecho-builder.pages.dev", contract.baseUrl)
+        assertEquals(
+            "/audiobook/search?debrid=torbox&torboxTier=standard&profile=best&client=ie_b4f4e8b8f4752a657d6e17cc&cacheBust=power-search-v1-refresh-1",
+            contract.endpoints.search.path,
+        )
+        assertEquals("POST", contract.endpoints.search.method.name)
+        assertEquals(
+            """{"title":"{query}","author":"","limit":500,"contentType":"audiobook"}""",
+            contract.endpoints.search.body,
+        )
+        assertEquals("$.infoHash", contract.endpoints.search.responseMapping.idPath)
+        assertEquals("$.infoHash", contract.endpoints.search.responseMapping.mediaUrlPath)
+    }
+
+    @Test
+    fun buildConfigNormalizesAdapterTitleTemplateInUrl() {
+        val result = ScraperConfigImporter.buildConfig(adapterTitleTemplateUrlConfig())
+
+        if (result is ScraperConfigImporter.ImportResult.Invalid) {
+            org.junit.Assert.fail(result.reason)
+        }
+        assertTrue(result is ScraperConfigImporter.ImportResult.Valid)
+        val config = (result as ScraperConfigImporter.ImportResult.Valid).config
+
+        val parsed = JsonScraperParser.validate(config.configJson)
+        assertTrue(parsed is JsonScraperParser.ValidationResult.Valid)
+        val contract = (parsed as JsonScraperParser.ValidationResult.Valid).contract
+        assertEquals("/search?title={query}&author=&type=audiobook", contract.endpoints.search.path)
+    }
+
+    @Test
+    fun buildConfigRejectsAdapterAuthorizationHeader() {
+        val result = ScraperConfigImporter.buildConfig(unsafeHeaderAdapterConfig())
+
+        assertTrue(result is ScraperConfigImporter.ImportResult.Invalid)
+        assertTrue((result as ScraperConfigImporter.ImportResult.Invalid).reason.contains("Authorization"))
+    }
+
     private fun validConfig(): String =
         """
         {
@@ -298,6 +349,120 @@ class ScraperConfigImporterTest {
                 "author": "author",
                 "downloadUrl": "downloadUrl",
                 "fileType": "format"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun forgeFableBestSearchConfig(): String =
+        """
+        {
+          "schemaVersion": "1.0.0",
+          "kind": "search",
+          "id": "forgefable-v1-bestsearch-torbox-audiobook",
+          "name": "Forge & Fable Best Search - Audiobooks (TorBox)",
+          "version": "1.0.0",
+          "description": "Audiobooks source forged in the fires of Forge & Fable.",
+          "contentType": "audiobook",
+          "debrid": "torbox",
+          "search": {
+            "request": {
+              "method": "POST",
+              "url": "https://inkandecho-builder.pages.dev/audiobook/search?debrid=torbox&torboxTier=standard&profile=best&client=ie_b4f4e8b8f4752a657d6e17cc&cacheBust=power-search-v1-refresh-1",
+              "timeout": 30000,
+              "headers": {
+                "Accept": "application/json",
+                "Content-Type": "application/json"
+              },
+              "body": {
+                "title": "{TITLE}",
+                "author": "{AUTHOR}",
+                "limit": 500,
+                "contentType": "audiobook"
+              }
+            },
+            "response": {
+              "type": "json",
+              "resultsPath": "results",
+              "mapping": {
+                "title": "title",
+                "author": "author",
+                "sizeBytes": "sizeBytes",
+                "seeders": "seeders",
+                "format": "format",
+                "date": "posted",
+                "debridCache": "debridCache",
+                "tags": "tags",
+                "qualityScore": "qualityScore",
+                "qualityTier": "qualityTier",
+                "sourceLabel": "sourceLabel",
+                "mediaType": "mediaType",
+                "supportedServices": "supportedServices",
+                "resolverLabel": "resolverLabel",
+                "serviceLabel": "serviceLabel",
+                "compatibilityLabel": "compatibilityLabel",
+                "requiresTorBoxPro": "requiresTorBoxPro",
+                "usenetOnly": "usenetOnly",
+                "url": "url",
+                "magnetUrl": "magnetUrl",
+                "infoHash": "infoHash"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun adapterTitleTemplateUrlConfig(): String =
+        """
+        {
+          "kind": "search",
+          "id": "title-template-source",
+          "name": "Title Template Source",
+          "contentType": "audiobook",
+          "search": {
+            "request": {
+              "method": "GET",
+              "url": "https://api.example.com/search?title={TITLE}&author={AUTHOR}&type=audiobook",
+              "headers": {
+                "Accept": "application/json"
+              }
+            },
+            "response": {
+              "type": "json",
+              "resultsPath": "items",
+              "mapping": {
+                "title": "title",
+                "author": "author",
+                "downloadUrl": "downloadUrl"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun unsafeHeaderAdapterConfig(): String =
+        """
+        {
+          "kind": "search",
+          "id": "unsafe-header-source",
+          "name": "Unsafe Header Source",
+          "contentType": "audiobook",
+          "search": {
+            "request": {
+              "method": "GET",
+              "url": "https://api.example.com/search?q={QUERY}",
+              "headers": {
+                "Authorization": "Bearer embedded-token"
+              }
+            },
+            "response": {
+              "type": "json",
+              "resultsPath": "items",
+              "mapping": {
+                "title": "title",
+                "author": "author",
+                "downloadUrl": "downloadUrl"
               }
             }
           }

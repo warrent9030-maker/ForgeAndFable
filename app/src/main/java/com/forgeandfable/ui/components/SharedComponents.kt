@@ -22,6 +22,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.HourglassEmpty
-import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Science
@@ -72,7 +72,7 @@ enum class BottomNavDestination(
     val icon: ImageVector,
     val route: String,
 ) {
-    LIBRARY("Library", Icons.Filled.LibraryBooks, "library"),
+    LIBRARY("Library", Icons.AutoMirrored.Filled.LibraryBooks, "library"),
     DISCOVER("Discover", Icons.Filled.Explore, "discover"),
     SOURCES("Sources", Icons.Filled.AutoStories, "sources"),
     STATS("Stats", Icons.Filled.BarChart, "stats"),
@@ -290,10 +290,10 @@ fun ProviderCard(
     meta: String,
     status: ProviderStatus,
     onDeleteClick: () -> Unit,
+    modifier: Modifier = Modifier,
     onRefreshClick: (() -> Unit)? = null,
     onTestClick: (() -> Unit)? = null,
     healthLabel: String? = null,
-    modifier: Modifier = Modifier,
 ) {
     val metaColor = when (status) {
         ProviderStatus.ACTIVE -> Primary.copy(alpha = 0.8f)
@@ -450,14 +450,14 @@ fun MiniPlayer(
     title: String,
     subtitle: String,
     progressFraction: Float,   // 0f … 1f
-    trailingSubtitle: String? = null,
     isPlaying: Boolean,
-    coverUrl: String? = null,
     onPlayPauseClick: () -> Unit,
     onReplay10Click: () -> Unit,
     onForward10Click: () -> Unit,
-    onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
+    trailingSubtitle: String? = null,
+    coverUrl: String? = null,
+    onClick: () -> Unit = {},
 ) {
     Box(
         modifier = modifier

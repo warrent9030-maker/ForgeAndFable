@@ -141,6 +141,12 @@ data class TorBoxCreateTorrentResponse(
 data class TorBoxCreateTorrentData(
     @SerialName("torrent_id")
     val torrentId: Int? = null,
+    @SerialName("usenet_id")
+    val usenetId: Int? = null,
+    @SerialName("web_id")
+    val webId: Int? = null,
+    @SerialName("webdl_id")
+    val webDlId: Int? = null,
     val id: Int? = null,
     val hash: String? = null,
     @SerialName("auth_id")
@@ -149,6 +155,9 @@ data class TorBoxCreateTorrentData(
 
 val TorBoxCreateTorrentData.resolvedTorrentId: Int?
     get() = torrentId ?: id
+
+val TorBoxCreateTorrentData.resolvedItemId: Int?
+    get() = torrentId ?: usenetId ?: webId ?: webDlId ?: id
 
 private object TorBoxDownloadResponseSerializer : KSerializer<TorBoxDownloadResponse> {
     override val descriptor = buildClassSerialDescriptor("TorBoxDownloadResponse") {
@@ -203,9 +212,9 @@ private object TorBoxCreateTorrentResponseSerializer : KSerializer<TorBoxCreateT
         val success = obj["success"]?.jsonPrimitive?.booleanOrNull ?: false
         val detail = obj["detail"]?.jsonPrimitive?.contentOrNull
         val error = obj["error"]?.jsonPrimitive?.contentOrNull
-        val topLevelId = obj.firstInt("torrent_id") ?: obj.firstInt("id")
+        val topLevelId = obj.firstCreateId()
         val data = obj["data"]?.toCreateTorrentData(input) ?: topLevelId?.let {
-            TorBoxCreateTorrentData(torrentId = it)
+            TorBoxCreateTorrentData(id = it)
         }
         return TorBoxCreateTorrentResponse(
             success = success,
@@ -224,11 +233,10 @@ private object TorBoxCreateTorrentResponseSerializer : KSerializer<TorBoxCreateT
             JsonNull -> null
             is JsonObject -> {
                 val decoded = input.json.decodeFromJsonElement<TorBoxCreateTorrentData>(this)
-                if (decoded.resolvedTorrentId != null) {
+                if (decoded.resolvedItemId != null) {
                     decoded
                 } else {
-                    firstInt("torrent_id")?.let { TorBoxCreateTorrentData(torrentId = it) }
-                        ?: firstInt("id")?.let { TorBoxCreateTorrentData(id = it) }
+                    firstCreateId()?.let { TorBoxCreateTorrentData(id = it) }
                 }
             }
             is JsonPrimitive -> intOrNull?.let { TorBoxCreateTorrentData(torrentId = it) }
@@ -237,4 +245,11 @@ private object TorBoxCreateTorrentResponseSerializer : KSerializer<TorBoxCreateT
 
     private fun JsonObject.firstInt(name: String): Int? =
         this[name]?.jsonPrimitive?.intOrNull
+
+    private fun JsonObject.firstCreateId(): Int? =
+        firstInt("torrent_id")
+            ?: firstInt("usenet_id")
+            ?: firstInt("web_id")
+            ?: firstInt("webdl_id")
+            ?: firstInt("id")
 }

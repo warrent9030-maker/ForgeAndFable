@@ -210,6 +210,70 @@ class TorBoxApiTest {
             server.takeRequest().path,
         )
     }
+
+    @Test
+    fun createUsenetDownloadSendsLinkAsMultipartFormData() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":{"usenet_id":321}}"""),
+        )
+
+        val response = runBlocking {
+            api.createUsenetDownload(
+                link = "https://example.com/book.nzb".plainTextBody(),
+                name = "Book".plainTextBody(),
+                asQueued = "false".plainTextBody(),
+            )
+        }
+
+        assertTrue(response.body()?.success == true)
+        assertEquals(321, response.body()?.data?.usenetId)
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/api/usenet/createusenetdownload", request.path)
+        assertTrue(request.getHeader("Content-Type")?.startsWith("multipart/form-data") == true)
+
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("""name="link""""))
+        assertTrue(body.contains("https://example.com/book.nzb"))
+        assertTrue(body.contains("""name="name""""))
+        assertTrue(body.contains("Book"))
+        assertTrue(body.contains("""name="as_queued""""))
+        assertTrue(body.contains("false"))
+    }
+
+    @Test
+    fun createWebDownloadSendsLinkAsFormUrlEncoded() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"success":true,"data":{"web_id":654}}"""),
+        )
+
+        val response = runBlocking {
+            api.createWebDownload(
+                link = "https://example.com/book.m4b",
+                name = "Book",
+                asQueued = false,
+            )
+        }
+
+        assertTrue(response.body()?.success == true)
+        assertEquals(654, response.body()?.data?.webId)
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/api/webdl/createwebdownload", request.path)
+        assertEquals("application/x-www-form-urlencoded", request.getHeader("Content-Type")?.substringBefore(";"))
+        assertEquals(
+            "link=https%3A%2F%2Fexample.com%2Fbook.m4b&name=Book&as_queued=false",
+            request.body.readUtf8(),
+        )
+    }
 }
 
 private fun String.plainTextBody(): RequestBody =

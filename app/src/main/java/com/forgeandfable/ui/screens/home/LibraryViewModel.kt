@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 
 data class LibraryUiState(
@@ -561,7 +562,7 @@ class LibraryViewModel @Inject constructor(
                 else -> ""
             }
         val partName = part.displayName.substringBeforeLast('.').ifBlank { "Part ${index + 1}" }
-        return "${item.title} ${"%03d".format(index + 1)} $partName$extension"
+        return "${item.title} ${String.format(Locale.US, "%03d", index + 1)} $partName$extension"
     }
 
     private fun playbackUrls(item: LibraryItemEntity): List<String> =

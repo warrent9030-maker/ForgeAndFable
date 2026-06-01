@@ -8,18 +8,21 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.di.PublicApiClient
 import com.forgeandfable.domain.model.ScraperStatus
+import com.forgeandfable.domain.scraper.JsonScraperParser
 import com.forgeandfable.domain.scraper.ScraperConfigImporter
 import com.forgeandfable.domain.scraper.ScraperEngine
-import com.forgeandfable.domain.scraper.JsonScraperParser
+import com.forgeandfable.domain.scraper.ScraperRequestPolicy
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import javax.inject.Inject
 
 data class SourcesUiState(
@@ -149,6 +152,10 @@ class SourcesViewModel @Inject constructor(
 
     private suspend fun fetchRemoteConfig(url: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            when (val validation = ScraperRequestPolicy.validateHttpUrl(url)) {
+                is ScraperRequestPolicy.ValidationResult.Invalid -> throw IllegalArgumentException(validation.reason)
+                ScraperRequestPolicy.ValidationResult.Valid -> Unit
+            }
             val request = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
@@ -157,7 +164,9 @@ class SourcesViewModel @Inject constructor(
                 if (!response.isSuccessful) {
                     throw IllegalStateException("HTTP ${response.code}")
                 }
-                val body = response.body?.string().orEmpty()
+                val body = response.body
+                    ?.stringWithLimit(ScraperRequestPolicy.MAX_RESPONSE_BYTES)
+                    .orEmpty()
                 if (body.isBlank()) {
                     throw IllegalStateException("empty response")
                 }
@@ -169,6 +178,27 @@ class SourcesViewModel @Inject constructor(
     private fun String.isHttpUrl(): Boolean =
         startsWith("http://", ignoreCase = true) ||
             startsWith("https://", ignoreCase = true)
+
+    private fun okhttp3.ResponseBody.stringWithLimit(maxBytes: Long): String {
+        if (contentLength() > maxBytes) {
+            throw IOException("Provider JSON is too large")
+        }
+
+        val bytes = byteStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            val output = ByteArrayOutputStream()
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) throw IOException("Provider JSON is too large")
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        }
+        return bytes.toString(contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
+    }
 
     fun deleteProvider(providerId: Long) {
         viewModelScope.launch {

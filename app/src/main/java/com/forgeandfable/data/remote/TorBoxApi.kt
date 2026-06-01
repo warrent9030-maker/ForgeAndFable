@@ -8,6 +8,8 @@ import com.forgeandfable.data.remote.model.TorBoxQueuedResponse
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.Response
+import retrofit2.http.Field
+import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Multipart
@@ -100,6 +102,24 @@ interface TorBoxApi {
         @Part("magnet") magnet: RequestBody,
         @Part("as_queued") asQueued: RequestBody? = null,
         @Part("seed") seed: RequestBody? = null,
+    ): Response<TorBoxCreateTorrentResponse>
+
+    /** Submit a Usenet/NZB link to create a Usenet download. */
+    @Multipart
+    @POST("usenet/createusenetdownload")
+    suspend fun createUsenetDownload(
+        @Part("link") link: RequestBody,
+        @Part("name") name: RequestBody? = null,
+        @Part("as_queued") asQueued: RequestBody? = null,
+    ): Response<TorBoxCreateTorrentResponse>
+
+    /** Submit a direct link to create a WebDL download. */
+    @FormUrlEncoded
+    @POST("webdl/createwebdownload")
+    suspend fun createWebDownload(
+        @Field("link") link: String,
+        @Field("name") name: String? = null,
+        @Field("as_queued") asQueued: Boolean = false,
     ): Response<TorBoxCreateTorrentResponse>
 
     /** Get the current user's info (lightweight auth check). */

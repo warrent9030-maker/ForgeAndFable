@@ -19,6 +19,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.Locale
 
 /**
  * The core engine that:
@@ -30,6 +32,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
  */
 class ScraperEngine(
     private val httpClient: okhttp3.OkHttpClient,
+    private val allowPrivateHosts: Boolean = false,
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -50,22 +53,24 @@ class ScraperEngine(
 
         val endpoint = contract.endpoints.search
         val url = buildUrl(contract.baseUrl, endpoint.path, endpoint.params, query)
+        validateRequestTarget(url)
         val request = buildRequest(contract, endpoint, url, query)
 
-        val response = httpClient.newCall(request).await()
-        if (!response.isSuccessful) {
-            throw Exception("HTTP ${response.code}: ${response.message}")
-        }
+        httpClient.newCall(request).await().use { response ->
+            if (!response.isSuccessful) {
+                throw Exception("HTTP ${response.code}: ${response.message}")
+            }
 
-        val body = response.body?.string() ?: throw Exception("Empty response body")
-        val rootJson = json.parseToJsonElement(body)
+            val body = response.body?.safeString(ScraperRequestPolicy.MAX_RESPONSE_BYTES) ?: throw Exception("Empty response body")
+            val rootJson = json.parseToJsonElement(body)
 
-        val items = resolveJsonPath(rootJson, endpoint.responseMapping.itemsPath)?.let {
-            it.jsonArray
-        } ?: throw Exception("Items path '${endpoint.responseMapping.itemsPath}' not found")
+            val items = resolveJsonPath(rootJson, endpoint.responseMapping.itemsPath)?.let {
+                it.jsonArray
+            } ?: throw Exception("Items path '${endpoint.responseMapping.itemsPath}' not found")
 
-        items.mapNotNull { element ->
-            mapToLibraryItem(element, endpoint.responseMapping, config, contract)
+            items.mapNotNull { element ->
+                mapToLibraryItem(element, endpoint.responseMapping, config, contract)
+            }
         }
     }
 
@@ -77,16 +82,34 @@ class ScraperEngine(
         params: Map<String, String>,
         query: String,
     ): String {
-        val substituted = params.mapValues { (_, v) ->
-            substituteTemplate(v, query)
+        val normalizedBaseUrl = baseUrl.trimEnd('/') + "/"
+        val base = normalizedBaseUrl.toHttpUrlOrNull()
+            ?: throw IllegalArgumentException("Scraper baseUrl is not a valid HTTP URL")
+        val templatedPath = substituteTemplate(path, QUERY_PLACEHOLDER_TOKEN)
+        val resolved = base.resolve(templatedPath.trimStart('/'))
+            ?: throw IllegalArgumentException("Scraper endpoint path is not a valid URL")
+        val builder = resolved.newBuilder().query(null)
+        resolved.pathSegments.forEachIndexed { index, segment ->
+            if (segment.contains(QUERY_PLACEHOLDER_TOKEN)) {
+                builder.setPathSegment(index, segment.replace(QUERY_PLACEHOLDER_TOKEN, query))
+            }
         }
-        val queryString = if (substituted.isNotEmpty()) {
-            substituted.entries.joinToString("&") { "${it.key}=${it.value}" }
-        } else ""
-        val separator = if (path.contains("?")) "&" else "?"
-        val templatedPath = substituteTemplate(path, query)
-        return baseUrl.trimEnd('/') + "/" + templatedPath.trimStart('/') +
-                if (queryString.isNotEmpty()) "$separator$queryString" else ""
+        repeat(resolved.querySize) { index ->
+            val name = resolved.queryParameterName(index).replace(QUERY_PLACEHOLDER_TOKEN, query)
+            val value = resolved.queryParameterValue(index)?.replace(QUERY_PLACEHOLDER_TOKEN, query)
+            builder.addQueryParameter(name, value)
+        }
+        params.forEach { (key, value) ->
+            builder.addQueryParameter(key, substituteTemplate(value, query))
+        }
+        return builder.build().toString()
+    }
+
+    private fun validateRequestTarget(url: String) {
+        when (val validation = ScraperRequestPolicy.validateHttpUrl(url, allowPrivateHosts)) {
+            is ScraperRequestPolicy.ValidationResult.Invalid -> throw IllegalArgumentException(validation.reason)
+            ScraperRequestPolicy.ValidationResult.Valid -> Unit
+        }
     }
 
     private fun buildRequest(
@@ -96,6 +119,12 @@ class ScraperEngine(
         query: String,
     ): okhttp3.Request {
         val builder = okhttp3.Request.Builder().url(url)
+        listOf(contract.headers, endpoint.headers).forEach { headers ->
+            when (val validation = ScraperRequestPolicy.validateHeaders(headers)) {
+                is ScraperRequestPolicy.ValidationResult.Invalid -> throw IllegalArgumentException(validation.reason)
+                ScraperRequestPolicy.ValidationResult.Valid -> Unit
+            }
+        }
 
         // Global headers
         contract.headers.forEach { (k, v) -> builder.addHeader(k, v) }
@@ -298,9 +327,9 @@ class ScraperEngine(
         val mb = bytes / (1024.0 * 1024.0)
         val gb = mb / 1024.0
         return if (gb >= 1.0) {
-            String.format("%.1f GB", gb)
+            String.format(Locale.US, "%.1f GB", gb)
         } else {
-            String.format("%.0f MB", mb)
+            String.format(Locale.US, "%.0f MB", mb)
         }
     }
 
@@ -383,6 +412,7 @@ class ScraperEngine(
             .replace("{author}", "")
 
     private companion object {
+        private const val QUERY_PLACEHOLDER_TOKEN = "__FORGE_FABLE_QUERY__"
         private val URI_SCHEME_REGEX = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
         private val INFO_HASH_REGEX = Regex("^[0-9a-fA-F]{40}$")
         private val DEFAULT_MEDIA_URL_PATHS = listOf(
@@ -401,6 +431,27 @@ class ScraperEngine(
             "$.link",
         )
     }
+}
+
+private fun okhttp3.ResponseBody.safeString(maxBytes: Long): String {
+    if (contentLength() > maxBytes) {
+        throw IOException("Scraper response is too large")
+    }
+
+    val bytes = byteStream().use { input ->
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        val output = java.io.ByteArrayOutputStream()
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) throw IOException("Scraper response is too large")
+            output.write(buffer, 0, read)
+        }
+        output.toByteArray()
+    }
+    return bytes.toString(contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
 }
 
 /**

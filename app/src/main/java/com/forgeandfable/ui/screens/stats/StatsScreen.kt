@@ -29,10 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.Icon
@@ -414,7 +414,7 @@ private fun BadgeCard(
 private fun StatsBadgeUi.icon() =
     when (type) {
         StatsBadgeType.Completed -> Icons.Outlined.CheckCircle
-        StatsBadgeType.Library -> Icons.Outlined.LibraryBooks
+        StatsBadgeType.Library -> Icons.AutoMirrored.Outlined.LibraryBooks
         StatsBadgeType.Hours -> Icons.Outlined.Schedule
         StatsBadgeType.Pages -> Icons.Outlined.AutoStories
         StatsBadgeType.ActiveDays -> Icons.Outlined.Timeline

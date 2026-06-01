@@ -31,9 +31,9 @@ import com.forgeandfable.ui.theme.OnSurfaceVariant
 @Composable
 fun ForgeCoverImage(
     url: String?,
+    modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") fallbackEmoji: String = "",
     fallbackLabel: String = "",
-    modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(8.dp),
 ) {
     if (!url.isNullOrBlank()) {

@@ -24,9 +24,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +73,7 @@ import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceDim
+import java.util.Locale
 
 @Composable
 fun BookDetailScreen(
@@ -374,7 +375,7 @@ private fun BookDetailControlPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ControlPanelButton(
-                icon = Icons.Filled.LibraryBooks,
+                icon = Icons.AutoMirrored.Filled.LibraryBooks,
                 label = if (item.isSavedInLibrary()) "In Library" else "Add",
                 enabled = !item.isSavedInLibrary(),
                 onClick = onLibraryClick,
@@ -974,9 +975,9 @@ private fun formatFileSize(bytes: Long): String {
     val mb = bytes / (1024.0 * 1024.0)
     val gb = mb / 1024.0
     return if (gb >= 1.0) {
-        String.format("%.1f GB", gb)
+        String.format(Locale.US, "%.1f GB", gb)
     } else {
-        String.format("%.0f MB", mb)
+        String.format(Locale.US, "%.0f MB", mb)
     }
 }
 

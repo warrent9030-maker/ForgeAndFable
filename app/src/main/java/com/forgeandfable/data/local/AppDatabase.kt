@@ -37,6 +37,49 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         const val NAME = "forge_and_fable.db"
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS user_settings_new (
+                        id INTEGER NOT NULL,
+                        tor_box_enabled INTEGER NOT NULL,
+                        playback_speed REAL NOT NULL,
+                        font_size INTEGER NOT NULL,
+                        font_family TEXT NOT NULL,
+                        auto_download INTEGER NOT NULL,
+                        download_quality TEXT NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO user_settings_new (
+                        id,
+                        tor_box_enabled,
+                        playback_speed,
+                        font_size,
+                        font_family,
+                        auto_download,
+                        download_quality
+                    )
+                    SELECT
+                        id,
+                        tor_box_enabled,
+                        playback_speed,
+                        font_size,
+                        font_family,
+                        auto_download,
+                        download_quality
+                    FROM user_settings
+                    """.trimIndent(),
+                )
+                db.execSQL("DROP TABLE user_settings")
+                db.execSQL("ALTER TABLE user_settings_new RENAME TO user_settings")
+            }
+        }
+
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE library_items ADD COLUMN torbox_torrent_id INTEGER")

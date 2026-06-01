@@ -26,10 +26,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
@@ -78,6 +78,7 @@ import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.SurfaceVariant
+import java.util.Locale
 
 @Composable
 fun LibraryScreen(
@@ -553,7 +554,7 @@ private fun formatSize(bytes: Long?): String {
         size /= 1024
         unitIndex++
     }
-    return "%.1f %s".format(size, units[unitIndex])
+    return String.format(Locale.US, "%.1f %s", size, units[unitIndex])
 }
 
 @Composable
@@ -767,7 +768,7 @@ private fun LibraryMediaTypeBadge(
         contentColor = OnSurface,
     ) {
         Icon(
-            imageVector = if (isAudio) Icons.Filled.Headphones else Icons.Filled.MenuBook,
+            imageVector = if (isAudio) Icons.Filled.Headphones else Icons.AutoMirrored.Filled.MenuBook,
             contentDescription = if (isAudio) "Audiobook" else "Ebook",
             modifier = Modifier
                 .padding(4.dp)

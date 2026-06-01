@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 
 data class SourceResult(
@@ -467,6 +468,7 @@ class BookDetailViewModel @Inject constructor(
                 DownloadSourcePolicy.canStartRealDebridDownload(target)
             val shouldUseTorBox = torBoxEnabled &&
                 DownloadSourcePolicy.canStartTorBoxDownload(target)
+            val torBoxAddSourceType = DownloadSourcePolicy.torBoxAddSourceType(target)
 
             if (shouldUseRealDebrid) {
                 startRealDebridSource(target, remote.orEmpty())
@@ -477,8 +479,8 @@ class BookDetailViewModel @Inject constructor(
                     sourceActionMessage = null,
                     sourceActionError = "Real-Debrid cannot download this source.",
                 )
-            } else if (shouldUseTorBox) {
-                startTorBoxSource(target, remote)
+            } else if (shouldUseTorBox || (torBoxEnabled && torBoxAddSourceType != null)) {
+                startTorBoxSource(target, remote, torBoxAddSourceType)
             } else if (torBoxEnabled) {
                 _uiState.value = _uiState.value.copy(
                     sourceAddingId = null,
@@ -497,10 +499,15 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
-    private suspend fun startTorBoxSource(target: LibraryItemEntity, remote: String?) {
+    private suspend fun startTorBoxSource(
+        target: LibraryItemEntity,
+        remote: String?,
+        addSourceType: TorBoxSourceType? = null,
+    ) {
         if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)) {
             downloadDirectTorBoxSource(target)
         } else if (target.torBoxTorrentId != null && !DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
+            val sourceType = TorBoxSourceType.fromSourceId(target.sourceId)
             val queuedItem = target.copy(
                 downloadStatus = DownloadStatus.QUEUED,
                 downloadError = null,
@@ -513,7 +520,7 @@ class BookDetailViewModel @Inject constructor(
                 sourceActionMessage = "Checking TorBox",
                 sourceActionError = null,
             )
-            waitForTorBoxAndMaybeDownload(savedItem, fallbackHash = null, manual = true)
+            waitForTorBoxAndMaybeDownload(savedItem, fallbackHash = null, manual = true, sourceType = sourceType)
         } else if (DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
             val remoteForTorBox = remote.orEmpty()
             val preparedItem = prepareLibraryItem(target, remoteForTorBox)
@@ -540,6 +547,42 @@ class BookDetailViewModel @Inject constructor(
                 sourceActionError = null,
             )
             waitForTorBoxAndMaybeDownload(savedItem, createResult.hash, manual = false)
+        } else if (addSourceType == TorBoxSourceType.USENET || addSourceType == TorBoxSourceType.WEBDL) {
+            val remoteForTorBox = remote.orEmpty()
+            val createResult = submitTorBoxSource(addSourceType, remoteForTorBox, target.title) ?: return
+            val itemId = createResult.torrentId
+            if (itemId == null) {
+                _uiState.value = _uiState.value.copy(
+                    sourceAddingId = null,
+                    downloadProgress = null,
+                    sourceActionMessage = null,
+                    sourceActionError = "TorBox accepted the source but did not return a ${addSourceType.label} ID.",
+                )
+                return
+            }
+            val torBoxSourceId = addSourceType.sourceId(itemId)
+            val torBoxPreparedItem = prepareLibraryItem(
+                target = target,
+                remote = remoteForTorBox,
+                identitySourceOverride = ContentSource.TORBOX,
+                identitySourceIdOverride = torBoxSourceId,
+            )
+            val queuedItem = torBoxPreparedItem.copy(
+                torBoxTorrentId = itemId,
+                torBoxFileId = null,
+                downloadStatus = DownloadStatus.QUEUED,
+                downloadError = null,
+            )
+            val newId = upsertLibraryItem(queuedItem)
+            val savedItem = queuedItem.copy(id = newId)
+            markMatchingSource(savedItem)
+
+            _uiState.value = _uiState.value.copy(
+                item = _uiState.value.item?.mergeDownloadState(savedItem),
+                sourceActionMessage = "Checking TorBox ${addSourceType.label}",
+                sourceActionError = null,
+            )
+            waitForTorBoxAndMaybeDownload(savedItem, fallbackHash = null, manual = false, sourceType = addSourceType)
         } else {
             _uiState.value = _uiState.value.copy(
                 sourceAddingId = null,
@@ -562,7 +605,12 @@ class BookDetailViewModel @Inject constructor(
             when (file.provider) {
                 DownloadProvider.TORBOX -> {
                     val torBoxTorrentId = torrentId.toIntOrNull() ?: return@launch
-                    downloadTorBoxFile(item, torBoxTorrentId, file.toTorBoxFile())
+                    downloadTorBoxFile(
+                        item,
+                        torBoxTorrentId,
+                        file.toTorBoxFile(),
+                        TorBoxSourceType.fromSourceId(item.sourceId),
+                    )
                 }
                 DownloadProvider.REAL_DEBRID -> downloadRealDebridFile(item, torrentId, file.toRealDebridFile())
             }
@@ -589,6 +637,29 @@ class BookDetailViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 sourceAddingId = null,
                 sourceActionError = error?.message ?: "Failed to queue torrent on TorBox",
+                sourceActionMessage = null,
+            )
+            return null
+        }
+        return createResult
+    }
+
+    private suspend fun submitTorBoxSource(
+        sourceType: TorBoxSourceType,
+        remote: String,
+        name: String,
+    ): TorBoxCreateResult? {
+        val sourceResult = when (sourceType) {
+            TorBoxSourceType.TORRENT -> torBoxRepository.submitTorrent(remote)
+            TorBoxSourceType.USENET -> torBoxRepository.submitUsenet(remote, name)
+            TorBoxSourceType.WEBDL -> torBoxRepository.submitWebDownload(remote, name)
+        }
+        val createResult = sourceResult.getOrNull()
+        if (sourceResult.isFailure || createResult == null) {
+            val error = sourceResult.exceptionOrNull()
+            _uiState.value = _uiState.value.copy(
+                sourceAddingId = null,
+                sourceActionError = error?.message ?: "Failed to queue ${sourceType.label} on TorBox",
                 sourceActionMessage = null,
             )
             return null
@@ -673,12 +744,13 @@ class BookDetailViewModel @Inject constructor(
         item: LibraryItemEntity,
         fallbackHash: String? = null,
         manual: Boolean = false,
+        sourceType: TorBoxSourceType = TorBoxSourceType.fromSourceId(item.sourceId),
     ) {
         var currentItem = item
         repeat(TORBOX_POLL_ATTEMPTS) { attempt ->
             val torrentId = currentItem.torBoxTorrentId
             val hash = fallbackHash ?: TorBoxRepository.extractInfoHash(currentItem.remoteUrl.orEmpty())
-            val torrentResult = torBoxRepository.fetchTorrent(torrentId, hash)
+            val torrentResult = torBoxRepository.fetchRemoteItem(sourceType, torrentId, hash)
             val torrent = torrentResult.getOrNull()
 
             if (torrentResult.isFailure) {
@@ -687,7 +759,7 @@ class BookDetailViewModel @Inject constructor(
             }
 
             if (torrent == null) {
-                val queued = torBoxRepository.isQueued(torrentId, hash).getOrDefault(false)
+                val queued = torBoxRepository.isQueued(sourceType, torrentId, hash).getOrDefault(false)
                 currentItem = updateWaiting(
                     currentItem,
                     if (queued) {
@@ -725,9 +797,9 @@ class BookDetailViewModel @Inject constructor(
                             readiness.files.firstOrNull { it.id == fileId }
                         }
                         if (selectedFile != null) {
-                            maybeDownloadTorBoxFile(currentItem, torrent.id, selectedFile, manual)
+                            maybeDownloadTorBoxFile(currentItem, torrent.id, selectedFile, manual, sourceType)
                         } else if (readiness.files.size == 1) {
-                            maybeDownloadTorBoxFile(currentItem, torrent.id, readiness.files.first(), manual)
+                            maybeDownloadTorBoxFile(currentItem, torrent.id, readiness.files.first(), manual, sourceType)
                         } else {
                             _uiState.value = _uiState.value.copy(
                                 sourceAddingId = null,
@@ -750,7 +822,7 @@ class BookDetailViewModel @Inject constructor(
 
         val torrentId = currentItem.torBoxTorrentId
         val hash = fallbackHash ?: TorBoxRepository.extractInfoHash(currentItem.remoteUrl.orEmpty())
-        val stillQueued = torBoxRepository.isQueued(torrentId, hash).getOrDefault(false)
+        val stillQueued = torBoxRepository.isQueued(sourceType, torrentId, hash).getOrDefault(false)
         if (stillQueued) {
             updateWaiting(
                 currentItem,
@@ -892,6 +964,7 @@ class BookDetailViewModel @Inject constructor(
             savedItem,
             TorBoxRepository.extractInfoHash(savedItem.remoteUrl.orEmpty()),
             manual,
+            sourceType = TorBoxSourceType.fromSourceId(savedItem.sourceId),
         )
     }
 
@@ -1087,7 +1160,7 @@ class BookDetailViewModel @Inject constructor(
                 else -> ""
             }
         val partName = part.displayName.substringBeforeLast('.').ifBlank { "Part ${index + 1}" }
-        return "${item.title} ${"%03d".format(index + 1)} $partName$extension"
+        return "${item.title} ${String.format(Locale.US, "%03d", index + 1)} $partName$extension"
     }
 
     private fun playbackUrls(item: LibraryItemEntity): List<String> =
@@ -1160,6 +1233,7 @@ class BookDetailViewModel @Inject constructor(
         item: LibraryItemEntity,
         torrentId: Int,
         file: TorBoxDownloadableFile,
+        sourceType: TorBoxSourceType = TorBoxSourceType.fromSourceId(item.sourceId),
     ) {
         val downloading = item.copy(
             torBoxTorrentId = torrentId,
@@ -1191,7 +1265,8 @@ class BookDetailViewModel @Inject constructor(
 
         val resolvedUrl = torBoxRepository.resolveDownloadUrl(
             token = token,
-            torrentId = torrentId,
+            sourceType = sourceType,
+            itemId = torrentId,
             fileId = file.id,
             remoteUrl = file.downloadUrl,
         ).getOrElse { error ->
@@ -1314,6 +1389,7 @@ class BookDetailViewModel @Inject constructor(
         torrentId: Int,
         file: TorBoxDownloadableFile,
         manual: Boolean,
+        sourceType: TorBoxSourceType = TorBoxSourceType.fromSourceId(item.sourceId),
     ) {
         if (!manual && !canAutoDownload()) {
             val ready = item.copy(
@@ -1337,7 +1413,7 @@ class BookDetailViewModel @Inject constructor(
             return
         }
 
-        downloadTorBoxFile(item, torrentId, file)
+        downloadTorBoxFile(item, torrentId, file, sourceType)
     }
 
     private suspend fun maybeDownloadRealDebridFile(
@@ -1402,9 +1478,18 @@ class BookDetailViewModel @Inject constructor(
     private suspend fun prepareLibraryItem(
         target: LibraryItemEntity,
         remote: String,
+        identitySourceOverride: ContentSource? = null,
+        identitySourceIdOverride: String? = null,
     ): LibraryItemEntity {
         val sourceId = stableSourceId(target, remote)
-        val existing = libraryRepository.findBySource(ContentSource.CUSTOM_SCRAPER.name, sourceId)
+        val lookupSource = identitySourceOverride ?: ContentSource.CUSTOM_SCRAPER
+        val lookupSourceId = identitySourceIdOverride ?: sourceId
+        val existing = libraryRepository.findBySource(lookupSource.name, lookupSourceId)
+            ?: if (lookupSource != ContentSource.CUSTOM_SCRAPER) {
+                libraryRepository.findBySource(ContentSource.CUSTOM_SCRAPER.name, sourceId)
+            } else {
+                null
+            }
         val metadata = _uiState.value.item
         val savedMetadata = metadata?.takeIf { it.id > 0L }
         val coverUrl = target.coverUrl
@@ -1415,12 +1500,14 @@ class BookDetailViewModel @Inject constructor(
                 ?.coverUrl
         val description = target.description.ifBlank { metadata?.description.orEmpty() }
         val baseItem = existing ?: savedMetadata ?: target
-        val identitySource = if (existing == null && savedMetadata != null) savedMetadata.source else ContentSource.CUSTOM_SCRAPER
-        val identitySourceId = if (existing == null && savedMetadata != null) {
-            libraryIdentitySourceId(savedMetadata)
-        } else {
-            sourceId
-        }
+        val identitySource = identitySourceOverride
+            ?: if (existing == null && savedMetadata != null) savedMetadata.source else ContentSource.CUSTOM_SCRAPER
+        val identitySourceId = identitySourceIdOverride
+            ?: if (existing == null && savedMetadata != null) {
+                libraryIdentitySourceId(savedMetadata)
+            } else {
+                sourceId
+            }
 
         return baseItem.copy(
             title = metadata?.title ?: target.title,

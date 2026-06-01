@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.net.URI
 
 class AppStorageDownloader(
     private val context: Context,
@@ -36,8 +37,9 @@ class AppStorageDownloader(
                     val errorBody = response.body?.string()
                         ?.take(500)
                         ?.takeIf { it.isNotBlank() }
+                    val safeUrl = url.redactedForDisplay()
                     val errorDetails = buildString {
-                        append("Download failed for $url: HTTP ${response.code} ${response.message}")
+                        append("Download failed for $safeUrl: HTTP ${response.code} ${response.message}")
                         if (errorBody != null) {
                             append(": ")
                             append(errorBody)
@@ -75,5 +77,17 @@ class AppStorageDownloader(
             .ifBlank { "download" }
         val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
         return File(downloadsDir, safeName)
+    }
+
+    private fun String.redactedForDisplay(): String {
+        val parsed = runCatching { URI(this) }.getOrNull()
+            ?: return substringBefore('?').substringBefore('#')
+        val scheme = parsed.scheme ?: return substringBefore('?').substringBefore('#')
+        val authority = parsed.rawAuthority
+            ?.substringAfterLast('@')
+            ?: return "$scheme:${parsed.rawPath.orEmpty()}"
+        val path = parsed.rawPath.orEmpty()
+        val query = parsed.rawQuery?.let { "?<redacted>" }.orEmpty()
+        return "$scheme://$authority$path$query"
     }
 }

@@ -5,6 +5,7 @@ import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.model.TorBoxMyListResponse
 import com.forgeandfable.data.remote.model.TorBoxQueuedTorrent
 import com.forgeandfable.data.remote.model.TorBoxTorrent
+import com.forgeandfable.data.remote.model.resolvedItemId
 import com.forgeandfable.data.remote.model.resolvedTorrentId
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
@@ -67,6 +68,62 @@ class TorBoxRepository(
             )
         } else {
             throw Exception(torBoxMessage(response.detail, response.error, "Failed to create torrent"))
+        }
+    }
+
+    suspend fun submitUsenet(link: String, name: String? = null): Result<TorBoxCreateResult> =
+        submitSource(
+            sourceType = TorBoxSourceType.USENET,
+            link = link,
+            name = name,
+            action = "Create Usenet download",
+            defaultError = "Failed to create Usenet download",
+        )
+
+    suspend fun submitWebDownload(link: String, name: String? = null): Result<TorBoxCreateResult> =
+        submitSource(
+            sourceType = TorBoxSourceType.WEBDL,
+            link = link,
+            name = name,
+            action = "Create WebDL download",
+            defaultError = "Failed to create WebDL download",
+        )
+
+    private suspend fun submitSource(
+        sourceType: TorBoxSourceType,
+        link: String,
+        name: String?,
+        action: String,
+        defaultError: String,
+    ): Result<TorBoxCreateResult> = runCatching {
+        val response = when (sourceType) {
+            TorBoxSourceType.TORRENT -> torBoxApi.createTorrent(
+                magnet = link.toRequestBody("text/plain".toMediaType()),
+                asQueued = "false".toRequestBody("text/plain".toMediaType()),
+                seed = "1".toRequestBody("text/plain".toMediaType()),
+            )
+            TorBoxSourceType.USENET -> torBoxApi.createUsenetDownload(
+                link = link.toRequestBody("text/plain".toMediaType()),
+                name = name?.takeIf { it.isNotBlank() }?.toRequestBody("text/plain".toMediaType()),
+                asQueued = "false".toRequestBody("text/plain".toMediaType()),
+            )
+            TorBoxSourceType.WEBDL -> torBoxApi.createWebDownload(
+                link = link,
+                name = name?.takeIf { it.isNotBlank() },
+                asQueued = false,
+            )
+        }.bodyOrThrow(action)
+        if (response.success) {
+            TorBoxCreateResult(
+                sourceType = sourceType,
+                torrentId = response.data?.resolvedItemId,
+                hash = response.data?.hash ?: link.takeIf { sourceType == TorBoxSourceType.TORRENT }?.let {
+                    extractInfoHash(it)
+                },
+                detail = response.detail,
+            )
+        } else {
+            throw Exception(torBoxMessage(response.detail, response.error, defaultError))
         }
     }
 
@@ -270,21 +327,41 @@ class TorBoxRepository(
     }
 
     suspend fun fetchTorrent(torrentId: Int?, hash: String?): Result<TorBoxTorrent?> = runCatching {
-        val response = torBoxApi.myDownloads(bypassCache = true)
+        fetchRemoteItem(TorBoxSourceType.TORRENT, torrentId, hash).getOrThrow()
+    }
+
+    suspend fun fetchRemoteItem(
+        sourceType: TorBoxSourceType,
+        itemId: Int?,
+        hash: String? = null,
+    ): Result<TorBoxTorrent?> = runCatching {
+        val response = when (sourceType) {
+            TorBoxSourceType.TORRENT -> torBoxApi.myDownloads(bypassCache = true)
+            TorBoxSourceType.USENET -> torBoxApi.usenetDownloads(bypassCache = true)
+            TorBoxSourceType.WEBDL -> torBoxApi.webDownloads(bypassCache = true)
+        }
         if (!response.success || response.data == null) {
-            throw Exception(response.detail ?: "Failed to fetch TorBox torrent")
+            throw Exception(response.detail ?: "Failed to fetch TorBox ${sourceType.label}")
         }
         response.data.firstOrNull { torrent ->
-            (torrentId != null && torrent.id == torrentId) ||
+            (itemId != null && torrent.id == itemId) ||
                 (!hash.isNullOrBlank() && torrent.hash.equals(hash, ignoreCase = true))
         }
     }
 
     suspend fun isQueued(torrentId: Int?, hash: String?): Result<Boolean> = runCatching {
-        fetchQueuedDownloads().getOrThrow().any { queued ->
-            (torrentId != null && queued.id == torrentId) ||
-                (!hash.isNullOrBlank() && queued.hash.equals(hash, ignoreCase = true)) ||
-                (!hash.isNullOrBlank() && queued.magnet?.contains(hash, ignoreCase = true) == true)
+        isQueued(TorBoxSourceType.TORRENT, torrentId, hash).getOrThrow()
+    }
+
+    suspend fun isQueued(
+        sourceType: TorBoxSourceType,
+        itemId: Int?,
+        hash: String?,
+    ): Result<Boolean> = runCatching {
+        fetchQueuedDownloads(sourceType).getOrThrow().any { queued ->
+            (itemId != null && queued.item.id == itemId) ||
+                (!hash.isNullOrBlank() && queued.item.hash.equals(hash, ignoreCase = true)) ||
+                (!hash.isNullOrBlank() && queued.item.magnet?.contains(hash, ignoreCase = true) == true)
         }
     }
 
@@ -583,6 +660,7 @@ data class TorBoxDownloadUrlResolution(
 )
 
 data class TorBoxCreateResult(
+    val sourceType: TorBoxSourceType = TorBoxSourceType.TORRENT,
     val torrentId: Int? = null,
     val hash: String? = null,
     val detail: String? = null,

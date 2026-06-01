@@ -1,6 +1,7 @@
 package com.forgeandfable.ui.screens.detail
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
@@ -177,5 +178,87 @@ class DownloadSourcePolicyTest {
         assertFalse(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
         assertTrue(DownloadSourcePolicy.canStartTorBoxDownload(item))
         assertEquals("Add & Download", DownloadSourcePolicy.actionLabel(item, isAdding = false))
+    }
+
+    @Test
+    fun torBoxProNzbSourceRoutesToTorBoxUsenet() {
+        val item = LibraryItemEntity(
+            title = "NZBIndex - Book",
+            author = "TorBox Pro • NZBIndex",
+            description = "TorBox Pro • torbox-pro • NZBIndex • Forge & Fable Best Search",
+            mediaType = MediaType.AUDIOBOOK,
+            format = MediaFormat.MP3,
+            source = ContentSource.CUSTOM_SCRAPER,
+            sourceId = "nzb-1",
+            remoteUrl = "https://example.com/book.nzb",
+        )
+
+        assertEquals(TorBoxSourceType.USENET, DownloadSourcePolicy.torBoxAddSourceType(item))
+        assertTrue(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = true,
+                realDebridEnabled = false,
+            ),
+        )
+        assertFalse(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = false,
+                realDebridEnabled = true,
+            ),
+        )
+    }
+
+    @Test
+    fun torBoxBackedDirectHttpSourceRoutesToTorBoxWebDl() {
+        val item = LibraryItemEntity(
+            title = "Book.m4b",
+            author = "Author",
+            description = "TorBox Pro • Direct • Forge & Fable Best Search",
+            mediaType = MediaType.AUDIOBOOK,
+            format = MediaFormat.M4B,
+            source = ContentSource.CUSTOM_SCRAPER,
+            sourceId = "direct-1",
+            remoteUrl = "https://example.com/book.m4b",
+        )
+
+        assertEquals(TorBoxSourceType.WEBDL, DownloadSourcePolicy.torBoxAddSourceType(item))
+        assertTrue(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = true,
+                realDebridEnabled = false,
+            ),
+        )
+    }
+
+    @Test
+    fun genericHttpSourceDoesNotRouteToTorBoxWebDl() {
+        val item = LibraryItemEntity(
+            title = "Book.m4b",
+            author = "Author",
+            mediaType = MediaType.AUDIOBOOK,
+            format = MediaFormat.M4B,
+            source = ContentSource.CUSTOM_SCRAPER,
+            sourceId = "direct-1",
+            remoteUrl = "https://example.com/book.m4b",
+        )
+
+        assertEquals(null, DownloadSourcePolicy.torBoxAddSourceType(item))
+        assertFalse(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = true,
+                realDebridEnabled = false,
+            ),
+        )
+        assertTrue(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = false,
+                realDebridEnabled = true,
+            ),
+        )
     }
 }

@@ -45,6 +45,32 @@ class JsonScraperParserTest {
         )
     }
 
+    @Test
+    fun validateRejectsInsecureBaseUrl() {
+        val result = JsonScraperParser.validate(
+            validConfig().replace("\"baseUrl\":\"https://example.com\"", "\"baseUrl\":\"http://example.com\""),
+        )
+
+        assertTrue(result is JsonScraperParser.ValidationResult.Invalid)
+        assertTrue((result as JsonScraperParser.ValidationResult.Invalid).reason.contains("HTTPS"))
+    }
+
+    @Test
+    fun validateRejectsUnsafeHeaders() {
+        val result = JsonScraperParser.validate(
+            validConfig().replace(
+                "\"path\":\"/search\",",
+                """
+                "path":"/search",
+                "headers":{"Authorization":"Bearer embedded-token"},
+                """.trimIndent(),
+            ),
+        )
+
+        assertTrue(result is JsonScraperParser.ValidationResult.Invalid)
+        assertTrue((result as JsonScraperParser.ValidationResult.Invalid).reason.contains("Authorization"))
+    }
+
     private fun validConfig(): String =
         """
         {

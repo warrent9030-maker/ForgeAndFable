@@ -16,7 +16,7 @@ import javax.inject.Inject
  * ```xml
  * <service
  *     android:name=".domain.player.PlaybackService"
- *     android:exported="true"
+ *     android:exported="false"
  *     android:foregroundServiceType="mediaPlayback">
  *     <intent-filter>
  *         <action android:name="androidx.media3.session.MediaSessionService"/>

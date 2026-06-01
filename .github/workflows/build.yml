@@ -1,4 +1,4 @@
-name: Build Debug APK
+name: Build and Check
 
 on:
   push:
@@ -8,10 +8,10 @@ on:
   workflow_dispatch:     # Manual trigger
 
 jobs:
-  build:
+  check:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout
@@ -29,11 +29,44 @@ jobs:
       - name: Grant execute permission
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug -PversionCode=${{ github.run_number }}
+      - name: Install Android SDK platform
+        run: sdkmanager "platforms;android-35"
+
+      - name: Whitespace check
+        run: git diff --check
+
+      - name: Gradle checks
+        run: ./gradlew :app:check :app:assembleDebug :app:assembleRelease :app:minifyReleaseWithR8 --continue -PversionCode=${{ github.run_number }}
+
+      - name: OSV dependency scan
+        uses: google/osv-scanner-action/osv-scanner-action@v2.3.8
+        with:
+          scan-args: |-
+            --recursive
+            --skip-git
+            .
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-and-fable-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+  release-debug:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-and-fable-debug-apk
+          path: app/build/outputs/apk/debug
 
       - name: Generate release tag
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         id: tag
         run: |
           DATE_TAG=$(date +'%Y%m%d')
@@ -41,7 +74,6 @@ jobs:
           echo "release_name=Forge & Fable v0.1.0-alpha.$DATE_TAG.${{ github.run_number }}" >> $GITHUB_OUTPUT
 
       - name: Create GitHub Release
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.tag }}

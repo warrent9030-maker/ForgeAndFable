@@ -256,6 +256,68 @@ class TorBoxRepositoryTest {
     }
 
     @Test
+    fun submitUsenetReturnsSourceSpecificCreateResult() {
+        val api = FakeTorBoxApi(
+            createUsenetResponse = Response.success(
+                TorBoxCreateTorrentResponse(
+                    success = true,
+                    data = TorBoxCreateTorrentData(usenetId = 42),
+                ),
+            ),
+        )
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking { repository.submitUsenet("https://example.com/book.nzb", "Book") }
+
+        assertTrue(result.isSuccess)
+        assertEquals(TorBoxSourceType.USENET, result.getOrThrow().sourceType)
+        assertEquals(42, result.getOrThrow().torrentId)
+        assertEquals("https://example.com/book.nzb", api.lastCreatedUsenetLink)
+        assertEquals("Book", api.lastCreatedUsenetName)
+    }
+
+    @Test
+    fun submitWebDownloadReturnsSourceSpecificCreateResult() {
+        val api = FakeTorBoxApi(
+            createWebResponse = Response.success(
+                TorBoxCreateTorrentResponse(
+                    success = true,
+                    data = TorBoxCreateTorrentData(webId = 77),
+                ),
+            ),
+        )
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking { repository.submitWebDownload("https://example.com/book.m4b", "Book") }
+
+        assertTrue(result.isSuccess)
+        assertEquals(TorBoxSourceType.WEBDL, result.getOrThrow().sourceType)
+        assertEquals(77, result.getOrThrow().torrentId)
+        assertEquals("https://example.com/book.m4b", api.lastCreatedWebLink)
+        assertEquals("Book", api.lastCreatedWebName)
+    }
+
+    @Test
+    fun submitUsenetFailureIncludesTorBoxErrorBody() {
+        val repository = TorBoxRepository(
+            FakeTorBoxApi(
+                createUsenetResponse = Response.error(
+                    400,
+                    """{"detail":"invalid nzb link"}""".jsonResponseBody(),
+                ),
+            ),
+        )
+
+        val result = runBlocking { repository.submitUsenet("https://example.com/bad.nzb", "Book") }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            result.exceptionOrNull()?.message.orEmpty()
+                .contains("Create Usenet download failed (HTTP 400). TorBox says: invalid nzb link"),
+        )
+    }
+
+    @Test
     fun fetchTorrentCanMatchByHashWhenIdIsUnknown() {
         val repository = TorBoxRepository(
             FakeTorBoxApi(
@@ -275,6 +337,25 @@ class TorBoxRepositoryTest {
     }
 
     @Test
+    fun fetchRemoteItemUsesRequestedSourceType() {
+        val api = FakeTorBoxApi(
+            usenetDownloadsResponse = TorBoxMyListResponse(
+                success = true,
+                data = listOf(TorBoxTorrent(id = 99, name = "Usenet Book")),
+            ),
+        )
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking {
+            repository.fetchRemoteItem(TorBoxSourceType.USENET, itemId = 99)
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals(99, result.getOrThrow()?.id)
+        assertEquals(true, api.lastUsenetBypassCache)
+    }
+
+    @Test
     fun isQueuedMatchesQueuedTorrentByHash() {
         val repository = TorBoxRepository(
             FakeTorBoxApi(
@@ -289,6 +370,27 @@ class TorBoxRepositoryTest {
 
         assertTrue(result.isSuccess)
         assertTrue(result.getOrNull() == true)
+    }
+
+    @Test
+    fun sourceSpecificIsQueuedUsesRequestedQueueType() {
+        val api = FakeTorBoxApi(
+            queuedResponses = mapOf(
+                "usenet" to TorBoxQueuedResponse(
+                    success = true,
+                    data = listOf(TorBoxQueuedTorrent(id = 88, name = "Usenet Book")),
+                ),
+            ),
+        )
+        val repository = TorBoxRepository(api)
+
+        val result = runBlocking {
+            repository.isQueued(TorBoxSourceType.USENET, itemId = 88, hash = null)
+        }
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrNull() == true)
+        assertEquals(listOf("usenet"), api.queuedTypes)
     }
 
     @Test
@@ -691,6 +793,10 @@ class TorBoxRepositoryTest {
     private class FakeTorBoxApi(
         private val createTorrentResponse: Response<TorBoxCreateTorrentResponse> =
             Response.success(TorBoxCreateTorrentResponse(success = true)),
+        private val createUsenetResponse: Response<TorBoxCreateTorrentResponse> =
+            Response.success(TorBoxCreateTorrentResponse(success = true)),
+        private val createWebResponse: Response<TorBoxCreateTorrentResponse> =
+            Response.success(TorBoxCreateTorrentResponse(success = true)),
         private val requestDownloadResponse: Response<TorBoxDownloadResponse> =
             Response.success(TorBoxDownloadResponse(success = true)),
         private val getUserWithAuthResponse: Response<ResponseBody> =
@@ -717,6 +823,14 @@ class TorBoxRepositoryTest {
         var lastUsenetBypassCache: Boolean? = null
             private set
         var lastWebDlBypassCache: Boolean? = null
+            private set
+        var lastCreatedUsenetLink: String? = null
+            private set
+        var lastCreatedUsenetName: String? = null
+            private set
+        var lastCreatedWebLink: String? = null
+            private set
+        var lastCreatedWebName: String? = null
             private set
         val queuedTypes = mutableListOf<String>()
 
@@ -801,6 +915,26 @@ class TorBoxRepositoryTest {
         ): Response<TorBoxCreateTorrentResponse> =
             createTorrentResponse
 
+        override suspend fun createUsenetDownload(
+            link: RequestBody,
+            name: RequestBody?,
+            asQueued: RequestBody?,
+        ): Response<TorBoxCreateTorrentResponse> {
+            lastCreatedUsenetLink = requestBodyToPlainString(link)
+            lastCreatedUsenetName = name?.let(::requestBodyToPlainString)
+            return createUsenetResponse
+        }
+
+        override suspend fun createWebDownload(
+            link: String,
+            name: String?,
+            asQueued: Boolean,
+        ): Response<TorBoxCreateTorrentResponse> {
+            lastCreatedWebLink = link
+            lastCreatedWebName = name
+            return createWebResponse
+        }
+
         override suspend fun getUser(): Response<ResponseBody> = error("Not used")
 
         override suspend fun getUser(authorization: String): Response<ResponseBody> {
@@ -808,5 +942,12 @@ class TorBoxRepositoryTest {
             getUserWithAuthError?.let { throw it }
             return getUserWithAuthResponse
         }
+
+        private fun requestBodyToPlainString(body: RequestBody): String {
+            val buffer = okio.Buffer()
+            body.writeTo(buffer)
+            return buffer.readUtf8()
+        }
     }
+
 }

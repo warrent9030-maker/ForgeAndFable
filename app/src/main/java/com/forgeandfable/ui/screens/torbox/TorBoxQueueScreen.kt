@@ -48,6 +48,7 @@ import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerLow
+import java.util.Locale
 
 @Composable
 fun TorBoxQueueScreen(
@@ -361,7 +362,7 @@ private fun formatBytes(bytes: Long): String {
     return if (index == 0) {
         "${bytes} ${units[index]}"
     } else {
-        "%.1f %s".format(value, units[index])
+        String.format(Locale.US, "%.1f %s", value, units[index])
     }
 }
 

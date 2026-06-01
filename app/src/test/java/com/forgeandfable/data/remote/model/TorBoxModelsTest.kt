@@ -87,4 +87,19 @@ class TorBoxModelsTest {
         assertTrue(response.success)
         assertEquals(321, response.data?.resolvedTorrentId)
     }
+
+    @Test
+    fun createResponseDecodesUsenetAndWebDownloadIds() {
+        val usenetResponse = json.decodeFromString<TorBoxCreateTorrentResponse>(
+            """{"success":true,"data":{"usenet_id":654}}""",
+        )
+        val webResponse = json.decodeFromString<TorBoxCreateTorrentResponse>(
+            """{"success":true,"data":{"web_id":987}}""",
+        )
+
+        assertTrue(usenetResponse.success)
+        assertEquals(654, usenetResponse.data?.resolvedItemId)
+        assertTrue(webResponse.success)
+        assertEquals(987, webResponse.data?.resolvedItemId)
+    }
 }

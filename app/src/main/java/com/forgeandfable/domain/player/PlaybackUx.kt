@@ -1,5 +1,7 @@
 package com.forgeandfable.domain.player
 
+import java.util.Locale
+
 data class PlaybackProgressMetrics(
     val currentChapterStartMs: Long,
     val currentChapterEndMs: Long,
@@ -171,9 +173,9 @@ object PlaybackUx {
         val minutes = (totalSeconds % 3600) / 60
         val seconds = totalSeconds % 60
         return if (hours > 0) {
-            "%d:%02d:%02d".format(hours, minutes, seconds)
+            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
         } else {
-            "%d:%02d".format(minutes, seconds)
+            String.format(Locale.US, "%d:%02d", minutes, seconds)
         }
     }
 
