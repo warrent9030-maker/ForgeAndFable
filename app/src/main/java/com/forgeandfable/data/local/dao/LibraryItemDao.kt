@@ -22,6 +22,14 @@ interface LibraryItemDao {
     @Query("SELECT * FROM library_items WHERE id = :id")
     suspend fun getById(id: Long): LibraryItemEntity?
 
+    @Query("""
+        SELECT * FROM library_items
+        WHERE (local_file_path IS NULL OR local_file_path = '')
+            AND download_status IN ('QUEUED', 'WAITING', 'READY', 'DOWNLOADING')
+        ORDER BY added_at ASC
+    """)
+    suspend fun getPendingDebridDownloads(): List<LibraryItemEntity>
+
     @Query("SELECT * FROM library_items WHERE source = :source AND source_id = :sourceId")
     suspend fun getBySource(source: String, sourceId: String): LibraryItemEntity?
 

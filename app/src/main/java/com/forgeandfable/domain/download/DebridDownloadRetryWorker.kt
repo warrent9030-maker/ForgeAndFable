@@ -1,0 +1,555 @@
+package com.forgeandfable.domain.download
+
+import android.content.Context
+import androidx.hilt.work.HiltWorker
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.forgeandfable.data.download.AppStorageDownloader
+import com.forgeandfable.data.download.AutoDownloadPolicy
+import com.forgeandfable.data.download.DebridDownloadLocks
+import com.forgeandfable.data.download.DownloadNetworkPolicy
+import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.remote.auth.DebridProviderKey
+import com.forgeandfable.data.remote.auth.TokenProvider
+import com.forgeandfable.data.repository.DebridAudioPart
+import com.forgeandfable.data.repository.DebridAudioParts
+import com.forgeandfable.data.repository.DebridAudioProvider
+import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.RealDebridDownloadableFile
+import com.forgeandfable.data.repository.RealDebridReadiness
+import com.forgeandfable.data.repository.RealDebridRepository
+import com.forgeandfable.data.repository.TorBoxDownloadableFile
+import com.forgeandfable.data.repository.TorBoxReadiness
+import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.data.repository.TorBoxSourceType
+import com.forgeandfable.domain.model.ContentSource
+import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.ui.screens.detail.DownloadSourcePolicy
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+@HiltWorker
+class DebridDownloadRetryWorker @AssistedInject constructor(
+    @Assisted appContext: Context,
+    @Assisted workerParams: WorkerParameters,
+    private val libraryRepository: LibraryRepository,
+    private val torBoxRepository: TorBoxRepository,
+    private val realDebridRepository: RealDebridRepository,
+    private val tokenProvider: TokenProvider,
+    private val userSettingsDao: UserSettingsDao,
+    private val appStorageDownloader: AppStorageDownloader,
+    private val downloadNetworkPolicy: DownloadNetworkPolicy,
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun doWork(): Result {
+        val settings = userSettingsDao.get()
+        val canDownload = AutoDownloadPolicy.canAutoDownload(
+            allowMobileDataDownloads = settings?.allowMobileDataDownloads == true,
+            isWifiConnected = downloadNetworkPolicy.isWifiConnected(),
+            hasInternetConnection = downloadNetworkPolicy.hasInternetConnection(),
+        )
+        if (!canDownload) return Result.retry()
+
+        val pending = libraryRepository.getPendingDebridDownloads()
+            .filter { item -> item.localFilePath.isNullOrBlank() && item.isDebridPending() }
+        var shouldRetry = false
+
+        pending.forEach { item ->
+            if (!DebridDownloadLocks.tryAcquire(item.id)) {
+                shouldRetry = true
+                return@forEach
+            }
+            try {
+                when (processItem(item)) {
+                    PendingResult.Completed -> Unit
+                    PendingResult.Waiting -> shouldRetry = true
+                    PendingResult.Skipped -> Unit
+                }
+            } finally {
+                DebridDownloadLocks.release(item.id)
+            }
+        }
+
+        return if (shouldRetry) Result.retry() else Result.success()
+    }
+
+    private suspend fun processItem(item: LibraryItemEntity): PendingResult {
+        val fresh = libraryRepository.getById(item.id) ?: return PendingResult.Skipped
+        if (!fresh.localFilePath.isNullOrBlank() || fresh.downloadStatus == DownloadStatus.DOWNLOADED) {
+            return PendingResult.Skipped
+        }
+        return if (fresh.realDebridTorrentId != null || fresh.source == ContentSource.REAL_DEBRID) {
+            processRealDebrid(fresh)
+        } else if (DownloadSourcePolicy.canStartTorBoxDownload(fresh)) {
+            processTorBox(fresh)
+        } else {
+            PendingResult.Skipped
+        }
+    }
+
+    private suspend fun processTorBox(item: LibraryItemEntity): PendingResult {
+        val token = tokenProvider.getToken().orEmpty()
+        if (token.isBlank()) {
+            markFailed(item, "Add your TorBox API key in Settings before downloading.")
+            return PendingResult.Completed
+        }
+
+        val sourceType = TorBoxSourceType.fromSourceId(item.sourceId)
+        val torrentResult = torBoxRepository.fetchRemoteItem(
+            sourceType = sourceType,
+            itemId = item.torBoxTorrentId,
+            hash = TorBoxRepository.extractInfoHash(item.remoteUrl.orEmpty()),
+        )
+        val torrent = torrentResult.getOrNull()
+        if (torrentResult.isFailure) {
+            markWaiting(item, "TorBox is preparing this download. This will continue automatically.")
+            return PendingResult.Waiting
+        }
+        if (torrent == null) {
+            markWaiting(item, "TorBox is preparing this download. This will continue automatically.")
+            return PendingResult.Waiting
+        }
+
+        return when (val readiness = torBoxRepository.readiness(torrent)) {
+            is TorBoxReadiness.Failed -> {
+                markFailed(item, readiness.reason)
+                PendingResult.Completed
+            }
+            is TorBoxReadiness.Waiting -> {
+                markWaiting(item.copy(torBoxTorrentId = torrent.id), readiness.status)
+                PendingResult.Waiting
+            }
+            is TorBoxReadiness.Ready -> {
+                val audioFiles = readiness.files.groupableTorBoxAudioFiles()
+                val selectedFile = item.torBoxFileId?.let { fileId ->
+                    readiness.files.firstOrNull { it.id == fileId }
+                }
+                when {
+                    selectedFile != null -> downloadTorBoxFile(item, token, torrent.id, selectedFile, sourceType)
+                    audioFiles.size >= 2 -> downloadTorBoxAudioParts(item, token, torrent.id, audioFiles, sourceType)
+                    readiness.files.size == 1 -> downloadTorBoxFile(item, token, torrent.id, readiness.files.first(), sourceType)
+                    else -> markFailed(item, "TorBox is ready but no book/audio files were found")
+                }
+                PendingResult.Completed
+            }
+        }
+    }
+
+    private suspend fun processRealDebrid(item: LibraryItemEntity): PendingResult {
+        val token = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).orEmpty()
+        if (token.isBlank()) {
+            markFailed(item, "Add your Real-Debrid API token in Settings before downloading.")
+            return PendingResult.Completed
+        }
+
+        val torrentId = item.realDebridTorrentId
+        if (torrentId.isNullOrBlank()) {
+            val remote = item.remoteUrl
+            if (!remote.isNullOrBlank()) {
+                downloadDirectRealDebrid(item, remote)
+            } else {
+                markFailed(item, "Real-Debrid did not provide a torrent ID.")
+            }
+            return PendingResult.Completed
+        }
+
+        val torrentResult = realDebridRepository.fetchTorrent(torrentId)
+        val torrent = torrentResult.getOrNull()
+        if (torrentResult.isFailure || torrent == null) {
+            markWaiting(item, "Real-Debrid is preparing this download. This will continue automatically.")
+            return PendingResult.Waiting
+        }
+
+        return when (val readiness = realDebridRepository.readiness(torrent)) {
+            is RealDebridReadiness.Failed -> {
+                markFailed(item, readiness.reason)
+                PendingResult.Completed
+            }
+            is RealDebridReadiness.Waiting -> {
+                markWaiting(item, readiness.status)
+                PendingResult.Waiting
+            }
+            is RealDebridReadiness.Ready -> {
+                val audioFiles = readiness.files.groupableRealDebridAudioFiles()
+                val selectedFile = item.realDebridFileId?.let { fileId ->
+                    readiness.files.firstOrNull { it.id == fileId }
+                }
+                when {
+                    selectedFile != null -> downloadRealDebridFile(item, torrent.id, selectedFile)
+                    audioFiles.size >= 2 -> downloadRealDebridAudioParts(item, torrent.id, audioFiles)
+                    readiness.files.size == 1 -> downloadRealDebridFile(item, torrent.id, readiness.files.first())
+                    else -> markFailed(item, "Real-Debrid is ready but no book/audio files were found.")
+                }
+                PendingResult.Completed
+            }
+        }
+    }
+
+    private suspend fun downloadTorBoxFile(
+        item: LibraryItemEntity,
+        token: String,
+        torrentId: Int,
+        file: TorBoxDownloadableFile,
+        sourceType: TorBoxSourceType,
+    ) {
+        val downloading = item.copy(
+            torBoxTorrentId = torrentId,
+            torBoxFileId = file.id,
+            mediaType = file.mediaType,
+            format = file.format,
+            fileSize = file.size,
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+        val resolved = torBoxRepository.resolveDownloadUrl(
+            token = token,
+            sourceType = sourceType,
+            itemId = torrentId,
+            fileId = file.id,
+            remoteUrl = file.downloadUrl,
+        ).getOrElse { error ->
+            markFailed(downloading, error.message ?: "Failed to request download URL")
+            return
+        }
+        appStorageDownloader.downloadToAppStorage(
+            url = resolved.url,
+            fileNameHint = file.name,
+            bearerToken = token,
+        ).fold(
+            onSuccess = { path ->
+                libraryRepository.update(
+                    downloading.copy(
+                        localFilePath = path,
+                        remoteUrl = resolved.url,
+                        downloadStatus = DownloadStatus.DOWNLOADED,
+                        downloadError = null,
+                    ),
+                )
+            },
+            onFailure = { error ->
+                markFailed(downloading, error.message ?: "Failed to download file")
+            },
+        )
+    }
+
+    private suspend fun downloadTorBoxAudioParts(
+        item: LibraryItemEntity,
+        token: String,
+        torrentId: Int,
+        files: List<TorBoxDownloadableFile>,
+        sourceType: TorBoxSourceType,
+    ) {
+        val parts = files.toTorBoxDebridAudioParts(DebridAudioProvider.TORBOX)
+        val downloading = item.copy(
+            torBoxTorrentId = torrentId,
+            torBoxFileId = null,
+            mediaType = MediaType.AUDIOBOOK,
+            format = parts.distinctFormatOrUnknown(),
+            fileSize = parts.sumOf { it.size },
+            torBoxAudioParts = DebridAudioParts.encode(parts),
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+
+        val downloadedParts = mutableListOf<DebridAudioPart>()
+        parts.forEachIndexed { index, part ->
+            val resolved = torBoxRepository.resolveDownloadUrl(
+                token = token,
+                sourceType = sourceType,
+                itemId = torrentId,
+                fileId = part.id,
+                remoteUrl = part.downloadUrl,
+            ).getOrElse { error ->
+                markFailed(downloading, error.message ?: "Failed to request TorBox download URL")
+                return
+            }
+            appStorageDownloader.downloadToAppStorage(
+                url = resolved.url,
+                fileNameHint = groupedPartFileName(downloading, index, part),
+                bearerToken = token,
+            ).fold(
+                onSuccess = { path ->
+                    downloadedParts += part.copy(downloadUrl = resolved.url, localPath = path)
+                },
+                onFailure = { error ->
+                    markFailed(downloading, error.message ?: "Failed to download file")
+                    return
+                },
+            )
+        }
+        markDownloadedParts(downloading, downloadedParts)
+    }
+
+    private suspend fun downloadRealDebridFile(
+        item: LibraryItemEntity,
+        torrentId: String,
+        file: RealDebridDownloadableFile,
+    ) {
+        val downloading = item.copy(
+            realDebridTorrentId = torrentId,
+            realDebridFileId = file.id,
+            mediaType = file.mediaType,
+            format = file.format,
+            fileSize = file.size,
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+        val resolved = realDebridRepository.resolveDownloadUrl(torrentId, file.id).getOrElse { error ->
+            markFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL")
+            return
+        }
+        val resolvedFile = resolved.file ?: file
+        val resolvedItem = downloading.copy(
+            realDebridFileId = resolvedFile.id,
+            mediaType = resolvedFile.mediaType,
+            format = resolvedFile.format,
+            fileSize = resolved.fileSize ?: resolvedFile.size,
+        )
+        libraryRepository.update(resolvedItem)
+        appStorageDownloader.downloadToAppStorage(
+            url = resolved.downloadUrl,
+            fileNameHint = resolved.fileName ?: resolvedFile.name,
+        ).fold(
+            onSuccess = { path ->
+                libraryRepository.update(
+                    resolvedItem.copy(
+                        localFilePath = path,
+                        remoteUrl = resolved.downloadUrl,
+                        downloadStatus = DownloadStatus.DOWNLOADED,
+                        downloadError = null,
+                    ),
+                )
+            },
+            onFailure = { error -> markFailed(resolvedItem, error.message ?: "Failed to download file") },
+        )
+    }
+
+    private suspend fun downloadRealDebridAudioParts(
+        item: LibraryItemEntity,
+        torrentId: String,
+        files: List<RealDebridDownloadableFile>,
+    ) {
+        val parts = files.toRealDebridAudioParts(DebridAudioProvider.REAL_DEBRID)
+        val downloading = item.copy(
+            realDebridTorrentId = torrentId,
+            realDebridFileId = null,
+            mediaType = MediaType.AUDIOBOOK,
+            format = parts.distinctFormatOrUnknown(),
+            fileSize = parts.sumOf { it.size },
+            torBoxAudioParts = DebridAudioParts.encode(parts),
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+
+        val resolutions = realDebridRepository.resolveGroupedAudioDownloadUrls(torrentId, files).getOrElse { error ->
+            markFailed(downloading, error.message ?: "Failed to request Real-Debrid download URLs")
+            return
+        }
+        val downloadedParts = mutableListOf<DebridAudioPart>()
+        resolutions.forEachIndexed { index, resolution ->
+            val file = resolution.file ?: files.getOrNull(index)
+            val part = parts.firstOrNull { it.id == file?.id }
+                ?: file?.toDebridAudioPart(DebridAudioProvider.REAL_DEBRID)
+                ?: parts[index]
+            appStorageDownloader.downloadToAppStorage(
+                url = resolution.downloadUrl,
+                fileNameHint = resolution.fileName ?: groupedPartFileName(downloading, index, part),
+            ).fold(
+                onSuccess = { path ->
+                    downloadedParts += part.copy(
+                        downloadUrl = resolution.downloadUrl,
+                        localPath = path,
+                        size = resolution.fileSize ?: part.size,
+                    )
+                },
+                onFailure = { error ->
+                    markFailed(downloading, error.message ?: "Failed to download file")
+                    return
+                },
+            )
+        }
+        markDownloadedParts(downloading, downloadedParts)
+    }
+
+    private suspend fun downloadDirectRealDebrid(item: LibraryItemEntity, remote: String) {
+        val downloading = item.copy(
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+        val resolved = realDebridRepository.unrestrict(remote).getOrElse { error ->
+            markFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL")
+            return
+        }
+        appStorageDownloader.downloadToAppStorage(
+            url = resolved.downloadUrl,
+            fileNameHint = resolved.fileName ?: directFileName(downloading),
+        ).fold(
+            onSuccess = { path ->
+                libraryRepository.update(
+                    downloading.copy(
+                        localFilePath = path,
+                        remoteUrl = resolved.downloadUrl,
+                        fileSize = resolved.fileSize ?: downloading.fileSize,
+                        downloadStatus = DownloadStatus.DOWNLOADED,
+                        downloadError = null,
+                    ),
+                )
+            },
+            onFailure = { error -> markFailed(downloading, error.message ?: "Failed to download file") },
+        )
+    }
+
+    private suspend fun markDownloadedParts(item: LibraryItemEntity, downloadedParts: List<DebridAudioPart>) {
+        val paths = downloadedParts.mapNotNull { it.localPath }
+        libraryRepository.update(
+            item.copy(
+                localFilePath = paths.firstOrNull(),
+                localPartPaths = DebridAudioParts.encodeLocalPaths(paths),
+                torBoxAudioParts = DebridAudioParts.encode(downloadedParts),
+                downloadStatus = DownloadStatus.DOWNLOADED,
+                downloadError = null,
+            ),
+        )
+    }
+
+    private suspend fun markWaiting(item: LibraryItemEntity, message: String) {
+        libraryRepository.update(
+            item.copy(
+                downloadStatus = DownloadStatus.WAITING,
+                downloadError = message,
+            ),
+        )
+    }
+
+    private suspend fun markFailed(item: LibraryItemEntity, message: String) {
+        libraryRepository.update(
+            item.copy(
+                downloadStatus = DownloadStatus.FAILED,
+                downloadError = message,
+            ),
+        )
+    }
+
+    private fun LibraryItemEntity.isDebridPending(): Boolean =
+        downloadStatus in pendingStatuses &&
+            (DownloadSourcePolicy.canStartTorBoxDownload(this) || DownloadSourcePolicy.canStartRealDebridDownload(this))
+
+    private fun List<TorBoxDownloadableFile>.groupableTorBoxAudioFiles(): List<TorBoxDownloadableFile> =
+        filter { it.mediaType == MediaType.AUDIOBOOK }
+            .sortedWith(compareBy<TorBoxDownloadableFile> { DebridAudioParts.naturalSortKey(it.path ?: it.name) }.thenBy { it.id })
+
+    private fun List<RealDebridDownloadableFile>.groupableRealDebridAudioFiles(): List<RealDebridDownloadableFile> =
+        filter { it.mediaType == MediaType.AUDIOBOOK }
+            .sortedWith(compareBy<RealDebridDownloadableFile> { DebridAudioParts.naturalSortKey(it.path ?: it.name) }.thenBy { it.id })
+
+    private fun List<TorBoxDownloadableFile>.toTorBoxDebridAudioParts(provider: DebridAudioProvider): List<DebridAudioPart> =
+        groupableTorBoxAudioFiles().map { file ->
+            DebridAudioPart(
+                id = file.id,
+                displayName = file.name,
+                path = file.path,
+                size = file.size,
+                format = file.format,
+                downloadUrl = file.downloadUrl,
+                provider = provider,
+            )
+        }
+
+    private fun List<RealDebridDownloadableFile>.toRealDebridAudioParts(provider: DebridAudioProvider): List<DebridAudioPart> =
+        groupableRealDebridAudioFiles().map { file -> file.toDebridAudioPart(provider) }
+
+    private fun RealDebridDownloadableFile.toDebridAudioPart(provider: DebridAudioProvider): DebridAudioPart =
+        DebridAudioPart(
+            id = id,
+            displayName = name,
+            path = path,
+            size = size,
+            format = format,
+            provider = provider,
+        )
+
+    private fun List<DebridAudioPart>.distinctFormatOrUnknown(): MediaFormat =
+        map { it.format }.distinct().singleOrNull() ?: MediaFormat.UNKNOWN
+
+    private fun directFileName(item: LibraryItemEntity): String {
+        val title = item.title.ifBlank { item.sourceId.ifBlank { "download" } }
+        val extension = when (item.format) {
+            MediaFormat.EPUB -> ".epub"
+            MediaFormat.PDF -> ".pdf"
+            MediaFormat.MP3 -> ".mp3"
+            MediaFormat.M4B -> ".m4b"
+            MediaFormat.OGG -> ".ogg"
+            MediaFormat.AAC -> ".aac"
+            MediaFormat.UNKNOWN -> ""
+        }
+        return if (extension.isNotBlank() && !title.endsWith(extension, ignoreCase = true)) {
+            "$title$extension"
+        } else {
+            title
+        }
+    }
+
+    private fun groupedPartFileName(item: LibraryItemEntity, index: Int, part: DebridAudioPart): String {
+        val extension = part.displayName.substringAfterLast('.', missingDelimiterValue = "")
+            .takeIf { it.isNotBlank() }
+            ?.let { ".$it" }
+            ?: when (part.format) {
+                MediaFormat.MP3 -> ".mp3"
+                MediaFormat.M4B -> ".m4b"
+                MediaFormat.OGG -> ".ogg"
+                MediaFormat.AAC -> ".aac"
+                else -> ""
+            }
+        val partName = part.displayName.substringBeforeLast('.').ifBlank { "Part ${index + 1}" }
+        return "${item.title} ${String.format(Locale.US, "%03d", index + 1)} $partName$extension"
+    }
+
+    private enum class PendingResult {
+        Completed,
+        Waiting,
+        Skipped,
+    }
+
+    companion object {
+        private const val WORK_NAME = "debrid_download_retry"
+        private val pendingStatuses = setOf(
+            DownloadStatus.QUEUED,
+            DownloadStatus.WAITING,
+            DownloadStatus.READY,
+            DownloadStatus.DOWNLOADING,
+        )
+
+        fun enqueue(context: Context, allowMobileDataDownloads: Boolean = false) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(
+                    if (allowMobileDataDownloads) NetworkType.CONNECTED else NetworkType.UNMETERED,
+                )
+                .build()
+            val request = OneTimeWorkRequestBuilder<DebridDownloadRetryWorker>()
+                .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                WORK_NAME,
+                ExistingWorkPolicy.KEEP,
+                request,
+            )
+        }
+    }
+}

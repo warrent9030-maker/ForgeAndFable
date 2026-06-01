@@ -85,6 +85,34 @@ class RealDebridRepository(
         }
     }
 
+    suspend fun resolveGroupedAudioDownloadUrls(
+        torrentId: String,
+        files: List<RealDebridDownloadableFile>,
+    ): Result<List<RealDebridDownloadUrlResolution>> = runCatching {
+        val audioFiles = files.audioParts()
+        if (audioFiles.size < 2) {
+            throw IllegalArgumentException("Grouped Real-Debrid audio requires at least two audio files.")
+        }
+
+        selectFiles(torrentId, audioFiles.joinToString(",") { it.id.toString() }).getOrThrow()
+        val refreshed = realDebridApi.torrentInfo(torrentId).bodyOrThrow("Fetch torrent")
+        val refreshedFiles = listDownloadableFiles(refreshed).filter { refreshedFile ->
+            audioFiles.any { it.id == refreshedFile.id }
+        }.audioParts()
+        val links = refreshed.links
+        if (links.isEmpty()) {
+            throw Exception("Real-Debrid did not return download links yet.")
+        }
+
+        refreshedFiles.mapIndexed { index, refreshedFile ->
+            val link = refreshedFile.linkIndex
+                ?.let { links.getOrNull(it) }
+                ?: links.getOrNull(index)
+                ?: throw Exception("Real-Debrid did not return a link for ${refreshedFile.name}")
+            unrestrict(link).getOrThrow().copy(file = refreshedFile)
+        }
+    }
+
     suspend fun unrestrict(link: String): Result<RealDebridDownloadUrlResolution> = runCatching {
         val response = realDebridApi.unrestrictLink(link).bodyOrThrow("Unrestrict link")
         val download = response.download?.takeIf { it.isNotBlank() }
@@ -151,7 +179,46 @@ class RealDebridRepository(
             )
         }
 
-        return files.map { file ->
+        val audioFiles = files.audioParts()
+        val mappedItems = mutableListOf<LibraryItemEntity>()
+        if (audioFiles.size >= 2) {
+            val filename = torrent.filename.orEmpty().ifBlank { torrent.id }
+            val (title, author) = parseTitleAuthor(stripExt(filename))
+            val formats = audioFiles.map { file -> file.format }.distinct()
+            val parts = audioFiles.map { file ->
+                DebridAudioPart(
+                    id = file.id,
+                    displayName = file.name,
+                    path = file.path,
+                    size = file.size,
+                    format = file.format,
+                    downloadUrl = file.linkIndex?.let { torrent.links.getOrNull(it) },
+                    provider = DebridAudioProvider.REAL_DEBRID,
+                )
+            }.sortedWith(DebridAudioParts.partComparator)
+            mappedItems += LibraryItemEntity(
+                title = title,
+                author = author,
+                mediaType = MediaType.AUDIOBOOK,
+                format = formats.singleOrNull() ?: MediaFormat.UNKNOWN,
+                source = ContentSource.REAL_DEBRID,
+                sourceId = RealDebridSourceIdentity.torrentSourceId(torrent.id),
+                fileSize = audioFiles.sumOf { it.size },
+                remoteUrl = torrent.links.firstOrNull(),
+                realDebridTorrentId = torrent.id,
+                realDebridFileId = null,
+                torBoxAudioParts = DebridAudioParts.encode(parts),
+                downloadStatus = if (torrent.links.isNotEmpty()) DownloadStatus.READY else DownloadStatus.WAITING,
+            )
+        }
+
+        val nonGroupedFiles = if (audioFiles.size >= 2) {
+            files.filterNot { file -> audioFiles.any { audio -> audio.id == file.id } }
+        } else {
+            files
+        }
+
+        return mappedItems + nonGroupedFiles.map { file ->
             val (title, author) = parseTitleAuthor(stripExt(file.name))
             LibraryItemEntity(
                 title = title,
@@ -168,6 +235,13 @@ class RealDebridRepository(
             )
         }
     }
+
+    private fun List<RealDebridDownloadableFile>.audioParts(): List<RealDebridDownloadableFile> =
+        filter { file -> file.mediaType == MediaType.AUDIOBOOK }
+            .sortedWith(
+                compareBy<RealDebridDownloadableFile> { DebridAudioParts.naturalSortKey(it.path ?: it.name) }
+                    .thenBy { it.id },
+            )
 
     private fun <T> Response<T>.bodyOrThrow(action: String): T {
         if (isSuccessful) return body() ?: throw Exception("$action failed: empty Real-Debrid response")

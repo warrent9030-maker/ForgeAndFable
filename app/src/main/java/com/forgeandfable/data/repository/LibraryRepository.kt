@@ -36,6 +36,9 @@ class LibraryRepository(
     suspend fun getById(id: Long): LibraryItemEntity? =
         libraryItemDao.getById(id)
 
+    suspend fun getPendingDebridDownloads(): List<LibraryItemEntity> =
+        libraryItemDao.getPendingDebridDownloads()
+
     suspend fun findBySource(source: String, sourceId: String): LibraryItemEntity? =
         libraryItemDao.getBySource(source, sourceId)
 

@@ -9,7 +9,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class TorBoxAudioPart(
+data class DebridAudioPart(
     val id: Int,
     val displayName: String,
     val path: String? = null,
@@ -17,21 +17,30 @@ data class TorBoxAudioPart(
     val format: MediaFormat = MediaFormat.UNKNOWN,
     val downloadUrl: String? = null,
     val localPath: String? = null,
+    val provider: DebridAudioProvider = DebridAudioProvider.TORBOX,
 )
 
-object TorBoxAudioParts {
+@Serializable
+enum class DebridAudioProvider {
+    TORBOX,
+    REAL_DEBRID,
+}
+
+typealias TorBoxAudioPart = DebridAudioPart
+
+object DebridAudioParts {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
 
-    fun encode(parts: List<TorBoxAudioPart>): String =
+    fun encode(parts: List<DebridAudioPart>): String =
         json.encodeToString(parts.sortedWith(partComparator))
 
-    fun decode(raw: String?): List<TorBoxAudioPart> {
+    fun decode(raw: String?): List<DebridAudioPart> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching {
-            json.decodeFromString(ListSerializer(TorBoxAudioPart.serializer()), raw)
+            json.decodeFromString(ListSerializer(DebridAudioPart.serializer()), raw)
                 .sortedWith(partComparator)
         }.getOrDefault(emptyList())
     }
@@ -47,8 +56,8 @@ object TorBoxAudioParts {
         }.getOrDefault(emptyList())
     }
 
-    val partComparator: Comparator<TorBoxAudioPart> =
-        compareBy<TorBoxAudioPart> { naturalSortKey(it.path ?: it.displayName) }
+    val partComparator: Comparator<DebridAudioPart> =
+        compareBy<DebridAudioPart> { naturalSortKey(it.path ?: it.displayName) }
             .thenBy { it.id }
 
     fun naturalSortKey(value: String): String =
@@ -64,4 +73,24 @@ object TorBoxAudioParts {
                 append('\u0000')
             }
         }
+}
+
+object TorBoxAudioParts {
+    fun encode(parts: List<TorBoxAudioPart>): String =
+        DebridAudioParts.encode(parts)
+
+    fun decode(raw: String?): List<TorBoxAudioPart> =
+        DebridAudioParts.decode(raw)
+
+    fun encodeLocalPaths(paths: List<String>): String =
+        DebridAudioParts.encodeLocalPaths(paths)
+
+    fun decodeLocalPaths(raw: String?): List<String> =
+        DebridAudioParts.decodeLocalPaths(raw)
+
+    val partComparator: Comparator<TorBoxAudioPart> =
+        DebridAudioParts.partComparator
+
+    fun naturalSortKey(value: String): String =
+        DebridAudioParts.naturalSortKey(value)
 }
