@@ -59,7 +59,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.data.repository.TorBoxRemoteItem
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.ui.components.ForgeCoverImage
@@ -395,7 +394,7 @@ private fun LibraryUiState.librarySummaryLabel(): String {
 @Composable
 private fun TorBoxInboxSection(
     uiState: LibraryUiState,
-    onAdd: (TorBoxRemoteItem) -> Unit,
+    onAdd: (DebridInboxItem) -> Unit,
 ) {
     if (!uiState.torBoxInboxEnabled) return
 
@@ -468,7 +467,7 @@ private fun TorBoxInboxSection(
                         uiState.torBoxInboxItems.forEach { torrent ->
                             TorBoxInboxRow(
                                 item = torrent,
-                                added = uiState.torBoxAddedItemId == torrent.sourceType.sourceId(torrent.id),
+                                added = uiState.torBoxAddedItemId == torrent.id,
                                 onAdd = { onAdd(torrent) },
                             )
                             Spacer(Modifier.height(6.dp))
@@ -484,7 +483,7 @@ private fun TorBoxInboxSection(
 
 @Composable
 private fun TorBoxInboxRow(
-    item: TorBoxRemoteItem,
+    item: DebridInboxItem,
     added: Boolean,
     onAdd: () -> Unit,
 ) {

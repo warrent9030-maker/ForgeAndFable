@@ -116,7 +116,7 @@ class DownloadSourcePolicyTest {
         assertFalse(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
         assertFalse(DownloadSourcePolicy.canStartTorBoxDownload(item))
         assertTrue(DownloadSourcePolicy.canStartDownload(item))
-        assertEquals("Add to Real-Debrid", DownloadSourcePolicy.actionLabel(item, isAdding = false))
+        assertEquals("Add & Download", DownloadSourcePolicy.actionLabel(item, isAdding = false))
     }
 
     @Test
@@ -131,7 +131,7 @@ class DownloadSourcePolicyTest {
         )
 
         assertTrue(DownloadSourcePolicy.canStartDownload(item))
-        assertEquals("Add to Real-Debrid", DownloadSourcePolicy.actionLabel(item, isAdding = false))
+        assertEquals("Add & Download", DownloadSourcePolicy.actionLabel(item, isAdding = false))
     }
 
     @Test
@@ -176,6 +176,6 @@ class DownloadSourcePolicyTest {
 
         assertFalse(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
         assertTrue(DownloadSourcePolicy.canStartTorBoxDownload(item))
-        assertEquals("Add to TorBox", DownloadSourcePolicy.actionLabel(item, isAdding = false))
+        assertEquals("Add & Download", DownloadSourcePolicy.actionLabel(item, isAdding = false))
     }
 }

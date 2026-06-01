@@ -32,6 +32,7 @@ import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.scraper.ScraperEngine
+import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -458,64 +459,94 @@ class BookDetailViewModel @Inject constructor(
             )
 
             val settings = userSettingsDao.get() ?: com.forgeandfable.data.local.entity.UserSettingsEntity()
-            val shouldUseRealDebrid = DownloadSourcePolicy.canStartRealDebridDownload(target) &&
-                (target.realDebridTorrentId != null ||
-                    target.source == ContentSource.REAL_DEBRID ||
-                    !DownloadSourcePolicy.canStartTorBoxDownload(target) ||
-                    (!settings.torBoxEnabled && settings.realDebridEnabled))
+            val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.normalize(
+                torBoxEnabled = settings.torBoxEnabled,
+                realDebridEnabled = settings.realDebridEnabled,
+            )
+            val shouldUseRealDebrid = realDebridEnabled &&
+                DownloadSourcePolicy.canStartRealDebridDownload(target)
+            val shouldUseTorBox = torBoxEnabled &&
+                DownloadSourcePolicy.canStartTorBoxDownload(target)
 
             if (shouldUseRealDebrid) {
                 startRealDebridSource(target, remote.orEmpty())
-            } else if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)) {
-                downloadDirectTorBoxSource(target)
-            } else if (target.torBoxTorrentId != null && !DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
-                val queuedItem = target.copy(
-                    downloadStatus = DownloadStatus.QUEUED,
-                    downloadError = null,
-                )
-                val newId = upsertLibraryItem(queuedItem)
-                val savedItem = queuedItem.copy(id = newId)
-                markMatchingSource(savedItem)
+            } else if (realDebridEnabled) {
                 _uiState.value = _uiState.value.copy(
-                    item = _uiState.value.item?.mergeDownloadState(savedItem),
-                    sourceActionMessage = "Checking TorBox",
-                    sourceActionError = null,
+                    sourceAddingId = null,
+                    downloadProgress = null,
+                    sourceActionMessage = null,
+                    sourceActionError = "Real-Debrid cannot download this source.",
                 )
-                waitForTorBoxAndMaybeDownload(savedItem, fallbackHash = null, manual = true)
-            } else if (DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
-                val remoteForTorBox = remote.orEmpty()
-                val preparedItem = prepareLibraryItem(target, remoteForTorBox)
-                val createResult = if (preparedItem.torBoxTorrentId == null) {
-                    submitTorBoxTorrent(remoteForTorBox) ?: return@launch
-                } else {
-                    TorBoxCreateResult(
-                        torrentId = preparedItem.torBoxTorrentId,
-                        hash = TorBoxRepository.extractInfoHash(remoteForTorBox),
-                    )
-                }
-                val queuedItem = preparedItem.copy(
-                    torBoxTorrentId = createResult.torrentId,
-                    downloadStatus = DownloadStatus.QUEUED,
-                    downloadError = null,
-                )
-                val newId = upsertLibraryItem(queuedItem)
-                val savedItem = queuedItem.copy(id = newId)
-                markMatchingSource(savedItem)
-
+            } else if (shouldUseTorBox) {
+                startTorBoxSource(target, remote)
+            } else if (torBoxEnabled) {
                 _uiState.value = _uiState.value.copy(
-                    item = _uiState.value.item?.mergeDownloadState(savedItem),
-                    sourceActionMessage = "Checking TorBox queue",
-                    sourceActionError = null,
+                    sourceAddingId = null,
+                    downloadProgress = null,
+                    sourceActionMessage = null,
+                    sourceActionError = "TorBox cannot download this source. Enable Real-Debrid in Settings to use this link.",
                 )
-                waitForTorBoxAndMaybeDownload(savedItem, createResult.hash, manual = false)
             } else {
                 _uiState.value = _uiState.value.copy(
                     sourceAddingId = null,
                     downloadProgress = null,
                     sourceActionMessage = null,
-                    sourceActionError = DownloadSourcePolicy.TORBOX_ONLY_ERROR,
+                    sourceActionError = "Choose a download provider in Settings before downloading.",
                 )
             }
+        }
+    }
+
+    private suspend fun startTorBoxSource(target: LibraryItemEntity, remote: String?) {
+        if (DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)) {
+            downloadDirectTorBoxSource(target)
+        } else if (target.torBoxTorrentId != null && !DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
+            val queuedItem = target.copy(
+                downloadStatus = DownloadStatus.QUEUED,
+                downloadError = null,
+            )
+            val newId = upsertLibraryItem(queuedItem)
+            val savedItem = queuedItem.copy(id = newId)
+            markMatchingSource(savedItem)
+            _uiState.value = _uiState.value.copy(
+                item = _uiState.value.item?.mergeDownloadState(savedItem),
+                sourceActionMessage = "Checking TorBox",
+                sourceActionError = null,
+            )
+            waitForTorBoxAndMaybeDownload(savedItem, fallbackHash = null, manual = true)
+        } else if (DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
+            val remoteForTorBox = remote.orEmpty()
+            val preparedItem = prepareLibraryItem(target, remoteForTorBox)
+            val createResult = if (preparedItem.torBoxTorrentId == null) {
+                submitTorBoxTorrent(remoteForTorBox) ?: return
+            } else {
+                TorBoxCreateResult(
+                    torrentId = preparedItem.torBoxTorrentId,
+                    hash = TorBoxRepository.extractInfoHash(remoteForTorBox),
+                )
+            }
+            val queuedItem = preparedItem.copy(
+                torBoxTorrentId = createResult.torrentId,
+                downloadStatus = DownloadStatus.QUEUED,
+                downloadError = null,
+            )
+            val newId = upsertLibraryItem(queuedItem)
+            val savedItem = queuedItem.copy(id = newId)
+            markMatchingSource(savedItem)
+
+            _uiState.value = _uiState.value.copy(
+                item = _uiState.value.item?.mergeDownloadState(savedItem),
+                sourceActionMessage = "Checking TorBox queue",
+                sourceActionError = null,
+            )
+            waitForTorBoxAndMaybeDownload(savedItem, createResult.hash, manual = false)
+        } else {
+            _uiState.value = _uiState.value.copy(
+                sourceAddingId = null,
+                downloadProgress = null,
+                sourceActionMessage = null,
+                sourceActionError = DownloadSourcePolicy.TORBOX_ONLY_ERROR,
+            )
         }
     }
 

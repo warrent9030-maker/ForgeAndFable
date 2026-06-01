@@ -38,6 +38,25 @@ data class SettingsUiState(
     val error: String? = null,
 )
 
+object DebridDownloadProviderSelection {
+    fun normalize(torBoxEnabled: Boolean, realDebridEnabled: Boolean): Pair<Boolean, Boolean> =
+        if (torBoxEnabled && realDebridEnabled) {
+            true to false
+        } else {
+            torBoxEnabled to realDebridEnabled
+        }
+
+    fun toggleTorBox(
+        enabled: Boolean,
+        currentRealDebridEnabled: Boolean,
+    ): Pair<Boolean, Boolean> = enabled to if (enabled) false else currentRealDebridEnabled
+
+    fun toggleRealDebrid(
+        enabled: Boolean,
+        currentTorBoxEnabled: Boolean,
+    ): Pair<Boolean, Boolean> = (if (enabled) false else currentTorBoxEnabled) to enabled
+}
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val userSettingsDao: UserSettingsDao,
@@ -52,16 +71,20 @@ class SettingsViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val settings = userSettingsDao.get() ?: UserSettingsEntity()
+            val normalized = normalizeDownloadProvider(settings)
+            if (normalized != settings) {
+                userSettingsDao.upsert(normalized)
+            }
             _uiState.value = SettingsUiState(
                 torBoxApiKey = tokenProvider.getToken().orEmpty(),
                 realDebridApiKey = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).orEmpty(),
-                torBoxEnabled = settings.torBoxEnabled,
-                realDebridEnabled = settings.realDebridEnabled,
-                playbackSpeed = PlaybackSpeedResolver.settingsSpeed(settings.playbackSpeed),
-                resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(settings.resumeRewindSeconds),
-                fontSize = settings.fontSize,
-                fontFamily = settings.fontFamily,
-                allowMobileDataDownloads = settings.allowMobileDataDownloads,
+                torBoxEnabled = normalized.torBoxEnabled,
+                realDebridEnabled = normalized.realDebridEnabled,
+                playbackSpeed = PlaybackSpeedResolver.settingsSpeed(normalized.playbackSpeed),
+                resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(normalized.resumeRewindSeconds),
+                fontSize = normalized.fontSize,
+                fontFamily = normalized.fontFamily,
+                allowMobileDataDownloads = normalized.allowMobileDataDownloads,
             )
         }
     }
@@ -75,7 +98,14 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun toggleTorBox(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(torBoxEnabled = enabled)
+        val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.toggleTorBox(
+            enabled = enabled,
+            currentRealDebridEnabled = _uiState.value.realDebridEnabled,
+        )
+        _uiState.value = _uiState.value.copy(
+            torBoxEnabled = torBoxEnabled,
+            realDebridEnabled = realDebridEnabled,
+        )
     }
 
     fun updateRealDebridApiKey(key: String) {
@@ -87,7 +117,14 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun toggleRealDebrid(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(realDebridEnabled = enabled)
+        val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.toggleRealDebrid(
+            enabled = enabled,
+            currentTorBoxEnabled = _uiState.value.torBoxEnabled,
+        )
+        _uiState.value = _uiState.value.copy(
+            torBoxEnabled = torBoxEnabled,
+            realDebridEnabled = realDebridEnabled,
+        )
     }
 
     fun updatePlaybackSpeed(speed: Float) {
@@ -119,7 +156,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val existing = userSettingsDao.get()
-                val entity = (existing ?: UserSettingsEntity()).copy(
+                val entity = normalizeDownloadProvider((existing ?: UserSettingsEntity()).copy(
                     torBoxEnabled = state.torBoxEnabled,
                     realDebridEnabled = state.realDebridEnabled,
                     playbackSpeed = PlaybackSpeedResolver.settingsSpeed(state.playbackSpeed),
@@ -127,7 +164,7 @@ class SettingsViewModel @Inject constructor(
                     fontSize = state.fontSize,
                     fontFamily = state.fontFamily,
                     allowMobileDataDownloads = state.allowMobileDataDownloads,
-                )
+                ))
                 userSettingsDao.upsert(entity)
                 // Also save the API key to the encrypted token provider
                 if (state.torBoxApiKey.isNotBlank()) {
@@ -273,4 +310,15 @@ class SettingsViewModel @Inject constructor(
             else -> "Real-Debrid connection failed: $message"
         }
     }
+
+    private fun normalizeDownloadProvider(settings: UserSettingsEntity): UserSettingsEntity =
+        DebridDownloadProviderSelection.normalize(
+            torBoxEnabled = settings.torBoxEnabled,
+            realDebridEnabled = settings.realDebridEnabled,
+        ).let { (torBoxEnabled, realDebridEnabled) ->
+            settings.copy(
+                torBoxEnabled = torBoxEnabled,
+                realDebridEnabled = realDebridEnabled,
+            )
+        }
 }

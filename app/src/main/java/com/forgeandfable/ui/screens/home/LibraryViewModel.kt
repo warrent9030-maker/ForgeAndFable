@@ -9,14 +9,18 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRemoteItem
 import com.forgeandfable.data.repository.TorBoxAudioPart
 import com.forgeandfable.data.repository.TorBoxAudioParts
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.TorBoxSourceType
+import com.forgeandfable.data.remote.auth.DebridProviderKey
+import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +36,7 @@ data class LibraryUiState(
     val isLoading: Boolean = true,
     val nowPlayingItemId: Long? = null,
     val isPlaying: Boolean = false,
-    val torBoxInboxItems: List<TorBoxRemoteItem> = emptyList(),
+    val torBoxInboxItems: List<DebridInboxItem> = emptyList(),
     val torBoxInboxLoading: Boolean = false,
     val torBoxInboxEnabled: Boolean = false,
     val torBoxInboxError: String? = null,
@@ -42,11 +46,28 @@ data class LibraryUiState(
     val torBoxDownloadError: String? = null,
 )
 
+enum class DebridInboxProvider {
+    TORBOX,
+    REAL_DEBRID,
+}
+
+data class DebridInboxItem(
+    val provider: DebridInboxProvider,
+    val id: String,
+    val name: String,
+    val displaySource: String,
+    val size: Long?,
+    val torBoxItem: TorBoxRemoteItem? = null,
+    val realDebridItems: List<LibraryItemEntity> = emptyList(),
+    val realDebridTorrentId: String? = null,
+)
+
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val audibleRepository: AudibleRepository,
     private val torBoxRepository: TorBoxRepository,
+    private val realDebridRepository: RealDebridRepository,
     private val userSettingsDao: UserSettingsDao,
     private val tokenProvider: TokenProvider,
     private val appStorageDownloader: AppStorageDownloader,
@@ -71,16 +92,17 @@ class LibraryViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            userSettingsDao.observe().collect { settings ->
-                val torBoxEnabled = settings?.torBoxEnabled == true
+            userSettingsDao.observe().collect {
+                val hasDebridToken = !tokenProvider.getToken().isNullOrBlank() ||
+                    !tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).isNullOrBlank()
                 val current = _uiState.value
                 _uiState.value = current.copy(
-                    torBoxInboxEnabled = torBoxEnabled,
-                    torBoxInboxItems = if (torBoxEnabled) current.torBoxInboxItems else emptyList(),
-                    torBoxInboxError = if (torBoxEnabled) current.torBoxInboxError else null,
-                    torBoxInboxLoading = if (torBoxEnabled) current.torBoxInboxLoading else false,
+                    torBoxInboxEnabled = hasDebridToken,
+                    torBoxInboxItems = if (hasDebridToken) current.torBoxInboxItems else emptyList(),
+                    torBoxInboxError = if (hasDebridToken) current.torBoxInboxError else null,
+                    torBoxInboxLoading = if (hasDebridToken) current.torBoxInboxLoading else false,
                 )
-                if (torBoxEnabled) {
+                if (hasDebridToken) {
                     loadTorBoxInbox()
                 }
             }
@@ -129,8 +151,9 @@ class LibraryViewModel @Inject constructor(
 
     fun loadTorBoxInbox() {
         viewModelScope.launch {
-            val token = tokenProvider.getToken()
-            if (token.isNullOrBlank()) {
+            val torBoxToken = tokenProvider.getToken()
+            val realDebridToken = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID)
+            if (torBoxToken.isNullOrBlank() && realDebridToken.isNullOrBlank()) {
                 _uiState.value = _uiState.value.copy(
                     torBoxInboxItems = emptyList(),
                     torBoxInboxLoading = false,
@@ -143,33 +166,59 @@ class LibraryViewModel @Inject constructor(
                 torBoxInboxLoading = true,
                 torBoxInboxError = null,
             )
-            torBoxRepository.fetchRemoteInboxItems(bypassCache = true).fold(
-                onSuccess = { remoteItems ->
-                    val browseableBooks = torBoxRepository.filterBrowseableBookRemoteItems(remoteItems)
-                    _uiState.value = _uiState.value.copy(
-                        torBoxInboxItems = browseableBooks,
-                        torBoxInboxLoading = false,
-                        torBoxInboxError = if (browseableBooks.isEmpty()) {
-                            "No book or audiobook items found in your debrid inbox."
-                        } else {
-                            null
-                        },
-                    )
-                },
-                onFailure = { error ->
-                    _uiState.value = _uiState.value.copy(
-                        torBoxInboxItems = emptyList(),
-                        torBoxInboxLoading = false,
-                        torBoxInboxError = torBoxFailureMessage(error),
-                    )
+
+            val inboxItems = mutableListOf<DebridInboxItem>()
+            val errors = mutableListOf<String>()
+
+            if (!torBoxToken.isNullOrBlank()) {
+                torBoxRepository.fetchRemoteInboxItems(bypassCache = true).fold(
+                    onSuccess = { remoteItems ->
+                        inboxItems += torBoxRepository.filterBrowseableBookRemoteItems(remoteItems).map { it.toDebridInboxItem() }
+                    },
+                    onFailure = { error -> errors += torBoxFailureMessage(error) },
+                )
+            }
+
+            if (!realDebridToken.isNullOrBlank()) {
+                realDebridRepository.fetchTorrents().fold(
+                    onSuccess = { torrents ->
+                        inboxItems += torrents
+                            .map { torrent -> torrent to realDebridRepository.mapRemoteTorrentToItems(torrent) }
+                            .filter { (_, items) -> items.isNotEmpty() }
+                            .map { (torrent, items) ->
+                                DebridInboxItem(
+                                    provider = DebridInboxProvider.REAL_DEBRID,
+                                    id = "real-debrid:${torrent.id}",
+                                    name = torrent.filename ?: items.firstOrNull()?.title ?: torrent.id,
+                                    displaySource = "Real-Debrid",
+                                    size = torrent.bytes,
+                                    realDebridItems = items,
+                                    realDebridTorrentId = torrent.id,
+                                )
+                            }
+                    },
+                    onFailure = { error -> errors += realDebridFailureMessage(error) },
+                )
+            }
+
+            _uiState.value = _uiState.value.copy(
+                torBoxInboxItems = inboxItems.sortedBy { it.name.lowercase() },
+                torBoxInboxLoading = false,
+                torBoxInboxError = when {
+                    inboxItems.isNotEmpty() -> null
+                    errors.isNotEmpty() -> errors.joinToString(" ")
+                    else -> "No book or audiobook items found in your debrid inbox."
                 },
             )
         }
     }
 
-    fun addTorrentToLibrary(torrent: TorBoxRemoteItem) {
+    fun addTorrentToLibrary(inboxItem: DebridInboxItem) {
         viewModelScope.launch {
-            val items = torBoxRepository.mapRemoteItemToItems(torrent)
+            val items = when (inboxItem.provider) {
+                DebridInboxProvider.TORBOX -> inboxItem.torBoxItem?.let { torBoxRepository.mapRemoteItemToItems(it) }.orEmpty()
+                DebridInboxProvider.REAL_DEBRID -> inboxItem.realDebridItems
+            }
             var added = false
             items.forEach { item ->
                 val existing = libraryRepository.findBySource(
@@ -180,18 +229,124 @@ class LibraryViewModel @Inject constructor(
                     val newId = libraryRepository.insert(item)
                     val savedItem = item.copy(id = newId)
                     val enrichedItem = enrichMetadataIfNeeded(savedItem)
-                    downloadDirectTorBoxSource(enrichedItem)
+                    downloadInboxItem(enrichedItem, inboxItem)
                     added = true
                 }
             }
             if (added) {
                 _uiState.value = _uiState.value.copy(
-                    torBoxAddedItemId = torrent.sourceType.sourceId(torrent.id),
+                    torBoxAddedItemId = inboxItem.id,
                 )
                 delay(2000)
                 _uiState.value = _uiState.value.copy(torBoxAddedItemId = null)
             }
         }
+    }
+
+    private suspend fun downloadInboxItem(item: LibraryItemEntity, inboxItem: DebridInboxItem) {
+        val settings = userSettingsDao.get()
+        val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.normalize(
+            torBoxEnabled = settings?.torBoxEnabled == true,
+            realDebridEnabled = settings?.realDebridEnabled == true,
+        )
+        when (item.source) {
+            ContentSource.REAL_DEBRID -> {
+                if (realDebridEnabled) {
+                    downloadDirectRealDebridSource(item, inboxItem.realDebridTorrentId)
+                } else {
+                    markTorBoxDownloadFailed(
+                        item,
+                        "Added to library. Enable Real-Debrid in Settings to download this inbox item.",
+                    )
+                }
+            }
+            else -> {
+                if (torBoxEnabled) {
+                    downloadDirectTorBoxSource(item)
+                } else {
+                    markTorBoxDownloadFailed(
+                        item,
+                        "Added to library. Enable TorBox in Settings to download this inbox item.",
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadDirectRealDebridSource(item: LibraryItemEntity, torrentId: String?) {
+        val token = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).orEmpty()
+        if (token.isBlank()) {
+            markTorBoxDownloadFailed(item, "Add your Real-Debrid API token in Settings before downloading.")
+            return
+        }
+
+        val downloading = item.copy(
+            downloadStatus = DownloadStatus.DOWNLOADING,
+            downloadError = null,
+        )
+        libraryRepository.update(downloading)
+        _uiState.value = _uiState.value.copy(
+            torBoxDownloadingId = "${downloading.id}",
+            torBoxDownloadProgress = 0f,
+            torBoxDownloadError = null,
+        )
+
+        val resolvedUrl = if (!downloading.remoteUrl.isNullOrBlank() && torrentId == null) {
+            realDebridRepository.unrestrict(downloading.remoteUrl).getOrElse { error ->
+                markTorBoxDownloadFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL")
+                return
+            }
+        } else {
+            val id = torrentId ?: downloading.realDebridTorrentId
+            if (id.isNullOrBlank()) {
+                markTorBoxDownloadFailed(downloading, "Real-Debrid did not provide a torrent ID.")
+                return
+            }
+            realDebridRepository.resolveDownloadUrl(id, downloading.realDebridFileId).getOrElse { error ->
+                markTorBoxDownloadFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL")
+                return
+            }
+        }
+
+        val resolvedFile = resolvedUrl.file
+        val downloadingWithMetadata = downloading.copy(
+            fileSize = resolvedUrl.fileSize ?: resolvedFile?.size ?: downloading.fileSize,
+            mediaType = resolvedFile?.mediaType ?: downloading.mediaType,
+            format = resolvedFile?.format ?: downloading.format,
+            realDebridFileId = resolvedFile?.id ?: downloading.realDebridFileId,
+        )
+        if (downloadingWithMetadata != downloading) {
+            libraryRepository.update(downloadingWithMetadata)
+        }
+
+        appStorageDownloader.downloadToAppStorage(
+            url = resolvedUrl.downloadUrl,
+            fileNameHint = resolvedUrl.fileName ?: directRealDebridFileName(downloadingWithMetadata),
+        ) { progress ->
+            _uiState.value = _uiState.value.copy(
+                torBoxDownloadingId = "${downloadingWithMetadata.id}",
+                torBoxDownloadProgress = progress,
+                torBoxDownloadError = null,
+            )
+        }.fold(
+            onSuccess = { path ->
+                val downloaded = downloadingWithMetadata.copy(
+                    localFilePath = path,
+                    remoteUrl = resolvedUrl.downloadUrl,
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                    downloadError = null,
+                )
+                libraryRepository.update(downloaded)
+                _uiState.value = _uiState.value.copy(
+                    torBoxDownloadingId = null,
+                    torBoxDownloadProgress = null,
+                    torBoxDownloadError = null,
+                )
+            },
+            onFailure = { error ->
+                markTorBoxDownloadFailed(downloadingWithMetadata, error.message ?: "Failed to download file")
+            },
+        )
     }
 
     private suspend fun enrichMetadataIfNeeded(item: LibraryItemEntity): LibraryItemEntity {
@@ -391,6 +546,9 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    private fun directRealDebridFileName(item: LibraryItemEntity): String =
+        directTorBoxFileName(item)
+
     private fun groupedPartFileName(item: LibraryItemEntity, index: Int, part: TorBoxAudioPart): String {
         val extension = part.displayName.substringAfterLast('.', missingDelimiterValue = "")
             .takeIf { it.isNotBlank() }
@@ -451,4 +609,24 @@ class LibraryViewModel @Inject constructor(
             else -> "Debrid request failed: $message"
         }
     }
+
+    private fun realDebridFailureMessage(error: Throwable): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("401") || message.contains("403", ignoreCase = true) ->
+                "Real-Debrid rejected the API token. Check it in Settings."
+            message.isBlank() -> "Real-Debrid request failed. Check your connection and try again."
+            else -> "Real-Debrid request failed: $message"
+        }
+    }
 }
+
+private fun TorBoxRemoteItem.toDebridInboxItem(): DebridInboxItem =
+    DebridInboxItem(
+        provider = DebridInboxProvider.TORBOX,
+        id = sourceType.sourceId(id),
+        name = name,
+        displaySource = displaySource,
+        size = size,
+        torBoxItem = this,
+    )
