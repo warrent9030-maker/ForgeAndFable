@@ -1,6 +1,7 @@
 package com.forgeandfable.ui.screens.detail
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -44,10 +44,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,7 +72,6 @@ import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
-import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
 
 @Composable
@@ -437,29 +440,13 @@ private fun RowScope.PrimaryControlPanelButton(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .weight(1f)
-            .size(86.dp)
-            .clip(RoundedCornerShape(43.dp))
+            .size(82.dp)
             .clickable(enabled = state.enabled, onClick = onClick),
     ) {
-        CircularProgressIndicator(
-            progress = { 1f },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(4.dp),
-            color = SurfaceContainerLow,
-            strokeWidth = 4.dp,
+        PrimaryActionProgressRing(
+            progress = state.progress,
+            modifier = Modifier.size(76.dp),
         )
-        if (state.progress != null) {
-            CircularProgressIndicator(
-                progress = { state.progress.coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(4.dp),
-                color = Primary,
-                strokeWidth = 4.dp,
-                strokeCap = StrokeCap.Round,
-            )
-        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -482,6 +469,46 @@ private fun RowScope.PrimaryControlPanelButton(
                 letterSpacing = 0.5.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrimaryActionProgressRing(
+    progress: Float?,
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 4.dp,
+) {
+    Canvas(modifier = modifier) {
+        val strokePx = strokeWidth.toPx()
+        val inset = strokePx / 2f + 1.dp.toPx()
+        val diameter = size.minDimension - (inset * 2f)
+        val topLeft = Offset(
+            x = (size.width - diameter) / 2f,
+            y = (size.height - diameter) / 2f,
+        )
+        val arcSize = Size(diameter, diameter)
+
+        drawArc(
+            color = SurfaceContainer.copy(alpha = 0.95f),
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokePx),
+        )
+
+        progress?.let {
+            drawArc(
+                color = Primary,
+                startAngle = -90f,
+                sweepAngle = it.coerceIn(0f, 1f) * 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
             )
         }
     }
