@@ -26,11 +26,14 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Grant execute permission
         run: chmod +x gradlew
 
       - name: Install Android SDK platform
-        run: sdkmanager "platforms;android-35"
+        run: sdkmanager --install "platforms;android-35"
 
       - name: Whitespace check
         run: git diff --check
