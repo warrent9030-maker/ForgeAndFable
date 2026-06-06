@@ -356,7 +356,6 @@ private fun SearchMediaFilterRow(
             ) {
                 Text(
                     text = when (filter) {
-                        SearchMediaFilter.ALL -> "All"
                         SearchMediaFilter.AUDIOBOOKS -> "Audiobooks"
                         SearchMediaFilter.EBOOKS -> "Ebooks"
                     },

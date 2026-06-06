@@ -19,7 +19,7 @@ import javax.inject.Inject
 
 data class DiscoverUiState(
     val searchQuery: String = "",
-    val searchMediaFilter: SearchMediaFilter = SearchMediaFilter.ALL,
+    val searchMediaFilter: SearchMediaFilter = SearchMediaFilter.AUDIOBOOKS,
     val searchResults: List<LibraryItemEntity> = emptyList(),
     val searchLoading: Boolean = false,
     val searchError: String? = null,
@@ -35,7 +35,6 @@ data class DiscoverUiState(
 )
 
 enum class SearchMediaFilter {
-    ALL,
     AUDIOBOOKS,
     EBOOKS,
 }
@@ -141,22 +140,20 @@ class DiscoverViewModel @Inject constructor(
             )
             val results = mutableListOf<LibraryItemEntity>()
             val filter = _uiState.value.searchMediaFilter
-            if (filter == SearchMediaFilter.ALL || filter == SearchMediaFilter.AUDIOBOOKS) {
+            if (filter == SearchMediaFilter.AUDIOBOOKS) {
                 audibleRepository.search(query).fold(
                     onSuccess = { items -> results.addAll(items) },
                     onFailure = { error ->
-                        if (filter == SearchMediaFilter.AUDIOBOOKS) {
-                            _uiState.value = _uiState.value.copy(
-                                searchResults = emptyList(),
-                                searchLoading = false,
-                                searchError = "Audible search failed: ${error.message ?: "search failed"}",
-                            )
-                            return@launch
-                        }
+                        _uiState.value = _uiState.value.copy(
+                            searchResults = emptyList(),
+                            searchLoading = false,
+                            searchError = "Audible search failed: ${error.message ?: "search failed"}",
+                        )
+                        return@launch
                     },
                 )
             }
-            if (filter == SearchMediaFilter.ALL || filter == SearchMediaFilter.EBOOKS) {
+            if (filter == SearchMediaFilter.EBOOKS) {
                 var googleBooksFailed = false
                 var openLibraryFailed = false
                 val googleBooksItems = googleBooksRepository.search(query).fold(
@@ -179,12 +176,7 @@ class DiscoverViewModel @Inject constructor(
                         openLibrary = openLibraryItems,
                     ),
                 )
-                if (
-                    filter == SearchMediaFilter.EBOOKS &&
-                    results.isEmpty() &&
-                    googleBooksFailed &&
-                    openLibraryFailed
-                ) {
+                if (results.isEmpty() && googleBooksFailed && openLibraryFailed) {
                     _uiState.value = _uiState.value.copy(
                         searchResults = emptyList(),
                         searchLoading = false,
@@ -226,6 +218,7 @@ class DiscoverViewModel @Inject constructor(
     fun selectSearchResult(item: LibraryItemEntity) {
         // Store in the shared holder so BookDetailScreen can show it
         selectedItemHolder.item = item
+        selectedItemHolder.searchMediaFilter = _uiState.value.searchMediaFilter.name
         // Add to recently viewed (avoid duplicates by sourceId)
         val existing = _uiState.value.recentlyViewed.indexOfFirst {
             it.source == item.source && it.sourceId == item.sourceId

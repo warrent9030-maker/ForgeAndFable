@@ -16,4 +16,8 @@ import javax.inject.Singleton
 class SelectedItemHolder @Inject constructor() {
     @Volatile
     var item: LibraryItemEntity? = null
+
+    /** The media type filter used during discover search. Null means auto-detect from item. */
+    @Volatile
+    var searchMediaFilter: String? = null
 }

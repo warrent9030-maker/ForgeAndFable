@@ -131,12 +131,15 @@ class BookDetailViewModel @Inject constructor(
             // 1. Try loading from library (it's a saved item)
             val item = libraryRepository.getById(itemId)
             if (item != null) {
+                val mediaFilter = selectedItemHolder.searchMediaFilter
+                selectedItemHolder.searchMediaFilter = null // consume
+                val targetMediaType = parseTargetMediaType(mediaFilter) ?: item.mediaType
                 _uiState.value = _uiState.value.copy(
                     item = item,
                     isLoading = false,
                 )
                 autoResumeDownload(item, manual = false)
-                searchSources(item)
+                searchSources(item, targetMediaType)
                 return@launch
             }
 
@@ -144,6 +147,9 @@ class BookDetailViewModel @Inject constructor(
             val pendingItem = selectedItemHolder.item
             if (pendingItem != null) {
                 selectedItemHolder.item = null // consume
+                val mediaFilter = selectedItemHolder.searchMediaFilter
+                selectedItemHolder.searchMediaFilter = null // consume
+                val targetMediaType = parseTargetMediaType(mediaFilter) ?: pendingItem.mediaType
                 val savedPendingItem = findSavedLibraryItem(pendingItem)
                 _uiState.value = _uiState.value.copy(
                     item = savedPendingItem ?: pendingItem,
@@ -152,7 +158,7 @@ class BookDetailViewModel @Inject constructor(
                 if (savedPendingItem != null) {
                     autoResumeDownload(savedPendingItem, manual = false)
                 }
-                searchSources(savedPendingItem ?: pendingItem)
+                searchSources(savedPendingItem ?: pendingItem, targetMediaType)
                 return@launch
             }
 
@@ -161,11 +167,17 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    private fun parseTargetMediaType(filterName: String?): MediaType? = when (filterName) {
+        "AUDIOBOOKS" -> MediaType.AUDIOBOOK
+        "EBOOKS" -> MediaType.EBOOK
+        else -> null
+    }
+
     /**
      * Run all active scrapers against this book's title + author
      * to populate the Sources section.
      */
-    private suspend fun searchSources(item: LibraryItemEntity) {
+    private suspend fun searchSources(item: LibraryItemEntity, targetMediaType: MediaType = item.mediaType) {
         _uiState.value = _uiState.value.copy(sourcesLoading = true)
 
         val activeScrapers = scraperConfigRepository.observeActive().first()
@@ -178,9 +190,10 @@ class BookDetailViewModel @Inject constructor(
             val result = scraperEngine.search(scraper, query)
             result.fold(
                 onSuccess = { items ->
+                    val filtered = items.filter { it.mediaType == targetMediaType }
                     SourceResult(
                         scraperName = scraper.name,
-                        items = items.sortedWith(sourceItemComparator(item)),
+                        items = filtered.sortedWith(sourceItemComparator(item)),
                     )
                 },
                 onFailure = { error ->
