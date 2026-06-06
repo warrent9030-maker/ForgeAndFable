@@ -70,6 +70,7 @@ fun SourcesScreen(
     viewModel: SourcesViewModel,
     onNavigateToSettings: () -> Unit,
     onNavigateToTorBoxQueue: () -> Unit,
+    onNavigateToRealDebridQueue: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -131,6 +132,21 @@ fun SourcesScreen(
                 TorBoxQueueCard(
                     enabled = uiState.isTorBoxEnabled,
                     onClick = onNavigateToTorBoxQueue,
+                )
+                Spacer(Modifier.height(24.dp))
+
+                // ── Real-Debrid toggle ─────────────────────────────
+                ToggleCard(
+                    icon = Icons.Filled.CloudDownload,
+                    title = "Real-Debrid Connection",
+                    subtitle = "Browse & add from your Real-Debrid library",
+                    isChecked = uiState.isRealDebridEnabled,
+                    onCheckedChange = { viewModel.toggleRealDebrid(it) },
+                )
+                Spacer(Modifier.height(10.dp))
+                RealDebridQueueCard(
+                    enabled = uiState.isRealDebridEnabled,
+                    onClick = onNavigateToRealDebridQueue,
                 )
                 Spacer(Modifier.height(24.dp))
 
@@ -352,6 +368,55 @@ private fun TorBoxQueueCard(
                     "View submitted, processing, ready, completed, and failed items"
                 } else {
                     "Enable TorBox to view queue status"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RealDebridQueueCard(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainerLow)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(SurfaceContainerHighest)
+                .padding(4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.CloudDownload,
+                contentDescription = "Real-Debrid Queue",
+                tint = if (enabled) Primary else OnSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "Real-Debrid Queue & Downloads",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (enabled) OnSurface else OnSurfaceVariant,
+            )
+            Text(
+                text = if (enabled) {
+                    "View submitted, processing, ready, completed, and failed items"
+                } else {
+                    "Enable Real-Debrid to view queue status"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = OnSurfaceVariant,

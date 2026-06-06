@@ -12,6 +12,7 @@ import com.forgeandfable.domain.scraper.JsonScraperParser
 import com.forgeandfable.domain.scraper.ScraperConfigImporter
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.domain.scraper.ScraperRequestPolicy
+import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ data class SourcesUiState(
     val isLoading: Boolean = true,
     val providers: List<ScraperConfigEntity> = emptyList(),
     val isTorBoxEnabled: Boolean = false,
+    val isRealDebridEnabled: Boolean = false,
     val error: String? = null,
     val inputError: String? = null,
     val successMessage: String? = null,
@@ -54,6 +56,7 @@ class SourcesViewModel @Inject constructor(
             val settings = userSettingsDao.get() ?: UserSettingsEntity()
             _uiState.value = _uiState.value.copy(
                 isTorBoxEnabled = settings.torBoxEnabled,
+                isRealDebridEnabled = settings.realDebridEnabled,
             )
         }
         // Observe scrapers
@@ -68,14 +71,36 @@ class SourcesViewModel @Inject constructor(
     }
 
     fun toggleTorBox(enabled: Boolean) {
+        val (torBox, realDebrid) = DebridDownloadProviderSelection.toggleTorBox(
+            enabled = enabled,
+            currentRealDebridEnabled = _uiState.value.isRealDebridEnabled,
+        )
         _uiState.value = _uiState.value.copy(
-            isTorBoxEnabled = enabled,
+            isTorBoxEnabled = torBox,
+            isRealDebridEnabled = realDebrid,
             error = null,
-            successMessage = if (enabled) "TorBox enabled" else "TorBox disabled",
+            successMessage = if (torBox) "TorBox enabled" else "TorBox disabled",
         )
         viewModelScope.launch {
             val existing = userSettingsDao.get() ?: UserSettingsEntity()
-            userSettingsDao.upsert(existing.copy(torBoxEnabled = enabled))
+            userSettingsDao.upsert(existing.copy(torBoxEnabled = torBox, realDebridEnabled = realDebrid))
+        }
+    }
+
+    fun toggleRealDebrid(enabled: Boolean) {
+        val (torBox, realDebrid) = DebridDownloadProviderSelection.toggleRealDebrid(
+            enabled = enabled,
+            currentTorBoxEnabled = _uiState.value.isTorBoxEnabled,
+        )
+        _uiState.value = _uiState.value.copy(
+            isTorBoxEnabled = torBox,
+            isRealDebridEnabled = realDebrid,
+            error = null,
+            successMessage = if (realDebrid) "Real-Debrid enabled" else "Real-Debrid disabled",
+        )
+        viewModelScope.launch {
+            val existing = userSettingsDao.get() ?: UserSettingsEntity()
+            userSettingsDao.upsert(existing.copy(torBoxEnabled = torBox, realDebridEnabled = realDebrid))
         }
     }
 

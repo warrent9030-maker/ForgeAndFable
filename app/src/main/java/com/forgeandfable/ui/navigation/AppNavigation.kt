@@ -27,6 +27,8 @@ import com.forgeandfable.ui.screens.detail.BookDetailScreen
 import com.forgeandfable.ui.screens.detail.BookDetailViewModel
 import com.forgeandfable.ui.screens.player.PlayerScreen
 import com.forgeandfable.ui.screens.player.PlayerViewModel
+import com.forgeandfable.ui.screens.realdebrid.RealDebridQueueScreen
+import com.forgeandfable.ui.screens.realdebrid.RealDebridQueueViewModel
 import com.forgeandfable.ui.screens.torbox.TorBoxQueueScreen
 import com.forgeandfable.ui.screens.torbox.TorBoxQueueViewModel
 
@@ -39,6 +41,7 @@ object Routes {
     const val SEARCH = "search"
     const val PLAYER = "player"
     const val TORBOX_QUEUE = "torbox_queue"
+    const val REALDEBRID_QUEUE = "realdebrid_queue"
     const val READER = "reader/{itemId}"
     const val BOOK_DETAIL = "bookdetail/{itemId}"
 }
@@ -94,6 +97,7 @@ fun AppNavigation(
                 viewModel = sourcesViewModel,
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToTorBoxQueue = { navController.navigate(Routes.TORBOX_QUEUE) },
+                onNavigateToRealDebridQueue = { navController.navigate(Routes.REALDEBRID_QUEUE) },
             )
         }
 
@@ -101,6 +105,14 @@ fun AppNavigation(
             val torBoxQueueViewModel: TorBoxQueueViewModel = hiltViewModel()
             TorBoxQueueScreen(
                 viewModel = torBoxQueueViewModel,
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Routes.REALDEBRID_QUEUE) {
+            val realDebridQueueViewModel: RealDebridQueueViewModel = hiltViewModel()
+            RealDebridQueueScreen(
+                viewModel = realDebridQueueViewModel,
                 onNavigateBack = { navController.popBackStack() },
             )
         }
