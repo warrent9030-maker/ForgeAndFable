@@ -43,6 +43,10 @@ class PlayerViewModel @Inject constructor(
         playerManager.setSleepTimer(minutes)
     }
 
+    fun addBookmark() {
+        playerManager.addBookmark()
+    }
+
     fun stop() {
         playerManager.stop()
     }
