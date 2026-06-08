@@ -1,8 +1,10 @@
 package com.forgeandfable.data.repository
 
+import com.forgeandfable.data.local.dao.BookmarkDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.dao.ProgressDao
+import com.forgeandfable.data.local.entity.BookmarkEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.domain.model.ContentSource
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.map
 class LibraryRepository(
     private val libraryItemDao: LibraryItemDao,
     private val progressDao: ProgressDao,
+    private val bookmarkDao: BookmarkDao,
 ) {
 
     // ── Library items ────────────────────────────────────────────
@@ -95,6 +98,23 @@ class LibraryRepository(
             ))
         }
     }
+
+    // ── Bookmarks ────────────────────────────────────────────────
+
+    fun observeBookmarks(itemId: Long): Flow<List<BookmarkEntity>> =
+        bookmarkDao.observeByItemId(itemId)
+
+    suspend fun getBookmarks(itemId: Long): List<BookmarkEntity> =
+        bookmarkDao.getByItemId(itemId)
+
+    suspend fun insertBookmark(bookmark: BookmarkEntity): Long =
+        bookmarkDao.insert(bookmark)
+
+    suspend fun deleteBookmark(bookmark: BookmarkEntity) =
+        bookmarkDao.delete(bookmark)
+
+    suspend fun deleteBookmarkById(id: Long) =
+        bookmarkDao.deleteById(id)
 
     // ── Domain mapping ───────────────────────────────────────────
 
