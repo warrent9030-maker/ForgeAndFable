@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.AppDatabase
+import com.forgeandfable.data.local.dao.BookmarkDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
@@ -80,6 +81,7 @@ object AppModule {
                 AppDatabase.MIGRATION_7_8,
                 AppDatabase.MIGRATION_8_9,
                 AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11,
             )
             .build()
     }
@@ -90,6 +92,7 @@ object AppModule {
     @Provides fun provideUserSettingsDao(db: AppDatabase): UserSettingsDao = db.userSettingsDao()
     @Provides fun providePlaybackSpeedOverrideDao(db: AppDatabase): PlaybackSpeedOverrideDao =
         db.playbackSpeedOverrideDao()
+    @Provides fun provideBookmarkDao(db: AppDatabase): BookmarkDao = db.bookmarkDao()
 
     // ── Auth / Token ─────────────────────────────────────────────
 
@@ -195,7 +198,8 @@ object AppModule {
     fun provideLibraryRepository(
         libraryItemDao: LibraryItemDao,
         progressDao: ProgressDao,
-    ): LibraryRepository = LibraryRepository(libraryItemDao, progressDao)
+        bookmarkDao: BookmarkDao,
+    ): LibraryRepository = LibraryRepository(libraryItemDao, progressDao, bookmarkDao)
 
     @Provides
     @Singleton
@@ -268,5 +272,3 @@ object AppModule {
     fun provideSelectedItemHolder(): SelectedItemHolder =
         SelectedItemHolder()
 }
-
-// toMediaType() is provided by OkHttp 4.x as a String extension — no helper needed.
