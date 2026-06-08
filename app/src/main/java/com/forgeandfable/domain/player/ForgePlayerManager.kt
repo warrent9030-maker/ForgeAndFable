@@ -18,7 +18,9 @@ import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.session.MediaSessionService
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.BookmarkEntity
 import com.forgeandfable.data.local.entity.UserSettingsEntity
+import com.forgeandfable.data.repository.LibraryRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +72,7 @@ class ForgePlayerManager @Inject constructor(
     private val context: Context,
     private val userSettingsDao: UserSettingsDao,
     private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
+    private val libraryRepository: LibraryRepository,
 ) {
 
     private val _playbackState = MutableStateFlow(PlaybackState())
@@ -367,6 +370,20 @@ class ForgePlayerManager @Inject constructor(
                 }
                 delay(1_000L)
             }
+        }
+    }
+
+    fun addBookmark(notes: String? = null) {
+        val itemId = _playbackState.value.libraryItemId ?: return
+        val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        scope.launch(Dispatchers.IO) {
+            libraryRepository.insertBookmark(
+                BookmarkEntity(
+                    libraryItemId = itemId,
+                    positionMs = currentPos,
+                    notes = notes,
+                )
+            )
         }
     }
 
