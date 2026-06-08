@@ -373,13 +373,12 @@ class ForgePlayerManager @Inject constructor(
         }
     }
 
-    fun addBookmark(notes: String? = null) {
-        val itemId = _playbackState.value.libraryItemId ?: return
+    fun addBookmark(libraryItemId: Long, notes: String? = null) {
         val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
         scope.launch(Dispatchers.IO) {
             libraryRepository.insertBookmark(
                 BookmarkEntity(
-                    libraryItemId = itemId,
+                    libraryItemId = libraryItemId,
                     positionMs = currentPos,
                     notes = notes,
                 )

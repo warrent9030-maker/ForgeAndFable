@@ -35,13 +35,17 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.forgeandfable.domain.player.PlaybackState
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.PlayerChapter
@@ -74,130 +79,142 @@ fun PlayerScreen(
     viewModel: PlayerViewModel,
     onNavigateBack: () -> Unit,
 ) {
-    val state by viewModel.playbackState.collectAsState()
+    val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val pageScroll = rememberScrollState()
     var showChapters by rememberSaveable { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Background)
-            .statusBarsPadding()
-            .verticalScroll(pageScroll)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            IconButtonSurface(onClick = onNavigateBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Primary,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-
-            IconButtonSurface(
-                onClick = { viewModel.addBookmark() },
-                enabled = state.libraryItemId != null,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.BookmarkAdd,
-                    contentDescription = "Add Bookmark",
-                    tint = Primary,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+    LaunchedEffect(viewModel.bookmarkAddedEvent) {
+        viewModel.bookmarkAddedEvent.collect {
+            snackbarHostState.showSnackbar("Bookmark added")
         }
+    }
 
-        Spacer(Modifier.height(24.dp))
-
-        ForgeCoverImage(
-            url = state.coverUrl,
-            fallbackLabel = state.currentTitle.ifBlank { "Now playing" },
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = Background,
+    ) { paddingValues ->
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.56f)
-                .heightIn(max = 320.dp)
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(16.dp)),
-            shape = RoundedCornerShape(16.dp),
-        )
+                .fillMaxSize()
+                .padding(paddingValues)
+                .statusBarsPadding()
+                .verticalScroll(pageScroll)
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                IconButtonSurface(onClick = onNavigateBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
 
-        Spacer(Modifier.height(22.dp))
+                IconButtonSurface(
+                    onClick = { viewModel.addBookmark() },
+                    enabled = state.libraryItemId != null,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BookmarkAdd,
+                        contentDescription = "Add Bookmark",
+                        tint = Primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
 
-        Text(
-            state.currentTitle.ifBlank { "Nothing playing" },
-            style = MaterialTheme.typography.headlineSmall,
-            color = OnSurface,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(6.dp))
-        val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(state)
-        if (state.hasChapters && currentChapterLabel.isNotBlank()) {
-            ChapterMetadataButton(
-                label = currentChapterLabel,
-                accessibilityLabel = "Open chapters list, current chapter $currentChapterLabel",
-                onClick = { showChapters = true },
+            Spacer(Modifier.height(24.dp))
+
+            ForgeCoverImage(
+                url = state.coverUrl,
+                fallbackLabel = state.currentTitle.ifBlank { "Now playing" },
+                modifier = Modifier
+                    .fillMaxWidth(0.56f)
+                    .heightIn(max = 320.dp)
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(16.dp)),
+                shape = RoundedCornerShape(16.dp),
             )
-        } else {
+
+            Spacer(Modifier.height(22.dp))
+
             Text(
-                primarySubtitle(state),
-                style = MaterialTheme.typography.titleMedium,
-                color = OnSurfaceVariant,
-                maxLines = 1,
+                state.currentTitle.ifBlank { "Nothing playing" },
+                style = MaterialTheme.typography.headlineSmall,
+                color = OnSurface,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        if (currentChapterLabel.isNotBlank() && state.currentAuthor.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                state.currentAuthor,
-                style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (state.hasChapters && state.currentChapter.isBlank()) {
             Spacer(Modifier.height(6.dp))
-            ChapterMetadataButton(
-                label = chapterFallbackLabel(state.chapters),
-                accessibilityLabel = "Open chapters list, ${state.chapters.size} chapters",
-                compact = true,
-                onClick = { showChapters = true },
+            val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(state)
+            if (state.hasChapters && currentChapterLabel.isNotBlank()) {
+                ChapterMetadataButton(
+                    label = currentChapterLabel,
+                    accessibilityLabel = "Open chapters list, current chapter $currentChapterLabel",
+                    onClick = { showChapters = true },
+                )
+            } else {
+                Text(
+                    primarySubtitle(state),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = OnSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (currentChapterLabel.isNotBlank() && state.currentAuthor.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    state.currentAuthor,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (state.hasChapters && state.currentChapter.isBlank()) {
+                Spacer(Modifier.height(6.dp))
+                ChapterMetadataButton(
+                    label = chapterFallbackLabel(state.chapters),
+                    accessibilityLabel = "Open chapters list, ${state.chapters.size} chapters",
+                    compact = true,
+                    onClick = { showChapters = true },
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            ProgressBar(state = state)
+
+            Spacer(Modifier.height(24.dp))
+
+            TransportControls(
+                state = state,
+                onPreviousChapter = viewModel::previousChapter,
+                onReplay = { viewModel.seekBy(-10_000L) },
+                onPlayPause = viewModel::togglePlayPause,
+                onForward = { viewModel.seekBy(10_000L) },
+                onNextChapter = viewModel::nextChapter,
             )
+
+            Spacer(Modifier.height(22.dp))
+
+            PlaybackOptions(
+                state = state,
+                onSelectSpeed = viewModel::selectPlaybackSpeed,
+                onSetSleepTimer = viewModel::setSleepTimer,
+            )
+
+            Spacer(Modifier.height(24.dp))
         }
-
-        Spacer(Modifier.height(24.dp))
-
-        ProgressBar(state = state)
-
-        Spacer(Modifier.height(24.dp))
-
-        TransportControls(
-            state = state,
-            onPreviousChapter = viewModel::previousChapter,
-            onReplay = { viewModel.seekBy(-10_000L) },
-            onPlayPause = viewModel::togglePlayPause,
-            onForward = { viewModel.seekBy(10_000L) },
-            onNextChapter = viewModel::nextChapter,
-        )
-
-        Spacer(Modifier.height(22.dp))
-
-        PlaybackOptions(
-            state = state,
-            onSelectSpeed = viewModel::selectPlaybackSpeed,
-            onSetSleepTimer = viewModel::setSleepTimer,
-        )
-
-        Spacer(Modifier.height(24.dp))
     }
 
     if (showChapters && state.hasChapters) {
