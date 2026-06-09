@@ -1,5 +1,7 @@
 package com.forgeandfable.ui.screens.home
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -29,18 +31,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -68,6 +75,7 @@ import com.forgeandfable.ui.model.LibrarySeriesDownloadBadgeState
 import com.forgeandfable.ui.model.isDownloadedToDevice
 import com.forgeandfable.ui.model.libraryGridDownloadBadgeLabel
 import com.forgeandfable.ui.model.librarySeriesDownloadBadgeState
+import com.forgeandfable.ui.screens.onboarding.OnboardingScreen
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
@@ -80,23 +88,46 @@ import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.SurfaceVariant
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
     onNavigateToBookDetail: (Long) -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToSearch: () -> Unit,
+    onNavigateToDiscover: () -> Unit,
+    onNavigateToSources: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
     var pendingDelete by remember { mutableStateOf<LibraryItemEntity?>(null) }
     var selectedSeries by remember { mutableStateOf<LibrarySeriesShelf?>(null) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        viewModel.importFiles(uris)
+    }
+    val launchImportPicker = {
+        importLauncher.launch(
+            arrayOf(
+                "application/epub+zip",
+                "application/pdf",
+                "audio/*",
+                "application/octet-stream",
+            ),
+        )
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize(),
+        PullToRefreshBox(
+            isRefreshing = uiState.isRefreshing,
+            onRefresh = viewModel::refresh,
+            modifier = Modifier.fillMaxSize(),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize(),
+            ) {
             // TopAppBar
             ForgeTopAppBar(
                 title = "Forge & Fable",
@@ -169,7 +200,43 @@ fun LibraryScreen(
                 )
                 Spacer(Modifier.height(12.dp))
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = launchImportPicker,
+                        enabled = !uiState.isImporting,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PrimaryContainer,
+                            contentColor = SurfaceDim,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Import Files", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                ImportStatus(
+                    uiState = uiState,
+                    onDismiss = viewModel::clearImportSummary,
+                )
+
+                Spacer(Modifier.height(12.dp))
+
                 if (uiState.libraryEntries.isEmpty()) {
+                    OnboardingScreen(
+                        onImportFiles = launchImportPicker,
+                        onAddDebridToken = onNavigateToSettings,
+                        onBrowseDiscover = onNavigateToDiscover,
+                        onAddSource = onNavigateToSources,
+                    )
                     Spacer(Modifier.height(24.dp))
                 } else {
                     // 3-column grid
@@ -218,6 +285,7 @@ fun LibraryScreen(
                     onAdd = viewModel::addTorrentToLibrary,
                 )
             }
+            }
         }
 
         pendingDelete?.let { item ->
@@ -243,6 +311,75 @@ fun LibraryScreen(
                     selectedSeries = null
                     pendingDelete = item
                 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImportStatus(
+    uiState: LibraryUiState,
+    onDismiss: () -> Unit,
+) {
+    if (uiState.isImporting) {
+        Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(SurfaceContainerLow)
+                .padding(12.dp),
+        ) {
+            Text(
+                "Importing files...",
+                style = MaterialTheme.typography.labelLarge,
+                color = OnSurface,
+            )
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = uiState.importProgress.coerceIn(0f, 1f),
+                modifier = Modifier.fillMaxWidth(),
+                color = Primary,
+                trackColor = SurfaceContainerHighest,
+            )
+        }
+        return
+    }
+
+    val summary = uiState.importSummary ?: return
+    if (!summary.hasWork) return
+    Spacer(Modifier.height(12.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(SurfaceContainerLow)
+            .clickable(onClick = onDismiss)
+            .padding(12.dp),
+    ) {
+        Text(
+            buildString {
+                append("${summary.importedCount} imported")
+                if (summary.duplicateCount > 0) append(" · ${summary.duplicateCount} duplicate")
+                if (summary.failures.isNotEmpty()) append(" · ${summary.failures.size} failed")
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = if (summary.failures.isEmpty()) Primary else MaterialTheme.colorScheme.error,
+        )
+        summary.failures.take(3).forEach { failure ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                failure,
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        }
+        if (summary.failures.size > 3) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "+${summary.failures.size - 3} more",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
             )
         }
     }

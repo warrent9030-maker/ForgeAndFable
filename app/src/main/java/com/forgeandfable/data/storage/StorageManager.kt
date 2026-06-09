@@ -1,0 +1,48 @@
+package com.forgeandfable.data.storage
+
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class StorageManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    suspend fun totalDownloadSizeBytes(): Long = withContext(Dispatchers.IO) {
+        downloadsDir().walkTopDown()
+            .filter { it.isFile }
+            .sumOf { it.length() }
+    }
+
+    suspend fun fileSizeBytes(absolutePath: String?): Long = withContext(Dispatchers.IO) {
+        absolutePath?.let(::File)?.takeIf { it.exists() && it.isFile }?.length() ?: 0L
+    }
+
+    suspend fun deleteFile(absolutePath: String?): Boolean = withContext(Dispatchers.IO) {
+        val file = absolutePath?.let(::File) ?: return@withContext true
+        if (!file.exists()) true else file.delete()
+    }
+
+    suspend fun deleteFiles(paths: List<String?>): Boolean = withContext(Dispatchers.IO) {
+        paths.all { path ->
+            val file = path?.let(::File)
+            file == null || !file.exists() || file.delete()
+        }
+    }
+
+    suspend fun deleteAllDownloads(): Boolean = withContext(Dispatchers.IO) {
+        val dir = downloadsDir()
+        if (!dir.exists()) return@withContext true
+        dir.listFiles()?.all { file -> file.deleteRecursively() } ?: true
+    }
+
+    suspend fun countFiles(): Int = withContext(Dispatchers.IO) {
+        downloadsDir().walkTopDown().count { it.isFile }
+    }
+
+    private fun downloadsDir(): File = File(context.filesDir, "downloads").apply { mkdirs() }
+}

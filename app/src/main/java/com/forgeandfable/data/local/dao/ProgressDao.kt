@@ -29,6 +29,9 @@ interface ProgressDao {
     @Query("SELECT * FROM progress WHERE is_completed = 0 ORDER BY last_updated_at DESC")
     fun observeInProgress(): Flow<List<ProgressEntity>>
 
+    @Query("SELECT * FROM progress")
+    suspend fun getAllSync(): List<ProgressEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(progress: ProgressEntity): Long
 

@@ -39,6 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +85,7 @@ fun BookDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToReader: (Long) -> Unit,
     onNavigateToPlayer: () -> Unit,
+    onNavigateToSources: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val playerState by viewModel.playbackState.collectAsState()
@@ -256,6 +260,9 @@ fun BookDetailScreen(
                 )
                 Spacer(Modifier.height(12.dp))
 
+                val hasSourceItems = uiState.sources.any { it.items.isNotEmpty() }
+                val failedSourceCount = uiState.sources.count { it.error != null }
+
                 if (uiState.sourcesLoading) {
                     Text(
                         "Searching sources…",
@@ -268,14 +275,29 @@ fun BookDetailScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = OnSurfaceVariant.copy(alpha = 0.6f),
                     )
+                    Spacer(Modifier.height(8.dp))
+                    ActionButton(
+                        label = "Manage Sources",
+                        enabled = true,
+                        onClick = onNavigateToSources,
+                    )
                 } else {
                     uiState.sources.forEach { source ->
                         SourceResultCard(
+                            target = uiState.item,
                             source = source,
                             addingSourceId = uiState.sourceAddingId,
                             onAdd = viewModel::addSource,
                         )
                         Spacer(Modifier.height(8.dp))
+                    }
+                    if (failedSourceCount > 0) {
+                        SourceFailureSummary(
+                            failedCount = failedSourceCount,
+                            allFailed = !hasSourceItems,
+                            onRetry = viewModel::retrySourceSearch,
+                            onManageSources = onNavigateToSources,
+                        )
                     }
                 }
                 uiState.sourceActionMessage?.let { message ->
@@ -294,10 +316,12 @@ fun BookDetailScreen(
                 }
                 uiState.sourceActionError?.let { message ->
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFFF6B6B),
+                    FriendlySourceError(
+                        primaryMessage = SourceErrorPresenter.safePrimaryMessage(
+                            raw = message,
+                            fallback = message,
+                        ),
+                        technicalDetails = message.takeIf(SourceErrorPresenter::shouldHideRawPrimary),
                     )
                     Spacer(Modifier.height(8.dp))
                     ActionButton(
@@ -659,10 +683,18 @@ private fun MetadataEditDialog(
 
 @Composable
 private fun SourceResultCard(
+    target: LibraryItemEntity?,
     source: SourceResult,
     addingSourceId: String?,
     onAdd: (LibraryItemEntity) -> Unit,
 ) {
+    val lowConfidenceItems = if (target == null) {
+        emptyList()
+    } else {
+        source.items.filter { SourceTrustMapper.score(target, it) < SOURCE_MEDIUM_CONFIDENCE_SCORE }
+    }
+    val primaryItems = source.items - lowConfidenceItems.toSet()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -691,62 +723,227 @@ private fun SourceResultCard(
 
         if (source.error != null) {
             Spacer(Modifier.height(8.dp))
-            Text(
-                text = source.error,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFFF6B6B),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            FriendlySourceError(
+                primaryMessage = source.error,
+                technicalDetails = source.technicalError,
             )
         }
 
-        source.items.forEach { item ->
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(SurfaceContainerHigh)
-                    .padding(12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                val isAdding = addingSourceId == item.sourceId
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp),
-                ) {
-                    Text(
-                        text = sourcePrimaryLine(item),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = OnSurface,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    sourceDetailLines(item, source.scraperName).forEach { line ->
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = line,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                ActionButton(
-                    label = DownloadSourcePolicy.actionLabel(
-                        item = item,
-                        isAdding = isAdding,
-                    ),
-                    enabled = !isAdding &&
-                        DownloadSourcePolicy.canStartDownload(item) &&
-                        item.downloadStatus !in inactiveDownloadStatuses &&
-                        item.downloadStatus != DownloadStatus.DOWNLOADED,
-                    onClick = { onAdd(item) },
+        primaryItems.forEach { item ->
+            SourceItemRow(
+                target = target,
+                source = source,
+                item = item,
+                isAdding = addingSourceId == item.sourceId,
+                onAdd = onAdd,
+            )
+        }
+
+        if (lowConfidenceItems.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "More results",
+                style = MaterialTheme.typography.labelSmall,
+                color = OnSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+            )
+            lowConfidenceItems.forEach { item ->
+                SourceItemRow(
+                    target = target,
+                    source = source,
+                    item = item,
+                    isAdding = addingSourceId == item.sourceId,
+                    onAdd = onAdd,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SourceItemRow(
+    target: LibraryItemEntity?,
+    source: SourceResult,
+    item: LibraryItemEntity,
+    isAdding: Boolean,
+    onAdd: (LibraryItemEntity) -> Unit,
+) {
+    val trustScore = target?.let { SourceTrustMapper.score(it, item) }
+    val trustLabel = trustScore?.let(SourceTrustMapper::confidenceLabel) ?: "Source available"
+    val trustWarning = trustScore
+        ?.takeIf { it < SOURCE_MEDIUM_CONFIDENCE_SCORE }
+        ?.let { "Check the title and author before downloading." }
+
+    Spacer(Modifier.height(8.dp))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(SurfaceContainerHigh)
+            .padding(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 10.dp),
+        ) {
+            Text(
+                text = sourcePrimaryLine(item),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(6.dp))
+            SourceTrustLabels(
+                trustLabel = trustLabel,
+                stateLabel = item.downloadStateLabel(),
+            )
+            sourceDetailLines(item, source.scraperName).forEach { line ->
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            trustWarning?.let { warning ->
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = warning,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFFFB86C),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        ActionButton(
+            label = DownloadSourcePolicy.actionLabel(
+                item = item,
+                isAdding = isAdding,
+            ),
+            enabled = !isAdding &&
+                DownloadSourcePolicy.canStartDownload(item) &&
+                item.downloadStatus !in inactiveDownloadStatuses &&
+                item.downloadStatus != DownloadStatus.DOWNLOADED,
+            onClick = { onAdd(item) },
+        )
+    }
+}
+
+@Composable
+private fun SourceTrustLabels(
+    trustLabel: String,
+    stateLabel: String,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SourceSignalChip(
+            label = trustLabel,
+            color = when (trustLabel) {
+                "High confidence" -> Primary
+                "Medium confidence" -> Color(0xFFFFB86C)
+                "Low confidence" -> Color(0xFFFF6B6B)
+                else -> OnSurfaceVariant
+            },
+        )
+        Spacer(Modifier.width(6.dp))
+        SourceSignalChip(
+            label = stateLabel,
+            color = OnSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SourceSignalChip(
+    label: String,
+    color: Color,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun FriendlySourceError(
+    primaryMessage: String,
+    technicalDetails: String?,
+) {
+    val cleanedDetails = technicalDetails
+        ?.takeIf { it.isNotBlank() }
+        ?.takeUnless { it == primaryMessage }
+    var expanded by remember(primaryMessage, cleanedDetails) { mutableStateOf(false) }
+
+    Column {
+        Text(
+            text = primaryMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFFFF6B6B),
+            maxLines = if (expanded) Int.MAX_VALUE else 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (cleanedDetails != null) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.padding(top = 2.dp),
+            ) {
+                Text(if (expanded) "Hide details" else "Details")
+            }
+            if (expanded) {
+                Text(
+                    text = cleanedDetails,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceFailureSummary(
+    failedCount: Int,
+    allFailed: Boolean,
+    onRetry: () -> Unit,
+    onManageSources: () -> Unit,
+) {
+    val message = if (allFailed) {
+        "No sources could be searched. Try again or manage your source providers."
+    } else {
+        "$failedCount source${if (failedCount == 1) "" else "s"} could not be searched."
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainer)
+            .padding(12.dp),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton(label = "Retry", enabled = true, onClick = onRetry)
+            ActionButton(label = "Manage Sources", enabled = true, onClick = onManageSources)
         }
     }
 }
@@ -769,7 +966,7 @@ private fun sourceDetailLines(item: LibraryItemEntity, scraperName: String): Lis
     val metadata = mutableListOf<String>()
     addDistinctDetail(metadata, item.format.name)
     addDistinctDetail(metadata, item.mediaType.name.lowercase().replaceFirstChar { it.uppercase() })
-    item.fileSize.takeIf { it > 0L }?.let { addDistinctDetail(metadata, formatFileSize(it)) }
+    addDistinctDetail(metadata, item.fileSize.takeIf { it > 0L }?.let(::formatFileSize) ?: "Unknown size")
     splitSourceDescription(item.description, item).forEach { addDistinctDetail(metadata, it) }
     addDistinctDetail(details, metadata.joinToString(" • ").takeIf { it.isNotBlank() })
     addDistinctDetail(details, scraperName.takeUnless { it.equals(item.title, ignoreCase = true) })
@@ -872,6 +1069,7 @@ private val inactiveDownloadStatuses = setOf(
     DownloadStatus.QUEUED,
     DownloadStatus.WAITING,
 )
+private const val SOURCE_MEDIUM_CONFIDENCE_SCORE = 80
 
 private data class DetailPrimaryActionState(
     val label: String,

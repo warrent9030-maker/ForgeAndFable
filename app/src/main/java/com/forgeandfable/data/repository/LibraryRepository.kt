@@ -30,6 +30,15 @@ class LibraryRepository(
     fun observeInProgress(): Flow<List<LibraryItemEntity>> =
         libraryItemDao.observeInProgress()
 
+    fun observeDownloadedItems(): Flow<List<LibraryItemEntity>> =
+        libraryItemDao.observeDownloadedItems()
+
+    fun countActiveDownloads(): Flow<Int> =
+        libraryItemDao.countActiveDownloads()
+
+    suspend fun getDownloadedItems(): List<LibraryItemEntity> =
+        libraryItemDao.getDownloadedItems()
+
     fun search(query: String): Flow<List<LibraryItemEntity>> =
         libraryItemDao.search(query)
 
@@ -67,6 +76,12 @@ class LibraryRepository(
     suspend fun delete(id: Long) =
         libraryItemDao.deleteById(id)
 
+    suspend fun clearDownloadStateForItem(itemId: Long) =
+        libraryItemDao.clearDownloadStateForItem(itemId)
+
+    suspend fun clearAllDownloadStates() =
+        libraryItemDao.clearAllDownloadStates()
+
     // ── Progress ─────────────────────────────────────────────────
 
     fun observeLastActive(): Flow<ProgressEntity?> =
@@ -79,11 +94,21 @@ class LibraryRepository(
         progressDao.upsert(progress)
 
     /** Save progress and update the parent item's lastOpenedAt in one shot. */
-    suspend fun saveProgress(itemId: Long, progress: Double, positionMs: Long = 0L) {
+    suspend fun saveProgress(
+        itemId: Long,
+        progress: Double,
+        positionMs: Long = 0L,
+        currentPage: Int = 0,
+        chapterIndex: Int = 0,
+        currentChapter: String? = null,
+    ) {
         val existing = progressDao.getByItemId(itemId)
         val entity = (existing ?: ProgressEntity(libraryItemId = itemId)).copy(
             progress = progress,
             positionMs = positionMs,
+            currentPage = currentPage,
+            chapterIndex = chapterIndex,
+            currentChapter = currentChapter,
             lastUpdatedAt = System.currentTimeMillis(),
             isCompleted = progress >= 1.0,
         )

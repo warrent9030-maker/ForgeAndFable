@@ -21,6 +21,12 @@ interface ScraperConfigDao {
     @Query("SELECT * FROM scraper_configs WHERE id = :id")
     suspend fun getById(id: Long): ScraperConfigEntity?
 
+    @Query("SELECT * FROM scraper_configs")
+    suspend fun getAllSync(): List<ScraperConfigEntity>
+
+    @Query("SELECT * FROM scraper_configs WHERE name = :name LIMIT 1")
+    suspend fun getByName(name: String): ScraperConfigEntity?
+
     @Query("SELECT * FROM scraper_configs WHERE is_default = 1 LIMIT 1")
     suspend fun getDefault(): ScraperConfigEntity?
 

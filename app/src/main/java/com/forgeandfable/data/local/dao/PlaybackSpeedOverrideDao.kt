@@ -13,6 +13,9 @@ interface PlaybackSpeedOverrideDao {
     @Query("SELECT * FROM playback_speed_overrides WHERE library_item_id = :itemId")
     suspend fun getByItemId(itemId: Long): PlaybackSpeedOverrideEntity?
 
+    @Query("SELECT * FROM playback_speed_overrides")
+    suspend fun getAllSync(): List<PlaybackSpeedOverrideEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(override: PlaybackSpeedOverrideEntity): Long
 

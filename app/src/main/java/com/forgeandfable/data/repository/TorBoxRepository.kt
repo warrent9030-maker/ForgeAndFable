@@ -595,9 +595,11 @@ class TorBoxRepository(
         filename.endsWith(".pdf", ignoreCase = true) -> MediaFormat.PDF
         filename.endsWith(".mp3", ignoreCase = true) -> MediaFormat.MP3
         filename.endsWith(".m4b", ignoreCase = true) -> MediaFormat.M4B
+        filename.endsWith(".m4a", ignoreCase = true) -> MediaFormat.M4A
         filename.endsWith(".mobi", ignoreCase = true) -> MediaFormat.UNKNOWN
         filename.endsWith(".aac", ignoreCase = true) -> MediaFormat.AAC
         filename.endsWith(".ogg", ignoreCase = true) -> MediaFormat.OGG
+        filename.endsWith(".flac", ignoreCase = true) -> MediaFormat.FLAC
         else -> MediaFormat.UNKNOWN
     }
 

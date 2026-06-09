@@ -1,0 +1,151 @@
+package com.forgeandfable.data.backup
+
+import android.content.Context
+import android.net.Uri
+import com.forgeandfable.BuildConfig
+import com.forgeandfable.data.local.AppDatabase
+import com.forgeandfable.data.local.dao.LibraryItemDao
+import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
+import com.forgeandfable.data.local.dao.ProgressDao
+import com.forgeandfable.data.local.dao.ScraperConfigDao
+import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.PlaybackSpeedOverrideEntity
+import com.forgeandfable.data.local.entity.ProgressEntity
+import com.forgeandfable.data.local.entity.ScraperConfigEntity
+import com.forgeandfable.data.local.entity.UserSettingsEntity
+import com.forgeandfable.data.repository.DebridAudioParts
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.zip.GZIPOutputStream
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Singleton
+class BackupExportUseCase @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val libraryItemDao: LibraryItemDao,
+    private val progressDao: ProgressDao,
+    private val userSettingsDao: UserSettingsDao,
+    private val scraperConfigDao: ScraperConfigDao,
+    private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
+) {
+    private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
+    operator fun invoke(uri: Uri): Flow<Float> = flow {
+        emit(0.05f)
+        val payload = BackupPayloadDto(
+            libraryItems = libraryItemDao.getAllSync().map { it.toBackupDto() },
+            progress = progressDao.getAllSync().map { it.toBackupDto() },
+            userSettings = userSettingsDao.get()?.toBackupDto(),
+            scraperConfigs = scraperConfigDao.getAllSync().map { it.toBackupDto() },
+            playbackSpeedOverrides = playbackSpeedOverrideDao.getAllSync().map { it.toBackupDto() },
+        )
+        emit(0.5f)
+        val payloadJson = json.encodeToString(payload)
+        val file = ForgeBackupFileDto(
+            manifest = BackupManifestDto(
+                appVersionName = BuildConfig.VERSION_NAME,
+                appVersionCode = BuildConfig.VERSION_CODE,
+                databaseVersion = AppDatabase.VERSION,
+                exportedAt = System.currentTimeMillis(),
+                checksum = BackupChecksum.sha256(payloadJson),
+            ),
+            payload = payload,
+        )
+        val fileJson = json.encodeToString(file)
+        withContext(Dispatchers.IO) {
+            val output = context.contentResolver.openOutputStream(uri)
+                ?: error("Could not open backup destination")
+            GZIPOutputStream(output).bufferedWriter().use { writer ->
+                writer.write(fileJson)
+            }
+        }
+        emit(1f)
+    }
+
+    private fun LibraryItemEntity.toBackupDto(): LibraryItemBackupDto =
+        LibraryItemBackupDto(
+            id = id,
+            title = title,
+            author = author,
+            description = description,
+            seriesName = seriesName,
+            seriesNumber = seriesNumber,
+            coverUrl = coverUrl,
+            mediaType = mediaType.name,
+            format = format.name,
+            source = source.name,
+            sourceId = sourceId,
+            fileSize = fileSize,
+            durationMs = durationMs,
+            pageCount = pageCount,
+            addedAt = addedAt,
+            lastOpenedAt = lastOpenedAt,
+            isFinished = isFinished,
+            remoteUrl = remoteUrl,
+            torBoxAudioParts = torBoxAudioParts?.let { encoded ->
+                DebridAudioParts.encode(DebridAudioParts.decode(encoded).map { it.copy(localPath = null) })
+            },
+            torBoxTorrentId = torBoxTorrentId,
+            torBoxFileId = torBoxFileId,
+            realDebridTorrentId = realDebridTorrentId,
+            realDebridFileId = realDebridFileId,
+        )
+
+    private fun ProgressEntity.toBackupDto(): ProgressBackupDto =
+        ProgressBackupDto(
+            id = id,
+            libraryItemId = libraryItemId,
+            progress = progress,
+            currentChapter = currentChapter,
+            chapterIndex = chapterIndex,
+            currentPage = currentPage,
+            positionMs = positionMs,
+            lastUpdatedAt = lastUpdatedAt,
+            isCompleted = isCompleted,
+        )
+
+    private fun UserSettingsEntity.toBackupDto(): UserSettingsBackupDto =
+        UserSettingsBackupDto(
+            id = id,
+            torBoxEnabled = torBoxEnabled,
+            realDebridEnabled = realDebridEnabled,
+            playbackSpeed = playbackSpeed,
+            resumeRewindSeconds = resumeRewindSeconds,
+            fontSize = fontSize,
+            fontFamily = fontFamily,
+            autoDownload = autoDownload,
+            allowMobileDataDownloads = allowMobileDataDownloads,
+            downloadQuality = downloadQuality,
+        )
+
+    private fun ScraperConfigEntity.toBackupDto(): ScraperConfigBackupDto =
+        ScraperConfigBackupDto(
+            id = id,
+            name = name,
+            description = description,
+            version = version,
+            configJson = configJson,
+            sourceType = sourceType.name,
+            sourceUrl = sourceUrl,
+            isDefault = isDefault,
+            isActive = isActive,
+            status = status.name,
+            lastSyncAt = lastSyncAt,
+            errorMessage = errorMessage,
+        )
+
+    private fun PlaybackSpeedOverrideEntity.toBackupDto(): PlaybackSpeedOverrideBackupDto =
+        PlaybackSpeedOverrideBackupDto(
+            id = id,
+            libraryItemId = libraryItemId,
+            playbackSpeed = playbackSpeed,
+            updatedAt = updatedAt,
+        )
+}

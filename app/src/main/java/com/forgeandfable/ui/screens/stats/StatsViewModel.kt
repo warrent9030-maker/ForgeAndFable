@@ -82,4 +82,8 @@ class StatsViewModel @Inject constructor(
             hours.toInt().toString()
         }
     }
+
+    fun refresh() {
+        // Stats are derived from Room flows; collecting uiState recomputes automatically.
+    }
 }

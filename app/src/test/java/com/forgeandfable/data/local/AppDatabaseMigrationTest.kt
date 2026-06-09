@@ -67,6 +67,20 @@ class AppDatabaseMigrationTest {
         assertFalse(db.sql.joinToString("\n").contains("tor_box_api_key"))
     }
 
+    @Test
+    fun migration10To11AddsProgressChapterIndexOnly() {
+        val db = RecordingDatabase()
+
+        AppDatabase.MIGRATION_10_11.migrate(db)
+
+        assertEquals(10, AppDatabase.MIGRATION_10_11.startVersion)
+        assertEquals(11, AppDatabase.MIGRATION_10_11.endVersion)
+        assertEquals(
+            listOf("ALTER TABLE progress ADD COLUMN chapter_index INTEGER NOT NULL DEFAULT 0"),
+            db.sql,
+        )
+    }
+
     private class RecordingDatabase : SupportSQLiteDatabase {
         val sql = mutableListOf<String>()
 

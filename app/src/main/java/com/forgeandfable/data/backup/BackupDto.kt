@@ -1,0 +1,113 @@
+package com.forgeandfable.data.backup
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ForgeBackupFileDto(
+    val manifest: BackupManifestDto,
+    val payload: BackupPayloadDto,
+)
+
+@Serializable
+data class BackupManifestDto(
+    val formatVersion: Int = 1,
+    val appVersionName: String,
+    val appVersionCode: Int,
+    val databaseVersion: Int,
+    val exportedAt: Long,
+    val checksum: String,
+)
+
+@Serializable
+data class BackupPayloadDto(
+    val libraryItems: List<LibraryItemBackupDto> = emptyList(),
+    val progress: List<ProgressBackupDto> = emptyList(),
+    val userSettings: UserSettingsBackupDto? = null,
+    val scraperConfigs: List<ScraperConfigBackupDto> = emptyList(),
+    val playbackSpeedOverrides: List<PlaybackSpeedOverrideBackupDto> = emptyList(),
+)
+
+@Serializable
+data class LibraryItemBackupDto(
+    val id: Long,
+    val title: String,
+    val author: String,
+    val description: String = "",
+    val seriesName: String = "",
+    val seriesNumber: Double? = null,
+    val coverUrl: String? = null,
+    val mediaType: String,
+    val format: String,
+    val source: String,
+    val sourceId: String = "",
+    val fileSize: Long = 0L,
+    val durationMs: Long = 0L,
+    val pageCount: Int = 0,
+    val addedAt: Long = 0L,
+    val lastOpenedAt: Long? = null,
+    val isFinished: Boolean = false,
+    val remoteUrl: String? = null,
+    val torBoxAudioParts: String? = null,
+    val torBoxTorrentId: Int? = null,
+    val torBoxFileId: Int? = null,
+    val realDebridTorrentId: String? = null,
+    val realDebridFileId: Int? = null,
+)
+
+@Serializable
+data class ProgressBackupDto(
+    val id: Long,
+    val libraryItemId: Long,
+    val progress: Double = 0.0,
+    val currentChapter: String? = null,
+    val chapterIndex: Int = 0,
+    val currentPage: Int = 0,
+    val positionMs: Long = 0L,
+    val lastUpdatedAt: Long = 0L,
+    val isCompleted: Boolean = false,
+)
+
+@Serializable
+data class UserSettingsBackupDto(
+    val id: Long = 1L,
+    val torBoxEnabled: Boolean = false,
+    val realDebridEnabled: Boolean = false,
+    val playbackSpeed: Float = 1.0f,
+    val resumeRewindSeconds: Int = 10,
+    val fontSize: Int = 16,
+    val fontFamily: String = "Inter",
+    val autoDownload: Boolean = false,
+    val allowMobileDataDownloads: Boolean = false,
+    val downloadQuality: String = "medium",
+)
+
+@Serializable
+data class ScraperConfigBackupDto(
+    val id: Long,
+    val name: String,
+    val description: String = "",
+    val version: String = "1.0.0",
+    val configJson: String,
+    val sourceType: String,
+    val sourceUrl: String? = null,
+    val isDefault: Boolean = false,
+    val isActive: Boolean = true,
+    val status: String,
+    val lastSyncAt: Long? = null,
+    val errorMessage: String? = null,
+)
+
+@Serializable
+data class PlaybackSpeedOverrideBackupDto(
+    val id: Long,
+    val libraryItemId: Long,
+    val playbackSpeed: Float,
+    val updatedAt: Long,
+)
+
+data class BackupImportSummary(
+    val importedItems: Int = 0,
+    val mergedItems: Int = 0,
+    val needingRedownload: Int = 0,
+    val warnings: List<String> = emptyList(),
+)

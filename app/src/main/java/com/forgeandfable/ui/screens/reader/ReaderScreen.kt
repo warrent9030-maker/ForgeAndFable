@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,12 +28,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.forgeandfable.ui.components.EpubWebView
+import com.forgeandfable.ui.components.PdfPageView
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
-import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceDim
 
@@ -53,6 +51,16 @@ fun ReaderScreen(
     onNavigateBack: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val readerProgress = when {
+        uiState.totalChapters > 0 -> {
+            ((uiState.chapterIndex + uiState.epubScrollFraction).toFloat() / uiState.totalChapters)
+                .coerceIn(0f, 1f)
+        }
+        uiState.totalPages > 0 -> {
+            (uiState.currentPage.toFloat() / uiState.totalPages).coerceIn(0f, 1f)
+        }
+        else -> 0f
+    }
 
     if (uiState.isLoading) {
         Box(
@@ -147,7 +155,7 @@ fun ReaderScreen(
 
             // ── Progress bar ────────────────────────────────────
             LinearProgressIndicator(
-                progress = { if (uiState.totalPages > 0) uiState.currentPage.toFloat() / uiState.totalPages else 0f },
+                progress = { readerProgress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp),
@@ -161,66 +169,30 @@ fun ReaderScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .background(Background)
-                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                    .padding(horizontal = 12.dp, vertical = 16.dp),
             ) {
                 if (uiState.chapterContent.isNotBlank()) {
-                    // EPUB content rendered as styled HTML
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        // In production: use AndroidView + WebView for HTML rendering
-                        // For now, render as plain text with basic styling:
-                        Text(
-                            text = stripHtml(uiState.chapterContent),
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = OnSurface,
-                                fontSize = uiState.item?.let { if (it.mediaType.name == "EPUB") 16.sp else 14.sp }
-                                    ?: 16.sp,
-                                lineHeight = (uiState.item?.let { if (it.mediaType.name == "EPUB") 16.sp else 14.sp }
-                                    ?: 16.sp) * 1.6f,
-                            ),
-                        )
-                    }
-                } else if (uiState.totalPages > 0) {
-                    // PDF page placeholder
-                    Column(
+                    EpubWebView(
+                        html = uiState.chapterContent,
+                        css = uiState.epubCss,
+                        baseUrl = uiState.epubBaseUrl,
+                        onScrollFractionChanged = viewModel::updateEpubScrollFraction,
                         modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                    ) {
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "Page ${uiState.currentPage} of ${uiState.totalPages}",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = OnSurface,
+                    )
+                } else if (uiState.totalPages > 0) {
+                    val bitmap = uiState.pdfBitmap
+                    if (bitmap != null) {
+                        PdfPageView(
+                            bitmap = bitmap,
+                            modifier = Modifier.fillMaxSize(),
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "PDF rendering is tracked as a follow-up",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant,
-                        )
-                        Spacer(Modifier.weight(1f))
-
-                        // Page indicator dots
-                        Row(
-                            modifier = Modifier.padding(vertical = 24.dp),
-                        ) {
-                            repeat(uiState.totalPages.coerceAtMost(20)) { i ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(if (i + 1 == uiState.currentPage) 10.dp else 6.dp)
-                                        .padding(2.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(
-                                            if (i + 1 == uiState.currentPage) Primary
-                                            else SurfaceContainerHighest
-                                        ),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                            }
+                    } else {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                "Rendering page...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = OnSurfaceVariant,
+                            )
                         }
                     }
                 } else if (uiState.isAudio) {
@@ -265,17 +237,17 @@ fun ReaderScreen(
                         .fillMaxWidth()
                         .padding(16.dp),
                 )
+            } else if (uiState.totalChapters > 0) {
+                Text(
+                    text = "Chapter ${uiState.chapterIndex + 1} / ${uiState.totalChapters}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OnSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                )
             }
         }
     }
-}
-
-/** Strip basic HTML tags for plain-text preview. */
-private fun stripHtml(html: String): String {
-    return html
-        .replace(Regex("<[^>]*>"), "")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
 }

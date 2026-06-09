@@ -15,13 +15,13 @@
 
 ## Reader follow-up
 
-- [ ] Add real EPUB parsing and chapter extraction.
-- [ ] Render EPUB chapter HTML safely with reader typography controls.
-- [ ] Add PDF rendering with Android `PdfRenderer`.
-- [ ] Persist page/chapter position separately from audiobook position.
-- [ ] Add chapter/page navigation controls.
+- [x] Add real EPUB parsing and chapter extraction.
+- [x] Render EPUB chapter HTML safely with reader typography controls.
+- [x] Add PDF rendering with Android `PdfRenderer`.
+- [x] Persist page/chapter position separately from audiobook position.
+- [x] Add chapter/page navigation controls.
 - [ ] Add bookmarks and resume affordances.
-- [ ] Integrate font size and font family settings into reader display.
+- [x] Integrate font size and font family settings into reader display.
 
 ## Future polish
 

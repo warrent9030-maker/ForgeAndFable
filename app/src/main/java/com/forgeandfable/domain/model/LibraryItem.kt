@@ -38,7 +38,7 @@ data class LibraryItem(
 enum class MediaType { AUDIOBOOK, EBOOK }
 
 enum class MediaFormat {
-    EPUB, PDF, MP3, M4B, OGG, AAC, UNKNOWN
+    EPUB, PDF, MP3, M4B, M4A, OGG, AAC, FLAC, UNKNOWN
 }
 
 enum class ContentSource {

@@ -1,0 +1,103 @@
+package com.forgeandfable.domain.epub
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class EpubLibParserTest {
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    @Test
+    fun parseReadsSpineChaptersInOrder() = runBlocking {
+        val file = createEpub(
+            "book.epub",
+            chapters = listOf(
+                "chapters/one.xhtml" to "<html><head><title>Ignored</title></head><body><h1>One</h1><p>Hello</p></body></html>",
+                "chapters/two.xhtml" to "<html><body><h2>Two</h2><p>World</p><img src=\"../images/pic.png\" /></body></html>",
+            ),
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Success)
+        val success = result as EpubParseResult.Success
+        assertEquals(listOf("One", "Two"), success.chapters.map { it.title })
+        assertTrue(success.resourceBaseUrl.startsWith("file:"))
+        assertTrue(File(success.resourceDirectory, "OEBPS/images/pic.png").exists())
+    }
+
+    @Test
+    fun parseRejectsDrmProtectedEpub() = runBlocking {
+        val file = createEpub(
+            "drm.epub",
+            chapters = listOf("chapter.xhtml" to "<html><body><p>Locked</p></body></html>"),
+            encrypted = true,
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Error)
+        assertTrue((result as EpubParseResult.Error).message.contains("DRM", ignoreCase = true))
+    }
+
+    private fun createEpub(
+        name: String,
+        chapters: List<Pair<String, String>>,
+        encrypted: Boolean = false,
+    ): File {
+        val file = temp.newFile(name)
+        ZipOutputStream(file.outputStream()).use { zip ->
+            zip.putText(
+                "META-INF/container.xml",
+                """
+                <?xml version="1.0"?>
+                <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+                  <rootfiles>
+                    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+                  </rootfiles>
+                </container>
+                """.trimIndent(),
+            )
+            if (encrypted) {
+                zip.putText("META-INF/encryption.xml", "<encryption/>")
+            }
+            val manifestItems = chapters.mapIndexed { index, (href, _) ->
+                """<item id="c$index" href="$href" media-type="application/xhtml+xml"/>"""
+            }.joinToString("\n")
+            val spineItems = chapters.indices.joinToString("\n") { index ->
+                """<itemref idref="c$index"/>"""
+            }
+            zip.putText(
+                "OEBPS/content.opf",
+                """
+                <?xml version="1.0"?>
+                <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+                  <manifest>
+                    $manifestItems
+                    <item id="pic" href="images/pic.png" media-type="image/png"/>
+                  </manifest>
+                  <spine>
+                    $spineItems
+                  </spine>
+                </package>
+                """.trimIndent(),
+            )
+            chapters.forEach { (href, html) -> zip.putText("OEBPS/$href", html) }
+            zip.putText("OEBPS/images/pic.png", "not-really-a-png")
+        }
+        return file
+    }
+
+    private fun ZipOutputStream.putText(path: String, content: String) {
+        putNextEntry(ZipEntry(path))
+        write(content.toByteArray())
+        closeEntry()
+    }
+}

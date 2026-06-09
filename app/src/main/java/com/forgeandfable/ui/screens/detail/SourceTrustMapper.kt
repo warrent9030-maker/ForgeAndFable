@@ -1,0 +1,58 @@
+package com.forgeandfable.ui.screens.detail
+
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.MediaFormat
+import java.util.Locale
+
+object SourceTrustMapper {
+    fun score(target: LibraryItemEntity, candidate: LibraryItemEntity): Int {
+        val targetTitle = target.title.normalized()
+        val targetAuthor = target.author.normalized()
+        val candidateTitle = candidate.title.normalized()
+        val candidateAuthor = candidate.author.normalized()
+        var score = 0
+        if (candidateTitle == targetTitle) score += 120
+        if (candidateTitle.contains(targetTitle) || targetTitle.contains(candidateTitle)) score += 60
+        targetTitle.split(" ").filter { it.length > 2 }.forEach { token ->
+            if (candidateTitle.contains(token)) score += 8
+        }
+        if (targetAuthor.isNotBlank() && candidateAuthor == targetAuthor) score += 50
+        if (targetAuthor.isNotBlank() && candidateAuthor.contains(targetAuthor)) score += 25
+        if (targetAuthor.isNotBlank() && candidateTitle.contains(targetAuthor)) score += 8
+        if (candidate.format == target.format) score += 18
+        if (candidate.format == MediaFormat.M4B) score += 8
+        if (candidate.fileSize > 0L) score += 10
+        if (candidate.downloadStatus == DownloadStatus.READY || candidate.downloadStatus == DownloadStatus.DOWNLOADED) score += 20
+        if (candidate.author.equals("Unknown", ignoreCase = true)) score -= 25
+        if (candidate.title.contains("collection", ignoreCase = true)) score -= 20
+        if (candidate.title.contains("complete", ignoreCase = true) && !target.title.contains("complete", ignoreCase = true)) score -= 10
+        return score
+    }
+
+    fun confidenceLabel(score: Int): String = when {
+        score >= 130 -> "High confidence"
+        score >= 80 -> "Medium confidence"
+        else -> "Low confidence"
+    }
+
+    fun trustLabel(target: LibraryItemEntity, candidate: LibraryItemEntity): String =
+        confidenceLabel(score(target, candidate))
+
+    fun collapseDuplicates(items: List<LibraryItemEntity>): List<LibraryItemEntity> =
+        items.distinctBy { item ->
+            listOf(
+                item.source.name,
+                item.sourceId.ifBlank { item.remoteUrl.orEmpty() },
+                item.format.name,
+                item.fileSize.toString(),
+                item.title.normalized(),
+            ).joinToString("|")
+        }
+
+    private fun String.normalized(): String =
+        lowercase(Locale.US)
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .trim()
+            .replace(Regex("""\s+"""), " ")
+}

@@ -62,7 +62,7 @@ class SourceHealthStatusMapperTest {
     }
 
     @Test
-    fun failedSearchUsesErrorMessage() {
+    fun failedSearchUsesFriendlyErrorMessage() {
         val result = SourceHealthStatusMapper.map(
             provider = provider(),
             testState = SourceTestState.Failed("HTTP 500"),
@@ -70,7 +70,7 @@ class SourceHealthStatusMapperTest {
 
         assertEquals(SourceHealthStatus.ERROR, result.status)
         assertEquals("Error", result.label)
-        assertEquals("HTTP 500", result.message)
+        assertEquals("Source provider is temporarily unavailable.", result.message)
         assertTrue(result.canTest)
     }
 

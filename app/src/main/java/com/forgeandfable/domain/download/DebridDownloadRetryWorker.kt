@@ -36,8 +36,12 @@ import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.ui.screens.detail.DownloadSourcePolicy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToLong
 
 @HiltWorker
 class DebridDownloadRetryWorker @AssistedInject constructor(
@@ -50,7 +54,9 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     private val userSettingsDao: UserSettingsDao,
     private val appStorageDownloader: AppStorageDownloader,
     private val downloadNetworkPolicy: DownloadNetworkPolicy,
+    private val downloadServiceBinder: DownloadServiceBinder,
 ) : CoroutineWorker(appContext, workerParams) {
+    private val activeDownloadIds = Collections.newSetFromMap(ConcurrentHashMap<Long, Boolean>())
 
     override suspend fun doWork(): Result {
         val settings = userSettingsDao.get()
@@ -88,6 +94,10 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         val fresh = libraryRepository.getById(item.id) ?: return PendingResult.Skipped
         if (!fresh.localFilePath.isNullOrBlank() || fresh.downloadStatus == DownloadStatus.DOWNLOADED) {
             return PendingResult.Skipped
+        }
+        if (DownloadCancellations.isCancelled(fresh.id)) {
+            markCancelled(fresh)
+            return PendingResult.Completed
         }
         return if (fresh.realDebridTorrentId != null || fresh.source == ContentSource.REAL_DEBRID) {
             processRealDebrid(fresh)
@@ -213,6 +223,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             downloadError = null,
         )
         libraryRepository.update(downloading)
+        startDownloadNotification(downloading)
         val resolved = torBoxRepository.resolveDownloadUrl(
             token = token,
             sourceType = sourceType,
@@ -227,7 +238,10 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             url = resolved.url,
             fileNameHint = file.name,
             bearerToken = token,
-        ).fold(
+        ) { progress ->
+            notifyDownloadProgress(downloading, progress, file.size)
+            throwIfCancelled(downloading)
+        }.fold(
             onSuccess = { path ->
                 libraryRepository.update(
                     downloading.copy(
@@ -237,9 +251,14 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         downloadError = null,
                     ),
                 )
+                completeDownloadNotification(downloading.id)
             },
             onFailure = { error ->
-                markFailed(downloading, error.message ?: "Failed to download file")
+                if (error is CancellationException || isCancelled(downloading)) {
+                    markCancelled(downloading)
+                } else {
+                    markFailed(downloading, error.message ?: "Failed to download file")
+                }
             },
         )
     }
@@ -263,9 +282,11 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             downloadError = null,
         )
         libraryRepository.update(downloading)
+        startDownloadNotification(downloading)
 
         val downloadedParts = mutableListOf<DebridAudioPart>()
         parts.forEachIndexed { index, part ->
+            throwIfCancelled(downloading)
             val resolved = torBoxRepository.resolveDownloadUrl(
                 token = token,
                 sourceType = sourceType,
@@ -280,12 +301,20 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 url = resolved.url,
                 fileNameHint = groupedPartFileName(downloading, index, part),
                 bearerToken = token,
-            ).fold(
+            ) { progress ->
+                val overall = ((index + progress) / parts.size).coerceIn(0f, 1f)
+                notifyDownloadProgress(downloading, overall, downloading.fileSize)
+                throwIfCancelled(downloading)
+            }.fold(
                 onSuccess = { path ->
                     downloadedParts += part.copy(downloadUrl = resolved.url, localPath = path)
                 },
                 onFailure = { error ->
-                    markFailed(downloading, error.message ?: "Failed to download file")
+                    if (error is CancellationException || isCancelled(downloading)) {
+                        markCancelled(downloading)
+                    } else {
+                        markFailed(downloading, error.message ?: "Failed to download file")
+                    }
                     return
                 },
             )
@@ -308,6 +337,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             downloadError = null,
         )
         libraryRepository.update(downloading)
+        startDownloadNotification(downloading)
         val resolved = realDebridRepository.resolveDownloadUrl(torrentId, file.id).getOrElse { error ->
             markFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL")
             return
@@ -323,7 +353,10 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         appStorageDownloader.downloadToAppStorage(
             url = resolved.downloadUrl,
             fileNameHint = resolved.fileName ?: resolvedFile.name,
-        ).fold(
+        ) { progress ->
+            notifyDownloadProgress(resolvedItem, progress, resolvedItem.fileSize)
+            throwIfCancelled(resolvedItem)
+        }.fold(
             onSuccess = { path ->
                 libraryRepository.update(
                     resolvedItem.copy(
@@ -333,8 +366,15 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         downloadError = null,
                     ),
                 )
+                completeDownloadNotification(resolvedItem.id)
             },
-            onFailure = { error -> markFailed(resolvedItem, error.message ?: "Failed to download file") },
+            onFailure = { error ->
+                if (error is CancellationException || isCancelled(resolvedItem)) {
+                    markCancelled(resolvedItem)
+                } else {
+                    markFailed(resolvedItem, error.message ?: "Failed to download file")
+                }
+            },
         )
     }
 
@@ -355,6 +395,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             downloadError = null,
         )
         libraryRepository.update(downloading)
+        startDownloadNotification(downloading)
 
         val resolutions = realDebridRepository.resolveGroupedAudioDownloadUrls(torrentId, files).getOrElse { error ->
             markFailed(downloading, error.message ?: "Failed to request Real-Debrid download URLs")
@@ -362,6 +403,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         }
         val downloadedParts = mutableListOf<DebridAudioPart>()
         resolutions.forEachIndexed { index, resolution ->
+            throwIfCancelled(downloading)
             val file = resolution.file ?: files.getOrNull(index)
             val part = parts.firstOrNull { it.id == file?.id }
                 ?: file?.toDebridAudioPart(DebridAudioProvider.REAL_DEBRID)
@@ -369,7 +411,11 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             appStorageDownloader.downloadToAppStorage(
                 url = resolution.downloadUrl,
                 fileNameHint = resolution.fileName ?: groupedPartFileName(downloading, index, part),
-            ).fold(
+            ) { progress ->
+                val overall = ((index + progress) / resolutions.size).coerceIn(0f, 1f)
+                notifyDownloadProgress(downloading, overall, downloading.fileSize)
+                throwIfCancelled(downloading)
+            }.fold(
                 onSuccess = { path ->
                     downloadedParts += part.copy(
                         downloadUrl = resolution.downloadUrl,
@@ -378,7 +424,11 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                     )
                 },
                 onFailure = { error ->
-                    markFailed(downloading, error.message ?: "Failed to download file")
+                    if (error is CancellationException || isCancelled(downloading)) {
+                        markCancelled(downloading)
+                    } else {
+                        markFailed(downloading, error.message ?: "Failed to download file")
+                    }
                     return
                 },
             )
@@ -392,6 +442,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             downloadError = null,
         )
         libraryRepository.update(downloading)
+        startDownloadNotification(downloading)
         val resolved = realDebridRepository.unrestrict(remote).getOrElse { error ->
             markFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL")
             return
@@ -399,7 +450,10 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         appStorageDownloader.downloadToAppStorage(
             url = resolved.downloadUrl,
             fileNameHint = resolved.fileName ?: directFileName(downloading),
-        ).fold(
+        ) { progress ->
+            notifyDownloadProgress(downloading, progress, resolved.fileSize ?: downloading.fileSize)
+            throwIfCancelled(downloading)
+        }.fold(
             onSuccess = { path ->
                 libraryRepository.update(
                     downloading.copy(
@@ -410,8 +464,15 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         downloadError = null,
                     ),
                 )
+                completeDownloadNotification(downloading.id)
             },
-            onFailure = { error -> markFailed(downloading, error.message ?: "Failed to download file") },
+            onFailure = { error ->
+                if (error is CancellationException || isCancelled(downloading)) {
+                    markCancelled(downloading)
+                } else {
+                    markFailed(downloading, error.message ?: "Failed to download file")
+                }
+            },
         )
     }
 
@@ -426,6 +487,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 downloadError = null,
             ),
         )
+        completeDownloadNotification(item.id)
     }
 
     private suspend fun markWaiting(item: LibraryItemEntity, message: String) {
@@ -444,7 +506,53 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 downloadError = message,
             ),
         )
+        failDownloadNotification(item.id, message)
     }
+
+    private suspend fun markCancelled(item: LibraryItemEntity) {
+        libraryRepository.update(
+            item.copy(
+                downloadStatus = DownloadStatus.NONE,
+                downloadError = "Cancelled",
+            ),
+        )
+        activeDownloadIds.remove(item.id)
+        downloadServiceBinder.cancelDownload(item.id)
+    }
+
+    private fun startDownloadNotification(item: LibraryItemEntity) {
+        activeDownloadIds += item.id
+        downloadServiceBinder.startDownload(item.id, item.title)
+        notifyDownloadProgress(item, 0f, item.fileSize)
+    }
+
+    private fun notifyDownloadProgress(item: LibraryItemEntity, progress: Float, totalBytes: Long) {
+        val safeProgress = progress.coerceIn(0f, 1f)
+        val knownTotal = totalBytes.takeIf { it > 0L } ?: item.fileSize.takeIf { it > 0L } ?: -1L
+        val bytesRead = if (knownTotal > 0L) {
+            (knownTotal * safeProgress).roundToLong().coerceIn(0L, knownTotal)
+        } else {
+            -1L
+        }
+        downloadServiceBinder.notifyProgress(item.id, safeProgress, bytesRead, knownTotal)
+    }
+
+    private fun completeDownloadNotification(itemId: Long) {
+        activeDownloadIds.remove(itemId)
+        downloadServiceBinder.completeDownload(itemId)
+    }
+
+    private fun failDownloadNotification(itemId: Long, message: String) {
+        activeDownloadIds.remove(itemId)
+        downloadServiceBinder.failDownload(itemId, message)
+    }
+
+    private fun throwIfCancelled(item: LibraryItemEntity) {
+        if (isCancelled(item)) throw CancellationException("Download cancelled")
+    }
+
+    private fun isCancelled(item: LibraryItemEntity): Boolean =
+        isStopped || DownloadCancellations.isCancelled(item.id)
 
     private fun LibraryItemEntity.isDebridPending(): Boolean =
         downloadStatus in pendingStatuses &&
@@ -494,8 +602,10 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             MediaFormat.PDF -> ".pdf"
             MediaFormat.MP3 -> ".mp3"
             MediaFormat.M4B -> ".m4b"
+            MediaFormat.M4A -> ".m4a"
             MediaFormat.OGG -> ".ogg"
             MediaFormat.AAC -> ".aac"
+            MediaFormat.FLAC -> ".flac"
             MediaFormat.UNKNOWN -> ""
         }
         return if (extension.isNotBlank() && !title.endsWith(extension, ignoreCase = true)) {
@@ -512,8 +622,10 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             ?: when (part.format) {
                 MediaFormat.MP3 -> ".mp3"
                 MediaFormat.M4B -> ".m4b"
+                MediaFormat.M4A -> ".m4a"
                 MediaFormat.OGG -> ".ogg"
                 MediaFormat.AAC -> ".aac"
+                MediaFormat.FLAC -> ".flac"
                 else -> ""
             }
         val partName = part.displayName.substringBeforeLast('.').ifBlank { "Part ${index + 1}" }

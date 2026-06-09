@@ -29,6 +29,8 @@ import com.forgeandfable.data.repository.OpenLibraryRepository
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.domain.epub.EpubLibParser
+import com.forgeandfable.domain.epub.EpubParser
 import com.forgeandfable.domain.scraper.ScraperEngine
 import dagger.Module
 import dagger.Provides
@@ -80,6 +82,7 @@ object AppModule {
                 AppDatabase.MIGRATION_7_8,
                 AppDatabase.MIGRATION_8_9,
                 AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11,
             )
             .build()
     }
@@ -224,6 +227,10 @@ object AppModule {
     @Singleton
     fun provideScraperEngine(@PublicApiClient publicOkHttpClient: OkHttpClient): ScraperEngine =
         ScraperEngine(publicOkHttpClient)
+
+    @Provides
+    @Singleton
+    fun provideEpubParser(parser: EpubLibParser): EpubParser = parser
 
     // ── Audible API ───────────────────────────────────────────────
 

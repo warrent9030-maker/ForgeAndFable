@@ -1,10 +1,13 @@
 package com.forgeandfable.ui.screens.home
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.download.DebridDownloadLocks
+import com.forgeandfable.data.localimport.ImportLocalFilesUseCase
+import com.forgeandfable.data.localimport.LocalImportSummary
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
@@ -45,6 +48,8 @@ data class LibraryUiState(
     val libraryEntries: List<LibraryDisplayEntry> = emptyList(),
     val inProgressItems: List<LibraryWithProgress> = emptyList(),
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
+    val libraryLoadError: String? = null,
     val nowPlayingItemId: Long? = null,
     val isPlaying: Boolean = false,
     val torBoxInboxItems: List<DebridInboxItem> = emptyList(),
@@ -55,6 +60,9 @@ data class LibraryUiState(
     val torBoxDownloadingId: String? = null,
     val torBoxDownloadProgress: Float? = null,
     val torBoxDownloadError: String? = null,
+    val isImporting: Boolean = false,
+    val importProgress: Float = 0f,
+    val importSummary: LocalImportSummary? = null,
 )
 
 enum class DebridInboxProvider {
@@ -82,6 +90,7 @@ class LibraryViewModel @Inject constructor(
     private val userSettingsDao: UserSettingsDao,
     private val tokenProvider: TokenProvider,
     private val appStorageDownloader: AppStorageDownloader,
+    private val importLocalFiles: ImportLocalFilesUseCase,
     val playerManager: ForgePlayerManager,
     @ApplicationContext
     private val appContext: Context,
@@ -224,6 +233,53 @@ class LibraryViewModel @Inject constructor(
                 },
             )
         }
+    }
+
+    fun refresh() {
+        if (_uiState.value.isRefreshing) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isRefreshing = true, libraryLoadError = null)
+            runCatching {
+                if (_uiState.value.torBoxInboxEnabled) loadTorBoxInbox()
+                delay(400)
+            }.onFailure { error ->
+                _uiState.value = _uiState.value.copy(
+                    libraryLoadError = error.message ?: "Library refresh failed",
+                )
+            }
+            _uiState.value = _uiState.value.copy(isRefreshing = false)
+        }
+    }
+
+    fun importFiles(uris: List<Uri>) {
+        if (uris.isEmpty() || _uiState.value.isImporting) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                isImporting = true,
+                importProgress = 0f,
+                importSummary = null,
+            )
+            val summary = runCatching {
+                importLocalFiles(uris) { progress ->
+                    _uiState.value = _uiState.value.copy(importProgress = progress)
+                }
+            }.getOrElse { error ->
+                LocalImportSummary(
+                    importedCount = 0,
+                    duplicateCount = 0,
+                    failures = listOf(error.message ?: "Import failed"),
+                )
+            }
+            _uiState.value = _uiState.value.copy(
+                isImporting = false,
+                importProgress = 1f,
+                importSummary = summary,
+            )
+        }
+    }
+
+    fun clearImportSummary() {
+        _uiState.value = _uiState.value.copy(importSummary = null)
     }
 
     fun addTorrentToLibrary(inboxItem: DebridInboxItem) {
@@ -676,8 +732,10 @@ class LibraryViewModel @Inject constructor(
             MediaFormat.PDF -> ".pdf"
             MediaFormat.MP3 -> ".mp3"
             MediaFormat.M4B -> ".m4b"
+            MediaFormat.M4A -> ".m4a"
             MediaFormat.OGG -> ".ogg"
             MediaFormat.AAC -> ".aac"
+            MediaFormat.FLAC -> ".flac"
             MediaFormat.UNKNOWN -> ""
         }
         return if (extension.isNotBlank() && !title.endsWith(extension, ignoreCase = true)) {
@@ -697,8 +755,10 @@ class LibraryViewModel @Inject constructor(
             ?: when (part.format) {
                 MediaFormat.MP3 -> ".mp3"
                 MediaFormat.M4B -> ".m4b"
+                MediaFormat.M4A -> ".m4a"
                 MediaFormat.OGG -> ".ogg"
                 MediaFormat.AAC -> ".aac"
+                MediaFormat.FLAC -> ".flac"
                 else -> ""
             }
         val partName = part.displayName.substringBeforeLast('.').ifBlank { "Part ${index + 1}" }

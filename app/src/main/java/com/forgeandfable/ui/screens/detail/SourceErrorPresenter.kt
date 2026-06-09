@@ -1,0 +1,78 @@
+package com.forgeandfable.ui.screens.detail
+
+enum class SourceErrorCategory {
+    CONNECTION,
+    AUTHORIZATION,
+    TIMEOUT,
+    INVALID_RESPONSE,
+    NO_RESULTS,
+    UNSUPPORTED_URL,
+    PROVIDER_UNAVAILABLE,
+}
+
+data class SourceErrorPresentation(
+    val category: SourceErrorCategory,
+    val message: String,
+    val technicalDetails: String?,
+)
+
+object SourceErrorPresenter {
+    fun present(raw: String?): SourceErrorPresentation {
+        val detail = raw?.takeIf { it.isNotBlank() }
+        val normalized = detail.orEmpty().lowercase()
+        val category = categoryFor(normalized) ?: SourceErrorCategory.CONNECTION
+        return SourceErrorPresentation(
+            category = category,
+            message = when (category) {
+                SourceErrorCategory.CONNECTION -> "Source could not be reached. Check your connection and try again."
+                SourceErrorCategory.AUTHORIZATION -> "Source authorization failed. Check the provider settings."
+                SourceErrorCategory.TIMEOUT -> "Source took too long to respond. Try again later."
+                SourceErrorCategory.INVALID_RESPONSE -> "Source response could not be read."
+                SourceErrorCategory.NO_RESULTS -> "Source returned no matching results."
+                SourceErrorCategory.UNSUPPORTED_URL -> "Source URL is not supported."
+                SourceErrorCategory.PROVIDER_UNAVAILABLE -> "Source provider is temporarily unavailable."
+            },
+            technicalDetails = detail,
+        )
+    }
+
+    fun friendlyMessage(raw: String?): String = present(raw).message
+
+    fun safePrimaryMessage(raw: String?, fallback: String = "Source test failed"): String {
+        val detail = raw?.takeIf { it.isNotBlank() } ?: return fallback
+        return if (shouldHideRawPrimary(detail)) {
+            present(detail).message
+        } else {
+            detail.take(MAX_PRIMARY_MESSAGE_LENGTH)
+        }
+    }
+
+    fun shouldHideRawPrimary(raw: String?): Boolean {
+        val normalized = raw?.takeIf { it.isNotBlank() }?.lowercase() ?: return false
+        return categoryFor(normalized) != null ||
+            normalized.contains("http ") ||
+            normalized.contains("exception") ||
+            normalized.contains("stacktrace") ||
+            normalized.contains("unexpected token") ||
+            normalized.contains("line ") && normalized.contains("column ")
+    }
+
+    private fun categoryFor(normalized: String): SourceErrorCategory? =
+        when {
+            normalized.contains("401") || normalized.contains("403") || normalized.contains("unauthor") ->
+                SourceErrorCategory.AUTHORIZATION
+            normalized.contains("timeout") || normalized.contains("timed out") ->
+                SourceErrorCategory.TIMEOUT
+            normalized.contains("json") || normalized.contains("parse") || normalized.contains("offset") ->
+                SourceErrorCategory.INVALID_RESPONSE
+            normalized.contains("unsupported") || normalized.contains("invalid url") ->
+                SourceErrorCategory.UNSUPPORTED_URL
+            normalized.contains("empty") || normalized.contains("no results") ->
+                SourceErrorCategory.NO_RESULTS
+            normalized.contains("http 5") || normalized.contains("unavailable") ->
+                SourceErrorCategory.PROVIDER_UNAVAILABLE
+            else -> null
+        }
+
+    private const val MAX_PRIMARY_MESSAGE_LENGTH = 160
+}

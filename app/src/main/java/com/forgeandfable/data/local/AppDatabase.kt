@@ -23,7 +23,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         UserSettingsEntity::class,
         PlaybackSpeedOverrideEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,6 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "forge_and_fable.db"
+        const val VERSION = 11
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -150,6 +151,12 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE library_items ADD COLUMN local_part_paths TEXT")
                 db.execSQL("ALTER TABLE library_items ADD COLUMN torbox_audio_parts TEXT")
+            }
+        }
+
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE progress ADD COLUMN chapter_index INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

@@ -12,6 +12,7 @@ import com.forgeandfable.domain.scraper.JsonScraperParser
 import com.forgeandfable.domain.scraper.ScraperConfigImporter
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.domain.scraper.ScraperRequestPolicy
+import com.forgeandfable.ui.screens.detail.SourceErrorPresenter
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,7 @@ data class SourcesUiState(
     val successMessage: String? = null,
     val deletedProviderMessage: String? = null,
     val isAddingProvider: Boolean = false,
+    val isRefreshing: Boolean = false,
     val providerTestStates: Map<Long, SourceTestState> = emptyMap(),
 )
 
@@ -267,6 +269,18 @@ class SourcesViewModel @Inject constructor(
         }
     }
 
+    fun refresh() {
+        if (_uiState.value.isRefreshing) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isRefreshing = true)
+            _uiState.value.providers
+                .filter { it.status == ScraperStatus.ERROR }
+                .forEach { testProvider(it.id) }
+            kotlinx.coroutines.delay(400)
+            _uiState.value = _uiState.value.copy(isRefreshing = false)
+        }
+    }
+
     fun testProvider(providerId: Long) {
         val provider = _uiState.value.providers.firstOrNull { it.id == providerId }
         if (provider == null) {
@@ -329,10 +343,7 @@ class SourcesViewModel @Inject constructor(
     }
 
     private fun readableError(throwable: Throwable): String =
-        throwable.message
-            ?.takeIf { it.isNotBlank() }
-            ?.take(MAX_ERROR_MESSAGE_LENGTH)
-            ?: "Source test failed"
+        SourceErrorPresenter.safePrimaryMessage(throwable.message)
 
     fun clearMessages() {
         _uiState.value = _uiState.value.copy(
@@ -345,6 +356,5 @@ class SourcesViewModel @Inject constructor(
 
     private companion object {
         const val SOURCE_TEST_QUERY = "test"
-        const val MAX_ERROR_MESSAGE_LENGTH = 160
     }
 }

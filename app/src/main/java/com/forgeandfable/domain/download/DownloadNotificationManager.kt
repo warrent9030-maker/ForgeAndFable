@@ -1,0 +1,171 @@
+package com.forgeandfable.domain.download
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.forgeandfable.MainActivity
+import com.forgeandfable.R
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class DownloadNotificationManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    fun createChannels() {
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Downloads",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            setSound(null, null)
+            enableVibration(false)
+            description = "Download progress for books and audiobooks"
+        }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    fun buildSummaryNotification(activeDownloads: Collection<DownloadProgressState>): Notification {
+        val count = activeDownloads.size.coerceAtLeast(1)
+        val title = if (count == 1) "Downloading 1 item" else "Downloading $count items"
+        val text = activeDownloads.joinToString(limit = 3) { it.title }
+            .ifBlank { "Preparing downloads" }
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.InboxStyle().also { style ->
+                activeDownloads.take(5).forEach { state ->
+                    style.addLine("${state.title} · ${formatPercent(state.progress)}")
+                }
+            })
+            .setGroup(GROUP_KEY)
+            .setGroupSummary(true)
+            .setOngoing(activeDownloads.isNotEmpty())
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openLibraryIntent())
+            .build()
+    }
+
+    fun buildItemNotification(state: DownloadProgressState): Notification {
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(state.title)
+            .setContentText(progressText(state))
+            .setSubText("Forge & Fable")
+            .setGroup(GROUP_KEY)
+            .setOngoing(!state.isCancelled)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openLibraryIntent())
+            .addAction(
+                0,
+                "Cancel",
+                PendingIntent.getService(
+                    context,
+                    state.itemId.toInt(),
+                    DownloadService.cancelIntent(context, state.itemId),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+        if (state.hasKnownSize) {
+            builder.setProgress(100, (state.progress.coerceIn(0f, 1f) * 100).toInt(), false)
+        } else {
+            builder.setProgress(0, 0, true)
+        }
+        return builder.build()
+    }
+
+    fun notifySummary(activeDownloads: Collection<DownloadProgressState>) {
+        if (!canPostNotifications()) return
+        try {
+            NotificationManagerCompat.from(context)
+                .notify(SUMMARY_NOTIFICATION_ID, buildSummaryNotification(activeDownloads))
+        } catch (_: SecurityException) {
+            // Permission can be revoked between the check and notification post.
+        }
+    }
+
+    fun notifyItem(state: DownloadProgressState) {
+        if (!canPostNotifications()) return
+        try {
+            NotificationManagerCompat.from(context)
+                .notify(notificationId(state.itemId), buildItemNotification(state))
+        } catch (_: SecurityException) {
+            // Permission can be revoked between the check and notification post.
+        }
+    }
+
+    fun cancelItem(itemId: Long) {
+        NotificationManagerCompat.from(context).cancel(notificationId(itemId))
+    }
+
+    fun cancelSummary() {
+        NotificationManagerCompat.from(context).cancel(SUMMARY_NOTIFICATION_ID)
+    }
+
+    private fun canPostNotifications(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+
+    private fun openLibraryIntent(): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.OPEN_TAB_LIBRARY)
+        }
+        return PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun progressText(state: DownloadProgressState): String {
+        if (!state.hasKnownSize) return "Preparing download..."
+        val speed = if (state.speedBytesPerSec > 0L) "${formatBytes(state.speedBytesPerSec)}/s" else "Calculating..."
+        val eta = if (state.etaSeconds >= 0L) "ETA ${formatDuration(state.etaSeconds)}" else "ETA calculating"
+        return "${formatBytes(state.bytesRead)} / ${formatBytes(state.totalBytes)} · $speed · $eta"
+    }
+
+    private fun formatPercent(progress: Float): String =
+        "${(progress.coerceIn(0f, 1f) * 100).toInt()}%"
+
+    private fun formatDuration(seconds: Long): String {
+        val minutes = seconds / 60
+        val remainingSeconds = seconds % 60
+        return if (minutes > 0) "${minutes}m ${remainingSeconds}s" else "${remainingSeconds}s"
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        val units = listOf("B", "KB", "MB", "GB")
+        var value = bytes.toDouble()
+        var index = 0
+        while (value >= 1024 && index < units.lastIndex) {
+            value /= 1024
+            index++
+        }
+        return String.format(Locale.US, "%.1f %s", value, units[index])
+    }
+
+    companion object {
+        const val CHANNEL_ID = "forge_downloads"
+        const val GROUP_KEY = "forge_downloads_group"
+        const val SUMMARY_NOTIFICATION_ID = 7300
+
+        fun notificationId(itemId: Long): Int = 7400 + (itemId % 100_000).toInt()
+    }
+}

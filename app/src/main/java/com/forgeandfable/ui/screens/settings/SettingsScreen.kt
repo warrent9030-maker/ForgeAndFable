@@ -1,5 +1,7 @@
 package com.forgeandfable.ui.screens.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,9 +23,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -45,6 +53,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.forgeandfable.data.storage.StorageFormatting
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.ResumeRewindResolver
 import com.forgeandfable.ui.theme.Background
@@ -59,6 +68,9 @@ import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.WhiteOverlay10
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -67,12 +79,41 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        viewModel.importFiles(uris)
+    }
+    val launchImportPicker = {
+        importLauncher.launch(
+            arrayOf(
+                "application/epub+zip",
+                "application/pdf",
+                "audio/*",
+                "application/octet-stream",
+            ),
+        )
+    }
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/gzip"),
+    ) { uri ->
+        if (uri != null) viewModel.createBackup(uri)
+    }
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) viewModel.restoreBackup(uri)
+    }
 
     LaunchedEffect(uiState.saveSuccess) {
         if (uiState.saveSuccess) {
             kotlinx.coroutines.delay(2000)
             viewModel.clearSaveConfirmation()
         }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.scanStorage()
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
@@ -401,6 +442,62 @@ fun SettingsScreen(
                     onCheckedChange = { viewModel.toggleAllowMobileDataDownloads(it) },
                 )
 
+                Spacer(Modifier.height(12.dp))
+
+                Button(
+                    onClick = launchImportPicker,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    enabled = !uiState.isImporting && !uiState.isSaving,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SurfaceContainerHigh,
+                        contentColor = Primary,
+                        disabledContainerColor = SurfaceContainerHighest,
+                        disabledContentColor = OnSurfaceVariant,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (uiState.isImporting) "Importing..." else "Import local files",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                SettingsImportStatus(
+                    uiState = uiState,
+                    onDismiss = viewModel::clearImportSummary,
+                )
+
+                Spacer(Modifier.height(24.dp))
+
+                StorageSection(
+                    storage = uiState.storageState,
+                    onScan = viewModel::scanStorage,
+                    onClearAll = viewModel::showClearAllConfirmation,
+                    onClearSingle = viewModel::clearSingleDownload,
+                )
+
+                Spacer(Modifier.height(24.dp))
+
+                BackupSection(
+                    backup = uiState.backupState,
+                    onCreateBackup = {
+                        createBackupLauncher.launch(viewModel.defaultBackupFileName())
+                    },
+                    onRestoreBackup = {
+                        restoreBackupLauncher.launch(arrayOf("application/gzip", "application/octet-stream", "*/*"))
+                    },
+                    onDismissMessage = viewModel::clearBackupMessage,
+                )
+
                 Spacer(Modifier.height(32.dp))
 
                 // ── Save button ─────────────────────────────────
@@ -442,6 +539,377 @@ fun SettingsScreen(
                     Text("✓ Settings saved successfully")
                 }
             }
+        }
+
+        if (uiState.storageState.showClearAllConfirmation) {
+            ClearAllDownloadsDialog(
+                storage = uiState.storageState,
+                onDismiss = viewModel::dismissClearAllConfirmation,
+                onConfirm = viewModel::clearAllDownloads,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BackupSection(
+    backup: BackupState,
+    onCreateBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    onDismissMessage: () -> Unit,
+) {
+    SectionHeader("Backup & Restore")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainer)
+            .padding(14.dp),
+    ) {
+        Text(
+            "Manual backups include library metadata, progress, settings, sources, and speed overrides. API tokens and downloaded files are excluded.",
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+        )
+        backup.lastBackupAt?.let { timestamp ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Last backup: ${formatBackupTimestamp(timestamp)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        }
+        if (backup.isExporting || backup.isImporting) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                if (backup.isExporting) "Creating backup..." else "Restoring backup...",
+                style = MaterialTheme.typography.labelLarge,
+                color = OnSurface,
+            )
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = backup.progress.coerceIn(0f, 1f),
+                modifier = Modifier.fillMaxWidth(),
+                color = Primary,
+                trackColor = SurfaceContainerHighest,
+            )
+        }
+        backup.message?.let { message ->
+            Spacer(Modifier.height(10.dp))
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = Primary,
+                modifier = Modifier.clickable(onClick = onDismissMessage),
+            )
+        }
+        backup.error?.let { error ->
+            Spacer(Modifier.height(10.dp))
+            Text(
+                error,
+                style = MaterialTheme.typography.bodySmall,
+                color = Error,
+                modifier = Modifier.clickable(onClick = onDismissMessage),
+            )
+        }
+        backup.importSummary?.let { summary ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "${summary.importedItems} imported · ${summary.mergedItems} merged · ${summary.needingRedownload} need re-download",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onCreateBackup,
+                enabled = !backup.isExporting && !backup.isImporting,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SurfaceContainerHigh,
+                    contentColor = Primary,
+                ),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text("Create Backup", style = MaterialTheme.typography.labelMedium)
+            }
+            Button(
+                onClick = onRestoreBackup,
+                enabled = !backup.isExporting && !backup.isImporting,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SurfaceContainerHigh,
+                    contentColor = Primary,
+                ),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text("Restore", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+private fun formatBackupTimestamp(timestamp: Long): String =
+    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(timestamp))
+
+@Composable
+private fun StorageSection(
+    storage: StorageState,
+    onScan: () -> Unit,
+    onClearAll: () -> Unit,
+    onClearSingle: (Long) -> Unit,
+) {
+    SectionHeader("Storage")
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainer)
+            .padding(14.dp),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        StorageFormatting.formatFileSize(storage.totalSizeBytes),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = OnSurface,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "${storage.downloadedItemCount} downloaded · ${storage.activeDownloadCount} active",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = onScan,
+                    enabled = !storage.isScanning && !storage.isClearing && storage.clearingItemId == null,
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Rescan storage", tint = Primary)
+                }
+            }
+
+            if (storage.isScanning || storage.isClearing) {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Primary,
+                    trackColor = SurfaceContainerHighest,
+                )
+            }
+
+            storage.error?.let { error ->
+                Spacer(Modifier.height(10.dp))
+                Text(error, style = MaterialTheme.typography.bodySmall, color = Error)
+            }
+
+            if (storage.activeDownloadCount > 0) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "${storage.activeDownloadCount} items currently downloading. Clearing is disabled during downloads.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = onClearAll,
+                enabled = storage.downloadedItemCount > 0 &&
+                    storage.activeDownloadCount == 0 &&
+                    !storage.isScanning &&
+                    !storage.isClearing &&
+                    storage.clearingItemId == null,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SurfaceContainerHigh,
+                    contentColor = Error,
+                    disabledContainerColor = SurfaceContainerHighest,
+                    disabledContentColor = OnSurfaceVariant,
+                ),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(
+                    if (storage.isClearing) "Clearing..." else "Clear All Downloads",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            if (storage.downloadedItems.isEmpty()) {
+                Text(
+                    "No downloads yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurfaceVariant,
+                )
+            } else {
+                storage.downloadedItems.take(20).forEach { item ->
+                    StorageItemRow(
+                        item = item,
+                        isClearing = storage.clearingItemId == item.id,
+                        actionsEnabled = storage.activeDownloadCount == 0 &&
+                            !storage.isScanning &&
+                            !storage.isClearing &&
+                            storage.clearingItemId == null,
+                        onClear = { onClearSingle(item.id) },
+                    )
+                }
+                if (storage.downloadedItems.size > 20) {
+                    Text(
+                        "+${storage.downloadedItems.size - 20} more downloaded items",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageItemRow(
+    item: StorageItemState,
+    isClearing: Boolean,
+    actionsEnabled: Boolean,
+    onClear: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.title,
+                style = MaterialTheme.typography.labelLarge,
+                color = OnSurface,
+                maxLines = 1,
+            )
+            Text(
+                "${item.format} · ${StorageFormatting.formatFileSize(item.sizeBytes)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        }
+        IconButton(
+            onClick = onClear,
+            enabled = actionsEnabled,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = if (isClearing) "Clearing ${item.title}" else "Clear ${item.title}",
+                tint = if (actionsEnabled) Error else OnSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClearAllDownloadsDialog(
+    storage: StorageState,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Clear all downloads?") },
+        text = {
+            Text(
+                "${storage.downloadedItemCount} items and ${StorageFormatting.formatFileSize(storage.totalSizeBytes)} will be removed from this device. Library entries stay in your library.",
+                color = OnSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            Text(
+                "Clear",
+                color = Error,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onConfirm)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        },
+        dismissButton = {
+            Text(
+                "Cancel",
+                color = OnSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        },
+        containerColor = SurfaceContainer,
+        titleContentColor = OnSurface,
+        textContentColor = OnSurfaceVariant,
+    )
+}
+
+@Composable
+private fun SettingsImportStatus(
+    uiState: SettingsUiState,
+    onDismiss: () -> Unit,
+) {
+    if (uiState.isImporting) {
+        Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(SurfaceContainerLow)
+                .padding(12.dp),
+        ) {
+            Text(
+                "Importing files...",
+                style = MaterialTheme.typography.labelLarge,
+                color = OnSurface,
+            )
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = uiState.importProgress.coerceIn(0f, 1f),
+                modifier = Modifier.fillMaxWidth(),
+                color = Primary,
+                trackColor = SurfaceContainerHighest,
+            )
+        }
+        return
+    }
+
+    val summary = uiState.importSummary ?: return
+    if (!summary.hasWork) return
+    Spacer(Modifier.height(12.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(SurfaceContainerLow)
+            .clickable(onClick = onDismiss)
+            .padding(12.dp),
+    ) {
+        Text(
+            buildString {
+                append("${summary.importedCount} imported")
+                if (summary.duplicateCount > 0) append(" · ${summary.duplicateCount} duplicate")
+                if (summary.failures.isNotEmpty()) append(" · ${summary.failures.size} failed")
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = if (summary.failures.isEmpty()) Primary else Error,
+        )
+        summary.failures.take(3).forEach { failure ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                failure,
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
         }
     }
 }

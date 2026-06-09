@@ -2,6 +2,7 @@ package com.forgeandfable.ui.screens.sources
 
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.domain.model.ScraperStatus
+import com.forgeandfable.ui.screens.detail.SourceErrorPresenter
 
 enum class SourceHealthStatus {
     TESTING,
@@ -62,7 +63,7 @@ object SourceHealthStatusMapper {
             is SourceTestState.Failed -> SourceHealthUi(
                 status = SourceHealthStatus.ERROR,
                 label = "Error",
-                message = testState.message.ifBlank { "Source test failed" },
+                message = SourceErrorPresenter.safePrimaryMessage(testState.message),
                 canTest = true,
             )
             null -> mapPersistedStatus(provider)
@@ -80,7 +81,10 @@ object SourceHealthStatusMapper {
             ScraperStatus.ERROR -> SourceHealthUi(
                 status = SourceHealthStatus.ERROR,
                 label = "Error",
-                message = provider.errorMessage?.takeIf { it.isNotBlank() } ?: "Connection failed",
+                message = SourceErrorPresenter.safePrimaryMessage(
+                    raw = provider.errorMessage,
+                    fallback = "Connection failed",
+                ),
                 canTest = true,
             )
             ScraperStatus.DISABLED -> SourceHealthUi(

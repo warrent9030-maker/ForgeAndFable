@@ -59,6 +59,7 @@ data class SourceResult(
     val scraperName: String,
     val items: List<LibraryItemEntity>,
     val error: String? = null,
+    val technicalError: String? = null,
 )
 
 data class BookDetailUiState(
@@ -193,14 +194,17 @@ class BookDetailViewModel @Inject constructor(
                     val filtered = items.filter { it.mediaType == targetMediaType }
                     SourceResult(
                         scraperName = scraper.name,
-                        items = filtered.sortedWith(sourceItemComparator(item)),
+                        items = SourceTrustMapper.collapseDuplicates(filtered)
+                            .sortedWith(sourceItemComparator(item)),
                     )
                 },
                 onFailure = { error ->
+                    val presented = SourceErrorPresenter.present(error.message)
                     SourceResult(
                         scraperName = scraper.name,
                         items = emptyList(),
-                        error = error.message,
+                        error = presented.message,
+                        technicalError = presented.technicalDetails,
                     )
                 },
             )
@@ -222,6 +226,13 @@ class BookDetailViewModel @Inject constructor(
 
         viewModelScope.launch(Dispatchers.IO) {
             enrichCoverArt(hydratedSourceResults)
+        }
+    }
+
+    fun retrySourceSearch() {
+        val item = _uiState.value.item ?: return
+        viewModelScope.launch {
+            searchSources(item)
         }
     }
 
@@ -1280,8 +1291,10 @@ class BookDetailViewModel @Inject constructor(
             MediaFormat.PDF -> ".pdf"
             MediaFormat.MP3 -> ".mp3"
             MediaFormat.M4B -> ".m4b"
+            MediaFormat.M4A -> ".m4a"
             MediaFormat.OGG -> ".ogg"
             MediaFormat.AAC -> ".aac"
+            MediaFormat.FLAC -> ".flac"
             MediaFormat.UNKNOWN -> ""
         }
         return if (extension.isNotBlank() && !title.endsWith(extension, ignoreCase = true)) {
@@ -1298,8 +1311,10 @@ class BookDetailViewModel @Inject constructor(
             ?: when (part.format) {
                 MediaFormat.MP3 -> ".mp3"
                 MediaFormat.M4B -> ".m4b"
+                MediaFormat.M4A -> ".m4a"
                 MediaFormat.OGG -> ".ogg"
                 MediaFormat.AAC -> ".aac"
+                MediaFormat.FLAC -> ".flac"
                 else -> ""
             }
         val partName = part.displayName.substringBeforeLast('.').ifBlank { "Part ${index + 1}" }
@@ -2063,29 +2078,8 @@ class BookDetailViewModel @Inject constructor(
             .thenBy { it.format.name }
             .thenBy { it.title.lowercase() }
 
-    private fun sourceMatchScore(target: LibraryItemEntity, candidate: LibraryItemEntity): Int {
-        val targetTitle = target.title.normalizedSearchText()
-        val targetAuthor = target.author.normalizedSearchText()
-        val candidateTitle = candidate.title.normalizedSearchText()
-        val candidateAuthor = candidate.author.normalizedSearchText()
-        var score = 0
-        if (candidateTitle == targetTitle) score += 100
-        if (candidateTitle.contains(targetTitle) || targetTitle.contains(candidateTitle)) score += 60
-        targetTitle.split(" ").filter { it.length > 2 }.forEach { token ->
-            if (candidateTitle.contains(token)) score += 8
-        }
-        if (candidateAuthor == targetAuthor) score += 40
-        if (targetAuthor.isNotBlank() && candidateAuthor.contains(targetAuthor)) score += 25
-        targetAuthor.split(" ").filter { it.length > 2 }.forEach { token ->
-            if (candidateTitle.contains(token) || candidateAuthor.contains(token)) score += 6
-        }
-        if (candidateTitle.startsWith(targetTitle)) score += 40
-        if (candidate.format.name == "M4B") score += 20
-        if (candidate.title.contains("complete", ignoreCase = true)) score -= 15
-        if (candidate.title.contains("collection", ignoreCase = true)) score -= 20
-        if (candidate.author.equals("Unknown", ignoreCase = true)) score -= 20
-        return score
-    }
+    private fun sourceMatchScore(target: LibraryItemEntity, candidate: LibraryItemEntity): Int =
+        SourceTrustMapper.score(target, candidate)
 
     private fun String.normalizedSearchText(): String =
         lowercase()

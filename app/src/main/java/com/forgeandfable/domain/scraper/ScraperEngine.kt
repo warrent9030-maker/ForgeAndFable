@@ -222,6 +222,10 @@ class ScraperEngine(
             formatStr?.contains("pdf", ignoreCase = true) == true -> MediaFormat.PDF
             formatStr?.contains("mp3", ignoreCase = true) == true -> MediaFormat.MP3
             formatStr?.contains("m4b", ignoreCase = true) == true -> MediaFormat.M4B
+            formatStr?.contains("m4a", ignoreCase = true) == true -> MediaFormat.M4A
+            formatStr?.contains("aac", ignoreCase = true) == true -> MediaFormat.AAC
+            formatStr?.contains("ogg", ignoreCase = true) == true -> MediaFormat.OGG
+            formatStr?.contains("flac", ignoreCase = true) == true -> MediaFormat.FLAC
             mediaType == MediaType.AUDIOBOOK -> MediaFormat.MP3
             else -> MediaFormat.EPUB
         }

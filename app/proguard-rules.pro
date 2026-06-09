@@ -31,6 +31,12 @@
 -dontwarn androidx.media3.**
 -keep class androidx.media3.** { *; }
 
+# EPUB / XML parsing
+-dontwarn nl.siegmann.epublib.**
+-dontwarn org.slf4j.**
+-dontwarn javax.xml.**
+-keep class nl.siegmann.epublib.** { *; }
+
 # OkHttp / Retrofit
 -dontwarn okhttp3.**
 -dontwarn retrofit2.**

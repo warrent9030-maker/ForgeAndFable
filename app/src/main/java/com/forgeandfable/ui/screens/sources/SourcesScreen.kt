@@ -49,8 +49,10 @@ import androidx.compose.material.icons.filled.Rocket
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Source
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.forgeandfable.ui.components.ProviderCard
 import com.forgeandfable.ui.components.ProviderStatus
 import com.forgeandfable.ui.components.ToggleCard
@@ -65,6 +67,7 @@ import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SourcesScreen(
     viewModel: SourcesViewModel,
@@ -99,13 +102,18 @@ fun SourcesScreen(
                 onSettingsClick = onNavigateToSettings,
             )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 8.dp, bottom = 24.dp),
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.fillMaxSize(),
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 8.dp, bottom = 24.dp),
+                ) {
                 // ── Sources Management Header ─────────────────────
                 Text(
                     "Sources Management",
@@ -267,6 +275,7 @@ fun SourcesScreen(
                         } else null,
                     )
                     Spacer(Modifier.height(8.dp))
+                }
                 }
             }
         }

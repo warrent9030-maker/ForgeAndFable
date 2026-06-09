@@ -121,6 +121,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    companion object {
+        const val EXTRA_OPEN_TAB = "open_tab"
+        const val OPEN_TAB_LIBRARY = "library"
+    }
 }
 
 private fun String?.toBottomNavDestination(): BottomNavDestination? = when (this) {

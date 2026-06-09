@@ -33,6 +33,9 @@ data class ProgressEntity(
     @ColumnInfo(name = "current_chapter")
     val currentChapter: String? = null,
 
+    @ColumnInfo(name = "chapter_index")
+    val chapterIndex: Int = 0,
+
     @ColumnInfo(name = "current_page")
     val currentPage: Int = 0,
 

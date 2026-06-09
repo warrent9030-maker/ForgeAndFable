@@ -74,6 +74,8 @@ fun AppNavigation(
                 },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
+                onNavigateToDiscover = { navController.navigateToBottomTab(Routes.DISCOVER) },
+                onNavigateToSources = { navController.navigateToBottomTab(Routes.SOURCES) },
             )
         }
 
@@ -175,6 +177,7 @@ fun AppNavigation(
                     navController.navigate("reader/$id")
                 },
                 onNavigateToPlayer = { navController.navigate(Routes.PLAYER) },
+                onNavigateToSources = { navController.navigateToBottomTab(Routes.SOURCES) },
             )
         }
 

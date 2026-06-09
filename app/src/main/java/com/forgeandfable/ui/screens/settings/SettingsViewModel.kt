@@ -1,16 +1,30 @@
 package com.forgeandfable.ui.screens.settings
 
+import android.net.Uri
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.forgeandfable.data.backup.BackupExportUseCase
+import com.forgeandfable.data.backup.BackupImportSummary
+import com.forgeandfable.data.backup.BackupImportUseCase
+import com.forgeandfable.data.localimport.ImportLocalFilesUseCase
+import com.forgeandfable.data.localimport.LocalImportSummary
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.remote.auth.DebridProviderKey
 import com.forgeandfable.data.remote.auth.TokenProvider
+import com.forgeandfable.data.repository.DebridAudioParts
+import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.data.storage.StorageManager
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import com.forgeandfable.domain.player.ResumeRewindResolver
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,8 +48,43 @@ data class SettingsUiState(
     val torBoxConnectionError: Boolean = false,
     val realDebridConnectionMessage: String? = null,
     val realDebridConnectionError: Boolean = false,
+    val isImporting: Boolean = false,
+    val importProgress: Float = 0f,
+    val importSummary: LocalImportSummary? = null,
+    val storageState: StorageState = StorageState(),
+    val backupState: BackupState = BackupState(),
     val saveSuccess: Boolean = false,
     val error: String? = null,
+)
+
+data class BackupState(
+    val isExporting: Boolean = false,
+    val isImporting: Boolean = false,
+    val progress: Float = 0f,
+    val lastBackupAt: Long? = null,
+    val importSummary: BackupImportSummary? = null,
+    val message: String? = null,
+    val error: String? = null,
+)
+
+data class StorageState(
+    val totalSizeBytes: Long = 0L,
+    val downloadedItemCount: Int = 0,
+    val activeDownloadCount: Int = 0,
+    val downloadedItems: List<StorageItemState> = emptyList(),
+    val isScanning: Boolean = false,
+    val isClearing: Boolean = false,
+    val clearingItemId: Long? = null,
+    val showClearAllConfirmation: Boolean = false,
+    val error: String? = null,
+)
+
+data class StorageItemState(
+    val id: Long,
+    val title: String,
+    val format: String,
+    val sizeBytes: Long,
+    val paths: List<String>,
 )
 
 object DebridDownloadProviderSelection {
@@ -63,6 +112,12 @@ class SettingsViewModel @Inject constructor(
     private val tokenProvider: TokenProvider,
     private val torBoxRepository: TorBoxRepository,
     private val realDebridRepository: RealDebridRepository,
+    private val importLocalFiles: ImportLocalFilesUseCase,
+    private val libraryRepository: LibraryRepository,
+    private val storageManager: StorageManager,
+    private val backupExportUseCase: BackupExportUseCase,
+    private val backupImportUseCase: BackupImportUseCase,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -85,7 +140,16 @@ class SettingsViewModel @Inject constructor(
                 fontSize = normalized.fontSize,
                 fontFamily = normalized.fontFamily,
                 allowMobileDataDownloads = normalized.allowMobileDataDownloads,
+                backupState = BackupState(lastBackupAt = lastBackupTimestamp()),
             )
+        }
+
+        viewModelScope.launch {
+            libraryRepository.countActiveDownloads().collect { count ->
+                _uiState.value = _uiState.value.copy(
+                    storageState = _uiState.value.storageState.copy(activeDownloadCount = count),
+                )
+            }
         }
     }
 
@@ -185,6 +249,247 @@ class SettingsViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    fun importFiles(uris: List<Uri>) {
+        if (uris.isEmpty() || _uiState.value.isImporting) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                isImporting = true,
+                importProgress = 0f,
+                importSummary = null,
+                error = null,
+            )
+            val summary = runCatching {
+                importLocalFiles(uris) { progress ->
+                    _uiState.value = _uiState.value.copy(importProgress = progress)
+                }
+            }.getOrElse { error ->
+                LocalImportSummary(
+                    importedCount = 0,
+                    duplicateCount = 0,
+                    failures = listOf(error.message ?: "Import failed"),
+                )
+            }
+            _uiState.value = _uiState.value.copy(
+                isImporting = false,
+                importProgress = 1f,
+                importSummary = summary,
+            )
+        }
+    }
+
+    fun clearImportSummary() {
+        _uiState.value = _uiState.value.copy(importSummary = null)
+    }
+
+    fun scanStorage() {
+        val storage = _uiState.value.storageState
+        if (storage.isScanning || storage.isClearing || storage.clearingItemId != null) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                storageState = storage.copy(isScanning = true, error = null),
+            )
+            runCatching {
+                val downloadedItems = libraryRepository.getDownloadedItems()
+                val itemStates = downloadedItems.map { item ->
+                    val paths = downloadPathsFor(item.localFilePath, item.localPartPaths)
+                    StorageItemState(
+                        id = item.id,
+                        title = item.title,
+                        format = item.format.name,
+                        sizeBytes = paths.sumOf { path -> storageManager.fileSizeBytes(path) },
+                        paths = paths,
+                    )
+                }
+                _uiState.value.storageState.copy(
+                    totalSizeBytes = storageManager.totalDownloadSizeBytes(),
+                    downloadedItemCount = downloadedItems.size,
+                    downloadedItems = itemStates,
+                    isScanning = false,
+                    error = null,
+                )
+            }.fold(
+                onSuccess = { next ->
+                    _uiState.value = _uiState.value.copy(storageState = next)
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(
+                            isScanning = false,
+                            error = error.message ?: "Storage scan failed",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun showClearAllConfirmation() {
+        _uiState.value = _uiState.value.copy(
+            storageState = _uiState.value.storageState.copy(showClearAllConfirmation = true),
+        )
+    }
+
+    fun dismissClearAllConfirmation() {
+        _uiState.value = _uiState.value.copy(
+            storageState = _uiState.value.storageState.copy(showClearAllConfirmation = false),
+        )
+    }
+
+    fun clearAllDownloads() {
+        val storage = _uiState.value.storageState
+        if (storage.activeDownloadCount > 0 || storage.isClearing || storage.isScanning) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                storageState = storage.copy(isClearing = true, showClearAllConfirmation = false, error = null),
+            )
+            runCatching {
+                storageManager.deleteAllDownloads()
+                libraryRepository.clearAllDownloadStates()
+            }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(isClearing = false),
+                    )
+                    scanStorage()
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(
+                            isClearing = false,
+                            error = error.message ?: "Could not clear downloads",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun clearSingleDownload(itemId: Long) {
+        val storage = _uiState.value.storageState
+        val item = storage.downloadedItems.firstOrNull { it.id == itemId } ?: return
+        if (storage.isClearing || storage.isScanning || storage.clearingItemId != null) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                storageState = storage.copy(clearingItemId = itemId, error = null),
+            )
+            runCatching {
+                storageManager.deleteFiles(item.paths)
+                libraryRepository.clearDownloadStateForItem(itemId)
+            }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(clearingItemId = null),
+                    )
+                    scanStorage()
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(
+                            clearingItemId = null,
+                            error = error.message ?: "Could not clear ${item.title}",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun defaultBackupFileName(): String {
+        val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US).format(Date())
+        return "ForgeAndFable_backup_$stamp.ffbackup"
+    }
+
+    fun createBackup(uri: Uri) {
+        if (_uiState.value.backupState.isExporting || _uiState.value.backupState.isImporting) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                backupState = _uiState.value.backupState.copy(
+                    isExporting = true,
+                    progress = 0f,
+                    message = null,
+                    error = null,
+                    importSummary = null,
+                ),
+            )
+            runCatching {
+                backupExportUseCase(uri).collect { progress ->
+                    _uiState.value = _uiState.value.copy(
+                        backupState = _uiState.value.backupState.copy(progress = progress),
+                    )
+                }
+            }.fold(
+                onSuccess = {
+                    val now = System.currentTimeMillis()
+                    setLastBackupTimestamp(now)
+                    _uiState.value = _uiState.value.copy(
+                        backupState = _uiState.value.backupState.copy(
+                            isExporting = false,
+                            progress = 1f,
+                            lastBackupAt = now,
+                            message = "Backup created",
+                        ),
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        backupState = _uiState.value.backupState.copy(
+                            isExporting = false,
+                            error = error.message ?: "Backup failed",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun restoreBackup(uri: Uri) {
+        if (_uiState.value.backupState.isExporting || _uiState.value.backupState.isImporting) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                backupState = _uiState.value.backupState.copy(
+                    isImporting = true,
+                    progress = 0.1f,
+                    message = null,
+                    error = null,
+                    importSummary = null,
+                ),
+            )
+            runCatching {
+                var summary = BackupImportSummary()
+                backupImportUseCase(uri).collect { importedSummary ->
+                    summary = importedSummary
+                }
+                summary
+            }.fold(
+                onSuccess = { summary ->
+                    _uiState.value = _uiState.value.copy(
+                        backupState = _uiState.value.backupState.copy(
+                            isImporting = false,
+                            progress = 1f,
+                            importSummary = summary,
+                            message = "Restore complete",
+                        ),
+                    )
+                    scanStorage()
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        backupState = _uiState.value.backupState.copy(
+                            isImporting = false,
+                            error = error.message ?: "Restore failed",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun clearBackupMessage() {
+        _uiState.value = _uiState.value.copy(
+            backupState = _uiState.value.backupState.copy(message = null, error = null, importSummary = null),
+        )
     }
 
     fun testTorBoxConnection() {
@@ -321,4 +626,26 @@ class SettingsViewModel @Inject constructor(
                 realDebridEnabled = realDebridEnabled,
             )
         }
+
+    private fun downloadPathsFor(localFilePath: String?, localPartPaths: String?): List<String> =
+        (listOfNotNull(localFilePath) + DebridAudioParts.decodeLocalPaths(localPartPaths))
+            .filter { it.isNotBlank() }
+            .distinct()
+
+    private fun lastBackupTimestamp(): Long? =
+        appContext.getSharedPreferences(BACKUP_PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_BACKUP_AT, 0L)
+            .takeIf { it > 0L }
+
+    private fun setLastBackupTimestamp(timestamp: Long) {
+        appContext.getSharedPreferences(BACKUP_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_BACKUP_AT, timestamp)
+            .apply()
+    }
+
+    companion object {
+        private const val BACKUP_PREFS = "forge_backup"
+        private const val KEY_LAST_BACKUP_AT = "last_backup_at"
+    }
 }

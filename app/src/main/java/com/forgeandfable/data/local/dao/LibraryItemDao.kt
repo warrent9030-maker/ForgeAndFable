@@ -22,6 +22,9 @@ interface LibraryItemDao {
     @Query("SELECT * FROM library_items WHERE id = :id")
     suspend fun getById(id: Long): LibraryItemEntity?
 
+    @Query("SELECT * FROM library_items")
+    suspend fun getAllSync(): List<LibraryItemEntity>
+
     @Query("""
         SELECT * FROM library_items
         WHERE (local_file_path IS NULL OR local_file_path = '')
@@ -45,6 +48,15 @@ interface LibraryItemDao {
 
     @Query("SELECT * FROM library_items WHERE is_finished = 0 ORDER BY last_opened_at DESC")
     fun observeInProgress(): Flow<List<LibraryItemEntity>>
+
+    @Query("SELECT * FROM library_items WHERE download_status = 'DOWNLOADED' ORDER BY last_opened_at DESC, added_at DESC")
+    fun observeDownloadedItems(): Flow<List<LibraryItemEntity>>
+
+    @Query("SELECT * FROM library_items WHERE download_status = 'DOWNLOADED' ORDER BY last_opened_at DESC, added_at DESC")
+    suspend fun getDownloadedItems(): List<LibraryItemEntity>
+
+    @Query("SELECT COUNT(*) FROM library_items WHERE download_status IN ('QUEUED','WAITING','READY','DOWNLOADING')")
+    fun countActiveDownloads(): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: LibraryItemEntity): Long
@@ -78,6 +90,12 @@ interface LibraryItemDao {
 
     @Query("DELETE FROM library_items WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, download_error = NULL WHERE id = :itemId")
+    suspend fun clearDownloadStateForItem(itemId: Long)
+
+    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, download_error = NULL WHERE download_status = 'DOWNLOADED'")
+    suspend fun clearAllDownloadStates()
 
     // ── Progress (convenience, embedded in item queries) ──
 

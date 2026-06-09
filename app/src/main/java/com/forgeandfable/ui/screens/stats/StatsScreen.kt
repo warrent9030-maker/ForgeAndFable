@@ -36,6 +36,8 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Refresh
 import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
@@ -93,7 +95,24 @@ fun StatsScreen(
                 // 1. Header
                 Text("READING STATISTICS", style = MaterialTheme.typography.labelSmall, color = Primary)
                 Spacer(Modifier.height(6.dp))
-                Text("Reading Statistics", style = MaterialTheme.typography.headlineLarge, color = OnSurface)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Reading Statistics",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = OnSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = viewModel::refresh) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Refresh statistics",
+                            tint = Primary,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Insights into your recent reading and listening journeys.",

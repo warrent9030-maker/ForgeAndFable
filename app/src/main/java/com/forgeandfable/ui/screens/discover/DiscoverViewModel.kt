@@ -32,6 +32,7 @@ data class DiscoverUiState(
     val newReleases: List<LibraryItemEntity> = emptyList(),
     val newReleasesLoading: Boolean = false,
     val newReleasesError: String? = null,
+    val isRefreshing: Boolean = false,
 )
 
 enum class SearchMediaFilter {
@@ -240,6 +241,19 @@ class DiscoverViewModel @Inject constructor(
     /** Clear the navigation flag but keep the selected item in the holder. */
     fun clearSelectedItem() {
         _uiState.value = _uiState.value.copy(selectedItemId = null)
+    }
+
+    fun refresh() {
+        if (_uiState.value.isRefreshing) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isRefreshing = true)
+            loadTopAudiobooks()
+            if (_uiState.value.searchQuery.length >= 3) {
+                searchCatalogs(_uiState.value.searchQuery)
+            }
+            delay(400)
+            _uiState.value = _uiState.value.copy(isRefreshing = false)
+        }
     }
 
     private fun fallbackPopularAudiobooks(): List<LibraryItemEntity> = listOf(
