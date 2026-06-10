@@ -1,6 +1,7 @@
 package com.forgeandfable.data.repository
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.domain.model.MediaType
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,11 +30,13 @@ class GenreRepository @Inject constructor(
         genre: String,
         limit: Int,
         offset: Int,
+        mediaType: MediaType = MediaType.EBOOK,
     ): Result<List<LibraryItemEntity>> =
         openLibraryRepository.browseBySubject(
             subject = genre.toOpenLibrarySubject(),
             limit = limit,
             offset = offset,
+            mediaType = mediaType,
         )
 
     companion object {
