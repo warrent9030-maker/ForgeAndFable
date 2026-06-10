@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Room
 import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.AppDatabase
+import com.forgeandfable.data.local.dao.BookmarkDao
+import com.forgeandfable.data.local.dao.CollectionDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
@@ -83,6 +85,7 @@ object AppModule {
                 AppDatabase.MIGRATION_8_9,
                 AppDatabase.MIGRATION_9_10,
                 AppDatabase.MIGRATION_10_11,
+                AppDatabase.MIGRATION_11_12,
             )
             .build()
     }
@@ -93,6 +96,8 @@ object AppModule {
     @Provides fun provideUserSettingsDao(db: AppDatabase): UserSettingsDao = db.userSettingsDao()
     @Provides fun providePlaybackSpeedOverrideDao(db: AppDatabase): PlaybackSpeedOverrideDao =
         db.playbackSpeedOverrideDao()
+    @Provides fun provideCollectionDao(db: AppDatabase): CollectionDao = db.collectionDao()
+    @Provides fun provideBookmarkDao(db: AppDatabase): BookmarkDao = db.bookmarkDao()
 
     // ── Auth / Token ─────────────────────────────────────────────
 
@@ -198,7 +203,9 @@ object AppModule {
     fun provideLibraryRepository(
         libraryItemDao: LibraryItemDao,
         progressDao: ProgressDao,
-    ): LibraryRepository = LibraryRepository(libraryItemDao, progressDao)
+        collectionDao: CollectionDao,
+        bookmarkDao: BookmarkDao,
+    ): LibraryRepository = LibraryRepository(libraryItemDao, progressDao, collectionDao, bookmarkDao)
 
     @Provides
     @Singleton

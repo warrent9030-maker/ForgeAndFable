@@ -20,6 +20,7 @@ import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.storage.StorageManager
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import com.forgeandfable.domain.player.ResumeRewindResolver
+import com.forgeandfable.ui.screens.stats.StatsCalculator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.text.SimpleDateFormat
@@ -28,7 +29,10 @@ import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 
 data class SettingsUiState(
@@ -40,6 +44,10 @@ data class SettingsUiState(
     val resumeRewindSeconds: Int = ResumeRewindResolver.DEFAULT_SECONDS,
     val fontSize: Int = 16,
     val fontFamily: String = "Inter",
+    val dailyPageGoalText: String = "0",
+    val dailyMinutesGoalText: String = "0",
+    val weeklyPageGoalText: String = "0",
+    val weeklyMinutesGoalText: String = "0",
     val allowMobileDataDownloads: Boolean = false,
     val isSaving: Boolean = false,
     val isTestingTorBoxConnection: Boolean = false,
@@ -139,6 +147,10 @@ class SettingsViewModel @Inject constructor(
                 resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(normalized.resumeRewindSeconds),
                 fontSize = normalized.fontSize,
                 fontFamily = normalized.fontFamily,
+                dailyPageGoalText = normalized.dailyPageGoal.toString(),
+                dailyMinutesGoalText = normalized.dailyMinutesGoal.toString(),
+                weeklyPageGoalText = normalized.weeklyPageGoal.toString(),
+                weeklyMinutesGoalText = normalized.weeklyMinutesGoal.toString(),
                 allowMobileDataDownloads = normalized.allowMobileDataDownloads,
                 backupState = BackupState(lastBackupAt = lastBackupTimestamp()),
             )
@@ -209,6 +221,43 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(fontFamily = family)
     }
 
+    fun updateDailyPageGoal(value: String) {
+        _uiState.value = _uiState.value.copy(dailyPageGoalText = value.filter(Char::isDigit).take(5))
+    }
+
+    fun updateDailyMinutesGoal(value: String) {
+        _uiState.value = _uiState.value.copy(dailyMinutesGoalText = value.filter(Char::isDigit).take(5))
+    }
+
+    fun updateWeeklyPageGoal(value: String) {
+        _uiState.value = _uiState.value.copy(weeklyPageGoalText = value.filter(Char::isDigit).take(6))
+    }
+
+    fun updateWeeklyMinutesGoal(value: String) {
+        _uiState.value = _uiState.value.copy(weeklyMinutesGoalText = value.filter(Char::isDigit).take(6))
+    }
+
+    fun suggestGoalDefaults() {
+        viewModelScope.launch {
+            val summary = StatsCalculator.calculate(
+                items = libraryRepository.observeAll().first(),
+                today = LocalDate.now(ZoneId.systemDefault()),
+                zoneId = ZoneId.systemDefault(),
+            )
+            val weeklyPages = summary.weeklyPagesRead.takeIf { it > 0 } ?: 140
+            val weeklyMinutes = ((summary.weeklyListeningMs + 59_999L) / 60_000L)
+                .toInt()
+                .takeIf { it > 0 }
+                ?: 210
+            _uiState.value = _uiState.value.copy(
+                dailyPageGoalText = (weeklyPages / 7).coerceAtLeast(20).toString(),
+                dailyMinutesGoalText = (weeklyMinutes / 7).coerceAtLeast(30).toString(),
+                weeklyPageGoalText = weeklyPages.coerceAtLeast(140).toString(),
+                weeklyMinutesGoalText = weeklyMinutes.coerceAtLeast(210).toString(),
+            )
+        }
+    }
+
     fun toggleAllowMobileDataDownloads(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(allowMobileDataDownloads = enabled)
     }
@@ -227,6 +276,10 @@ class SettingsViewModel @Inject constructor(
                     resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(state.resumeRewindSeconds),
                     fontSize = state.fontSize,
                     fontFamily = state.fontFamily,
+                    dailyPageGoal = state.dailyPageGoalText.toIntOrNull() ?: existing?.dailyPageGoal ?: 0,
+                    dailyMinutesGoal = state.dailyMinutesGoalText.toIntOrNull() ?: existing?.dailyMinutesGoal ?: 0,
+                    weeklyPageGoal = state.weeklyPageGoalText.toIntOrNull() ?: existing?.weeklyPageGoal ?: 0,
+                    weeklyMinutesGoal = state.weeklyMinutesGoalText.toIntOrNull() ?: existing?.weeklyMinutesGoal ?: 0,
                     allowMobileDataDownloads = state.allowMobileDataDownloads,
                 ))
                 userSettingsDao.upsert(entity)

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.AudibleRepository
+import com.forgeandfable.data.repository.GenreItem
+import com.forgeandfable.data.repository.GenreRepository
 import com.forgeandfable.data.repository.GoogleBooksRepository
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.data.repository.LibraryRepository
@@ -33,6 +35,15 @@ data class DiscoverUiState(
     val newReleasesLoading: Boolean = false,
     val newReleasesError: String? = null,
     val isRefreshing: Boolean = false,
+    val genres: List<GenreItem> = emptyList(),
+    val genresLoading: Boolean = false,
+    val genresError: String? = null,
+    val selectedGenre: GenreItem? = null,
+    val genreResults: List<LibraryItemEntity> = emptyList(),
+    val genreResultsLoading: Boolean = false,
+    val genreResultsError: String? = null,
+    val genreResultsPage: Int = 0,
+    val genreResultsHasMore: Boolean = false,
 )
 
 enum class SearchMediaFilter {
@@ -46,6 +57,7 @@ class DiscoverViewModel @Inject constructor(
     private val audibleRepository: AudibleRepository,
     private val openLibraryRepository: OpenLibraryRepository,
     private val googleBooksRepository: GoogleBooksRepository,
+    private val genreRepository: GenreRepository,
     private val selectedItemHolder: SelectedItemHolder,
 ) : ViewModel() {
 
@@ -55,7 +67,29 @@ class DiscoverViewModel @Inject constructor(
 
     init {
         // Load popular first so Discover has useful content before secondary rows.
+        loadGenres()
         loadTopAudiobooks()
+    }
+
+    fun loadGenres() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(genresLoading = true)
+            genreRepository.fetchAllGenres().fold(
+                onSuccess = { genres ->
+                    _uiState.value = _uiState.value.copy(
+                        genres = genres.ifEmpty { GenreRepository.fallbackGenres },
+                        genresError = null,
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        genres = GenreRepository.fallbackGenres,
+                        genresError = "Using starter genres. Genre feed failed: ${error.message ?: "request failed"}",
+                    )
+                },
+            )
+            _uiState.value = _uiState.value.copy(genresLoading = false)
+        }
     }
 
     /** Load popular audiobooks from Audible. */
@@ -219,7 +253,10 @@ class DiscoverViewModel @Inject constructor(
     fun selectSearchResult(item: LibraryItemEntity) {
         // Store in the shared holder so BookDetailScreen can show it
         selectedItemHolder.item = item
-        selectedItemHolder.searchMediaFilter = _uiState.value.searchMediaFilter.name
+        selectedItemHolder.searchMediaFilter = when (item.mediaType) {
+            com.forgeandfable.domain.model.MediaType.AUDIOBOOK -> SearchMediaFilter.AUDIOBOOKS.name
+            com.forgeandfable.domain.model.MediaType.EBOOK -> SearchMediaFilter.EBOOKS.name
+        }
         // Add to recently viewed (avoid duplicates by sourceId)
         val existing = _uiState.value.recentlyViewed.indexOfFirst {
             it.source == item.source && it.sourceId == item.sourceId
@@ -247,12 +284,79 @@ class DiscoverViewModel @Inject constructor(
         if (_uiState.value.isRefreshing) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isRefreshing = true)
+            loadGenres()
             loadTopAudiobooks()
             if (_uiState.value.searchQuery.length >= 3) {
                 searchCatalogs(_uiState.value.searchQuery)
             }
+            _uiState.value.selectedGenre?.let { genre ->
+                browseGenre(genre, reset = true)
+            }
             delay(400)
             _uiState.value = _uiState.value.copy(isRefreshing = false)
+        }
+    }
+
+    fun onGenreSelected(genre: GenreItem) {
+        browseGenre(genre, reset = true)
+    }
+
+    fun loadMoreGenreResults() {
+        val genre = _uiState.value.selectedGenre ?: return
+        if (_uiState.value.genreResultsLoading || !_uiState.value.genreResultsHasMore) return
+        browseGenre(genre, reset = false)
+    }
+
+    fun clearGenreSelection() {
+        _uiState.value = _uiState.value.copy(
+            selectedGenre = null,
+            genreResults = emptyList(),
+            genreResultsLoading = false,
+            genreResultsError = null,
+            genreResultsPage = 0,
+            genreResultsHasMore = false,
+        )
+    }
+
+    private fun browseGenre(genre: GenreItem, reset: Boolean) {
+        viewModelScope.launch {
+            val nextPage = if (reset) 0 else _uiState.value.genreResultsPage + 1
+            _uiState.value = _uiState.value.copy(
+                selectedGenre = genre,
+                searchMediaFilter = SearchMediaFilter.EBOOKS,
+                genreResultsLoading = true,
+                genreResultsError = null,
+                genreResults = if (reset) emptyList() else _uiState.value.genreResults,
+                genreResultsPage = if (reset) 0 else _uiState.value.genreResultsPage,
+            )
+            genreRepository.browseGenre(
+                genre = genre.subject,
+                limit = GENRE_PAGE_SIZE,
+                offset = nextPage * GENRE_PAGE_SIZE,
+            ).fold(
+                onSuccess = { items ->
+                    val merged = if (reset) items else _uiState.value.genreResults + items
+                    val deduped = DiscoverResultDeduper.dedupe(merged)
+                    _uiState.value = _uiState.value.copy(
+                        genreResults = deduped,
+                        genreResultsLoading = false,
+                        genreResultsError = if (deduped.isEmpty()) {
+                            "No results found for '${genre.label}'."
+                        } else {
+                            null
+                        },
+                        genreResultsPage = nextPage,
+                        genreResultsHasMore = items.size >= GENRE_PAGE_SIZE,
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        genreResultsLoading = false,
+                        genreResultsError = "Genre browse failed: ${error.message ?: "request failed"}",
+                        genreResultsHasMore = false,
+                    )
+                },
+            )
         }
     }
 
@@ -298,4 +402,8 @@ class DiscoverViewModel @Inject constructor(
         "B0CJFPF655" to "https://m.media-amazon.com/images/I/41qnm-2NsGL._SL500_.jpg",
         "B0CMXWMTPQ" to "https://m.media-amazon.com/images/I/5109rtm8orL._SL500_.jpg",
     )
+
+    private companion object {
+        const val GENRE_PAGE_SIZE = 20
+    }
 }

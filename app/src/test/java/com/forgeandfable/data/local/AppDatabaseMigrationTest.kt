@@ -81,6 +81,34 @@ class AppDatabaseMigrationTest {
         )
     }
 
+    @Test
+    fun migration11To12AddsPhaseOneAndTwoSchemaChanges() {
+        val db = RecordingDatabase()
+
+        AppDatabase.MIGRATION_11_12.migrate(db)
+
+        assertEquals(11, AppDatabase.MIGRATION_11_12.startVersion)
+        assertEquals(12, AppDatabase.MIGRATION_11_12.endVersion)
+        assertTrue(db.sql.contains("ALTER TABLE library_items ADD COLUMN genres TEXT NOT NULL DEFAULT ''"))
+        assertTrue(db.sql.contains("ALTER TABLE user_settings ADD COLUMN daily_page_goal INTEGER NOT NULL DEFAULT 0"))
+        assertTrue(db.sql.contains("ALTER TABLE user_settings ADD COLUMN daily_minutes_goal INTEGER NOT NULL DEFAULT 0"))
+        assertTrue(db.sql.contains("ALTER TABLE user_settings ADD COLUMN weekly_page_goal INTEGER NOT NULL DEFAULT 0"))
+        assertTrue(db.sql.contains("ALTER TABLE user_settings ADD COLUMN weekly_minutes_goal INTEGER NOT NULL DEFAULT 0"))
+        assertTrue(db.sql.any { it.contains("CREATE TABLE IF NOT EXISTS collections") })
+        assertTrue(db.sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS index_collections_name ON collections(name)"))
+        assertTrue(db.sql.any { it.contains("CREATE TABLE IF NOT EXISTS collection_items") })
+        assertTrue(db.sql.contains("CREATE INDEX IF NOT EXISTS index_collection_items_collection_id ON collection_items(collection_id)"))
+        assertTrue(db.sql.contains("CREATE INDEX IF NOT EXISTS index_collection_items_library_item_id ON collection_items(library_item_id)"))
+        assertTrue(db.sql.any { it.contains("VALUES ('Want to Read', '', 0, 1") })
+        assertTrue(db.sql.any { it.contains("VALUES ('Currently Reading', '', 1, 1") })
+        assertTrue(db.sql.any { it.contains("VALUES ('Finished', '', 2, 1") })
+        assertTrue(db.sql.any { it.contains("VALUES ('Favorites', '', 3, 1") })
+        assertTrue(db.sql.any { it.contains("CREATE TABLE IF NOT EXISTS bookmarks") })
+        assertTrue(db.sql.contains("CREATE INDEX IF NOT EXISTS index_bookmarks_library_item_id ON bookmarks(library_item_id)"))
+        assertTrue(db.sql.any { it.contains("CREATE TABLE IF NOT EXISTS highlights") })
+        assertTrue(db.sql.contains("CREATE INDEX IF NOT EXISTS index_highlights_library_item_id ON highlights(library_item_id)"))
+    }
+
     private class RecordingDatabase : SupportSQLiteDatabase {
         val sql = mutableListOf<String>()
 

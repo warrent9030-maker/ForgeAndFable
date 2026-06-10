@@ -59,6 +59,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.forgeandfable.domain.player.PlaybackState
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.PlayerChapter
+import com.forgeandfable.domain.player.SleepTimerPreset
+import com.forgeandfable.ui.components.BookmarkSheet
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
@@ -74,8 +76,10 @@ fun PlayerScreen(
     onNavigateBack: () -> Unit,
 ) {
     val state by viewModel.playbackState.collectAsState()
+    val bookmarks by viewModel.bookmarks.collectAsState()
     val pageScroll = rememberScrollState()
     var showChapters by rememberSaveable { mutableStateOf(false) }
+    var showBookmarks by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -183,6 +187,23 @@ fun PlayerScreen(
             onSetSleepTimer = viewModel::setSleepTimer,
         )
 
+        Spacer(Modifier.height(12.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OptionChip(
+                label = "Bookmark",
+                selected = false,
+                accessibilityLabel = "Bookmark current position",
+                onClick = viewModel::addBookmark,
+            )
+            OptionChip(
+                label = "Notes ${bookmarks.size}",
+                selected = showBookmarks,
+                accessibilityLabel = "Open audiobook bookmarks and notes",
+                onClick = { showBookmarks = true },
+            )
+        }
+
         Spacer(Modifier.height(24.dp))
     }
 
@@ -196,6 +217,21 @@ fun PlayerScreen(
                 viewModel.seekToChapter(index)
                 showChapters = false
             },
+        )
+    }
+
+    if (showBookmarks) {
+        BookmarkSheet(
+            bookmarks = bookmarks,
+            allowHighlights = false,
+            onDismiss = { showBookmarks = false },
+            onAddBookmark = viewModel::addBookmark,
+            onJumpToBookmark = { bookmark ->
+                viewModel.jumpToBookmark(bookmark)
+                showBookmarks = false
+            },
+            onSaveBookmarkNote = viewModel::updateBookmarkNote,
+            onDeleteBookmark = viewModel::deleteBookmark,
         )
     }
 }
@@ -288,7 +324,7 @@ private fun TransportControls(
 private fun PlaybackOptions(
     state: PlaybackState,
     onSelectSpeed: (Float) -> Unit,
-    onSetSleepTimer: (Int?) -> Unit,
+    onSetSleepTimer: (SleepTimerPreset) -> Unit,
 ) {
     var expandedPanel by rememberSaveable { mutableStateOf<PlayerOptionPanel?>(null) }
 
@@ -312,7 +348,7 @@ private fun PlaybackOptions(
                     expandedPanel = expandedPanel.toggle(PlayerOptionPanel.Speed)
                 },
             )
-            val sleepTimerLabel = PlaybackUx.sleepTimerStatus(state.sleepTimerRemainingMs)
+            val sleepTimerLabel = PlaybackUx.sleepTimerStatus(state)
             OptionChip(
                 label = "Sleep $sleepTimerLabel",
                 selected = expandedPanel == PlayerOptionPanel.SleepTimer,
@@ -350,20 +386,31 @@ private fun PlaybackOptions(
                     PlayerOptionPanel.SleepTimer -> {
                         OptionChip(
                             label = "Off",
-                            selected = state.sleepTimerRemainingMs == null,
+                            selected = state.sleepTimerRemainingMs == null && !state.sleepTimerIsEndOfChapter,
                             accessibilityLabel = "Turn sleep timer off",
                             onClick = {
-                                onSetSleepTimer(null)
+                                onSetSleepTimer(SleepTimerPreset.Off)
                                 expandedPanel = null
                             },
                         )
+                        if (state.hasChapters) {
+                            OptionChip(
+                                label = "End of Chapter",
+                                selected = state.sleepTimerIsEndOfChapter,
+                                accessibilityLabel = "Stop at end of current chapter",
+                                onClick = {
+                                    onSetSleepTimer(SleepTimerPreset.EndOfChapter)
+                                    expandedPanel = null
+                                },
+                            )
+                        }
                         PlaybackUx.sleepTimerMinutes.forEach { minutes ->
                             OptionChip(
                                 label = "${minutes}m",
-                                selected = state.sleepTimerDurationMinutes == minutes,
+                                selected = !state.sleepTimerIsEndOfChapter && state.sleepTimerDurationMinutes == minutes,
                                 accessibilityLabel = "Set sleep timer for $minutes minutes",
                                 onClick = {
-                                    onSetSleepTimer(minutes)
+                                    onSetSleepTimer(SleepTimerPreset.FixedDuration(minutes))
                                     expandedPanel = null
                                 },
                             )

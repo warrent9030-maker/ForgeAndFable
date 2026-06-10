@@ -2,6 +2,7 @@ package com.forgeandfable.data.remote
 
 import com.forgeandfable.data.remote.model.OpenLibrarySearchResponse
 import com.forgeandfable.data.remote.model.OpenLibrarySearchResult
+import com.forgeandfable.data.remote.model.OpenLibrarySubjectResponse
 import com.forgeandfable.data.remote.model.OpenLibraryWorksResponse
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -124,6 +125,23 @@ class OpenLibraryApi(
             response.description?.value != null -> response.description.value
             else -> null
         }
+    }
+
+    suspend fun browseSubject(
+        subject: String,
+        limit: Int,
+        offset: Int,
+    ): Result<OpenLibrarySubjectResponse> = runCatching {
+        val subjectSlug = subject.trim()
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+        require(subjectSlug.isNotBlank()) { "Subject is required" }
+        val safeLimit = limit.coerceIn(1, 100)
+        val safeOffset = offset.coerceAtLeast(0)
+        val url = "$BASE_URL/subjects/${subjectSlug.encodeUrl()}.json?limit=$safeLimit&offset=$safeOffset"
+        val body = httpGet(url) ?: error("Open Library subject request failed")
+        json.decodeFromString<OpenLibrarySubjectResponse>(body)
     }
 
     // ── HTTP helpers ───────────────────────────────────────────────

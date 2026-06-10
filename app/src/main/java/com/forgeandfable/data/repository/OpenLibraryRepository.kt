@@ -4,6 +4,7 @@ import android.text.Html
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.OpenLibraryApi
 import com.forgeandfable.data.remote.model.OpenLibrarySearchResult
+import com.forgeandfable.data.remote.model.OpenLibrarySubjectWork
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
@@ -45,6 +46,7 @@ class OpenLibraryRepository(
                 title = result.title,
                 author = result.author ?: "Unknown Author",
                 description = description?.stripHtml() ?: "",
+                genres = result.subjects.joinToGenreString(),
                 coverUrl = result.coverUrl,
                 mediaType = MediaType.EBOOK,
                 format = MediaFormat.EPUB,
@@ -55,7 +57,69 @@ class OpenLibraryRepository(
         }
     }
 
+    suspend fun browseBySubject(
+        subject: String,
+        limit: Int,
+        offset: Int,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val response = openLibraryApi.browseSubject(subject, limit, offset).getOrThrow()
+        mapOpenLibrarySubjectWorks(subject, response.works.orEmpty())
+    }
 }
+
+internal fun mapOpenLibrarySubjectWorks(
+    subject: String,
+    works: List<OpenLibrarySubjectWork>,
+): List<LibraryItemEntity> =
+    works
+        .filter { it.title.isNotBlank() }
+        .sortedWith(openLibrarySubjectQualityComparator())
+        .map { work ->
+            LibraryItemEntity(
+                title = work.title,
+                author = work.authors
+                    ?.mapNotNull { it.name.trim().takeIf(String::isNotBlank) }
+                    ?.joinToString(", ")
+                    ?.takeIf(String::isNotBlank)
+                    ?: "Unknown Author",
+                genres = (work.subject.orEmpty() + subject).joinToGenreString(),
+                coverUrl = when {
+                    !work.coverEditionKey.isNullOrBlank() ->
+                        "https://covers.openlibrary.org/b/OLID/${work.coverEditionKey}-L.jpg"
+                    work.coverId != null && work.coverId > 0 ->
+                        "https://covers.openlibrary.org/b/id/${work.coverId}-L.jpg"
+                    else -> null
+                },
+                mediaType = MediaType.EBOOK,
+                format = MediaFormat.EPUB,
+                source = ContentSource.OPEN_LIBRARY,
+                sourceId = work.key.substringAfterLast("/").ifBlank { work.title },
+                pageCount = 0,
+                remoteUrl = work.key.takeIf { it.isNotBlank() }?.let { "https://openlibrary.org$it" },
+            )
+        }
+
+private fun openLibrarySubjectQualityComparator(): Comparator<OpenLibrarySubjectWork> =
+    compareByDescending<OpenLibrarySubjectWork> {
+        listOf(
+            if (!it.coverEditionKey.isNullOrBlank() || it.coverId != null) 50 else 0,
+            if (!it.authors.isNullOrEmpty()) 25 else 0,
+            if (!it.subject.isNullOrEmpty()) 20 else 0,
+            if (it.hasFullText == true) 15 else 0,
+            if (it.publicScan == true) 12 else 0,
+            if (!it.internetArchiveIds.isNullOrEmpty()) 10 else 0,
+            (it.editionCount ?: 0).coerceAtMost(50),
+            (it.ebookCount ?: 0).coerceAtMost(25),
+        ).sum()
+    }.thenBy { it.title.normalizedForBookSearch() }
+
+private fun List<String>.joinToGenreString(): String =
+    asSequence()
+        .map { it.replace("_", " ").trim() }
+        .filter { it.isNotBlank() }
+        .distinctBy { it.lowercase() }
+        .take(20)
+        .joinToString(", ")
 
 internal fun rankOpenLibraryResultsForSearch(
     query: String,

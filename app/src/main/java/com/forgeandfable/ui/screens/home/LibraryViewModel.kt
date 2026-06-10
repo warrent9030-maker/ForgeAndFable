@@ -10,6 +10,8 @@ import com.forgeandfable.data.localimport.ImportLocalFilesUseCase
 import com.forgeandfable.data.localimport.LocalImportSummary
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.CollectionEntity
+import com.forgeandfable.data.local.entity.CollectionItemCrossRef
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.data.repository.AudibleRepository
@@ -47,6 +49,13 @@ data class LibraryUiState(
     val items: List<LibraryWithProgress> = emptyList(),
     val libraryEntries: List<LibraryDisplayEntry> = emptyList(),
     val inProgressItems: List<LibraryWithProgress> = emptyList(),
+    val collections: List<CollectionEntity> = emptyList(),
+    val collectionItemRefs: List<CollectionItemCrossRef> = emptyList(),
+    val collectionShelves: List<LibraryCollectionShelf> = emptyList(),
+    val expandedCollectionId: Long? = null,
+    val addToCollectionItemId: Long? = null,
+    val collectionError: String? = null,
+    val collectionMessage: String? = null,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val libraryLoadError: String? = null,
@@ -63,6 +72,11 @@ data class LibraryUiState(
     val isImporting: Boolean = false,
     val importProgress: Float = 0f,
     val importSummary: LocalImportSummary? = null,
+)
+
+data class LibraryCollectionShelf(
+    val collection: CollectionEntity,
+    val items: List<LibraryWithProgress>,
 )
 
 enum class DebridInboxProvider {
@@ -104,12 +118,29 @@ class LibraryViewModel @Inject constructor(
                 val inProgress = items.filter { wp ->
                     wp.progress != null && !wp.progress.isCompleted
                 }
-                _uiState.value = _uiState.value.copy(
+                val updated = _uiState.value.copy(
                     items = items,
                     libraryEntries = LibrarySeriesMapper.libraryEntriesFor(items),
                     inProgressItems = inProgress,
                     isLoading = false,
                 )
+                _uiState.value = updated.withCollectionShelves()
+            }
+        }
+
+        viewModelScope.launch {
+            libraryRepository.observeAllCollections().collect { collections ->
+                _uiState.value = _uiState.value.copy(
+                    collections = collections,
+                ).withCollectionShelves()
+            }
+        }
+
+        viewModelScope.launch {
+            libraryRepository.observeCollectionItemRefs().collect { refs ->
+                _uiState.value = _uiState.value.copy(
+                    collectionItemRefs = refs,
+                ).withCollectionShelves()
             }
         }
 
@@ -280,6 +311,130 @@ class LibraryViewModel @Inject constructor(
 
     fun clearImportSummary() {
         _uiState.value = _uiState.value.copy(importSummary = null)
+    }
+
+    fun toggleCollectionExpanded(collectionId: Long) {
+        _uiState.value = _uiState.value.copy(
+            expandedCollectionId = if (_uiState.value.expandedCollectionId == collectionId) null else collectionId,
+        )
+    }
+
+    fun showAddToCollection(itemId: Long) {
+        _uiState.value = _uiState.value.copy(
+            addToCollectionItemId = itemId,
+            collectionError = null,
+            collectionMessage = null,
+        )
+    }
+
+    fun dismissAddToCollection() {
+        _uiState.value = _uiState.value.copy(addToCollectionItemId = null)
+    }
+
+    fun createCollection(name: String) {
+        viewModelScope.launch {
+            runCatching {
+                libraryRepository.createCollection(name)
+            }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = null,
+                        collectionMessage = "Collection created",
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = error.message ?: "Could not create collection",
+                        collectionMessage = null,
+                    )
+                },
+            )
+        }
+    }
+
+    fun renameCollection(id: Long, name: String) {
+        viewModelScope.launch {
+            runCatching {
+                libraryRepository.renameCollection(id, name)
+            }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = null,
+                        collectionMessage = "Collection renamed",
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = error.message ?: "Could not rename collection",
+                        collectionMessage = null,
+                    )
+                },
+            )
+        }
+    }
+
+    fun deleteCollection(id: Long) {
+        viewModelScope.launch {
+            runCatching {
+                libraryRepository.deleteCollection(id)
+            }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        expandedCollectionId = _uiState.value.expandedCollectionId.takeUnless { it == id },
+                        collectionError = null,
+                        collectionMessage = "Collection deleted",
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = error.message ?: "Could not delete collection",
+                        collectionMessage = null,
+                    )
+                },
+            )
+        }
+    }
+
+    fun addItemToCollection(collectionId: Long, itemId: Long) {
+        viewModelScope.launch {
+            runCatching {
+                libraryRepository.addItemToCollection(collectionId, itemId)
+            }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = null,
+                        collectionMessage = "Added to collection",
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = error.message ?: "Could not add to collection",
+                        collectionMessage = null,
+                    )
+                },
+            )
+        }
+    }
+
+    fun removeItemFromCollection(collectionId: Long, itemId: Long) {
+        viewModelScope.launch {
+            runCatching {
+                libraryRepository.removeItemFromCollection(collectionId, itemId)
+            }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = null,
+                        collectionMessage = "Removed from collection",
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = error.message ?: "Could not remove from collection",
+                        collectionMessage = null,
+                    )
+                },
+            )
+        }
     }
 
     fun addTorrentToLibrary(inboxItem: DebridInboxItem) {
@@ -820,6 +975,16 @@ class LibraryViewModel @Inject constructor(
             else -> "Real-Debrid request failed: $message"
         }
     }
+}
+
+private fun LibraryUiState.withCollectionShelves(): LibraryUiState {
+    return copy(
+        collectionShelves = LibraryCollectionsMapper.shelvesFor(
+            collections = collections,
+            refs = collectionItemRefs,
+            items = items,
+        ),
+    )
 }
 
 private fun TorBoxRemoteItem.toDebridInboxItem(): DebridInboxItem =

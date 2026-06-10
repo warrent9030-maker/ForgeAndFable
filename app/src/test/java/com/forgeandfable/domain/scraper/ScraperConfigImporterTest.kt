@@ -177,6 +177,53 @@ class ScraperConfigImporterTest {
     }
 
     @Test
+    fun buildConfigMapsAdapterOffsetPagination() {
+        val result = ScraperConfigImporter.buildConfig(adapterOffsetPaginationConfig())
+
+        if (result is ScraperConfigImporter.ImportResult.Invalid) {
+            org.junit.Assert.fail(result.reason)
+        }
+        assertTrue(result is ScraperConfigImporter.ImportResult.Valid)
+        val config = (result as ScraperConfigImporter.ImportResult.Valid).config
+
+        val parsed = JsonScraperParser.validate(config.configJson)
+        assertTrue(parsed is JsonScraperParser.ValidationResult.Valid)
+        val pagination = (parsed as JsonScraperParser.ValidationResult.Valid)
+            .contract
+            .endpoints
+            .search
+            .pagination!!
+        assertEquals(PaginationStrategy.OFFSET, pagination.strategy)
+        assertEquals("from", pagination.paramName)
+        assertEquals(25, pagination.pageSize)
+        assertEquals(3, pagination.maxPages)
+        assertEquals(250, pagination.maxTotalItems)
+        assertEquals(0L, pagination.interRequestDelayMs)
+    }
+
+    @Test
+    fun buildConfigMapsAdapterCursorPaginationAndPrefixesCursorPath() {
+        val result = ScraperConfigImporter.buildConfig(adapterCursorPaginationConfig())
+
+        if (result is ScraperConfigImporter.ImportResult.Invalid) {
+            org.junit.Assert.fail(result.reason)
+        }
+        assertTrue(result is ScraperConfigImporter.ImportResult.Valid)
+        val config = (result as ScraperConfigImporter.ImportResult.Valid).config
+
+        val parsed = JsonScraperParser.validate(config.configJson)
+        assertTrue(parsed is JsonScraperParser.ValidationResult.Valid)
+        val pagination = (parsed as JsonScraperParser.ValidationResult.Valid)
+            .contract
+            .endpoints
+            .search
+            .pagination!!
+        assertEquals(PaginationStrategy.CURSOR, pagination.strategy)
+        assertEquals("cursor", pagination.paramName)
+        assertEquals("$.paging.next", pagination.cursorPath)
+    }
+
+    @Test
     fun buildConfigRejectsAdapterAuthorizationHeader() {
         val result = ScraperConfigImporter.buildConfig(unsafeHeaderAdapterConfig())
 
@@ -436,6 +483,69 @@ class ScraperConfigImporterTest {
                 "author": "author",
                 "downloadUrl": "downloadUrl"
               }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun adapterOffsetPaginationConfig(): String =
+        """
+        {
+          "kind": "search",
+          "id": "offset-source",
+          "name": "Offset Source",
+          "contentType": "ebook",
+          "search": {
+            "request": {
+              "method": "GET",
+              "url": "https://api.example.com/search?q={QUERY}"
+            },
+            "response": {
+              "type": "json",
+              "resultsPath": "items",
+              "mapping": {
+                "title": "title",
+                "author": "author",
+                "downloadUrl": "downloadUrl"
+              }
+            },
+            "pagination": {
+              "type": "offset",
+              "offsetParam": "from",
+              "pageSize": 25,
+              "maxPages": 3,
+              "maxTotalItems": 250,
+              "delayMs": 0
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun adapterCursorPaginationConfig(): String =
+        """
+        {
+          "kind": "search",
+          "id": "cursor-source",
+          "name": "Cursor Source",
+          "contentType": "ebook",
+          "search": {
+            "request": {
+              "method": "GET",
+              "url": "https://api.example.com/search?q={QUERY}"
+            },
+            "response": {
+              "type": "json",
+              "resultsPath": "items",
+              "mapping": {
+                "title": "title",
+                "author": "author",
+                "downloadUrl": "downloadUrl"
+              }
+            },
+            "pagination": {
+              "type": "cursor",
+              "cursorParam": "cursor",
+              "cursorPath": "paging.next"
             }
           }
         }

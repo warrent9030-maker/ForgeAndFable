@@ -64,6 +64,45 @@ data class OpenLibraryDescription(
     // When it's an object: {"value": "..."}, we capture it here.
 }
 
+// ─── OpenLibrary Subjects (/subjects/{subject}.json) ───────────
+
+@Serializable
+data class OpenLibrarySubjectResponse(
+    val name: String = "",
+    @SerialName("work_count")
+    val workCount: Int = 0,
+    val works: List<OpenLibrarySubjectWork>? = null,
+)
+
+@Serializable
+data class OpenLibrarySubjectWork(
+    val key: String = "",
+    val title: String = "",
+    val authors: List<OpenLibrarySubjectAuthor>? = null,
+    @SerialName("first_publish_year")
+    val firstPublishYear: Int? = null,
+    @SerialName("cover_id")
+    val coverId: Long? = null,
+    @SerialName("cover_edition_key")
+    val coverEditionKey: String? = null,
+    @SerialName("edition_count")
+    val editionCount: Int? = null,
+    @SerialName("ebook_count_i")
+    val ebookCount: Int? = null,
+    val subject: List<String>? = null,
+    @SerialName("ia")
+    val internetArchiveIds: List<String>? = null,
+    @SerialName("has_fulltext")
+    val hasFullText: Boolean? = null,
+    @SerialName("public_scan_b")
+    val publicScan: Boolean? = null,
+)
+
+@Serializable
+data class OpenLibrarySubjectAuthor(
+    val name: String = "",
+)
+
 // ─── Unified search result ─────────────────────────────────────
 
 data class OpenLibrarySearchResult(

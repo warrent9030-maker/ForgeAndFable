@@ -1,8 +1,14 @@
 package com.forgeandfable.data.repository
 
+import com.forgeandfable.data.local.dao.CollectionDao
+import com.forgeandfable.data.local.dao.BookmarkDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.dao.ProgressDao
+import com.forgeandfable.data.local.entity.BookmarkEntity
+import com.forgeandfable.data.local.entity.CollectionEntity
+import com.forgeandfable.data.local.entity.CollectionItemCrossRef
+import com.forgeandfable.data.local.entity.HighlightEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.domain.model.ContentSource
@@ -20,6 +26,8 @@ import kotlinx.coroutines.flow.map
 class LibraryRepository(
     private val libraryItemDao: LibraryItemDao,
     private val progressDao: ProgressDao,
+    private val collectionDao: CollectionDao,
+    private val bookmarkDao: BookmarkDao,
 ) {
 
     // ── Library items ────────────────────────────────────────────
@@ -82,6 +90,108 @@ class LibraryRepository(
     suspend fun clearAllDownloadStates() =
         libraryItemDao.clearAllDownloadStates()
 
+    // ── Collections ──────────────────────────────────────────────
+
+    fun observeAllCollections(): Flow<List<CollectionEntity>> =
+        collectionDao.observeAll()
+
+    fun observeNonEmptyCollections(): Flow<List<CollectionEntity>> =
+        collectionDao.observeNonEmptyCollections()
+
+    fun observeCollectionsForItem(itemId: Long): Flow<List<CollectionEntity>> =
+        collectionDao.observeCollectionsForItem(itemId)
+
+    fun observeItemsInCollection(collectionId: Long): Flow<List<LibraryItemEntity>> =
+        collectionDao.observeItemsInCollection(collectionId)
+
+    fun observeCollectionItemRefs(): Flow<List<CollectionItemCrossRef>> =
+        collectionDao.observeAllItemRefs()
+
+    suspend fun createCollection(name: String): Long {
+        val cleaned = name.trim()
+        require(cleaned.isNotBlank()) { "Collection name is required" }
+        if (collectionDao.getByName(cleaned) != null) {
+            throw IllegalArgumentException("A collection named '$cleaned' already exists")
+        }
+        return collectionDao.insert(CollectionEntity(name = cleaned))
+    }
+
+    suspend fun renameCollection(id: Long, name: String) {
+        val collection = collectionDao.getById(id)
+            ?: throw IllegalArgumentException("Collection not found")
+        if (collection.isDefault) {
+            throw IllegalArgumentException("Default collections cannot be renamed")
+        }
+        val cleaned = name.trim()
+        require(cleaned.isNotBlank()) { "Collection name is required" }
+        val duplicate = collectionDao.getByName(cleaned)
+        if (duplicate != null && duplicate.id != id) {
+            throw IllegalArgumentException("A collection named '$cleaned' already exists")
+        }
+        collectionDao.update(collection.copy(name = cleaned))
+    }
+
+    suspend fun deleteCollection(id: Long) {
+        val collection = collectionDao.getById(id)
+            ?: throw IllegalArgumentException("Collection not found")
+        if (collection.isDefault) {
+            throw IllegalArgumentException("Default collections cannot be deleted")
+        }
+        collectionDao.delete(collection)
+    }
+
+    suspend fun addItemToCollection(collectionId: Long, itemId: Long) {
+        if (libraryItemDao.getById(itemId) == null) return
+        collectionDao.addItem(CollectionItemCrossRef(collectionId = collectionId, libraryItemId = itemId))
+    }
+
+    suspend fun removeItemFromCollection(collectionId: Long, itemId: Long) =
+        collectionDao.removeItem(collectionId, itemId)
+
+    // ── Bookmarks / Highlights ───────────────────────────────────
+
+    fun observeBookmarks(itemId: Long): Flow<List<BookmarkEntity>> =
+        bookmarkDao.observeBookmarks(itemId)
+
+    fun observeHighlights(itemId: Long): Flow<List<HighlightEntity>> =
+        bookmarkDao.observeHighlights(itemId)
+
+    suspend fun addOrUpdateBookmark(
+        bookmark: BookmarkEntity,
+        toleranceMs: Long = 30_000L,
+    ): Long {
+        val existing = bookmarkDao.findNearbyBookmark(
+            itemId = bookmark.libraryItemId,
+            chapterIndex = bookmark.chapterIndex,
+            pageNumber = bookmark.pageNumber,
+            positionMs = bookmark.positionMs,
+            toleranceMs = toleranceMs,
+        )
+        return if (existing != null) {
+            bookmarkDao.updateBookmark(
+                BookmarkMergePolicy.mergeNearby(existing, bookmark, System.currentTimeMillis()),
+            )
+            existing.id
+        } else {
+            bookmarkDao.insertBookmark(bookmark)
+        }
+    }
+
+    suspend fun updateBookmark(bookmark: BookmarkEntity) =
+        bookmarkDao.updateBookmark(bookmark.copy(updatedAt = System.currentTimeMillis()))
+
+    suspend fun deleteBookmark(bookmarkId: Long) =
+        bookmarkDao.deleteBookmarkById(bookmarkId)
+
+    suspend fun addHighlight(highlight: HighlightEntity): Long =
+        bookmarkDao.insertHighlight(highlight)
+
+    suspend fun updateHighlight(highlight: HighlightEntity) =
+        bookmarkDao.updateHighlight(highlight.copy(updatedAt = System.currentTimeMillis()))
+
+    suspend fun deleteHighlight(highlightId: Long) =
+        bookmarkDao.deleteHighlightById(highlightId)
+
     // ── Progress ─────────────────────────────────────────────────
 
     fun observeLastActive(): Flow<ProgressEntity?> =
@@ -128,6 +238,7 @@ class LibraryRepository(
         title = title,
         author = author,
         description = description,
+        genres = genres.split(",").map { it.trim() }.filter { it.isNotBlank() },
         seriesName = seriesName,
         seriesNumber = seriesNumber,
         coverUrl = coverUrl,

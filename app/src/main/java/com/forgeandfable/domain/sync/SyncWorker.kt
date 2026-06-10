@@ -8,6 +8,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
@@ -38,7 +39,8 @@ class SyncWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        Log.d(TAG, "SyncWorker started")
+        val mode = inputData.getString(KEY_SYNC_MODE) ?: SYNC_MODE_SCHEDULED
+        Log.d(TAG, "SyncWorker started ($mode)")
 
         return try {
             val activeConfigs = scraperConfigDao.observeActive()
@@ -85,10 +87,10 @@ class SyncWorker @AssistedInject constructor(
                 }
             }
 
-            Log.d(TAG, "SyncWorker done: $successCount ok, $failCount failed")
+            Log.d(TAG, "SyncWorker done ($mode): $successCount ok, $failCount failed")
             Result.success()
         } catch (e: Exception) {
-            Log.e(TAG, "SyncWorker failed", e)
+            Log.e(TAG, "SyncWorker failed ($mode)", e)
             Result.retry()
         }
     }
@@ -96,6 +98,9 @@ class SyncWorker @AssistedInject constructor(
     companion object {
         private const val TAG = "ForgeSyncWorker"
         private const val WORK_NAME = "forge_scraper_sync"
+        private const val KEY_SYNC_MODE = "sync_mode"
+        private const val SYNC_MODE_SCHEDULED = "scheduled"
+        private const val SYNC_MODE_MANUAL = "manual"
 
         /**
          * Schedule recurring sync every 6 hours with a 15-minute initial delay.
@@ -121,6 +126,7 @@ class SyncWorker @AssistedInject constructor(
         fun enqueueOneShot(context: Context) {
             val request = androidx.work.OneTimeWorkRequestBuilder<SyncWorker>()
                 .addTag(TAG)
+                .setInputData(workDataOf(KEY_SYNC_MODE to SYNC_MODE_MANUAL))
                 .build()
 
             WorkManager.getInstance(context).enqueue(request)

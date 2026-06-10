@@ -432,6 +432,17 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(24.dp))
 
+                ReadingGoalsSection(
+                    uiState = uiState,
+                    onDailyPages = viewModel::updateDailyPageGoal,
+                    onDailyMinutes = viewModel::updateDailyMinutesGoal,
+                    onWeeklyPages = viewModel::updateWeeklyPageGoal,
+                    onWeeklyMinutes = viewModel::updateWeeklyMinutesGoal,
+                    onSuggestDefaults = viewModel::suggestGoalDefaults,
+                )
+
+                Spacer(Modifier.height(24.dp))
+
                 // ── Section: Downloads ──────────────────────────
                 SectionHeader("Downloads")
 
@@ -549,6 +560,98 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+@Composable
+private fun ReadingGoalsSection(
+    uiState: SettingsUiState,
+    onDailyPages: (String) -> Unit,
+    onDailyMinutes: (String) -> Unit,
+    onWeeklyPages: (String) -> Unit,
+    onWeeklyMinutes: (String) -> Unit,
+    onSuggestDefaults: () -> Unit,
+) {
+    SectionHeader("Reading Goals")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainer)
+            .padding(14.dp),
+    ) {
+        Text(
+            "Set 0 for any goal you want to leave off.",
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GoalTextField(
+                label = "Daily pages",
+                value = uiState.dailyPageGoalText,
+                onValueChange = onDailyPages,
+                modifier = Modifier.weight(1f),
+            )
+            GoalTextField(
+                label = "Daily minutes",
+                value = uiState.dailyMinutesGoalText,
+                onValueChange = onDailyMinutes,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GoalTextField(
+                label = "Weekly pages",
+                value = uiState.weeklyPageGoalText,
+                onValueChange = onWeeklyPages,
+                modifier = Modifier.weight(1f),
+            )
+            GoalTextField(
+                label = "Weekly minutes",
+                value = uiState.weeklyMinutesGoalText,
+                onValueChange = onWeeklyMinutes,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = onSuggestDefaults,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = SurfaceContainerHigh,
+                contentColor = Primary,
+            ),
+            shape = RoundedCornerShape(10.dp),
+        ) {
+            Text("Suggest defaults", style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun GoalTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        modifier = modifier,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Next,
+        ),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Primary,
+            unfocusedBorderColor = SurfaceContainerHighest,
+            cursorColor = Primary,
+        ),
+    )
 }
 
 @Composable

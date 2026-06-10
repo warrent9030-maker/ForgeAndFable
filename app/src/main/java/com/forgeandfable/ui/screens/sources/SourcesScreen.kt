@@ -246,6 +246,26 @@ fun SourcesScreen(
                 )
                 Spacer(Modifier.height(12.dp))
 
+                val canSync = uiState.providers.any { it.isActive }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (canSync) SurfaceContainerLow else SurfaceContainer)
+                        .clickable(enabled = canSync) { viewModel.syncNow() }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (canSync) "Sync Now" else "Add an active provider to sync",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (canSync) OnSurface else OnSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+
                 if (uiState.providers.isEmpty()) {
                     Text(
                         "No providers configured yet. Add one above.",

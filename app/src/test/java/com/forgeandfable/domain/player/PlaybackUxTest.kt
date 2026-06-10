@@ -25,6 +25,33 @@ class PlaybackUxTest {
     }
 
     @Test
+    fun sleepTimerStatusShowsEndOfChapterWhenActive() {
+        assertEquals(
+            "Stops after chapter",
+            PlaybackUx.sleepTimerStatus(
+                PlaybackState(
+                    sleepTimerIsEndOfChapter = true,
+                    sleepTimerChapterTargetIndex = 2,
+                    sleepTimerRemainingMs = 15_000L,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun sleepTimerStatusUsesFixedTimerWhenEndOfChapterInactive() {
+        assertEquals(
+            "Stops in 1m",
+            PlaybackUx.sleepTimerStatus(
+                PlaybackState(
+                    sleepTimerIsEndOfChapter = false,
+                    sleepTimerRemainingMs = 1L,
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun remainingTimerMsNeverReturnsNegative() {
         assertEquals(60_000L, PlaybackUx.remainingTimerMs(160_000L, 100_000L))
         assertEquals(0L, PlaybackUx.remainingTimerMs(100_000L, 160_000L))

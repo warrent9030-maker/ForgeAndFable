@@ -386,6 +386,244 @@ class ScraperEngineTest {
     }
 
     @Test
+    fun searchPaginatesWithOffsetUntilEmptyPage() {
+        server.enqueue(resultsResponse("one", "One"))
+        server.enqueue(resultsResponse("two", "Two"))
+        server.enqueue(emptyResultsResponse())
+
+        val config = ScraperConfigEntity(
+            name = "Offset Source",
+            configJson = paginatedGetConfig(
+                baseUrl = server.url("/api/").toString().trimEnd('/'),
+                paginationJson = """
+                {
+                  "strategy": "offset",
+                  "paramName": "offset",
+                  "pageSize": 2,
+                  "maxPages": 5,
+                  "interRequestDelayMs": 0
+                }
+                """.trimIndent(),
+            ),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Magic")
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("One", "Two"), result.getOrThrow().map { it.title })
+        assertEquals("/api/search?q=Magic&offset=0", server.takeRequest().path)
+        assertEquals("/api/search?q=Magic&offset=2", server.takeRequest().path)
+        assertEquals("/api/search?q=Magic&offset=4", server.takeRequest().path)
+    }
+
+    @Test
+    fun searchPaginatesWithPageNumbersAndStopsAtMaxPages() {
+        server.enqueue(resultsResponse("one", "One"))
+        server.enqueue(resultsResponse("two", "Two"))
+
+        val config = ScraperConfigEntity(
+            name = "Page Source",
+            configJson = paginatedGetConfig(
+                baseUrl = server.url("/api/").toString().trimEnd('/'),
+                paginationJson = """
+                {
+                  "strategy": "page",
+                  "paramName": "page",
+                  "pageSize": 1,
+                  "maxPages": 2,
+                  "interRequestDelayMs": 0
+                }
+                """.trimIndent(),
+            ),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Magic")
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("One", "Two"), result.getOrThrow().map { it.title })
+        assertEquals("/api/search?q=Magic&page=1", server.takeRequest().path)
+        assertEquals("/api/search?q=Magic&page=2", server.takeRequest().path)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun searchPaginatesWithCursorUntilCursorIsNull() {
+        server.enqueue(cursorResultsResponse("one", "One", "next-1"))
+        server.enqueue(cursorResultsResponse("two", "Two", null))
+
+        val config = ScraperConfigEntity(
+            name = "Cursor Source",
+            configJson = paginatedGetConfig(
+                baseUrl = server.url("/api/").toString().trimEnd('/'),
+                paginationJson = """
+                {
+                  "strategy": "cursor",
+                  "paramName": "cursor",
+                  "cursorPath": "$.next",
+                  "interRequestDelayMs": 0
+                }
+                """.trimIndent(),
+            ),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Magic")
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("One", "Two"), result.getOrThrow().map { it.title })
+        assertEquals("/api/search?q=Magic", server.takeRequest().path)
+        assertEquals("/api/search?q=Magic&cursor=next-1", server.takeRequest().path)
+    }
+
+    @Test
+    fun searchDedupesResultsAcrossPagesBySourceAndSourceId() {
+        server.enqueue(resultsResponse("same-id", "First"))
+        server.enqueue(resultsResponse("same-id", "Duplicate"))
+        server.enqueue(emptyResultsResponse())
+
+        val config = ScraperConfigEntity(
+            name = "Dedup Source",
+            configJson = paginatedGetConfig(
+                baseUrl = server.url("/api/").toString().trimEnd('/'),
+                paginationJson = """
+                {
+                  "strategy": "page",
+                  "paramName": "page",
+                  "maxPages": 3,
+                  "interRequestDelayMs": 0
+                }
+                """.trimIndent(),
+            ),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Magic")
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("First"), result.getOrThrow().map { it.title })
+    }
+
+    @Test
+    fun searchTruncatesAtMaxTotalItems() {
+        server.enqueue(twoResultsResponse())
+
+        val config = ScraperConfigEntity(
+            name = "Limited Source",
+            configJson = paginatedGetConfig(
+                baseUrl = server.url("/api/").toString().trimEnd('/'),
+                paginationJson = """
+                {
+                  "strategy": "offset",
+                  "paramName": "offset",
+                  "maxTotalItems": 1,
+                  "interRequestDelayMs": 0
+                }
+                """.trimIndent(),
+            ),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Magic")
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("One"), result.getOrThrow().map { it.title })
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun searchReturnsFailureWhenFirstPaginatedPageFails() {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+
+        val config = ScraperConfigEntity(
+            name = "Failing Source",
+            configJson = paginatedGetConfig(
+                baseUrl = server.url("/api/").toString().trimEnd('/'),
+                paginationJson = """
+                {
+                  "strategy": "page",
+                  "paramName": "page",
+                  "interRequestDelayMs": 0
+                }
+                """.trimIndent(),
+            ),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Magic")
+        }
+
+        assertFalse(result.isSuccess)
+    }
+
+    @Test
+    fun searchReturnsPartialResultsWhenLaterPaginatedPageFails() {
+        server.enqueue(resultsResponse("one", "One"))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+
+        val config = ScraperConfigEntity(
+            name = "Partial Source",
+            configJson = paginatedGetConfig(
+                baseUrl = server.url("/api/").toString().trimEnd('/'),
+                paginationJson = """
+                {
+                  "strategy": "page",
+                  "paramName": "page",
+                  "interRequestDelayMs": 0
+                }
+                """.trimIndent(),
+            ),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Magic")
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("One"), result.getOrThrow().map { it.title })
+    }
+
+    @Test
+    fun searchTreatsNonePaginationAsSinglePage() {
+        server.enqueue(resultsResponse("one", "One"))
+
+        val config = ScraperConfigEntity(
+            name = "None Source",
+            configJson = paginatedGetConfig(
+                baseUrl = server.url("/api/").toString().trimEnd('/'),
+                paginationJson = """
+                {
+                  "strategy": "none",
+                  "paramName": "page"
+                }
+                """.trimIndent(),
+            ),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Magic")
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("One"), result.getOrThrow().map { it.title })
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun searchBlocksPrivateHostsByDefault() {
         val config = ScraperConfigEntity(
             name = "Local Source",
@@ -600,4 +838,103 @@ class ScraperEngineTest {
           }
         }
         """.trimIndent()
+
+    private fun paginatedGetConfig(baseUrl: String, paginationJson: String): String =
+        """
+        {
+          "name": "Paginated Source",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "GET",
+              "path": "/search",
+              "params": {
+                "q": "{query}"
+              },
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.id",
+                "mediaUrlPath": "$.url",
+                "formatPath": "$.format"
+              },
+              "pagination": $paginationJson
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun resultsResponse(id: String, title: String): MockResponse =
+        MockResponse()
+            .setResponseCode(200)
+            .setBody(
+                """
+                {
+                  "results": [
+                    {
+                      "id": "$id",
+                      "title": "$title",
+                      "author": "Tester",
+                      "url": "https://example.com/$id.epub",
+                      "format": "epub"
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            )
+
+    private fun twoResultsResponse(): MockResponse =
+        MockResponse()
+            .setResponseCode(200)
+            .setBody(
+                """
+                {
+                  "results": [
+                    {
+                      "id": "one",
+                      "title": "One",
+                      "author": "Tester",
+                      "url": "https://example.com/one.epub",
+                      "format": "epub"
+                    },
+                    {
+                      "id": "two",
+                      "title": "Two",
+                      "author": "Tester",
+                      "url": "https://example.com/two.epub",
+                      "format": "epub"
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            )
+
+    private fun emptyResultsResponse(): MockResponse =
+        MockResponse()
+            .setResponseCode(200)
+            .setBody("""{"results":[]}""")
+
+    private fun cursorResultsResponse(id: String, title: String, nextCursor: String?): MockResponse {
+        val nextJson = nextCursor?.let { "\"$it\"" } ?: "null"
+        return MockResponse()
+            .setResponseCode(200)
+            .setBody(
+                """
+                {
+                  "results": [
+                    {
+                      "id": "$id",
+                      "title": "$title",
+                      "author": "Tester",
+                      "url": "https://example.com/$id.epub",
+                      "format": "epub"
+                    }
+                  ],
+                  "next": $nextJson
+                }
+                """.trimIndent(),
+            )
+    }
 }

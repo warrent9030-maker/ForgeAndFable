@@ -16,11 +16,16 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.logging.Logger
+import kotlin.math.max
 
 /**
  * The core engine that:
@@ -36,6 +41,7 @@ class ScraperEngine(
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val logger = Logger.getLogger(ScraperEngine::class.java.name)
 
     /**
      * Execute a search against the given scraper configuration.
@@ -52,7 +58,109 @@ class ScraperEngine(
             ?: throw IllegalArgumentException("Invalid scraper config JSON")
 
         val endpoint = contract.endpoints.search
-        val url = buildUrl(contract.baseUrl, endpoint.path, endpoint.params, query)
+        val pagination = endpoint.pagination
+            ?.normalized()
+            ?.takeUnless { it.strategy == PaginationStrategy.NONE }
+
+        if (pagination == null) {
+            fetchPage(
+                contract = contract,
+                endpoint = endpoint,
+                config = config,
+                query = query,
+                pageParams = emptyMap(),
+            ).items
+        } else {
+            fetchPaginated(
+                contract = contract,
+                endpoint = endpoint,
+                config = config,
+                query = query,
+                pagination = pagination,
+            )
+        }
+    }
+
+    // ── Private helpers ──────────────────────────────────────────
+
+    private suspend fun fetchPaginated(
+        contract: ScraperContract,
+        endpoint: EndpointDef,
+        config: ScraperConfigEntity,
+        query: String,
+        pagination: PaginationConfig,
+    ): List<LibraryItemEntity> {
+        val accumulated = mutableListOf<LibraryItemEntity>()
+        val seen = linkedSetOf<String>()
+        var pageIndex = 0
+        var cursor: String? = null
+
+        while (pageIndex < pagination.maxPages && accumulated.size < pagination.maxTotalItems) {
+            val pageParams = pageParamsFor(pagination, pageIndex, cursor)
+            val page = try {
+                fetchPage(
+                    contract = contract,
+                    endpoint = endpoint,
+                    config = config,
+                    query = query,
+                    pageParams = pageParams,
+                )
+            } catch (e: Exception) {
+                if (pageIndex == 0) throw e
+                logger.warning("Scraper ${contract.name} page ${pageIndex + 1} failed; returning partial results: ${e.message}")
+                break
+            }
+
+            if (page.items.isEmpty()) break
+
+            page.items.forEach { item ->
+                val key = "${item.source.name}:${item.sourceId}"
+                if (seen.add(key)) {
+                    accumulated += item
+                }
+            }
+
+            if (accumulated.size >= pagination.maxTotalItems) {
+                logger.warning("Scraper ${contract.name} stopped at maxTotalItems=${pagination.maxTotalItems}")
+                return accumulated.take(pagination.maxTotalItems)
+            }
+
+            val nextCursor = if (pagination.strategy == PaginationStrategy.CURSOR) {
+                extractCursor(page.rootJson, pagination.cursorPath.orEmpty())
+            } else {
+                null
+            }
+            pageIndex += 1
+
+            val shouldContinue = when (pagination.strategy) {
+                PaginationStrategy.NONE -> false
+                PaginationStrategy.OFFSET,
+                PaginationStrategy.PAGE -> true
+                PaginationStrategy.CURSOR -> nextCursor != null
+            }
+            if (!shouldContinue) break
+
+            cursor = nextCursor
+            if (pageIndex >= pagination.maxPages) {
+                logger.warning("Scraper ${contract.name} stopped at maxPages=${pagination.maxPages}")
+                break
+            }
+
+            val delayMs = max(pagination.interRequestDelayMs, page.retryAfterDelayMs ?: 0L)
+            if (delayMs > 0L) delay(delayMs)
+        }
+
+        return accumulated
+    }
+
+    private suspend fun fetchPage(
+        contract: ScraperContract,
+        endpoint: EndpointDef,
+        config: ScraperConfigEntity,
+        query: String,
+        pageParams: Map<String, String>,
+    ): PageFetchResult {
+        val url = buildUrl(contract.baseUrl, endpoint.path, endpoint.params, query, pageParams)
         validateRequestTarget(url)
         val request = buildRequest(contract, endpoint, url, query)
 
@@ -61,26 +169,30 @@ class ScraperEngine(
                 throw Exception("HTTP ${response.code}: ${response.message}")
             }
 
-            val body = response.body?.safeString(ScraperRequestPolicy.MAX_RESPONSE_BYTES) ?: throw Exception("Empty response body")
+            val body = response.body?.safeString(ScraperRequestPolicy.MAX_RESPONSE_BYTES)
+                ?: throw Exception("Empty response body")
             val rootJson = json.parseToJsonElement(body)
 
             val items = resolveJsonPath(rootJson, endpoint.responseMapping.itemsPath)?.let {
                 it.jsonArray
             } ?: throw Exception("Items path '${endpoint.responseMapping.itemsPath}' not found")
 
-            items.mapNotNull { element ->
-                mapToLibraryItem(element, endpoint.responseMapping, config, contract)
-            }
+            return PageFetchResult(
+                items = items.mapNotNull { element ->
+                    mapToLibraryItem(element, endpoint.responseMapping, config, contract)
+                },
+                rootJson = rootJson,
+                retryAfterDelayMs = response.header("Retry-After")?.toRetryAfterDelayMs(),
+            )
         }
     }
-
-    // ── Private helpers ──────────────────────────────────────────
 
     private fun buildUrl(
         baseUrl: String,
         path: String,
         params: Map<String, String>,
         query: String,
+        pageParams: Map<String, String> = emptyMap(),
     ): String {
         val normalizedBaseUrl = baseUrl.trimEnd('/') + "/"
         val base = normalizedBaseUrl.toHttpUrlOrNull()
@@ -102,7 +214,54 @@ class ScraperEngine(
         params.forEach { (key, value) ->
             builder.addQueryParameter(key, substituteTemplate(value, query))
         }
+        pageParams.forEach { (key, value) ->
+            builder.setQueryParameter(key, value)
+        }
         return builder.build().toString()
+    }
+
+    private fun pageParamsFor(
+        pagination: PaginationConfig,
+        pageIndex: Int,
+        cursor: String?,
+    ): Map<String, String> {
+        val paramName = pagination.paramName
+        return when (pagination.strategy) {
+            PaginationStrategy.NONE -> emptyMap()
+            PaginationStrategy.OFFSET -> mapOf(paramName to (pageIndex * pagination.pageSize).toString())
+            PaginationStrategy.PAGE -> mapOf(paramName to (pageIndex + 1).toString())
+            PaginationStrategy.CURSOR -> cursor?.let { mapOf(paramName to it) } ?: emptyMap()
+        }
+    }
+
+    private fun PaginationConfig.normalized(): PaginationConfig =
+        copy(
+            pageSize = pageSize.coerceIn(1, 1000),
+            maxPages = maxPages.coerceIn(1, 200),
+            maxTotalItems = maxTotalItems.coerceIn(1, 50_000),
+            interRequestDelayMs = interRequestDelayMs.coerceAtLeast(0L),
+        )
+
+    private fun extractCursor(rootJson: JsonElement, cursorPath: String): String? {
+        val cursor = resolveJsonPath(rootJson, cursorPath)?.let { element ->
+            when (element) {
+                is JsonPrimitive -> element.contentOrNull
+                else -> element.toString()
+            }
+        }?.trim()
+        return cursor?.takeUnless {
+            it.isBlank() || it.equals("null", ignoreCase = true)
+        }
+    }
+
+    private fun String.toRetryAfterDelayMs(): Long? {
+        val trimmed = trim()
+        trimmed.toLongOrNull()?.let { return (it * 1000L).coerceAtLeast(0L) }
+        return runCatching {
+            val retryAt = ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME)
+            val now = ZonedDateTime.now(retryAt.zone)
+            java.time.Duration.between(now, retryAt).toMillis().coerceAtLeast(0L)
+        }.getOrNull()
     }
 
     private fun validateRequestTarget(url: String) {
@@ -414,6 +573,12 @@ class ScraperEngine(
             .replace("{title}", query)
             .replace("{AUTHOR}", "")
             .replace("{author}", "")
+
+    private data class PageFetchResult(
+        val items: List<LibraryItemEntity>,
+        val rootJson: JsonElement,
+        val retryAfterDelayMs: Long?,
+    )
 
     private companion object {
         private const val QUERY_PLACEHOLDER_TOKEN = "__FORGE_FABLE_QUERY__"

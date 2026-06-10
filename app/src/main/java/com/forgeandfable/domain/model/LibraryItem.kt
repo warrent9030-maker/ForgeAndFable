@@ -9,6 +9,7 @@ data class LibraryItem(
     val title: String,
     val author: String,
     val description: String = "",
+    val genres: List<String> = emptyList(),
     val seriesName: String = "",
     val seriesNumber: Double? = null,
     val coverUrl: String? = null,

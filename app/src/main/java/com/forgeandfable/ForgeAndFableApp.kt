@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.forgeandfable.domain.download.DownloadNotificationManager
+import com.forgeandfable.domain.sync.SyncWorker
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -18,6 +19,7 @@ class ForgeAndFableApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         downloadNotificationManager.createChannels()
+        SyncWorker.schedule(this)
     }
 
     override val workManagerConfiguration: Configuration

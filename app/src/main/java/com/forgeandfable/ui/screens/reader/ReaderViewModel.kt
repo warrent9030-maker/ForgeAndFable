@@ -5,6 +5,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.BookmarkEntity
+import com.forgeandfable.data.local.entity.HighlightEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
@@ -39,6 +41,8 @@ data class ReaderUiState(
     val currentPage: Int = 0,
     val totalPages: Int = 0,
     val pdfBitmap: Bitmap? = null,
+    val bookmarks: List<BookmarkEntity> = emptyList(),
+    val highlights: List<HighlightEntity> = emptyList(),
     val isLoading: Boolean = true,
     val isAudio: Boolean = false,
     val error: String? = null,
@@ -61,6 +65,20 @@ class ReaderViewModel @Inject constructor(
 
     init {
         loadItem()
+        observeBookmarks()
+    }
+
+    private fun observeBookmarks() {
+        viewModelScope.launch {
+            libraryRepository.observeBookmarks(itemId).collect { bookmarks ->
+                _uiState.value = _uiState.value.copy(bookmarks = bookmarks)
+            }
+        }
+        viewModelScope.launch {
+            libraryRepository.observeHighlights(itemId).collect { highlights ->
+                _uiState.value = _uiState.value.copy(highlights = highlights)
+            }
+        }
     }
 
     private fun loadItem() {
@@ -221,6 +239,80 @@ class ReaderViewModel @Inject constructor(
         )
     }
 
+    fun addBookmark(note: String = "") {
+        val state = _uiState.value
+        val item = state.item ?: return
+        viewModelScope.launch {
+            libraryRepository.addOrUpdateBookmark(
+                BookmarkEntity(
+                    libraryItemId = item.id,
+                    mediaType = item.mediaType,
+                    positionMs = 0L,
+                    chapterIndex = state.chapterIndex.coerceAtLeast(0),
+                    pageNumber = state.currentPage.coerceAtLeast(0),
+                    scrollFraction = state.epubScrollFraction,
+                    label = bookmarkLabel(state),
+                    note = note,
+                ),
+                toleranceMs = 0L,
+            )
+        }
+    }
+
+    fun updateBookmarkNote(bookmark: BookmarkEntity, note: String) {
+        viewModelScope.launch {
+            libraryRepository.updateBookmark(bookmark.copy(note = note))
+        }
+    }
+
+    fun deleteBookmark(bookmarkId: Long) {
+        viewModelScope.launch {
+            libraryRepository.deleteBookmark(bookmarkId)
+        }
+    }
+
+    fun jumpToBookmark(bookmark: BookmarkEntity) {
+        when {
+            _uiState.value.totalChapters > 0 -> goToChapter(bookmark.chapterIndex)
+            _uiState.value.totalPages > 0 -> goToPdfPage(bookmark.pageNumber)
+        }
+    }
+
+    fun addHighlight(selectedText: String, note: String = "") {
+        val state = _uiState.value
+        val item = state.item ?: return
+        val cleaned = selectedText.trim()
+        if (cleaned.isBlank()) return
+        viewModelScope.launch {
+            libraryRepository.addHighlight(
+                HighlightEntity(
+                    libraryItemId = item.id,
+                    chapterIndex = state.chapterIndex.coerceAtLeast(0),
+                    pageNumber = state.currentPage.coerceAtLeast(0),
+                    selectedText = cleaned,
+                    locator = when {
+                        state.totalChapters > 0 -> "chapter:${state.chapterIndex};scroll:${state.epubScrollFraction}"
+                        state.totalPages > 0 -> "page:${state.currentPage}"
+                        else -> ""
+                    },
+                    note = note,
+                ),
+            )
+        }
+    }
+
+    fun updateHighlightNote(highlight: HighlightEntity, note: String) {
+        viewModelScope.launch {
+            libraryRepository.updateHighlight(highlight.copy(note = note))
+        }
+    }
+
+    fun deleteHighlight(highlightId: Long) {
+        viewModelScope.launch {
+            libraryRepository.deleteHighlight(highlightId)
+        }
+    }
+
     private fun goToChapter(requestedIndex: Int) {
         val state = _uiState.value
         val itemPath = state.item?.localFilePath ?: return
@@ -275,6 +367,13 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
+
+    private fun bookmarkLabel(state: ReaderUiState): String =
+        when {
+            state.totalChapters > 0 -> state.chapterTitle.ifBlank { "Chapter ${state.chapterIndex + 1}" }
+            state.totalPages > 0 -> "Page ${state.currentPage}"
+            else -> state.item?.title.orEmpty()
+        }
 
     fun close() {
         saveProgress()

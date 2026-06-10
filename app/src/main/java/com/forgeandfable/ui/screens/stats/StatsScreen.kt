@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timeline
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.Refresh
@@ -125,6 +127,9 @@ fun StatsScreen(
                 StreakCard(days = summary.currentStreakDays)
                 Spacer(Modifier.height(16.dp))
 
+                TodayGoalsSection(uiState = uiState)
+                Spacer(Modifier.height(16.dp))
+
                 // 3. Two-column stats
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -137,6 +142,9 @@ fun StatsScreen(
                         unit = uiState.weeklyListeningUnit,
                         subtitle = "This Week",
                         accentColor = Primary,
+                        goalActual = summary.weeklyListeningMs.minutesRoundedUp(),
+                        goalTarget = uiState.weeklyMinutesGoal,
+                        goalPercent = uiState.weeklyMinutesGoalPercent,
                         modifier = Modifier.weight(1f),
                     )
                     StatCard(
@@ -146,6 +154,9 @@ fun StatsScreen(
                         unit = "",
                         subtitle = "This Week",
                         accentColor = Tertiary,
+                        goalActual = summary.weeklyPagesRead,
+                        goalTarget = uiState.weeklyPageGoal,
+                        goalPercent = uiState.weeklyPageGoalPercent,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -161,6 +172,92 @@ fun StatsScreen(
                 Spacer(Modifier.height(32.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun TodayGoalsSection(uiState: StatsUiState) {
+    Column {
+        Text(
+            "Today's Goals",
+            style = MaterialTheme.typography.headlineSmall,
+            color = OnSurface,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GoalProgressCard(
+                label = "Pages",
+                actual = uiState.summary.dailyPagesRead,
+                goal = uiState.dailyPageGoal,
+                percent = uiState.dailyPageGoalPercent,
+                accentColor = Tertiary,
+                modifier = Modifier.weight(1f),
+            )
+            GoalProgressCard(
+                label = "Minutes",
+                actual = uiState.summary.dailyListeningMs.minutesRoundedUp(),
+                goal = uiState.dailyMinutesGoal,
+                percent = uiState.dailyMinutesGoalPercent,
+                accentColor = Primary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GoalProgressCard(
+    label: String,
+    actual: Int,
+    goal: Int,
+    percent: Float,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainerLow)
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                progress = { if (goal <= 0) 0f else percent },
+                modifier = Modifier.size(58.dp),
+                color = accentColor,
+                trackColor = SurfaceContainerHighest,
+            )
+            if (goal > 0 && percent >= 1f) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(24.dp),
+                )
+            } else {
+                Text(
+                    if (goal <= 0) "—" else "${(percent * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = OnSurface,
+        )
+        Text(
+            if (goal <= 0) "No goal" else "$actual / $goal",
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+        )
     }
 }
 
@@ -239,6 +336,9 @@ private fun StatCard(
     unit: String,
     subtitle: String,
     accentColor: Color,
+    goalActual: Int = 0,
+    goalTarget: Int = 0,
+    goalPercent: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -280,6 +380,46 @@ private fun StatCard(
             style = MaterialTheme.typography.bodySmall,
             color = OnSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
+        )
+        if (goalTarget > 0) {
+            Spacer(Modifier.height(10.dp))
+            LinearGoalBar(
+                actual = goalActual,
+                goal = goalTarget,
+                percent = goalPercent,
+                color = accentColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LinearGoalBar(
+    actual: Int,
+    goal: Int,
+    percent: Float,
+    color: Color,
+) {
+    Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(SurfaceContainerHighest),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(percent.coerceIn(0f, 1f))
+                    .height(5.dp)
+                    .background(color),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "$actual / $goal goal",
+            style = MaterialTheme.typography.labelSmall,
+            color = OnSurfaceVariant,
         )
     }
 }
@@ -439,3 +579,6 @@ private fun StatsBadgeUi.icon() =
         StatsBadgeType.ActiveDays -> Icons.Outlined.Timeline
         StatsBadgeType.InProgress -> Icons.Outlined.BookmarkBorder
     }
+
+private fun Long.minutesRoundedUp(): Int =
+    if (this <= 0L) 0 else ((this + 59_999L) / 60_000L).toInt()

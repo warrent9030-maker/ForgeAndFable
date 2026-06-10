@@ -1,11 +1,53 @@
 package com.forgeandfable.data.repository
 
 import com.forgeandfable.data.remote.model.OpenLibrarySearchResult
+import com.forgeandfable.data.remote.model.OpenLibrarySubjectAuthor
+import com.forgeandfable.data.remote.model.OpenLibrarySubjectWork
+import com.forgeandfable.domain.model.ContentSource
+import com.forgeandfable.domain.model.MediaType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OpenLibraryRepositoryTest {
+
+    @Test
+    fun subjectWorksMapToGenreAwareLibraryItemsSortedByQuality() {
+        val richWork = OpenLibrarySubjectWork(
+            key = "/works/OL-rich",
+            title = "A Rich Fantasy",
+            authors = listOf(OpenLibrarySubjectAuthor("A. Author")),
+            coverId = 123,
+            editionCount = 40,
+            ebookCount = 8,
+            subject = listOf("fantasy", "magic", "Fantasy"),
+            hasFullText = true,
+            publicScan = true,
+            internetArchiveIds = listOf("richfantasy"),
+        )
+        val sparseWork = OpenLibrarySubjectWork(
+            key = "/works/OL-sparse",
+            title = "Sparse Fantasy",
+            authors = emptyList(),
+            editionCount = 1,
+            subject = emptyList(),
+        )
+
+        val items = mapOpenLibrarySubjectWorks(
+            subject = "fantasy",
+            works = listOf(sparseWork, richWork),
+        )
+
+        assertEquals(listOf("A Rich Fantasy", "Sparse Fantasy"), items.map { it.title })
+        val first = items.first()
+        assertEquals("A. Author", first.author)
+        assertEquals("fantasy, magic", first.genres)
+        assertEquals("https://covers.openlibrary.org/b/id/123-L.jpg", first.coverUrl)
+        assertEquals(ContentSource.OPEN_LIBRARY, first.source)
+        assertEquals(MediaType.EBOOK, first.mediaType)
+        assertEquals("OL-rich", first.sourceId)
+        assertEquals("https://openlibrary.org/works/OL-rich", first.remoteUrl)
+    }
 
     @Test
     fun broadHarryPotterQueryRanksSevenRowlingNovelsAboveFranchiseCompanionItems() {

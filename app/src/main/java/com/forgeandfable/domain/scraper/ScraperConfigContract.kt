@@ -93,6 +93,7 @@ data class EndpointDef(
     val headers: Map<String, String> = emptyMap(),
     val body: String? = null,                          // for POST bodies
     val responseMapping: ResponseMapping,
+    val pagination: PaginationConfig? = null,
 )
 
 @Serializable
@@ -100,6 +101,25 @@ enum class HttpMethod {
     @SerialName("GET") GET,
     @SerialName("POST") POST,
 }
+
+@Serializable
+enum class PaginationStrategy {
+    @SerialName("none") NONE,
+    @SerialName("offset") OFFSET,
+    @SerialName("page") PAGE,
+    @SerialName("cursor") CURSOR,
+}
+
+@Serializable
+data class PaginationConfig(
+    val strategy: PaginationStrategy = PaginationStrategy.NONE,
+    val paramName: String = "",
+    val pageSize: Int = 20,
+    val cursorPath: String? = null,
+    val maxPages: Int = 50,
+    val maxTotalItems: Int = 5000,
+    val interRequestDelayMs: Long = 500L,
+)
 
 @Serializable
 data class ResponseMapping(

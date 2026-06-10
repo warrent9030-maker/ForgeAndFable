@@ -73,6 +73,52 @@ class StatsCalculatorTest {
     }
 
     @Test
+    fun dailyAggregatesIncludeOnlyTodayActivity() {
+        val stats = calculate(
+            listOf(
+                ebook(
+                    pageCount = 300,
+                    progress = progress(currentPage = 42, updatedOn = today),
+                ),
+                ebook(
+                    pageCount = 400,
+                    progress = progress(currentPage = 120, updatedOn = today.minusDays(1)),
+                ),
+                audiobook(
+                    durationMs = hours(3),
+                    progress = progress(positionMs = hours(1), updatedOn = today),
+                ),
+                audiobook(
+                    durationMs = hours(5),
+                    progress = progress(positionMs = hours(2), updatedOn = today.minusDays(2)),
+                ),
+            ),
+        )
+
+        assertEquals(42, stats.dailyPagesRead)
+        assertEquals(hours(1), stats.dailyListeningMs)
+    }
+
+    @Test
+    fun dailyAndWeeklyAggregatesDoNotInterfere() {
+        val stats = calculate(
+            listOf(
+                ebook(progress = progress(currentPage = 25, updatedOn = today)),
+                ebook(progress = progress(currentPage = 40, updatedOn = today.minusDays(6))),
+                ebook(progress = progress(currentPage = 80, updatedOn = today.minusDays(7))),
+                audiobook(progress = progress(positionMs = hours(1), updatedOn = today)),
+                audiobook(progress = progress(positionMs = hours(2), updatedOn = today.minusDays(6))),
+                audiobook(progress = progress(positionMs = hours(4), updatedOn = today.minusDays(7))),
+            ),
+        )
+
+        assertEquals(25, stats.dailyPagesRead)
+        assertEquals(hours(1), stats.dailyListeningMs)
+        assertEquals(65, stats.weeklyPagesRead)
+        assertEquals(hours(3), stats.weeklyListeningMs)
+    }
+
+    @Test
     fun streakCountsFromTodayAcrossConsecutiveActivityDays() {
         val stats = calculate(
             listOf(

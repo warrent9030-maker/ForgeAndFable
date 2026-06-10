@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.sources
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.dao.UserSettingsDao
@@ -12,6 +13,8 @@ import com.forgeandfable.domain.scraper.JsonScraperParser
 import com.forgeandfable.domain.scraper.ScraperConfigImporter
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.domain.scraper.ScraperRequestPolicy
+import com.forgeandfable.domain.sync.SyncWorker
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.forgeandfable.ui.screens.detail.SourceErrorPresenter
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -43,6 +46,7 @@ data class SourcesUiState(
 
 @HiltViewModel
 class SourcesViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val scraperConfigRepository: ScraperConfigRepository,
     private val userSettingsDao: UserSettingsDao,
     @PublicApiClient private val okHttpClient: OkHttpClient,
@@ -279,6 +283,15 @@ class SourcesViewModel @Inject constructor(
             kotlinx.coroutines.delay(400)
             _uiState.value = _uiState.value.copy(isRefreshing = false)
         }
+    }
+
+    fun syncNow() {
+        SyncWorker.enqueueOneShot(appContext)
+        _uiState.value = _uiState.value.copy(
+            error = null,
+            successMessage = "Sync started",
+            deletedProviderMessage = null,
+        )
     }
 
     fun testProvider(providerId: Long) {

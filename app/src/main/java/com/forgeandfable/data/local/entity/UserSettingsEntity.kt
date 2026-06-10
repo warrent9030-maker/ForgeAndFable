@@ -39,4 +39,16 @@ data class UserSettingsEntity(
 
     @ColumnInfo(name = "download_quality")
     val downloadQuality: String = "medium",
+
+    @ColumnInfo(name = "daily_page_goal")
+    val dailyPageGoal: Int = 0,
+
+    @ColumnInfo(name = "daily_minutes_goal")
+    val dailyMinutesGoal: Int = 0,
+
+    @ColumnInfo(name = "weekly_page_goal")
+    val weeklyPageGoal: Int = 0,
+
+    @ColumnInfo(name = "weekly_minutes_goal")
+    val weeklyMinutesGoal: Int = 0,
 )

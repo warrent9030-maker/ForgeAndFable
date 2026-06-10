@@ -12,6 +12,8 @@ import kotlin.math.roundToLong
 
 data class StatsSummary(
     val currentStreakDays: Int = 0,
+    val dailyListeningMs: Long = 0L,
+    val dailyPagesRead: Int = 0,
     val weeklyListeningMs: Long = 0L,
     val weeklyPagesRead: Int = 0,
     val chartDays: List<ActivityChartDay> = emptyList(),
@@ -43,6 +45,7 @@ object StatsCalculator {
         val activityDates = activity.map { it.second }.toSet()
         val weekStart = today.minusDays(6)
         val weeklyItems = activity.filter { (_, date) -> date >= weekStart && date <= today }
+        val dailyItems = activity.filter { (_, date) -> date == today }
 
         val totalListeningMs = items.sumOf { it.listeningMs() }
         val totalPagesRead = items.sumOf { it.pagesRead() }
@@ -59,6 +62,8 @@ object StatsCalculator {
 
         return StatsSummary(
             currentStreakDays = calculateCurrentStreak(activityDates, today),
+            dailyListeningMs = dailyItems.sumOf { (item, _) -> item.listeningMs() },
+            dailyPagesRead = dailyItems.sumOf { (item, _) -> item.pagesRead() },
             weeklyListeningMs = weeklyItems.sumOf { (item, _) -> item.listeningMs() },
             weeklyPagesRead = weeklyItems.sumOf { (item, _) -> item.pagesRead() },
             chartDays = chartRaw.map { (date, rawValue) ->

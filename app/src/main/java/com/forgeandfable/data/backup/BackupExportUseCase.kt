@@ -4,12 +4,15 @@ import android.content.Context
 import android.net.Uri
 import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.AppDatabase
+import com.forgeandfable.data.local.dao.BookmarkDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.BookmarkEntity
+import com.forgeandfable.data.local.entity.HighlightEntity
 import com.forgeandfable.data.local.entity.PlaybackSpeedOverrideEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
@@ -34,6 +37,7 @@ class BackupExportUseCase @Inject constructor(
     private val userSettingsDao: UserSettingsDao,
     private val scraperConfigDao: ScraperConfigDao,
     private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
+    private val bookmarkDao: BookmarkDao,
 ) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
@@ -45,6 +49,8 @@ class BackupExportUseCase @Inject constructor(
             userSettings = userSettingsDao.get()?.toBackupDto(),
             scraperConfigs = scraperConfigDao.getAllSync().map { it.toBackupDto() },
             playbackSpeedOverrides = playbackSpeedOverrideDao.getAllSync().map { it.toBackupDto() },
+            bookmarks = bookmarkDao.getAllBookmarksSync().map { it.toBackupDto() },
+            highlights = bookmarkDao.getAllHighlightsSync().map { it.toBackupDto() },
         )
         emit(0.5f)
         val payloadJson = json.encodeToString(payload)
@@ -88,6 +94,7 @@ class BackupExportUseCase @Inject constructor(
             addedAt = addedAt,
             lastOpenedAt = lastOpenedAt,
             isFinished = isFinished,
+            genres = genres,
             remoteUrl = remoteUrl,
             torBoxAudioParts = torBoxAudioParts?.let { encoded ->
                 DebridAudioParts.encode(DebridAudioParts.decode(encoded).map { it.copy(localPath = null) })
@@ -123,6 +130,10 @@ class BackupExportUseCase @Inject constructor(
             autoDownload = autoDownload,
             allowMobileDataDownloads = allowMobileDataDownloads,
             downloadQuality = downloadQuality,
+            dailyPageGoal = dailyPageGoal,
+            dailyMinutesGoal = dailyMinutesGoal,
+            weeklyPageGoal = weeklyPageGoal,
+            weeklyMinutesGoal = weeklyMinutesGoal,
         )
 
     private fun ScraperConfigEntity.toBackupDto(): ScraperConfigBackupDto =
@@ -146,6 +157,35 @@ class BackupExportUseCase @Inject constructor(
             id = id,
             libraryItemId = libraryItemId,
             playbackSpeed = playbackSpeed,
+            updatedAt = updatedAt,
+        )
+
+    private fun BookmarkEntity.toBackupDto(): BookmarkBackupDto =
+        BookmarkBackupDto(
+            id = id,
+            libraryItemId = libraryItemId,
+            mediaType = mediaType.name,
+            positionMs = positionMs,
+            chapterIndex = chapterIndex,
+            pageNumber = pageNumber,
+            scrollFraction = scrollFraction,
+            label = label,
+            note = note,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+        )
+
+    private fun HighlightEntity.toBackupDto(): HighlightBackupDto =
+        HighlightBackupDto(
+            id = id,
+            libraryItemId = libraryItemId,
+            chapterIndex = chapterIndex,
+            pageNumber = pageNumber,
+            selectedText = selectedText,
+            locator = locator,
+            color = color,
+            note = note,
+            createdAt = createdAt,
             updatedAt = updatedAt,
         )
 }

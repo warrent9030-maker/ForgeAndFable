@@ -49,6 +49,14 @@ class AudibleRepository(
         results.map { it.toLibraryItemEntity() }
     }
 
+    suspend fun fetchPopularGenres(limit: Int = 20): Result<List<String>> = runCatching {
+        audibleApi.fetchTrending(limit = limit).getOrThrow()
+            .flatMap { it.genres.orEmpty() }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+    }
+
     /**
      * Direct ASIN lookup — fetch a single book by its Audible ASIN.
      */
@@ -102,6 +110,11 @@ class AudibleRepository(
             title = title,
             author = author ?: "Unknown Author",
             description = description?.stripHtml() ?: "",
+            genres = genres.orEmpty()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+                .joinToString(", "),
             seriesName = seriesName.orEmpty(),
             seriesNumber = seriesPosition?.toDoubleOrNull(),
             coverUrl = coverUrl,

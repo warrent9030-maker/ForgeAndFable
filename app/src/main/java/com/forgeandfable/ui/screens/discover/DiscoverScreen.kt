@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.forgeandfable.data.repository.GenreItem
 import com.forgeandfable.ui.screens.search.SearchResultCard
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeTopAppBar
@@ -222,6 +223,28 @@ fun DiscoverScreen(
 
                 Spacer(Modifier.height(8.dp))
 
+                ExploreGenresSection(
+                    genres = uiState.genres,
+                    isLoading = uiState.genresLoading,
+                    error = uiState.genresError,
+                    onGenreClick = viewModel::onGenreSelected,
+                )
+                Spacer(Modifier.height(16.dp))
+
+                if (uiState.selectedGenre != null) {
+                    GenreResultsSection(
+                        selectedGenre = uiState.selectedGenre!!,
+                        results = uiState.genreResults,
+                        isLoading = uiState.genreResultsLoading,
+                        error = uiState.genreResultsError,
+                        hasMore = uiState.genreResultsHasMore,
+                        onClear = viewModel::clearGenreSelection,
+                        onLoadMore = viewModel::loadMoreGenreResults,
+                        onResultClick = viewModel::selectSearchResult,
+                    )
+                    Spacer(Modifier.height(32.dp))
+                } else {
+
                 // ── Recently Viewed ────────────────────────────────
                 if (uiState.recentlyViewed.isNotEmpty()) {
                     Text(
@@ -337,6 +360,7 @@ fun DiscoverScreen(
                 }
 
                 Spacer(Modifier.height(32.dp))
+                }
                 }
             }
         }
@@ -510,17 +534,13 @@ private fun FeaturedCard(book: FeaturedBook) {
 
 // ─── Explore Genres (2×2 grid) ──────────────────────────────────
 
-private data class Genre(val icon: String, val label: String, val color: Color)
-
-private val genres = listOf(
-    Genre("⚔️", "Epic Fantasy", Primary),
-    Genre("📜", "Historical", Primary),
-    Genre("💀", "Grimdark", Primary),
-    Genre("🎧", "Audiobooks", Primary),
-)
-
 @Composable
-private fun ExploreGenresSection() {
+private fun ExploreGenresSection(
+    genres: List<GenreItem>,
+    isLoading: Boolean,
+    error: String?,
+    onGenreClick: (GenreItem) -> Unit,
+) {
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         Text(
             text = "Explore Genres",
@@ -529,16 +549,36 @@ private fun ExploreGenresSection() {
         )
         Spacer(Modifier.height(12.dp))
 
-        // 2×2 grid manually
+        error?.let { message ->
+            FeedbackMessage(
+                message = message,
+                isError = false,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+        }
+
+        if (isLoading && genres.isEmpty()) {
+            Text(
+                "Loading genres…",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+            return@Column
+        }
+
         genres.chunked(2).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 row.forEach { genre ->
-                    GenreCard(genre = genre, modifier = Modifier.weight(1f))
+                    GenreCard(
+                        genre = genre,
+                        onClick = { onGenreClick(genre) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                // fill remaining if odd count
                 if (row.size < 2) Spacer(Modifier.weight(1f))
             }
             Spacer(Modifier.height(12.dp))
@@ -547,12 +587,16 @@ private fun ExploreGenresSection() {
 }
 
 @Composable
-private fun GenreCard(genre: Genre, modifier: Modifier = Modifier) {
+private fun GenreCard(
+    genre: GenreItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(SurfaceContainer)
-            .clickable { /* filter by genre */ }
+            .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -563,14 +607,129 @@ private fun GenreCard(genre: Genre, modifier: Modifier = Modifier) {
                 .background(SurfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
-            Text(genre.icon, fontSize = 20.sp)
+            Text(
+                genre.icon,
+                fontSize = 14.sp,
+                color = Primary,
+                fontWeight = FontWeight.Bold,
+            )
         }
         Spacer(Modifier.width(12.dp))
         Text(
             text = genre.label,
             style = MaterialTheme.typography.labelLarge,
             color = OnSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun GenreResultsSection(
+    selectedGenre: GenreItem,
+    results: List<com.forgeandfable.data.local.entity.LibraryItemEntity>,
+    isLoading: Boolean,
+    error: String?,
+    hasMore: Boolean,
+    onClear: () -> Unit,
+    onLoadMore: () -> Unit,
+    onResultClick: (com.forgeandfable.data.local.entity.LibraryItemEntity) -> Unit,
+) {
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = selectedGenre.label,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = OnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Open Library subject results",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onClear) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Browse other genres",
+                    tint = OnSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        error?.let { message ->
+            FeedbackMessage(
+                message = message,
+                isError = results.isEmpty(),
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+        }
+
+        if (isLoading && results.isEmpty()) {
+            Text(
+                "Loading ${selectedGenre.label}…",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+        }
+
+        if (!isLoading && results.isEmpty() && error == null) {
+            Text(
+                "No results found for '${selectedGenre.label}'.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+                modifier = Modifier.padding(vertical = 16.dp),
+            )
+        }
+
+        results.chunked(2).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                row.forEach { item ->
+                    SearchResultCard(
+                        title = item.title,
+                        author = item.author,
+                        coverUrl = item.coverUrl,
+                        badge = item.source.name,
+                        onClick = { onResultClick(item) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (row.size < 2) Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        if (hasMore || (isLoading && results.isNotEmpty())) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SurfaceContainerLow)
+                    .clickable(enabled = !isLoading, onClick = onLoadMore),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (isLoading) "Loading…" else "Load More",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = OnSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
     }
 }
 

@@ -120,6 +120,7 @@ object AdapterScraperConverter {
                         idPath = idPath.toPath(),
                         mediaUrlPath = mediaUrlPath?.toPath(),
                     ),
+                    pagination = source.pagination.toPaginationConfig(),
                 ),
             ),
         )
@@ -147,6 +148,35 @@ object AdapterScraperConverter {
     private fun String.toHttpMethod(): HttpMethod = when (uppercase()) {
         "POST" -> HttpMethod.POST
         else -> HttpMethod.GET
+    }
+
+    private fun AdapterPagination?.toPaginationConfig(): PaginationConfig? {
+        val adapter = this ?: return null
+        val strategy = when (adapter.type.lowercase()) {
+            "offset" -> PaginationStrategy.OFFSET
+            "page" -> PaginationStrategy.PAGE
+            "cursor" -> PaginationStrategy.CURSOR
+            "none" -> PaginationStrategy.NONE
+            else -> PaginationStrategy.NONE
+        }
+        val paramName = when (strategy) {
+            PaginationStrategy.NONE -> ""
+            PaginationStrategy.OFFSET -> adapter.offsetParam ?: adapter.paramName ?: "offset"
+            PaginationStrategy.PAGE -> adapter.pageParam ?: adapter.paramName ?: "page"
+            PaginationStrategy.CURSOR -> adapter.cursorParam ?: adapter.paramName ?: "cursor"
+        }
+        val cursorPath = adapter.cursorPath?.let { path ->
+            if (path.startsWith("$")) path else "$.$path"
+        }
+        return PaginationConfig(
+            strategy = strategy,
+            paramName = paramName,
+            pageSize = adapter.pageSize ?: 20,
+            cursorPath = cursorPath,
+            maxPages = adapter.maxPages ?: 50,
+            maxTotalItems = adapter.maxTotalItems ?: 5000,
+            interRequestDelayMs = adapter.delayMs ?: adapter.interRequestDelayMs ?: 500L,
+        )
     }
 
     private const val QUERY_PLACEHOLDER_TOKEN = "forgefablequeryplaceholder"
@@ -187,6 +217,7 @@ private data class AdapterCollection(
 private data class SourceAdapter(
     val request: AdapterRequest,
     val response: AdapterResponse,
+    val pagination: AdapterPagination? = null,
 )
 
 @Serializable
@@ -201,6 +232,21 @@ private data class AdapterRequest(
 private data class AdapterResponse(
     val resultsPath: String,
     val mapping: AdapterMapping,
+)
+
+@Serializable
+private data class AdapterPagination(
+    val type: String = "none",
+    val paramName: String? = null,
+    val offsetParam: String? = null,
+    val pageParam: String? = null,
+    val cursorParam: String? = null,
+    val cursorPath: String? = null,
+    val pageSize: Int? = null,
+    val maxPages: Int? = null,
+    val maxTotalItems: Int? = null,
+    val delayMs: Long? = null,
+    val interRequestDelayMs: Long? = null,
 )
 
 @Serializable

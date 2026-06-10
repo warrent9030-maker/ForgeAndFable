@@ -3,12 +3,18 @@ package com.forgeandfable.data.local
 import androidx.room.Database
 import androidx.room.migration.Migration
 import androidx.room.RoomDatabase
+import com.forgeandfable.data.local.dao.BookmarkDao
+import com.forgeandfable.data.local.dao.CollectionDao
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.BookmarkEntity
+import com.forgeandfable.data.local.entity.CollectionEntity
+import com.forgeandfable.data.local.entity.CollectionItemCrossRef
+import com.forgeandfable.data.local.entity.HighlightEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.PlaybackSpeedOverrideEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
@@ -22,8 +28,12 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ProgressEntity::class,
         UserSettingsEntity::class,
         PlaybackSpeedOverrideEntity::class,
+        CollectionEntity::class,
+        CollectionItemCrossRef::class,
+        BookmarkEntity::class,
+        HighlightEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,10 +43,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun progressDao(): ProgressDao
     abstract fun userSettingsDao(): UserSettingsDao
     abstract fun playbackSpeedOverrideDao(): PlaybackSpeedOverrideDao
+    abstract fun collectionDao(): CollectionDao
+    abstract fun bookmarkDao(): BookmarkDao
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 11
+        const val VERSION = 12
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -157,6 +169,104 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE progress ADD COLUMN chapter_index INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE library_items ADD COLUMN genres TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN daily_page_goal INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN daily_minutes_goal INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN weekly_page_goal INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN weekly_minutes_goal INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS collections (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL DEFAULT '',
+                        sort_order INTEGER NOT NULL DEFAULT 0,
+                        is_default INTEGER NOT NULL DEFAULT 0,
+                        created_at INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_collections_name ON collections(name)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS collection_items (
+                        collection_id INTEGER NOT NULL,
+                        library_item_id INTEGER NOT NULL,
+                        added_at INTEGER NOT NULL,
+                        PRIMARY KEY(collection_id, library_item_id),
+                        FOREIGN KEY(collection_id) REFERENCES collections(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(library_item_id) REFERENCES library_items(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_collection_items_collection_id ON collection_items(collection_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_collection_items_library_item_id ON collection_items(library_item_id)")
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO collections (name, description, sort_order, is_default, created_at)
+                    VALUES ('Want to Read', '', 0, 1, strftime('%s','now') * 1000)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO collections (name, description, sort_order, is_default, created_at)
+                    VALUES ('Currently Reading', '', 1, 1, strftime('%s','now') * 1000)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO collections (name, description, sort_order, is_default, created_at)
+                    VALUES ('Finished', '', 2, 1, strftime('%s','now') * 1000)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO collections (name, description, sort_order, is_default, created_at)
+                    VALUES ('Favorites', '', 3, 1, strftime('%s','now') * 1000)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS bookmarks (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        library_item_id INTEGER NOT NULL,
+                        media_type TEXT NOT NULL,
+                        position_ms INTEGER NOT NULL DEFAULT 0,
+                        chapter_index INTEGER NOT NULL DEFAULT 0,
+                        page_number INTEGER NOT NULL DEFAULT 0,
+                        scroll_fraction REAL NOT NULL DEFAULT 0,
+                        label TEXT NOT NULL DEFAULT '',
+                        note TEXT NOT NULL DEFAULT '',
+                        created_at INTEGER NOT NULL,
+                        updated_at INTEGER NOT NULL,
+                        FOREIGN KEY(library_item_id) REFERENCES library_items(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bookmarks_library_item_id ON bookmarks(library_item_id)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS highlights (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        library_item_id INTEGER NOT NULL,
+                        chapter_index INTEGER NOT NULL DEFAULT 0,
+                        page_number INTEGER NOT NULL DEFAULT 0,
+                        selected_text TEXT NOT NULL,
+                        locator TEXT NOT NULL DEFAULT '',
+                        color TEXT NOT NULL DEFAULT 'yellow',
+                        note TEXT NOT NULL DEFAULT '',
+                        created_at INTEGER NOT NULL,
+                        updated_at INTEGER NOT NULL,
+                        FOREIGN KEY(library_item_id) REFERENCES library_items(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_highlights_library_item_id ON highlights(library_item_id)")
             }
         }
     }

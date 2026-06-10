@@ -2,10 +2,13 @@ package com.forgeandfable.ui.screens.stats
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.LibraryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
@@ -22,6 +25,14 @@ data class StatsUiState(
     val weeklyListeningText: String = "0",
     val weeklyListeningUnit: String = "hrs",
     val weeklyPagesText: String = "0",
+    val dailyPageGoalPercent: Float = 0f,
+    val dailyMinutesGoalPercent: Float = 0f,
+    val weeklyPageGoalPercent: Float = 0f,
+    val weeklyMinutesGoalPercent: Float = 0f,
+    val dailyPageGoal: Int = 0,
+    val dailyMinutesGoal: Int = 0,
+    val weeklyPageGoal: Int = 0,
+    val weeklyMinutesGoal: Int = 0,
     val badges: List<StatsBadgeUi> = emptyList(),
     val isLoading: Boolean = true,
 )
@@ -37,13 +48,19 @@ enum class StatsBadgeType { Completed, Library, Hours, Pages, ActiveDays, InProg
 @HiltViewModel
 class StatsViewModel @Inject constructor(
     libraryRepository: LibraryRepository,
+    userSettingsDao: UserSettingsDao,
 ) : ViewModel() {
 
     private val zoneId = ZoneId.systemDefault()
 
     val uiState: StateFlow<StatsUiState> =
-        libraryRepository.observeAll()
-            .map { items ->
+        combine(
+            libraryRepository.observeAll(),
+            userSettingsDao.observe(),
+        ) { items, settingsOrNull ->
+            items to (settingsOrNull ?: UserSettingsEntity())
+        }
+            .map { (items, settings) ->
                 val summary = StatsCalculator.calculate(
                     items = items,
                     today = LocalDate.now(zoneId),
@@ -54,6 +71,14 @@ class StatsViewModel @Inject constructor(
                     weeklyListeningText = formatHours(summary.weeklyListeningMs),
                     weeklyListeningUnit = "hrs",
                     weeklyPagesText = summary.weeklyPagesRead.toString(),
+                    dailyPageGoalPercent = goalPercent(summary.dailyPagesRead, settings.dailyPageGoal),
+                    dailyMinutesGoalPercent = goalPercent(summary.dailyListeningMs.minutesRoundedUp(), settings.dailyMinutesGoal),
+                    weeklyPageGoalPercent = goalPercent(summary.weeklyPagesRead, settings.weeklyPageGoal),
+                    weeklyMinutesGoalPercent = goalPercent(summary.weeklyListeningMs.minutesRoundedUp(), settings.weeklyMinutesGoal),
+                    dailyPageGoal = settings.dailyPageGoal,
+                    dailyMinutesGoal = settings.dailyMinutesGoal,
+                    weeklyPageGoal = settings.weeklyPageGoal,
+                    weeklyMinutesGoal = settings.weeklyMinutesGoal,
                     badges = summary.toBadges(),
                     isLoading = false,
                 )
@@ -82,6 +107,12 @@ class StatsViewModel @Inject constructor(
             hours.toInt().toString()
         }
     }
+
+    private fun goalPercent(actual: Int, goal: Int): Float =
+        if (goal <= 0) 0f else (actual.toFloat() / goal).coerceIn(0f, 1f)
+
+    private fun Long.minutesRoundedUp(): Int =
+        if (this <= 0L) 0 else ((this + 59_999L) / 60_000L).toInt()
 
     fun refresh() {
         // Stats are derived from Room flows; collecting uiState recomputes automatically.

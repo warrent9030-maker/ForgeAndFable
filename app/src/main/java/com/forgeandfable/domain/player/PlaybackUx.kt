@@ -31,6 +31,13 @@ object PlaybackUx {
     fun remainingTimerMs(endsAtMs: Long?, nowMs: Long): Long? =
         endsAtMs?.minus(nowMs)?.coerceAtLeast(0L)
 
+    fun sleepTimerStatus(state: PlaybackState): String =
+        if (state.sleepTimerIsEndOfChapter) {
+            "Stops after chapter"
+        } else {
+            sleepTimerStatus(state.sleepTimerRemainingMs)
+        }
+
     fun sleepTimerStatus(remainingMs: Long?): String =
         when {
             remainingMs == null -> "Off"

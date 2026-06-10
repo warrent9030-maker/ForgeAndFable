@@ -4,11 +4,14 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.forgeandfable.data.local.AppDatabase
+import com.forgeandfable.data.local.dao.BookmarkDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.BookmarkEntity
+import com.forgeandfable.data.local.entity.HighlightEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
@@ -39,6 +42,7 @@ class BackupImportUseCase @Inject constructor(
     private val userSettingsDao: UserSettingsDao,
     private val scraperConfigDao: ScraperConfigDao,
     private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
+    private val bookmarkDao: BookmarkDao,
 ) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
@@ -108,6 +112,16 @@ class BackupImportUseCase @Inject constructor(
             )
         }
 
+        payload.bookmarks.forEach { dto ->
+            val newItemId = idMap[dto.libraryItemId] ?: return@forEach
+            bookmarkDao.insertBookmark(dto.toEntity(libraryItemId = newItemId))
+        }
+
+        payload.highlights.forEach { dto ->
+            val newItemId = idMap[dto.libraryItemId] ?: return@forEach
+            bookmarkDao.insertHighlight(dto.toEntity(libraryItemId = newItemId))
+        }
+
         return BackupImportSummary(
             importedItems = imported,
             mergedItems = merged,
@@ -134,6 +148,7 @@ class BackupImportUseCase @Inject constructor(
             addedAt = addedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
             lastOpenedAt = lastOpenedAt,
             isFinished = isFinished,
+            genres = genres,
             remoteUrl = remoteUrl,
             localFilePath = null,
             localPartPaths = null,
@@ -158,6 +173,33 @@ class BackupImportUseCase @Inject constructor(
             isCompleted = isCompleted,
         )
 
+    private fun BookmarkBackupDto.toEntity(libraryItemId: Long): BookmarkEntity =
+        BookmarkEntity(
+            libraryItemId = libraryItemId,
+            mediaType = enumValue(mediaType, MediaType.EBOOK),
+            positionMs = positionMs,
+            chapterIndex = chapterIndex,
+            pageNumber = pageNumber,
+            scrollFraction = scrollFraction,
+            label = label,
+            note = note,
+            createdAt = createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            updatedAt = updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+        )
+
+    private fun HighlightBackupDto.toEntity(libraryItemId: Long): HighlightEntity =
+        HighlightEntity(
+            libraryItemId = libraryItemId,
+            chapterIndex = chapterIndex,
+            pageNumber = pageNumber,
+            selectedText = selectedText,
+            locator = locator,
+            color = color,
+            note = note,
+            createdAt = createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            updatedAt = updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+        )
+
     private fun UserSettingsBackupDto.toEntity(): UserSettingsEntity =
         UserSettingsEntity(
             id = 1L,
@@ -170,6 +212,10 @@ class BackupImportUseCase @Inject constructor(
             autoDownload = autoDownload,
             allowMobileDataDownloads = allowMobileDataDownloads,
             downloadQuality = downloadQuality,
+            dailyPageGoal = dailyPageGoal,
+            dailyMinutesGoal = dailyMinutesGoal,
+            weeklyPageGoal = weeklyPageGoal,
+            weeklyMinutesGoal = weeklyMinutesGoal,
         )
 
     private fun ScraperConfigBackupDto.toEntity(id: Long): ScraperConfigEntity =

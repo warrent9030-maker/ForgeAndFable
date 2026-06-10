@@ -55,6 +55,8 @@ data class PlaybackState(
     val sleepTimerEndsAtMs: Long? = null,
     val sleepTimerRemainingMs: Long? = null,
     val sleepTimerDurationMinutes: Int? = null,
+    val sleepTimerIsEndOfChapter: Boolean = false,
+    val sleepTimerChapterTargetIndex: Int = -1,
 )
 
 data class PlayerChapter(
@@ -111,6 +113,9 @@ class ForgePlayerManager @Inject constructor(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 updateProgressIfReady()
+                if (playbackState == Player.STATE_ENDED && _playbackState.value.sleepTimerIsEndOfChapter) {
+                    clearSleepTimer()
+                }
             }
 
             override fun onMetadata(metadata: Metadata) {
@@ -229,6 +234,8 @@ class ForgePlayerManager @Inject constructor(
             sleepTimerEndsAtMs = _playbackState.value.sleepTimerEndsAtMs,
             sleepTimerRemainingMs = _playbackState.value.sleepTimerRemainingMs,
             sleepTimerDurationMinutes = _playbackState.value.sleepTimerDurationMinutes,
+            sleepTimerIsEndOfChapter = _playbackState.value.sleepTimerIsEndOfChapter,
+            sleepTimerChapterTargetIndex = _playbackState.value.sleepTimerChapterTargetIndex,
         )
         startProgressTicker()
     }
@@ -337,35 +344,57 @@ class ForgePlayerManager @Inject constructor(
         }
     }
 
-    fun setSleepTimer(minutes: Int?) {
+    fun setSleepTimer(preset: SleepTimerPreset) {
         sleepTimerJob?.cancel()
-        if (minutes == null || minutes <= 0) {
-            _playbackState.value = _playbackState.value.copy(
-                sleepTimerEndsAtMs = null,
-                sleepTimerRemainingMs = null,
-                sleepTimerDurationMinutes = null,
-            )
-            sleepTimerJob = null
-            return
-        }
-
-        val durationMs = minutes * 60_000L
-        val endsAtMs = System.currentTimeMillis() + durationMs
-        _playbackState.value = _playbackState.value.copy(
-            sleepTimerEndsAtMs = endsAtMs,
-            sleepTimerRemainingMs = durationMs,
-            sleepTimerDurationMinutes = minutes,
-        )
-        sleepTimerJob = scope.launch {
-            while (true) {
-                val remainingMs = PlaybackUx.remainingTimerMs(endsAtMs, System.currentTimeMillis()) ?: 0L
-                _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
-                if (remainingMs <= 0L) {
-                    pause()
+        sleepTimerJob = null
+        when (preset) {
+            SleepTimerPreset.Off -> {
+                clearSleepTimer()
+                return
+            }
+            SleepTimerPreset.EndOfChapter -> {
+                val state = _playbackState.value
+                if (!state.hasChapters || state.currentChapterIndex < 0) {
                     clearSleepTimer()
-                    break
+                    return
                 }
-                delay(1_000L)
+                _playbackState.value = state.copy(
+                    sleepTimerEndsAtMs = null,
+                    sleepTimerRemainingMs = null,
+                    sleepTimerDurationMinutes = null,
+                    sleepTimerIsEndOfChapter = true,
+                    sleepTimerChapterTargetIndex = state.currentChapterIndex,
+                )
+                return
+            }
+            is SleepTimerPreset.FixedDuration -> {
+                val minutes = preset.minutes
+                if (minutes <= 0) {
+                    clearSleepTimer()
+                    return
+                }
+
+                val durationMs = minutes * 60_000L
+                val endsAtMs = System.currentTimeMillis() + durationMs
+                _playbackState.value = _playbackState.value.copy(
+                    sleepTimerEndsAtMs = endsAtMs,
+                    sleepTimerRemainingMs = durationMs,
+                    sleepTimerDurationMinutes = minutes,
+                    sleepTimerIsEndOfChapter = false,
+                    sleepTimerChapterTargetIndex = -1,
+                )
+                sleepTimerJob = scope.launch {
+                    while (true) {
+                        val remainingMs = PlaybackUx.remainingTimerMs(endsAtMs, System.currentTimeMillis()) ?: 0L
+                        _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
+                        if (remainingMs <= 0L) {
+                            pause()
+                            clearSleepTimer()
+                            break
+                        }
+                        delay(1_000L)
+                    }
+                }
             }
         }
     }
@@ -410,6 +439,14 @@ class ForgePlayerManager @Inject constructor(
                 hasChapters = snapshot.isNotEmpty(),
                 playbackSpeed = playbackSpeed,
             )
+            val updatedState = _playbackState.value
+            if (
+                updatedState.sleepTimerIsEndOfChapter &&
+                currentChapterIndex > updatedState.sleepTimerChapterTargetIndex
+            ) {
+                pause()
+                clearSleepTimer()
+            }
         }
     }
 
@@ -586,6 +623,8 @@ class ForgePlayerManager @Inject constructor(
             sleepTimerEndsAtMs = null,
             sleepTimerRemainingMs = null,
             sleepTimerDurationMinutes = null,
+            sleepTimerIsEndOfChapter = false,
+            sleepTimerChapterTargetIndex = -1,
         )
     }
 

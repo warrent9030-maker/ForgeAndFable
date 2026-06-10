@@ -20,6 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.forgeandfable.ui.components.BookmarkSheet
 import com.forgeandfable.ui.components.EpubWebView
 import com.forgeandfable.ui.components.PdfPageView
 import com.forgeandfable.ui.theme.Background
@@ -51,6 +55,7 @@ fun ReaderScreen(
     onNavigateBack: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    var showBookmarks by remember { mutableStateOf(false) }
     val readerProgress = when {
         uiState.totalChapters > 0 -> {
             ((uiState.chapterIndex + uiState.epubScrollFraction).toFloat() / uiState.totalChapters)
@@ -151,6 +156,24 @@ fun ReaderScreen(
                         maxLines = 1,
                     )
                 }
+                Text(
+                    "Bookmark",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Primary,
+                    modifier = Modifier
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .clickable { viewModel.addBookmark() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+                Text(
+                    "Notes",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Primary,
+                    modifier = Modifier
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .clickable { showBookmarks = true }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                )
             }
 
             // ── Progress bar ────────────────────────────────────
@@ -249,5 +272,24 @@ fun ReaderScreen(
                 )
             }
         }
+    }
+
+    if (showBookmarks) {
+        BookmarkSheet(
+            bookmarks = uiState.bookmarks,
+            highlights = uiState.highlights,
+            allowHighlights = uiState.totalChapters > 0 || uiState.totalPages > 0,
+            onDismiss = { showBookmarks = false },
+            onAddBookmark = viewModel::addBookmark,
+            onJumpToBookmark = { bookmark ->
+                viewModel.jumpToBookmark(bookmark)
+                showBookmarks = false
+            },
+            onSaveBookmarkNote = viewModel::updateBookmarkNote,
+            onDeleteBookmark = viewModel::deleteBookmark,
+            onAddHighlight = viewModel::addHighlight,
+            onSaveHighlightNote = viewModel::updateHighlightNote,
+            onDeleteHighlight = viewModel::deleteHighlight,
+        )
     }
 }

@@ -25,6 +25,8 @@ data class BackupPayloadDto(
     val userSettings: UserSettingsBackupDto? = null,
     val scraperConfigs: List<ScraperConfigBackupDto> = emptyList(),
     val playbackSpeedOverrides: List<PlaybackSpeedOverrideBackupDto> = emptyList(),
+    val bookmarks: List<BookmarkBackupDto> = emptyList(),
+    val highlights: List<HighlightBackupDto> = emptyList(),
 )
 
 @Serializable
@@ -46,6 +48,7 @@ data class LibraryItemBackupDto(
     val addedAt: Long = 0L,
     val lastOpenedAt: Long? = null,
     val isFinished: Boolean = false,
+    val genres: String = "",
     val remoteUrl: String? = null,
     val torBoxAudioParts: String? = null,
     val torBoxTorrentId: Int? = null,
@@ -79,6 +82,10 @@ data class UserSettingsBackupDto(
     val autoDownload: Boolean = false,
     val allowMobileDataDownloads: Boolean = false,
     val downloadQuality: String = "medium",
+    val dailyPageGoal: Int = 0,
+    val dailyMinutesGoal: Int = 0,
+    val weeklyPageGoal: Int = 0,
+    val weeklyMinutesGoal: Int = 0,
 )
 
 @Serializable
@@ -103,6 +110,35 @@ data class PlaybackSpeedOverrideBackupDto(
     val libraryItemId: Long,
     val playbackSpeed: Float,
     val updatedAt: Long,
+)
+
+@Serializable
+data class BookmarkBackupDto(
+    val id: Long,
+    val libraryItemId: Long,
+    val mediaType: String,
+    val positionMs: Long = 0L,
+    val chapterIndex: Int = 0,
+    val pageNumber: Int = 0,
+    val scrollFraction: Double = 0.0,
+    val label: String = "",
+    val note: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class HighlightBackupDto(
+    val id: Long,
+    val libraryItemId: Long,
+    val chapterIndex: Int = 0,
+    val pageNumber: Int = 0,
+    val selectedText: String,
+    val locator: String = "",
+    val color: String = "yellow",
+    val note: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
 )
 
 data class BackupImportSummary(

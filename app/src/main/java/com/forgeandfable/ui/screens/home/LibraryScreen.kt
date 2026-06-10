@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,8 +47,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -65,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.forgeandfable.data.local.entity.CollectionEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
@@ -102,6 +107,10 @@ fun LibraryScreen(
     val scrollState = rememberScrollState()
     var pendingDelete by remember { mutableStateOf<LibraryItemEntity?>(null) }
     var selectedSeries by remember { mutableStateOf<LibrarySeriesShelf?>(null) }
+    var showCreateCollectionDialog by remember { mutableStateOf(false) }
+    var showManageCollectionsDialog by remember { mutableStateOf(false) }
+    var renameCollection by remember { mutableStateOf<CollectionEntity?>(null) }
+    var deleteCollection by remember { mutableStateOf<CollectionEntity?>(null) }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
@@ -179,6 +188,17 @@ fun LibraryScreen(
                     Spacer(Modifier.height(28.dp))
                 }
 
+                CollectionsSection(
+                    shelves = uiState.collectionShelves,
+                    collections = uiState.collections,
+                    expandedCollectionId = uiState.expandedCollectionId,
+                    onToggleExpanded = viewModel::toggleCollectionExpanded,
+                    onManage = { showManageCollectionsDialog = true },
+                    onCreate = { showCreateCollectionDialog = true },
+                    onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
+                    onRemoveFromCollection = viewModel::removeItemFromCollection,
+                )
+
                 // ── All Library Items ───────────────────────────
                 Text(
                     "RECENT ADDITIONS",
@@ -255,7 +275,7 @@ fun LibraryScreen(
                                             item = wp.item,
                                             progress = wp.progress?.progress ?: 0.0,
                                             onClick = { viewModel.onItemTap(wp.item, onNavigateToBookDetail) },
-                                            onRemove = { pendingDelete = wp.item },
+                                            onLongClick = { viewModel.showAddToCollection(wp.item.id) },
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -310,6 +330,76 @@ fun LibraryScreen(
                 onRemove = { item ->
                     selectedSeries = null
                     pendingDelete = item
+                },
+            )
+        }
+
+        uiState.addToCollectionItemId?.let { itemId ->
+            val item = uiState.items.firstOrNull { it.item.id == itemId }?.item
+            if (item != null) {
+                AddToCollectionSheet(
+                    item = item,
+                    collections = uiState.collections,
+                    refs = uiState.collectionItemRefs,
+                    onDismiss = viewModel::dismissAddToCollection,
+                    onCreateCollection = { showCreateCollectionDialog = true },
+                    onAdd = { collectionId ->
+                        viewModel.addItemToCollection(collectionId, itemId)
+                    },
+                    onRemoveFromLibrary = {
+                        viewModel.dismissAddToCollection()
+                        pendingDelete = item
+                    },
+                )
+            } else {
+                viewModel.dismissAddToCollection()
+            }
+        }
+
+        if (showCreateCollectionDialog) {
+            CollectionNameDialog(
+                title = "Create Collection",
+                initialName = "",
+                confirmLabel = "Create",
+                onDismiss = { showCreateCollectionDialog = false },
+                onConfirm = { name ->
+                    viewModel.createCollection(name)
+                    showCreateCollectionDialog = false
+                },
+            )
+        }
+
+        if (showManageCollectionsDialog) {
+            ManageCollectionsDialog(
+                collections = uiState.collections,
+                error = uiState.collectionError,
+                message = uiState.collectionMessage,
+                onDismiss = { showManageCollectionsDialog = false },
+                onRename = { renameCollection = it },
+                onDelete = { deleteCollection = it },
+            )
+        }
+
+        renameCollection?.let { collection ->
+            CollectionNameDialog(
+                title = "Rename Collection",
+                initialName = collection.name,
+                confirmLabel = "Rename",
+                onDismiss = { renameCollection = null },
+                onConfirm = { name ->
+                    viewModel.renameCollection(collection.id, name)
+                    renameCollection = null
+                },
+            )
+        }
+
+        deleteCollection?.let { collection ->
+            ConfirmDeleteCollectionDialog(
+                collection = collection,
+                onDismiss = { deleteCollection = null },
+                onConfirm = {
+                    viewModel.deleteCollection(collection.id)
+                    deleteCollection = null
                 },
             )
         }
@@ -383,6 +473,423 @@ private fun ImportStatus(
             )
         }
     }
+}
+
+@Composable
+private fun CollectionsSection(
+    shelves: List<LibraryCollectionShelf>,
+    collections: List<CollectionEntity>,
+    expandedCollectionId: Long?,
+    onToggleExpanded: (Long) -> Unit,
+    onManage: () -> Unit,
+    onCreate: () -> Unit,
+    onItemClick: (LibraryItemEntity) -> Unit,
+    onRemoveFromCollection: (Long, Long) -> Unit,
+) {
+    if (collections.isEmpty()) return
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column {
+            Text(
+                "COLLECTIONS",
+                style = MaterialTheme.typography.labelSmall,
+                color = Primary,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Custom Shelves",
+                style = MaterialTheme.typography.headlineMedium,
+                color = OnSurface,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "New",
+                style = MaterialTheme.typography.labelLarge,
+                color = Primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onCreate)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+            Text(
+                "Manage",
+                style = MaterialTheme.typography.labelLarge,
+                color = Primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onManage)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    if (shelves.isEmpty()) {
+        Text(
+            "Create collections or long-press a book to add it to a shelf.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = OnSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(SurfaceContainerLow)
+                .padding(14.dp),
+        )
+        Spacer(Modifier.height(24.dp))
+        return
+    }
+
+    shelves.forEach { shelf ->
+        val expanded = expandedCollectionId == shelf.collection.id
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { onToggleExpanded(shelf.collection.id) }
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    shelf.collection.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = OnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${shelf.items.size} ${if (shelf.items.size == 1) "item" else "items"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "Collapse collection" else "Expand collection",
+                tint = OnSurfaceVariant,
+            )
+        }
+
+        if (expanded) {
+            shelf.items.chunked(3).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    row.forEach { wp ->
+                        CollectionGridItem(
+                            item = wp.item,
+                            progress = wp.progress?.progress ?: 0.0,
+                            onClick = { onItemClick(wp.item) },
+                            onRemove = { onRemoveFromCollection(shelf.collection.id, wp.item.id) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (row.size < 3) {
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(shelf.items) { wp ->
+                    CollectionShelfItem(
+                        item = wp.item,
+                        progress = wp.progress?.progress ?: 0.0,
+                        onClick = { onItemClick(wp.item) },
+                        onRemove = { onRemoveFromCollection(shelf.collection.id, wp.item.id) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+
+    Spacer(Modifier.height(16.dp))
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CollectionShelfItem(
+    item: LibraryItemEntity,
+    progress: Double,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(104.dp)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onRemove,
+                onLongClickLabel = "Remove from collection",
+            ),
+    ) {
+        LibraryCoverWithProgress(item = item, progress = progress)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            item.title,
+            style = MaterialTheme.typography.labelMedium,
+            color = OnSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CollectionGridItem(
+    item: LibraryItemEntity,
+    progress: Double,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onRemove,
+            onLongClickLabel = "Remove from collection",
+        ),
+    ) {
+        LibraryCoverWithProgress(item = item, progress = progress)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            item.title,
+            style = MaterialTheme.typography.labelMedium,
+            color = OnSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            item.author,
+            style = MaterialTheme.typography.bodyMedium,
+            color = OnSurface.copy(alpha = 0.7f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddToCollectionSheet(
+    item: LibraryItemEntity,
+    collections: List<CollectionEntity>,
+    refs: List<com.forgeandfable.data.local.entity.CollectionItemCrossRef>,
+    onDismiss: () -> Unit,
+    onCreateCollection: () -> Unit,
+    onAdd: (Long) -> Unit,
+    onRemoveFromLibrary: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        containerColor = SurfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        ) {
+            Text(
+                "Add to Collection",
+                style = MaterialTheme.typography.titleLarge,
+                color = OnSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                item.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(16.dp))
+
+            collections.forEach { collection ->
+                val alreadyAdded = refs.any {
+                    it.collectionId == collection.id && it.libraryItemId == item.id
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SurfaceContainerLow)
+                        .clickable(enabled = !alreadyAdded) { onAdd(collection.id) }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            collection.name,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = OnSurface,
+                        )
+                        if (collection.isDefault) {
+                            Text(
+                                "Default shelf",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = OnSurfaceVariant,
+                            )
+                        }
+                    }
+                    Text(
+                        if (alreadyAdded) "Added" else "Add",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (alreadyAdded) OnSurfaceVariant else Primary,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            TextButton(onClick = onCreateCollection) {
+                Text("New collection…")
+            }
+            TextButton(onClick = onRemoveFromLibrary) {
+                Text("Remove from Library", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionNameDialog(
+    title: String,
+    initialName: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = { Text("Name") },
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = { onConfirm(name) },
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+        containerColor = SurfaceContainer,
+    )
+}
+
+@Composable
+private fun ManageCollectionsDialog(
+    collections: List<CollectionEntity>,
+    error: String?,
+    message: String?,
+    onDismiss: () -> Unit,
+    onRename: (CollectionEntity) -> Unit,
+    onDelete: (CollectionEntity) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Manage Collections") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                message?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = Primary)
+                    Spacer(Modifier.height(8.dp))
+                }
+                error?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.height(8.dp))
+                }
+                collections.forEach { collection ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                collection.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = OnSurface,
+                            )
+                            Text(
+                                if (collection.isDefault) "Default shelf - locked" else "Custom shelf",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnSurfaceVariant,
+                            )
+                        }
+                        TextButton(
+                            enabled = !collection.isDefault,
+                            onClick = { onRename(collection) },
+                        ) {
+                            Text("Rename")
+                        }
+                        TextButton(
+                            enabled = !collection.isDefault,
+                            onClick = { onDelete(collection) },
+                        ) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        },
+        containerColor = SurfaceContainer,
+    )
+}
+
+@Composable
+private fun ConfirmDeleteCollectionDialog(
+    collection: CollectionEntity,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete collection?") },
+        text = {
+            Text(
+                "Delete '${collection.name}'? Items stay in your library; only this shelf is removed.",
+                color = OnSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+        containerColor = SurfaceContainer,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -825,55 +1332,17 @@ private fun LibraryGridItem(
     item: LibraryItemEntity,
     progress: Double,
     onClick: () -> Unit,
-    onRemove: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier.combinedClickable(
             onClick = onClick,
-            onLongClick = onRemove,
-            onLongClickLabel = "Remove from library",
+            onLongClick = onLongClick,
+            onLongClickLabel = "Add to collection",
         ),
     ) {
-        Box {
-            ForgeCoverImage(
-                url = item.coverUrl,
-                fallbackEmoji = "",
-                fallbackLabel = item.title,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(2f / 3f),
-                shape = RoundedCornerShape(2.dp),
-            )
-            if (progress > 0f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(SurfaceContainerHighest),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress.toFloat())
-                            .height(3.dp)
-                            .background(Primary),
-                    )
-                }
-            }
-            LibraryDownloadIndicator(
-                item = item,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp),
-            )
-            LibraryMediaTypeBadge(
-                item = item,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp),
-            )
-        }
+        LibraryCoverWithProgress(item = item, progress = progress)
         Spacer(Modifier.height(6.dp))
         Text(
             item.title,
@@ -888,6 +1357,52 @@ private fun LibraryGridItem(
             color = OnSurface.copy(alpha = 0.7f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LibraryCoverWithProgress(
+    item: LibraryItemEntity,
+    progress: Double,
+) {
+    Box {
+        ForgeCoverImage(
+            url = item.coverUrl,
+            fallbackEmoji = "",
+            fallbackLabel = item.title,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f),
+            shape = RoundedCornerShape(2.dp),
+        )
+        if (progress > 0f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(SurfaceContainerHighest),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.toFloat())
+                        .height(3.dp)
+                        .background(Primary),
+                )
+            }
+        }
+        LibraryDownloadIndicator(
+            item = item,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(6.dp),
+        )
+        LibraryMediaTypeBadge(
+            item = item,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp),
         )
     }
 }

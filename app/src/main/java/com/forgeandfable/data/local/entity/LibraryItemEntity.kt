@@ -24,6 +24,8 @@ data class LibraryItemEntity(
     val author: String,
     val description: String = "",
 
+    val genres: String = "",
+
     @ColumnInfo(name = "series_name")
     val seriesName: String = "",
 
