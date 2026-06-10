@@ -1,7 +1,16 @@
 package com.forgeandfable.data.remote.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 // ─── OpenLibrary Search (search.json) ──────────────────────────
 
@@ -55,13 +64,35 @@ data class OpenLibraryWorksResponse(
     val firstPublishDate: String? = null,
 )
 
-@Serializable
+@Serializable(with = OpenLibraryDescriptionSerializer::class)
 data class OpenLibraryDescription(
     val value: String? = null,
-) {
-    // When description is a plain string, kotlinx.serialization handles it
-    // via the "value" field in the polymorphic case.
-    // When it's an object: {"value": "..."}, we capture it here.
+)
+
+/**
+ * Handles polymorphic OpenLibrary descriptions which can be either a
+ * plain JSON string or a JSON object: {"type": "/type/text", "value": "..."}
+ */
+object OpenLibraryDescriptionSerializer : KSerializer<OpenLibraryDescription> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("OpenLibraryDescription", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): OpenLibraryDescription {
+        val input = decoder as? JsonDecoder
+            ?: throw IllegalStateException("Expected JsonDecoder")
+        return when (val element = input.decodeJsonElement()) {
+            is JsonPrimitive -> OpenLibraryDescription(value = element.content)
+            is JsonObject -> {
+                val value = element["value"] as? JsonPrimitive
+                OpenLibraryDescription(value = value?.content)
+            }
+            else -> OpenLibraryDescription(value = null)
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: OpenLibraryDescription) {
+        encoder.encodeString(value.value ?: "")
+    }
 }
 
 // ─── OpenLibrary Subjects (/subjects/{subject}.json) ───────────
