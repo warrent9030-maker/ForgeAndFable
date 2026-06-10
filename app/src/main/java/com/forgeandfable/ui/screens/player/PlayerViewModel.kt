@@ -9,8 +9,10 @@ import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.SleepTimerPreset
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -23,7 +25,10 @@ class PlayerViewModel @Inject constructor(
     val playbackState = playerManager.playbackState
     private val _bookmarks = MutableStateFlow<List<BookmarkEntity>>(emptyList())
     val bookmarks: StateFlow<List<BookmarkEntity>> = _bookmarks.asStateFlow()
+    private val _bookmarkAddedEvent = MutableSharedFlow<Unit>()
+    val bookmarkAddedEvent = _bookmarkAddedEvent.asSharedFlow()
     private var observedItemId: Long? = null
+    private var lastBookmarkTime = 0L
 
     init {
         viewModelScope.launch {
@@ -79,6 +84,9 @@ class PlayerViewModel @Inject constructor(
     fun addBookmark(note: String = "") {
         val state = playbackState.value
         val itemId = state.libraryItemId ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastBookmarkTime < BOOKMARK_DEBOUNCE_MS) return
+        lastBookmarkTime = now
         viewModelScope.launch {
             libraryRepository.addOrUpdateBookmark(
                 BookmarkEntity(
@@ -90,6 +98,7 @@ class PlayerViewModel @Inject constructor(
                     note = note,
                 ),
             )
+            _bookmarkAddedEvent.emit(Unit)
         }
     }
 
@@ -111,5 +120,9 @@ class PlayerViewModel @Inject constructor(
 
     fun stop() {
         playerManager.stop()
+    }
+
+    private companion object {
+        const val BOOKMARK_DEBOUNCE_MS = 1_000L
     }
 }
