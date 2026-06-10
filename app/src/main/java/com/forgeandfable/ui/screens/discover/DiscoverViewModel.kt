@@ -151,6 +151,10 @@ class DiscoverViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(searchMediaFilter = filter)
         val query = _uiState.value.searchQuery
         if (query.length >= 3) searchCatalogs(query)
+        // If browsing a genre, re-trigger browse with the new filter
+        _uiState.value.selectedGenre?.let { genre ->
+            browseGenre(genre, reset = true)
+        }
     }
 
     /** Submit the current search query — triggers search on Enter. */
@@ -321,18 +325,25 @@ class DiscoverViewModel @Inject constructor(
     private fun browseGenre(genre: GenreItem, reset: Boolean) {
         viewModelScope.launch {
             val nextPage = if (reset) 0 else _uiState.value.genreResultsPage + 1
+            val activeFilter = _uiState.value.searchMediaFilter
             _uiState.value = _uiState.value.copy(
                 selectedGenre = genre,
-                searchMediaFilter = SearchMediaFilter.EBOOKS,
                 genreResultsLoading = true,
                 genreResultsError = null,
                 genreResults = if (reset) emptyList() else _uiState.value.genreResults,
                 genreResultsPage = if (reset) 0 else _uiState.value.genreResultsPage,
             )
+
+            val mediaType = when (activeFilter) {
+                SearchMediaFilter.AUDIOBOOKS -> com.forgeandfable.domain.model.MediaType.AUDIOBOOK
+                SearchMediaFilter.EBOOKS -> com.forgeandfable.domain.model.MediaType.EBOOK
+            }
+
             genreRepository.browseGenre(
                 genre = genre.subject,
                 limit = GENRE_PAGE_SIZE,
                 offset = nextPage * GENRE_PAGE_SIZE,
+                mediaType = mediaType,
             ).fold(
                 onSuccess = { items ->
                     val merged = if (reset) items else _uiState.value.genreResults + items
