@@ -122,7 +122,7 @@ data class OpenLibrarySubjectWork(
     val ebookCount: Int? = null,
     val subject: List<String>? = null,
     @SerialName("ia")
-    val internetArchiveIds: List<String>? = null,
+    val internetArchiveIds: String? = null,
     @SerialName("has_fulltext")
     val hasFullText: Boolean? = null,
     @SerialName("public_scan_b")
