@@ -13,10 +13,6 @@ import com.forgeandfable.domain.search.BookSearchRanking
 /**
  * Wraps [OpenLibraryApi] and maps responses to [LibraryItemEntity]
  * records tagged with [ContentSource.OPEN_LIBRARY].
- *
- * Open Library covers both ebooks and some audiobooks, so [mediaType]
- * defaults to [MediaType.EBOOK].  The caller can override if they know
- * the result is an audiobook.
  */
 class OpenLibraryRepository(
     private val openLibraryApi: OpenLibraryApi,
@@ -61,15 +57,17 @@ class OpenLibraryRepository(
         subject: String,
         limit: Int,
         offset: Int,
+        mediaType: MediaType = MediaType.EBOOK,
     ): Result<List<LibraryItemEntity>> = runCatching {
         val response = openLibraryApi.browseSubject(subject, limit, offset).getOrThrow()
-        mapOpenLibrarySubjectWorks(subject, response.works.orEmpty())
+        mapOpenLibrarySubjectWorks(subject, response.works.orEmpty(), mediaType)
     }
 }
 
 internal fun mapOpenLibrarySubjectWorks(
     subject: String,
     works: List<OpenLibrarySubjectWork>,
+    mediaType: MediaType = MediaType.EBOOK,
 ): List<LibraryItemEntity> =
     works
         .filter { it.title.isNotBlank() }
@@ -90,8 +88,8 @@ internal fun mapOpenLibrarySubjectWorks(
                         "https://covers.openlibrary.org/b/id/${work.coverId}-L.jpg"
                     else -> null
                 },
-                mediaType = MediaType.EBOOK,
-                format = MediaFormat.EPUB,
+                mediaType = mediaType,
+                format = if (mediaType == MediaType.AUDIOBOOK) MediaFormat.M4B else MediaFormat.EPUB,
                 source = ContentSource.OPEN_LIBRARY,
                 sourceId = work.key.substringAfterLast("/").ifBlank { work.title },
                 pageCount = 0,
