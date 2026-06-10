@@ -32,12 +32,20 @@ class GenreRepository @Inject constructor(
         offset: Int,
         mediaType: MediaType = MediaType.EBOOK,
     ): Result<List<LibraryItemEntity>> =
-        openLibraryRepository.browseBySubject(
-            subject = genre.toOpenLibrarySubject(),
-            limit = limit,
-            offset = offset,
-            mediaType = mediaType,
-        )
+        when (mediaType) {
+            MediaType.AUDIOBOOK -> audibleRepository.search(
+                query = genre.toGenreSearchQuery(),
+            ).map { items ->
+                items.drop(offset).take(limit)
+            }
+
+            MediaType.EBOOK -> openLibraryRepository.browseBySubject(
+                subject = genre.toOpenLibrarySubject(),
+                limit = limit,
+                offset = offset,
+                mediaType = MediaType.EBOOK,
+            )
+        }
 
     companion object {
         val fallbackGenres: List<GenreItem> =
@@ -97,6 +105,10 @@ private fun String.toOpenLibrarySubject(): String =
         .lowercase()
         .replace(Regex("[^a-z0-9]+"), "_")
         .trim('_')
+
+private fun String.toGenreSearchQuery(): String =
+    trim()
+        .replace(Regex("[_\\s]+"), " ")
 
 private fun genreIconFor(label: String): String {
     val normalized = label.lowercase()
