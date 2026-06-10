@@ -284,7 +284,14 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun seekTo(positionMs: Long) {
-        exoPlayer.seekTo(positionMs)
+        val duration = exoPlayer.duration
+        val targetPosition = if (duration > 0L) {
+            positionMs.coerceIn(0L, duration)
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
+        exoPlayer.seekTo(targetPosition)
+        updateProgressIfReady()
     }
 
     fun seekBy(offsetMs: Long) {
@@ -296,7 +303,7 @@ class ForgePlayerManager @Inject constructor(
         } else {
             requestedPosition.coerceAtLeast(0L)
         }
-        exoPlayer.seekTo(newPos)
+        seekTo(newPos)
     }
 
     fun seekToPreviousChapter() {

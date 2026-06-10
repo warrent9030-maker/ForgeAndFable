@@ -231,4 +231,48 @@ class PlaybackUxTest {
         assertEquals(50_000L, invalidSpan.chapterPositionMs)
         assertEquals(70_000L, invalidSpan.chapterDurationMs)
     }
+
+    @Test
+    fun scrubPositionMapsFractionInsideCurrentChapterToBookPosition() {
+        val metrics = PlaybackUx.progressMetrics(
+            positionMs = 125_000L,
+            durationMs = 400_000L,
+            chapters = listOf(
+                PlayerChapter("One", startMs = 0L),
+                PlayerChapter("Two", startMs = 100_000L),
+                PlayerChapter("Three", startMs = 200_000L),
+            ),
+            currentChapterIndex = 1,
+        )
+
+        assertEquals(150_000L, PlaybackUx.scrubPositionMs(metrics, 0.5f))
+    }
+
+    @Test
+    fun scrubPositionClampsOutsideFractionsToCurrentChapterBounds() {
+        val metrics = PlaybackUx.progressMetrics(
+            positionMs = 125_000L,
+            durationMs = 400_000L,
+            chapters = listOf(
+                PlayerChapter("One", startMs = 0L),
+                PlayerChapter("Two", startMs = 100_000L, endMs = 200_000L),
+            ),
+            currentChapterIndex = 1,
+        )
+
+        assertEquals(100_000L, PlaybackUx.scrubPositionMs(metrics, -0.5f))
+        assertEquals(200_000L, PlaybackUx.scrubPositionMs(metrics, 1.5f))
+    }
+
+    @Test
+    fun scrubPositionFallsBackAcrossWholeBookWithoutChapters() {
+        val metrics = PlaybackUx.progressMetrics(
+            positionMs = 30_000L,
+            durationMs = 120_000L,
+            chapters = emptyList(),
+            currentChapterIndex = -1,
+        )
+
+        assertEquals(90_000L, PlaybackUx.scrubPositionMs(metrics, 0.75f))
+    }
 }

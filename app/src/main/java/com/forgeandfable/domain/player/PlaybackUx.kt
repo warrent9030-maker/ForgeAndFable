@@ -164,6 +164,16 @@ object PlaybackUx {
         )
     }
 
+    fun scrubPositionMs(progress: PlaybackProgressMetrics, fraction: Float): Long {
+        val chapterStartMs = progress.currentChapterStartMs.coerceAtLeast(0L)
+        val chapterEndMs = progress.currentChapterEndMs.coerceAtLeast(chapterStartMs)
+        val chapterDurationMs = (chapterEndMs - chapterStartMs).coerceAtLeast(0L)
+        if (chapterDurationMs == 0L) return chapterStartMs
+
+        val offsetMs = (chapterDurationMs.toDouble() * fraction.coerceIn(0f, 1f)).toLong()
+        return (chapterStartMs + offsetMs).coerceIn(chapterStartMs, chapterEndMs)
+    }
+
     fun bookRemainingLabel(remainingMs: Long): String =
         "${formatTime(remainingMs)} left in book"
 

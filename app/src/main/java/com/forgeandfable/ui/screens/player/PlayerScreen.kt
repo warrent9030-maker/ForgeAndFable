@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -181,7 +183,10 @@ fun PlayerScreen(
 
             Spacer(Modifier.height(24.dp))
 
-            ProgressBar(state = state)
+            ProgressBar(
+                state = state,
+                onSeekTo = viewModel::seekTo,
+            )
 
             Spacer(Modifier.height(24.dp))
 
@@ -260,43 +265,75 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun ProgressBar(state: PlaybackState) {
+private fun ProgressBar(
+    state: PlaybackState,
+    onSeekTo: (Long) -> Unit,
+) {
     val progress = PlaybackUx.progressMetrics(state)
+    val canSeek = progress.chapterDurationMs > 0L
+    var scrubFraction by remember { mutableStateOf<Float?>(null) }
+    val displayedFraction = scrubFraction ?: progress.chapterProgressFraction.coerceIn(0f, 1f)
+    val displayedPositionMs = PlaybackUx.scrubPositionMs(progress, displayedFraction)
+    val displayedChapterPositionMs = (displayedPositionMs - progress.currentChapterStartMs)
+        .coerceIn(0L, progress.chapterDurationMs)
+    val displayedChapterRemainingMs = (progress.chapterDurationMs - displayedChapterPositionMs)
+        .coerceAtLeast(0L)
+    val displayedBookRemainingMs = if (state.durationMs > 0L) {
+        (state.durationMs - displayedPositionMs).coerceAtLeast(0L)
+    } else {
+        progress.bookRemainingMs
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
+        Slider(
+            value = displayedFraction,
+            onValueChange = { scrubFraction = it.coerceIn(0f, 1f) },
+            onValueChangeFinished = {
+                scrubFraction?.let { targetFraction ->
+                    onSeekTo(PlaybackUx.scrubPositionMs(progress, targetFraction))
+                }
+                scrubFraction = null
+            },
+            valueRange = 0f..1f,
+            enabled = canSeek,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(SurfaceContainerHighest),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress.chapterProgressFraction.coerceIn(0f, 1f))
-                    .height(8.dp)
-                    .background(PrimaryContainer),
-            )
-        }
+                .semantics {
+                    contentDescription = if (progress.isChapterRelative) {
+                        "Seek within current chapter"
+                    } else {
+                        "Seek within book"
+                    }
+                },
+            colors = SliderDefaults.colors(
+                thumbColor = Primary,
+                activeTrackColor = PrimaryContainer,
+                inactiveTrackColor = SurfaceContainerHighest,
+                disabledThumbColor = OnSurfaceVariant,
+                disabledActiveTrackColor = SurfaceContainerHighest,
+                disabledInactiveTrackColor = SurfaceContainerHighest,
+            ),
+        )
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(2.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                PlaybackUx.formatTime(progress.chapterPositionMs),
+                PlaybackUx.formatTime(displayedChapterPositionMs),
                 color = OnSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
             )
             Text(
-                "-${PlaybackUx.formatTime(progress.chapterDurationMs - progress.chapterPositionMs)}",
+                "-${PlaybackUx.formatTime(displayedChapterRemainingMs)}",
                 color = OnSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
             )
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = PlaybackUx.bookRemainingLabel(progress.bookRemainingMs),
+            text = PlaybackUx.bookRemainingLabel(displayedBookRemainingMs),
             color = OnSurfaceVariant,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.align(Alignment.CenterHorizontally),
