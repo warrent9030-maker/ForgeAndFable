@@ -23,7 +23,7 @@ class OpenLibraryRepositoryTest {
             subject = listOf("fantasy", "magic", "Fantasy"),
             hasFullText = true,
             publicScan = true,
-            internetArchiveIds = listOf("richfantasy"),
+            internetArchiveIds = "richfantasy",
         )
         val sparseWork = OpenLibrarySubjectWork(
             key = "/works/OL-sparse",
