@@ -156,6 +156,26 @@ fun ReaderScreen(
                         maxLines = 1,
                     )
                 }
+                if (uiState.chapterContent.isNotBlank()) {
+                    Text(
+                        "A−",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Primary,
+                        modifier = Modifier
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                            .clickable { viewModel.adjustFontSize(-1) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                    Text(
+                        "A+",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Primary,
+                        modifier = Modifier
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                            .clickable { viewModel.adjustFontSize(1) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
                 Text(
                     "Bookmark",
                     style = MaterialTheme.typography.labelMedium,
@@ -271,6 +291,28 @@ fun ReaderScreen(
                         .padding(16.dp),
                 )
             }
+        }
+
+        // ── Page-turn affordances ───────────────────────────────
+        // Subtle chevrons hinting that the left/right edges flip pages.
+        val isPaged = uiState.chapterContent.isNotBlank() || uiState.totalPages > 0
+        if (isPaged) {
+            Text(
+                "‹",
+                fontSize = 28.sp,
+                color = OnSurfaceVariant.copy(alpha = 0.35f),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 4.dp),
+            )
+            Text(
+                "›",
+                fontSize = 28.sp,
+                color = OnSurfaceVariant.copy(alpha = 0.35f),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp),
+            )
         }
     }
 

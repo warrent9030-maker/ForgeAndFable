@@ -8,10 +8,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.ForegroundInfo
 import com.forgeandfable.MainActivity
 import com.forgeandfable.R
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -71,10 +73,10 @@ class DownloadNotificationManager @Inject constructor(
             .addAction(
                 0,
                 "Cancel",
-                PendingIntent.getService(
+                PendingIntent.getBroadcast(
                     context,
                     state.itemId.toInt(),
-                    DownloadService.cancelIntent(context, state.itemId),
+                    DownloadCancelReceiver.cancelIntent(context, state.itemId),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
@@ -84,6 +86,19 @@ class DownloadNotificationManager @Inject constructor(
             builder.setProgress(0, 0, true)
         }
         return builder.build()
+    }
+
+    /**
+     * Foreground notification for the download worker. The summary notification id
+     * is reused so [setForeground] and [notifySummary] address the same notification.
+     */
+    fun foregroundInfo(activeDownloads: Collection<DownloadProgressState>): ForegroundInfo {
+        val notification = buildSummaryNotification(activeDownloads)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(SUMMARY_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(SUMMARY_NOTIFICATION_ID, notification)
+        }
     }
 
     fun notifySummary(activeDownloads: Collection<DownloadProgressState>) {

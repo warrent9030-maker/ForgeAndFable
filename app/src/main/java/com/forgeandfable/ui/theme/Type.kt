@@ -2,19 +2,34 @@ package com.forgeandfable.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.forgeandfable.R
 
 /*
  * Editorial archive typography.
  *   Literata -> serif display / headline faces
- *   ArchiveSans -> compact sans body / label faces
+ *   ArchiveSans (Inter) -> compact sans body / label faces
+ *
+ * Static instances are bundled in res/font (generated from the upstream
+ * variable fonts: Literata @ opsz 18, Inter @ opsz 14). Both are SIL OFL;
+ * license text ships in assets/fonts.
  */
 
-// --- Font families (override at APK level via R.font) ---
-val Literata = FontFamily.Serif    // Replace with loaded Literata font
-val ArchiveSans = FontFamily.SansSerif
+// --- Font families ---
+val Literata = FontFamily(
+    Font(R.font.literata_regular, FontWeight.Normal),
+    Font(R.font.literata_medium, FontWeight.Medium),
+    Font(R.font.literata_semibold, FontWeight.SemiBold),
+    Font(R.font.literata_bold, FontWeight.Bold),
+)
+val ArchiveSans = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+)
 
 val ForgeAndFableTypography = Typography(
     // Headline Large  (32px / 40px, Literata 600)

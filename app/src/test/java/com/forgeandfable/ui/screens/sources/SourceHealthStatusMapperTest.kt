@@ -70,7 +70,7 @@ class SourceHealthStatusMapperTest {
 
         assertEquals(SourceHealthStatus.ERROR, result.status)
         assertEquals("Error", result.label)
-        assertEquals("Source provider is temporarily unavailable.", result.message)
+        assertEquals("Source provider is temporarily unavailable. Try again later.", result.message)
         assertTrue(result.canTest)
     }
 

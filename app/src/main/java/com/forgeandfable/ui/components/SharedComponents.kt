@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -261,6 +262,7 @@ private fun TopBarIcon(
 ) {
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(32.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(background),
@@ -340,7 +342,7 @@ fun ToggleCard(
                 modifier = Modifier
                     .size(20.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (isChecked) Color.White else OnSurface),
+                    .background(OnSurface),
             )
         }
     }
@@ -455,6 +457,7 @@ fun ProviderCard(
         if (onTestClick != null) {
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .size(32.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .clickable(
@@ -475,6 +478,7 @@ fun ProviderCard(
         if (onRefreshClick != null) {
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .size(32.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .clickable(onClick = onRefreshClick),
@@ -491,6 +495,7 @@ fun ProviderCard(
 
         Box(
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .size(32.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .clickable(onClick = onDeleteClick),
@@ -527,7 +532,7 @@ fun MiniPlayer(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(4.dp))
             .clickable(onClick = onClick)
             .background(SurfaceContainerLow)
             .padding(4.dp),
@@ -608,7 +613,7 @@ fun MiniPlayer(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(RoundedCornerShape(4.dp))
                         .background(SurfaceContainerHighest)
                         .clickable(onClick = onPlayPauseClick),
                     contentAlignment = Alignment.Center,
@@ -641,6 +646,7 @@ private fun MiniPlayerIconButton(
 ) {
     Box(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .size(32.dp)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

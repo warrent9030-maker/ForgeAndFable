@@ -336,10 +336,10 @@ private fun StatCard(
     unit: String,
     subtitle: String,
     accentColor: Color,
+    modifier: Modifier = Modifier,
     goalActual: Int = 0,
     goalTarget: Int = 0,
     goalPercent: Float = 0f,
-    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier

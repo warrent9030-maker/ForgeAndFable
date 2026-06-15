@@ -1,6 +1,7 @@
 package com.forgeandfable.ui.screens.detail
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,5 +25,34 @@ class SourceErrorPresenterTest {
             SourceErrorPresenter.safePrimaryMessage("Custom source needs a URL"),
         )
         assertTrue(SourceErrorPresenter.shouldHideRawPrimary("JSON parse error at offset 42"))
+    }
+
+    @Test
+    fun hidesRawErrorsSeenInTheWildFromScreenshots() {
+        // Bare HTTP status with no recognised sub-code (the screenshot "HTTP 400").
+        assertTrue(SourceErrorPresenter.shouldHideRawPrimary("HTTP 400"))
+        assertNotEquals("HTTP 400", SourceErrorPresenter.safePrimaryMessage("HTTP 400"))
+
+        // Kotlinx serialization parser dump (the screenshot JSON token error).
+        val jsonDump = "Unexpected JSON token at offset 88: Expected start of the object " +
+            "'{', but had '\"' instead at path: \$.data"
+        assertTrue(SourceErrorPresenter.shouldHideRawPrimary(jsonDump))
+        assertNotEquals(jsonDump, SourceErrorPresenter.safePrimaryMessage(jsonDump))
+    }
+
+    @Test
+    fun hidesStatusCodesPhrasedWithoutTheWordHttp() {
+        assertTrue(SourceErrorPresenter.shouldHideRawPrimary("status 503 from upstream"))
+        assertTrue(SourceErrorPresenter.shouldHideRawPrimary("error 404 not found"))
+    }
+
+    @Test
+    fun stillShowsPlainUserFacingMessages() {
+        // A benign sentence that happens to contain a number must NOT be hidden.
+        assertEquals(false, SourceErrorPresenter.shouldHideRawPrimary("Found 200 results"))
+        assertEquals(
+            "Found 200 results",
+            SourceErrorPresenter.safePrimaryMessage("Found 200 results"),
+        )
     }
 }

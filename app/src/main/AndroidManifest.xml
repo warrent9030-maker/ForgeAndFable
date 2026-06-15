@@ -43,10 +43,18 @@
             </intent-filter>
         </service>
 
+        <!-- WorkManager's foreground service runs the download worker, which calls
+             setForeground() with FOREGROUND_SERVICE_TYPE_DATA_SYNC. Android 14+ (API 34)
+             requires the same type to be declared here, so merge it onto the library
+             service entry. -->
         <service
-            android:name=".domain.download.DownloadService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <receiver
+            android:name=".domain.download.DownloadCancelReceiver"
+            android:exported="false" />
 
         <provider
             android:name="androidx.startup.InitializationProvider"

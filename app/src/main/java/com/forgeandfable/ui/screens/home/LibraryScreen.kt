@@ -64,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -105,12 +107,14 @@ fun LibraryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
+    val haptics = LocalHapticFeedback.current
     var pendingDelete by remember { mutableStateOf<LibraryItemEntity?>(null) }
     var selectedSeries by remember { mutableStateOf<LibrarySeriesShelf?>(null) }
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var showManageCollectionsDialog by remember { mutableStateOf(false) }
     var renameCollection by remember { mutableStateOf<CollectionEntity?>(null) }
     var deleteCollection by remember { mutableStateOf<CollectionEntity?>(null) }
+    var showAllInProgress by remember { mutableStateOf(false) }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
@@ -175,7 +179,9 @@ fun LibraryScreen(
                     )
                     Spacer(Modifier.height(14.dp))
 
-                    uiState.inProgressItems.take(4).forEach { wp ->
+                    val inProgress = uiState.inProgressItems
+                    val visibleInProgress = if (showAllInProgress) inProgress else inProgress.take(4)
+                    visibleInProgress.forEach { wp ->
                         ContinueReadingRow(
                             item = wp.item,
                             progress = wp.progress?.progress ?: 0.0,
@@ -183,6 +189,22 @@ fun LibraryScreen(
                             onRemove = { pendingDelete = wp.item },
                         )
                         Spacer(Modifier.height(8.dp))
+                    }
+
+                    if (inProgress.size > 4) {
+                        Text(
+                            text = if (showAllInProgress) {
+                                "Show less"
+                            } else {
+                                "See all ${inProgress.size}"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showAllInProgress = !showAllInProgress }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                        )
                     }
 
                     Spacer(Modifier.height(28.dp))
@@ -218,6 +240,14 @@ fun LibraryScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = OnSurface.copy(alpha = 0.7f),
                 )
+                if (uiState.items.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Tip: long-press a book to add it to a collection.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OnSurfaceVariant,
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
 
                 Row(
@@ -313,6 +343,7 @@ fun LibraryScreen(
                 item = item,
                 onDismiss = { pendingDelete = null },
                 onConfirm = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     viewModel.removeItem(item)
                     pendingDelete = null
                 },
@@ -625,12 +656,13 @@ private fun CollectionShelfItem(
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val onLongPress = rememberHapticLongClick(onRemove)
     Column(
         modifier = Modifier
             .width(104.dp)
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = onRemove,
+                onLongClick = onLongPress,
                 onLongClickLabel = "Remove from collection",
             ),
     ) {
@@ -655,10 +687,11 @@ private fun CollectionGridItem(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val onLongPress = rememberHapticLongClick(onRemove)
     Column(
         modifier = modifier.combinedClickable(
             onClick = onClick,
-            onLongClick = onRemove,
+            onLongClick = onLongPress,
             onLongClickLabel = "Remove from collection",
         ),
     ) {
@@ -959,6 +992,7 @@ private fun SeriesChooserItem(
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val onLongPress = rememberHapticLongClick(onRemove)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -966,7 +1000,7 @@ private fun SeriesChooserItem(
             .background(SurfaceContainer)
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = onRemove,
+                onLongClick = onLongPress,
                 onLongClickLabel = "Remove from library",
             )
             .padding(8.dp),
@@ -1256,6 +1290,7 @@ private fun ContinueReadingRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val onLongPress = rememberHapticLongClick(onRemove)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1263,7 +1298,7 @@ private fun ContinueReadingRow(
             .background(SurfaceContainerLow)
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = onRemove,
+                onLongClick = onLongPress,
                 onLongClickLabel = "Remove from library",
             )
             .padding(10.dp),
@@ -1335,10 +1370,11 @@ private fun LibraryGridItem(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val onLongPress = rememberHapticLongClick(onLongClick)
     Column(
         modifier = modifier.combinedClickable(
             onClick = onClick,
-            onLongClick = onLongClick,
+            onLongClick = onLongPress,
             onLongClickLabel = "Add to collection",
         ),
     ) {
@@ -1615,5 +1651,20 @@ private fun LibraryDownloadIndicator(
                 .clip(RoundedCornerShape(4.dp))
                 .background(markerColor),
         )
+    }
+}
+
+/**
+ * Wraps a long-press action so it also fires a [HapticFeedbackType.LongPress] tick,
+ * acknowledging the gesture the moment it registers.
+ */
+@Composable
+private fun rememberHapticLongClick(action: () -> Unit): () -> Unit {
+    val haptics = LocalHapticFeedback.current
+    return remember(action) {
+        {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            action()
+        }
     }
 }

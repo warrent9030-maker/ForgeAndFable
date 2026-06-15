@@ -61,6 +61,14 @@ val ErrorContainer        = Color(0xFF93000A)
 val OnError               = Color(0xFF690005)
 val OnErrorContainer      = Color(0xFFFFDAD6)
 
+// Warning / caution (medium-confidence sources, non-blocking advisories)
+val Warning               = Color(0xFFFFB86C)
+
+// Source match confidence
+val ConfidenceHigh        = Primary   // amber/gold
+val ConfidenceMedium      = Warning   // caution orange
+val ConfidenceLow         = Error     // M3 error tone
+
 // Outline
 val Outline               = Color(0xFF6F6553)
 val OutlineVariant        = Color(0xFF2F2C25)

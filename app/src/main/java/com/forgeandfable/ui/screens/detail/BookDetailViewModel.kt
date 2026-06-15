@@ -34,6 +34,7 @@ import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.RealDebridSourceIdentity
 import com.forgeandfable.domain.model.SelectedItemHolder
+import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.player.ForgePlayerManager
@@ -52,6 +53,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import javax.inject.Inject
 
@@ -112,6 +114,7 @@ class BookDetailViewModel @Inject constructor(
     private val downloadNetworkPolicy: DownloadNetworkPolicy,
     private val playerManager: ForgePlayerManager,
     private val selectedItemHolder: SelectedItemHolder,
+    private val snackbarController: SnackbarController,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -182,32 +185,43 @@ class BookDetailViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(sourcesLoading = true)
 
         val activeScrapers = scraperConfigRepository.observeActive().first()
+        val query = listOfNotNull(
+            item.title,
+            item.author.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
 
-        val sourceResults = activeScrapers.map { scraper ->
-            val query = listOfNotNull(
-                item.title,
-                item.author.takeIf { it.isNotBlank() },
-            ).joinToString(" ")
-            val result = scraperEngine.search(scraper, query)
-            result.fold(
-                onSuccess = { items ->
-                    val filtered = items.filter { it.mediaType == targetMediaType }
-                    SourceResult(
-                        scraperName = scraper.name,
-                        items = SourceTrustMapper.collapseDuplicates(filtered)
-                            .sortedWith(sourceItemComparator(item)),
-                    )
-                },
-                onFailure = { error ->
-                    val presented = SourceErrorPresenter.present(error.message)
-                    SourceResult(
+        val sourceResults = coroutineScope {
+            activeScrapers.map { scraper ->
+                async {
+                    val result = withTimeoutOrNull(SCRAPER_SEARCH_TIMEOUT_MS) {
+                        scraperEngine.search(scraper, query)
+                    }
+                    result?.fold(
+                        onSuccess = { items ->
+                            val filtered = items.filter { it.mediaType == targetMediaType }
+                            SourceResult(
+                                scraperName = scraper.name,
+                                items = SourceTrustMapper.collapseDuplicates(filtered)
+                                    .sortedWith(sourceItemComparator(item)),
+                            )
+                        },
+                        onFailure = { error ->
+                            val presented = SourceErrorPresenter.present(error.message)
+                            SourceResult(
+                                scraperName = scraper.name,
+                                items = emptyList(),
+                                error = presented.message,
+                                technicalError = presented.technicalDetails,
+                            )
+                        },
+                    ) ?: SourceResult(
                         scraperName = scraper.name,
                         items = emptyList(),
-                        error = presented.message,
-                        technicalError = presented.technicalDetails,
+                        error = "Search timed out. Try again later.",
+                        technicalError = "Scraper search exceeded ${SCRAPER_SEARCH_TIMEOUT_MS / 1000}s timeout",
                     )
-                },
-            )
+                }
+            }.awaitAll()
         }
 
         val hydratedSourceResults = sourceResults.map { sourceResult ->
@@ -374,6 +388,9 @@ class BookDetailViewModel @Inject constructor(
                 sourceActionMessage = null,
                 sourceActionError = null,
             )
+            if (existing == null) {
+                snackbarController.show("Added to library")
+            }
             markMatchingSource(enrichedItem)
             if (shouldAttemptDownload) {
                 _uiState.value = _uiState.value.copy(sourceActionMessage = "Starting download...")
@@ -2092,6 +2109,7 @@ class BookDetailViewModel @Inject constructor(
         const val TORBOX_POLL_DELAY_MS = 5_000L
         const val REAL_DEBRID_POLL_ATTEMPTS = 6
         const val REAL_DEBRID_POLL_DELAY_MS = 5_000L
+        const val SCRAPER_SEARCH_TIMEOUT_MS = 15_000L
         val resumableDownloadStatuses = setOf(
             DownloadStatus.QUEUED,
             DownloadStatus.WAITING,

@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.ui.components.ForgeCoverImage
+import com.forgeandfable.ui.components.ForgeEmptyState
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
@@ -175,10 +177,10 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            "No results found",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = OnSurfaceVariant,
+                        ForgeEmptyState(
+                            icon = Icons.Filled.SearchOff,
+                            title = "No results found",
+                            subtitle = "No books in your library match \"${uiState.query}\".",
                         )
                     }
                 }

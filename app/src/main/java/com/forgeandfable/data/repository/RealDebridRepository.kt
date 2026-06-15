@@ -126,6 +126,18 @@ class RealDebridRepository(
     }
 
     fun listDownloadableFiles(torrent: RealDebridTorrent): List<RealDebridDownloadableFile> {
+        // Real-Debrid returns one entry in `links` per *selected* file (selected == 1),
+        // in file-array order. Map each selected file id to its link index so links stay
+        // aligned even when allowed-but-unselected files are interleaved with selected ones.
+        // When RD omits selection info, fall back to the legacy positional mapping.
+        val linkIndexBySelectedFileId: Map<Int, Int> = torrent.files
+            .filter { it.selected == 1 }
+            .mapIndexedNotNull { index, file ->
+                index.takeIf { it < torrent.links.size }?.let { file.id to it }
+            }
+            .toMap()
+        val hasSelectionInfo = torrent.files.any { it.selected == 1 }
+
         val selectedFiles = torrent.files
             .filter { file -> isAllowedFile(file.displayName) }
             .filterNot { file -> isJunkFile(file.displayName) }
@@ -140,7 +152,8 @@ class RealDebridRepository(
                 size = file.bytes ?: 0L,
                 mediaType = inferMediaType(file.displayName),
                 format = inferFormat(file.displayName),
-                linkIndex = index.takeIf { index < torrent.links.size },
+                linkIndex = linkIndexBySelectedFileId[file.id]
+                    ?: index.takeIf { !hasSelectionInfo && index < torrent.links.size },
             )
         }
     }

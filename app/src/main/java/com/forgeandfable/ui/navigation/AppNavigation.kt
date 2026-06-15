@@ -1,5 +1,8 @@
 package com.forgeandfable.ui.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
@@ -60,9 +63,14 @@ fun NavHostController.navigateToBottomTab(route: String) {
 fun AppNavigation(
     navController: NavHostController,
 ) {
+    val transitionMs = 220
     NavHost(
         navController = navController,
         startDestination = Routes.HOME,
+        enterTransition = { fadeIn(animationSpec = tween(transitionMs)) },
+        exitTransition = { fadeOut(animationSpec = tween(transitionMs)) },
+        popEnterTransition = { fadeIn(animationSpec = tween(transitionMs)) },
+        popExitTransition = { fadeOut(animationSpec = tween(transitionMs)) },
     ) {
         // ── Library (Home) ──────────────────────────────────────
         composable(Routes.HOME) {

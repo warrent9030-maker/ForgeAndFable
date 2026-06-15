@@ -6,8 +6,10 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.forgeandfable.data.download.AppStorageDownloader
@@ -37,7 +39,6 @@ import com.forgeandfable.ui.screens.detail.DownloadSourcePolicy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
-import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -54,11 +55,22 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     private val userSettingsDao: UserSettingsDao,
     private val appStorageDownloader: AppStorageDownloader,
     private val downloadNetworkPolicy: DownloadNetworkPolicy,
-    private val downloadServiceBinder: DownloadServiceBinder,
+    private val notifications: DownloadNotificationManager,
 ) : CoroutineWorker(appContext, workerParams) {
-    private val activeDownloadIds = Collections.newSetFromMap(ConcurrentHashMap<Long, Boolean>())
+    private val activeStates = ConcurrentHashMap<Long, DownloadProgressState>()
+    private val speedTrackers = ConcurrentHashMap<Long, DownloadProgressState.SpeedTracker>()
+    private val lastProgressNotifyAt = ConcurrentHashMap<Long, Long>()
+
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        notifications.foregroundInfo(activeStates.values)
 
     override suspend fun doWork(): Result {
+        // Promote to a foreground worker so the download survives the app being
+        // backgrounded. Expedited work is granted a foreground-service exemption,
+        // so this does not trip Android 12+ background-start restrictions. If the
+        // promotion fails (e.g. expedited quota exhausted) we still proceed.
+        runCatching { setForeground(getForegroundInfo()) }
+
         val settings = userSettingsDao.get()
         val canDownload = AutoDownloadPolicy.canAutoDownload(
             allowMobileDataDownloads = settings?.allowMobileDataDownloads == true,
@@ -506,7 +518,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 downloadError = message,
             ),
         )
-        failDownloadNotification(item.id, message)
+        clearDownloadNotification(item.id)
     }
 
     private suspend fun markCancelled(item: LibraryItemEntity) {
@@ -516,13 +528,13 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 downloadError = "Cancelled",
             ),
         )
-        activeDownloadIds.remove(item.id)
-        downloadServiceBinder.cancelDownload(item.id)
+        clearDownloadNotification(item.id)
     }
 
     private fun startDownloadNotification(item: LibraryItemEntity) {
-        activeDownloadIds += item.id
-        downloadServiceBinder.startDownload(item.id, item.title)
+        activeStates[item.id] = DownloadProgressState(itemId = item.id, title = item.title)
+        speedTrackers[item.id] = DownloadProgressState.SpeedTracker()
+        lastProgressNotifyAt.remove(item.id)
         notifyDownloadProgress(item, 0f, item.fileSize)
     }
 
@@ -534,17 +546,41 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         } else {
             -1L
         }
-        downloadServiceBinder.notifyProgress(item.id, safeProgress, bytesRead, knownTotal)
+        val tracker = speedTrackers.getOrPut(item.id) { DownloadProgressState.SpeedTracker() }
+        val speed = tracker.addSample(bytesRead)
+        val state = (activeStates[item.id] ?: DownloadProgressState(itemId = item.id, title = item.title)).copy(
+            progress = safeProgress,
+            bytesRead = bytesRead,
+            totalBytes = knownTotal,
+            speedBytesPerSec = speed,
+            etaSeconds = tracker.etaSeconds(knownTotal, bytesRead),
+        )
+        activeStates[item.id] = state
+
+        // Throttle item updates to avoid notification spam; always emit completion.
+        val now = System.currentTimeMillis()
+        val previous = lastProgressNotifyAt[item.id] ?: 0L
+        if (safeProgress >= 1f || now - previous >= PROGRESS_NOTIFY_INTERVAL_MS) {
+            lastProgressNotifyAt[item.id] = now
+            notifications.notifyItem(state)
+        }
+        notifications.notifySummary(activeStates.values)
     }
 
     private fun completeDownloadNotification(itemId: Long) {
-        activeDownloadIds.remove(itemId)
-        downloadServiceBinder.completeDownload(itemId)
+        clearDownloadNotification(itemId)
     }
 
-    private fun failDownloadNotification(itemId: Long, message: String) {
-        activeDownloadIds.remove(itemId)
-        downloadServiceBinder.failDownload(itemId, message)
+    private fun clearDownloadNotification(itemId: Long) {
+        activeStates.remove(itemId)
+        speedTrackers.remove(itemId)
+        lastProgressNotifyAt.remove(itemId)
+        notifications.cancelItem(itemId)
+        if (activeStates.isEmpty()) {
+            notifications.cancelSummary()
+        } else {
+            notifications.notifySummary(activeStates.values)
+        }
     }
 
     private fun throwIfCancelled(item: LibraryItemEntity) {
@@ -640,6 +676,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
 
     companion object {
         private const val WORK_NAME = "debrid_download_retry"
+        private const val PROGRESS_NOTIFY_INTERVAL_MS = 500L
         private val pendingStatuses = setOf(
             DownloadStatus.QUEUED,
             DownloadStatus.WAITING,
@@ -655,6 +692,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 .build()
             val request = OneTimeWorkRequestBuilder<DebridDownloadRetryWorker>()
                 .setConstraints(constraints)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(

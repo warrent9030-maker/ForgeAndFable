@@ -68,6 +68,8 @@ import com.forgeandfable.ui.model.downloadStateLabel
 import com.forgeandfable.ui.model.isSavedInLibrary
 import com.forgeandfable.ui.model.libraryActionLabel
 import com.forgeandfable.ui.theme.Background
+import com.forgeandfable.ui.theme.Error
+import com.forgeandfable.ui.theme.OnError
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
@@ -76,6 +78,7 @@ import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceDim
+import com.forgeandfable.ui.theme.Warning
 import java.util.Locale
 
 @Composable
@@ -324,8 +327,7 @@ fun BookDetailScreen(
                         technicalDetails = message.takeIf(SourceErrorPresenter::shouldHideRawPrimary),
                     )
                     Spacer(Modifier.height(8.dp))
-                    ActionButton(
-                        label = "Retry",
+                    RetryActionButton(
                         enabled = true,
                         onClick = viewModel::retryPendingDownload,
                     )
@@ -651,7 +653,7 @@ private fun MetadataEditDialog(
                     Text(
                         text = it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFFF6B6B),
+                        color = Error,
                     )
                 }
             }
@@ -717,15 +719,19 @@ private fun SourceResultCard(
             Text(
                 text = if (source.error != null) "Error" else "${source.items.size} results",
                 style = MaterialTheme.typography.labelSmall,
-                color = if (source.error != null) Color(0xFFFF6B6B) else Primary,
+                color = if (source.error != null) Error else Primary,
             )
         }
 
         if (source.error != null) {
             Spacer(Modifier.height(8.dp))
             FriendlySourceError(
-                primaryMessage = source.error,
-                technicalDetails = source.technicalError,
+                primaryMessage = SourceErrorPresenter.safePrimaryMessage(
+                    raw = source.error,
+                    fallback = source.error,
+                ),
+                technicalDetails = source.technicalError
+                    ?: source.error.takeIf(SourceErrorPresenter::shouldHideRawPrimary),
             )
         }
 
@@ -816,7 +822,7 @@ private fun SourceItemRow(
                 Text(
                     text = warning,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFFFB86C),
+                    color = Warning,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -841,15 +847,19 @@ private fun SourceTrustLabels(
     trustLabel: String,
     stateLabel: String,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         SourceSignalChip(
             label = trustLabel,
             color = when (trustLabel) {
                 "High confidence" -> Primary
-                "Medium confidence" -> Color(0xFFFFB86C)
-                "Low confidence" -> Color(0xFFFF6B6B)
+                "Medium confidence" -> Warning
+                "Low confidence" -> Error
                 else -> OnSurfaceVariant
             },
+            modifier = Modifier.weight(1f, fill = false),
         )
         Spacer(Modifier.width(6.dp))
         SourceSignalChip(
@@ -863,9 +873,10 @@ private fun SourceTrustLabels(
 private fun SourceSignalChip(
     label: String,
     color: Color,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(color.copy(alpha = 0.12f))
             .padding(horizontal = 7.dp, vertical = 3.dp),
@@ -894,7 +905,7 @@ private fun FriendlySourceError(
         Text(
             text = primaryMessage,
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFFFF6B6B),
+            color = Error,
             maxLines = if (expanded) Int.MAX_VALUE else 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -942,7 +953,7 @@ private fun SourceFailureSummary(
         )
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton(label = "Retry", enabled = true, onClick = onRetry)
+            RetryActionButton(enabled = true, onClick = onRetry)
             ActionButton(label = "Manage Sources", enabled = true, onClick = onManageSources)
         }
     }
@@ -1061,6 +1072,28 @@ private fun ActionButton(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = if (enabled) SurfaceDim else OnSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun RetryActionButton(
+    label: String = "Retry",
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (enabled) Error.copy(alpha = 0.8f) else SurfaceContainerHighest)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) OnError else OnSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
         )
     }
 }

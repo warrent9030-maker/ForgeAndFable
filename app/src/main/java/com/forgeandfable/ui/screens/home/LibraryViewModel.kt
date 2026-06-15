@@ -33,6 +33,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -106,6 +107,7 @@ class LibraryViewModel @Inject constructor(
     private val appStorageDownloader: AppStorageDownloader,
     private val importLocalFiles: ImportLocalFilesUseCase,
     val playerManager: ForgePlayerManager,
+    private val snackbarController: SnackbarController,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -953,6 +955,7 @@ class LibraryViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(nowPlayingItemId = null)
             }
             libraryRepository.delete(item.id)
+            snackbarController.show("Removed from library")
         }
     }
 

@@ -19,13 +19,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.repository.GenreItem
 import com.forgeandfable.ui.screens.search.SearchResultCard
 import com.forgeandfable.ui.components.ForgeCoverImage
+import com.forgeandfable.ui.components.ForgeEmptyState
 import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.Error
@@ -88,7 +89,6 @@ fun DiscoverScreen(
     onNavigateToBookDetail: (Long) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val scrollState = rememberScrollState()
 
     // Navigate when a search result is selected
     LaunchedEffect(uiState.selectedItemId) {
@@ -118,14 +118,14 @@ fun DiscoverScreen(
                 onRefresh = viewModel::refresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                // Scrollable content
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState),
-                ) {
-                // ── Search bar (press Enter to search) ───────────────
+                // Scrollable content — LazyColumn so off-screen sections and
+                // search-result rows compose lazily instead of all up front.
                 val focusManager = LocalFocusManager.current
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                item {
+                // ── Search bar (press Enter to search) ───────────────
                 OutlinedTextField(
                     value = uiState.searchQuery,
                     onValueChange = { viewModel.onSearchQueryChanged(it) },
@@ -170,7 +170,9 @@ fun DiscoverScreen(
                     selected = uiState.searchMediaFilter,
                     onSelect = viewModel::onSearchMediaFilterChanged,
                 )
+                }
 
+                item {
                 // ── Search results ───────────────────────────────
                 if (uiState.searchError != null) {
                     FeedbackMessage(
@@ -219,8 +221,20 @@ fun DiscoverScreen(
                         Spacer(Modifier.height(16.dp))
                     }
                     Spacer(Modifier.height(8.dp))
+                } else if (
+                    uiState.searchQuery.isNotBlank() &&
+                    uiState.searchResults.isEmpty() &&
+                    uiState.searchError == null
+                ) {
+                    ForgeEmptyState(
+                        icon = Icons.Filled.SearchOff,
+                        title = "No results found",
+                        subtitle = "Nothing matched \"${uiState.searchQuery}\". Try a different title or author.",
+                    )
+                }
                 }
 
+                item {
                 Spacer(Modifier.height(8.dp))
 
                 ExploreGenresSection(
@@ -360,6 +374,7 @@ fun DiscoverScreen(
                 }
 
                 Spacer(Modifier.height(32.dp))
+                }
                 }
                 }
             }
@@ -684,11 +699,10 @@ private fun GenreResultsSection(
         }
 
         if (!isLoading && results.isEmpty() && error == null) {
-            Text(
-                "No results found for '${selectedGenre.label}'.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant,
-                modifier = Modifier.padding(vertical = 16.dp),
+            ForgeEmptyState(
+                icon = Icons.Filled.SearchOff,
+                title = "No results found",
+                subtitle = "Nothing turned up for '${selectedGenre.label}'. Try another genre.",
             )
         }
 

@@ -1,9 +1,14 @@
 package com.forgeandfable
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -11,13 +16,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.BottomNavDestination
@@ -36,10 +46,15 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
     @Inject lateinit var playbackProgressTracker: PlaybackProgressTracker
     @Inject lateinit var playerManager: ForgePlayerManager
+    @Inject lateinit var snackbarController: SnackbarController
+
+    private val requestNotificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* progress notifications are optional */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         playbackProgressTracker.start()
+        requestNotificationPermissionIfNeeded()
         enableEdgeToEdge()
 
         setContent {
@@ -57,10 +72,18 @@ class MainActivity : ComponentActivity() {
                     val showMiniPlayer = showBottomNav &&
                         (playerState.isPlaying || playerState.durationMs > 0L)
 
+                    val snackbarHostState = remember { SnackbarHostState() }
+                    LaunchedEffect(snackbarController) {
+                        snackbarController.messages.collect { message ->
+                            snackbarHostState.showSnackbar(message)
+                        }
+                    }
+
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
                         containerColor = Background,
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
                         bottomBar = {
                             if (showBottomNav && selectedDestination != null) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -119,6 +142,17 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 

@@ -138,6 +138,34 @@ class RealDebridRepositoryTest {
         assertEquals(listOf(10, 11), result.mapNotNull { it.file?.id })
     }
 
+    @Test
+    fun mapsLinkIndexBySelectedFileOrderWhenUnselectedFilesAreInterleaved() {
+        val repository = RealDebridRepository(FakeRealDebridApi())
+        // Real-Debrid returns one link per selected file, in file order.
+        // file id 5 -> links[0], file id 7 -> links[1]. The unselected epub (id 6)
+        // sits between them and must NOT steal the second audio link.
+        val files = repository.listDownloadableFiles(
+            RealDebridTorrent(
+                id = "rd-mixed",
+                links = listOf(
+                    "https://real-debrid.example/part01",
+                    "https://real-debrid.example/part02",
+                ),
+                files = listOf(
+                    RealDebridTorrentFile(id = 5, path = "/Book/Part01.mp3", bytes = 1_000, selected = 1),
+                    RealDebridTorrentFile(id = 6, path = "/Book/readme.epub", bytes = 500, selected = 0),
+                    RealDebridTorrentFile(id = 7, path = "/Book/Part02.mp3", bytes = 2_000, selected = 1),
+                ),
+            ),
+        )
+
+        val linkIndexById = files.associate { it.id to it.linkIndex }
+        assertEquals(0, linkIndexById[5])
+        // Unselected file has no corresponding link.
+        assertNull(linkIndexById[6])
+        assertEquals(1, linkIndexById[7])
+    }
+
     private class FakeRealDebridApi(
         private val torrent: RealDebridTorrent? = null,
     ) : RealDebridApi {

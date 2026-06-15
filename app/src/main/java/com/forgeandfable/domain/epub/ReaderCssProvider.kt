@@ -13,17 +13,18 @@ class ReaderCssProvider @Inject constructor() {
         textColor: String = "#F1EEE6",
         accentColor: String = "#D8B15F",
     ): String {
-        val fontFamily = settings.fontFamily.replace("'", "\\'")
         val fontSize = settings.fontSize.coerceIn(12, 28)
+        val fontStack = fontStackFor(settings.fontFamily)
         return """
             :root { color-scheme: dark; }
+            $FONT_FACES
             html, body {
               margin: 0;
               padding: 0;
               background: $backgroundColor !important;
               color: $textColor !important;
               direction: $direction;
-              font-family: '$fontFamily', serif !important;
+              font-family: $fontStack !important;
               font-size: ${fontSize}px !important;
               line-height: 1.65 !important;
             }
@@ -41,6 +42,44 @@ class ReaderCssProvider @Inject constructor() {
               margin-inline-start: 0;
               padding-inline-start: 16px;
               color: $textColor !important;
+            }
+        """.trimIndent()
+    }
+
+    /**
+     * Maps a stored font-family preference to a concrete CSS font stack. Only the
+     * faces actually bundled in assets/fonts are referenced by name; anything else
+     * (including the "System" option) falls back to the platform serif/sans.
+     */
+    private fun fontStackFor(preference: String): String = when (preference.trim().lowercase()) {
+        "literata" -> "'Literata', Georgia, serif"
+        "inter" -> "'Inter', system-ui, sans-serif"
+        else -> "system-ui, -apple-system, sans-serif"
+    }
+
+    private companion object {
+        // WebView can reach bundled assets via file:///android_asset/.
+        // Faces here mirror the static instances copied into assets/fonts.
+        val FONT_FACES = """
+            @font-face {
+              font-family: 'Literata';
+              font-weight: 400;
+              src: url('file:///android_asset/fonts/literata_regular.ttf');
+            }
+            @font-face {
+              font-family: 'Literata';
+              font-weight: 600 700;
+              src: url('file:///android_asset/fonts/literata_semibold.ttf');
+            }
+            @font-face {
+              font-family: 'Inter';
+              font-weight: 400 500;
+              src: url('file:///android_asset/fonts/inter_regular.ttf');
+            }
+            @font-face {
+              font-family: 'Inter';
+              font-weight: 600 700;
+              src: url('file:///android_asset/fonts/inter_semibold.ttf');
             }
         """.trimIndent()
     }

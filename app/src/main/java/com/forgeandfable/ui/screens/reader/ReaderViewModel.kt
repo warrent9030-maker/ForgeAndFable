@@ -38,6 +38,8 @@ data class ReaderUiState(
     val epubBaseUrl: String = "",
     val epubResourceDirectory: String? = null,
     val epubScrollFraction: Double = 0.0,
+    val epubIsRtl: Boolean = false,
+    val fontSize: Int = 16,
     val currentPage: Int = 0,
     val totalPages: Int = 0,
     val pdfBitmap: Bitmap? = null,
@@ -146,6 +148,8 @@ class ReaderViewModel @Inject constructor(
                     ),
                     epubBaseUrl = parsed.resourceBaseUrl,
                     epubResourceDirectory = parsed.resourceDirectory,
+                    epubIsRtl = parsed.isRightToLeft,
+                    fontSize = settings.fontSize,
                     currentPage = 0,
                     totalPages = 0,
                     pdfBitmap = null,
@@ -237,6 +241,29 @@ class ReaderViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             epubScrollFraction = fraction.coerceIn(0.0, 1.0),
         )
+    }
+
+    /**
+     * Live-adjusts the reader font size by [delta] points, persists it as the
+     * app-wide reading preference, and regenerates the EPUB stylesheet so the
+     * change is visible immediately without leaving the reader.
+     */
+    fun adjustFontSize(delta: Int) {
+        val state = _uiState.value
+        val newSize = (state.fontSize + delta).coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE)
+        if (newSize == state.fontSize) return
+        viewModelScope.launch {
+            val settings = userSettingsDao.get() ?: UserSettingsEntity()
+            val updated = settings.copy(fontSize = newSize)
+            userSettingsDao.upsert(updated)
+            _uiState.value = _uiState.value.copy(
+                fontSize = newSize,
+                epubCss = readerCssProvider.generateCss(
+                    settings = updated,
+                    direction = if (_uiState.value.epubIsRtl) "rtl" else "ltr",
+                ),
+            )
+        }
     }
 
     fun addBookmark(note: String = "") {
@@ -389,5 +416,10 @@ class ReaderViewModel @Inject constructor(
         _uiState.value.epubResourceDirectory?.let { directory ->
             runCatching { File(directory).deleteRecursively() }
         }
+    }
+
+    private companion object {
+        const val MIN_FONT_SIZE = 12
+        const val MAX_FONT_SIZE = 28
     }
 }
