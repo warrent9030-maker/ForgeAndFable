@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.download.AutoDownloadPolicy
 import com.forgeandfable.data.download.DebridDownloadLocks
+import com.forgeandfable.data.download.DownloadAttemptPolicy
 import com.forgeandfable.data.download.DownloadNetworkPolicy
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
@@ -673,11 +674,31 @@ class BookDetailViewModel @Inject constructor(
             val stateItem = _uiState.value.item ?: return@launch
             val savedItem = stateItem.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: stateItem
             if (savedItem.shouldResumeDownload()) {
-                runWithDownloadLock(savedItem.id) {
+                val acquired = runWithDownloadLock(savedItem.id) {
                     resumeSavedDownload(savedItem, manual = true)
                 }
+                if (!acquired) {
+                    _uiState.value = _uiState.value.copy(
+                        sourceActionError = null,
+                        sourceActionMessage = "Download is already running\u2014give it a moment\u2026",
+                    )
+                }
             } else {
-                addSource(savedItem)
+                // A manual Retry on a failed item always resets the automatic-retry budget so
+                // the user gets a clean full set of attempts, regardless of how many
+                // background retries already ran.
+                val resetItem = if (savedItem.downloadStatus == DownloadStatus.FAILED && savedItem.retryCount > 0) {
+                    savedItem.copy(retryCount = 0, downloadError = null).also {
+                        libraryRepository.update(it)
+                    }
+                } else {
+                    savedItem
+                }
+                _uiState.value = _uiState.value.copy(
+                    sourceActionError = null,
+                    sourceActionMessage = "Retrying download\u2026",
+                )
+                addSource(resetItem)
             }
         }
     }
@@ -1719,17 +1740,24 @@ class BookDetailViewModel @Inject constructor(
         )
     }
 
-    private suspend fun runWithDownloadLock(itemId: Long, block: suspend () -> Unit) {
-        if (!DebridDownloadLocks.tryAcquire(itemId)) return
+    /** Runs [block] while holding the per-item download lock. Returns false (and does nothing) if the lock is already held, so a Retry tap made while the background worker is mid-flight isn't silently swallowed. */
+    private suspend fun runWithDownloadLock(itemId: Long, block: suspend () -> Unit): Boolean {
+        if (!DebridDownloadLocks.tryAcquire(itemId)) return false
         try {
             block()
         } finally {
             DebridDownloadLocks.release(itemId)
         }
+        return true
     }
 
     private suspend fun scheduleDebridRetry(item: LibraryItemEntity) {
-        if (item.id <= 0L || !item.localFilePath.isNullOrBlank() || item.downloadStatus !in resumableDownloadStatuses) {
+        if (item.id <= 0L || !item.localFilePath.isNullOrBlank()) {
+            return
+        }
+        val resumable = item.downloadStatus in resumableDownloadStatuses ||
+            DownloadAttemptPolicy.isRetryEligible(item)
+        if (!resumable) {
             return
         }
         val settings = userSettingsDao.get()
@@ -1743,19 +1771,41 @@ class BookDetailViewModel @Inject constructor(
         "Ready in $provider. Tap Download to save it to this device."
 
     private suspend fun markDownloadFailed(item: LibraryItemEntity, message: String) {
+        val isTransient = DownloadAttemptPolicy.isTransientDownloadError(
+            // The download pipeline surfaces failures as IllegalStateException with the
+            // synthesized message, so classify off the message text.
+            IllegalStateException(message),
+        )
         val failed = item.copy(
             downloadStatus = DownloadStatus.FAILED,
             downloadError = message,
         )
         libraryRepository.update(failed)
         markMatchingSource(failed)
-        _uiState.value = _uiState.value.copy(
-            item = _uiState.value.item?.mergeDownloadState(failed),
-            sourceAddingId = null,
-            downloadProgress = null,
-            sourceActionError = message,
-            sourceActionMessage = null,
-        )
+        // For transient failures (a flaky CDN, a momentary connection reset) hand off to the
+        // background worker so it auto-retries up to the budget instead of forcing the user to
+        // tap Retry. Terminal failures surface as a hard error for the user to act on.
+        val eligibleForAutoRetry = isTransient && DownloadAttemptPolicy.isRetryEligible(failed)
+        if (eligibleForAutoRetry) {
+            scheduleDebridRetry(failed)
+        }
+        _uiState.value = if (eligibleForAutoRetry) {
+            _uiState.value.copy(
+                item = _uiState.value.item?.mergeDownloadState(failed),
+                sourceAddingId = null,
+                downloadProgress = null,
+                sourceActionMessage = "Download interrupted\u2014retrying automatically\u2026",
+                sourceActionError = null,
+            )
+        } else {
+            _uiState.value.copy(
+                item = _uiState.value.item?.mergeDownloadState(failed),
+                sourceAddingId = null,
+                downloadProgress = null,
+                sourceActionError = message,
+                sourceActionMessage = null,
+            )
+        }
     }
 
     private suspend fun prepareLibraryItem(
@@ -2102,9 +2152,9 @@ class BookDetailViewModel @Inject constructor(
             .replace(Regex("""\s+"""), " ")
 
     private companion object {
-        const val TORBOX_POLL_ATTEMPTS = 6
+        const val TORBOX_POLL_ATTEMPTS = 12
         const val TORBOX_POLL_DELAY_MS = 5_000L
-        const val REAL_DEBRID_POLL_ATTEMPTS = 6
+        const val REAL_DEBRID_POLL_ATTEMPTS = 12
         const val REAL_DEBRID_POLL_DELAY_MS = 5_000L
         const val SCRAPER_SEARCH_TIMEOUT_MS = 15_000L
         val resumableDownloadStatuses = setOf(

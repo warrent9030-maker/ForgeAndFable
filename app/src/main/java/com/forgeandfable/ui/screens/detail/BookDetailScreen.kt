@@ -197,6 +197,9 @@ fun BookDetailScreen(
                             item.canOpenLocalMedia() ->
                                 onNavigateToReader(item.id.takeIf { it > 0 } ?: itemId)
 
+                            item.downloadStatus == DownloadStatus.FAILED ->
+                                viewModel.retryPendingDownload()
+
                             item.canStartDownloadFromPanel() ->
                                 viewModel.addSource(item)
 
@@ -1114,10 +1117,10 @@ private fun LibraryItemEntity.primaryPanelAction(progress: Float?): DetailPrimar
         )
 
         downloadStatus == DownloadStatus.FAILED -> DetailPrimaryActionState(
-            label = "Retry in Sources",
+            label = "Retry",
             icon = Icons.Filled.Download,
-            contentDescription = "Retry download in sources",
-            enabled = false,
+            contentDescription = "Retry download",
+            enabled = true,
         )
 
         !isSavedInLibrary() -> DetailPrimaryActionState(

@@ -15,6 +15,7 @@ import androidx.work.WorkerParameters
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.download.AutoDownloadPolicy
 import com.forgeandfable.data.download.DebridDownloadLocks
+import com.forgeandfable.data.download.DownloadAttemptPolicy
 import com.forgeandfable.data.download.DownloadNetworkPolicy
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
@@ -83,6 +84,12 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             .filter { item -> item.localFilePath.isNullOrBlank() && item.isDebridPending() }
         var shouldRetry = false
 
+        // Items that previously FAILED but are still within the automatic retry budget. We
+        // promote them back to WAITING (and bump retryCount) so the existing
+        // processTorBox/processRealDebrid logic re-resolves the URL and re-downloads. This is
+        // what stops the user from having to tap Retry over and over for a transient blip.
+        val retryable = libraryRepository.getRetryableFailedDownloads(DownloadAttemptPolicy.MAX_AUTO_RETRY_ATTEMPTS)
+
         pending.forEach { item ->
             if (!DebridDownloadLocks.tryAcquire(item.id)) {
                 shouldRetry = true
@@ -99,7 +106,54 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             }
         }
 
+        retryable.forEach { item ->
+            if (!DebridDownloadLocks.tryAcquire(item.id)) {
+                shouldRetry = true
+                return@forEach
+            }
+            try {
+                when (processFailedForRetry(item)) {
+                    PendingResult.Completed -> Unit
+                    PendingResult.Waiting -> shouldRetry = true
+                    PendingResult.Skipped -> Unit
+                }
+            } finally {
+                DebridDownloadLocks.release(item.id)
+            }
+        }
+
         return if (shouldRetry) Result.retry() else Result.success()
+    }
+
+    /**
+     * Promotes a retry-eligible FAILED item back into the normal processing pipeline. Bumps
+     * retryCount and sets WAITING so the standard readiness/URL-resolve/download logic in
+     * [processItem] runs again. If the budget would be exhausted by this attempt we leave it
+     * FAILED so the user sees a hard failure and can manually retry.
+     */
+    private suspend fun processFailedForRetry(item: LibraryItemEntity): PendingResult {
+        val nextAttempt = item.retryCount + 1
+        if (nextAttempt > DownloadAttemptPolicy.MAX_AUTO_RETRY_ATTEMPTS) {
+            return PendingResult.Skipped
+        }
+        val promoted = item.copy(
+            downloadStatus = DownloadStatus.WAITING,
+            retryCount = nextAttempt,
+            downloadError = "Retrying download\u2026",
+        )
+        libraryRepository.update(promoted)
+        processItem(promoted)
+        // Inspect the resulting state: a successful download completes the item; a re-failure
+        // that is still within budget should keep the worker looping on WorkManager's backoff
+        // so the user doesn't have to tap Retry; an exhausted budget is terminal.
+        val after = libraryRepository.getById(item.id)
+        return when {
+            after == null -> PendingResult.Completed
+            !after.localFilePath.isNullOrBlank() || after.downloadStatus == DownloadStatus.DOWNLOADED ->
+                PendingResult.Completed
+            DownloadAttemptPolicy.isRetryEligible(after) -> PendingResult.Waiting
+            else -> PendingResult.Completed
+        }
     }
 
     private suspend fun processItem(item: LibraryItemEntity): PendingResult {
@@ -261,6 +315,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         remoteUrl = resolved.url,
                         downloadStatus = DownloadStatus.DOWNLOADED,
                         downloadError = null,
+                        retryCount = 0,
                     ),
                 )
                 completeDownloadNotification(downloading.id)
@@ -376,6 +431,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         remoteUrl = resolved.downloadUrl,
                         downloadStatus = DownloadStatus.DOWNLOADED,
                         downloadError = null,
+                        retryCount = 0,
                     ),
                 )
                 completeDownloadNotification(resolvedItem.id)
@@ -474,6 +530,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         fileSize = resolved.fileSize ?: downloading.fileSize,
                         downloadStatus = DownloadStatus.DOWNLOADED,
                         downloadError = null,
+                        retryCount = 0,
                     ),
                 )
                 completeDownloadNotification(downloading.id)
@@ -497,6 +554,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 torBoxAudioParts = DebridAudioParts.encode(downloadedParts),
                 downloadStatus = DownloadStatus.DOWNLOADED,
                 downloadError = null,
+                retryCount = 0,
             ),
         )
         completeDownloadNotification(item.id)
