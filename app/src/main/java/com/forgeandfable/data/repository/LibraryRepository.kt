@@ -56,6 +56,9 @@ class LibraryRepository(
     suspend fun getPendingDebridDownloads(): List<LibraryItemEntity> =
         libraryItemDao.getPendingDebridDownloads()
 
+    suspend fun getRetryableFailedDownloads(maxAttempts: Int): List<LibraryItemEntity> =
+        libraryItemDao.getRetryableFailedDownloads(maxAttempts)
+
     suspend fun findBySource(source: String, sourceId: String): LibraryItemEntity? =
         libraryItemDao.getBySource(source, sourceId)
 

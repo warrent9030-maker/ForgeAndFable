@@ -33,7 +33,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         BookmarkEntity::class,
         HighlightEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -48,7 +48,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 12
+        const val VERSION = 13
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -267,6 +267,14 @@ abstract class AppDatabase : RoomDatabase() {
                     """.trimIndent(),
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_highlights_library_item_id ON highlights(library_item_id)")
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE library_items ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
+                )
             }
         }
     }

@@ -92,4 +92,8 @@ data class LibraryItemEntity(
 
     @ColumnInfo(name = "download_error")
     val downloadError: String? = null,
+
+    /** Number of automatic background retry attempts consumed so far for this download. */
+    @ColumnInfo(name = "retry_count", defaultValue = "0")
+    val retryCount: Int = 0,
 )

@@ -109,6 +109,20 @@ class AppDatabaseMigrationTest {
         assertTrue(db.sql.contains("CREATE INDEX IF NOT EXISTS index_highlights_library_item_id ON highlights(library_item_id)"))
     }
 
+    @Test
+    fun migration12To13AddsRetryCountColumn() {
+        val db = RecordingDatabase()
+
+        AppDatabase.MIGRATION_12_13.migrate(db)
+
+        assertEquals(12, AppDatabase.MIGRATION_12_13.startVersion)
+        assertEquals(13, AppDatabase.MIGRATION_12_13.endVersion)
+        assertEquals(
+            listOf("ALTER TABLE library_items ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0"),
+            db.sql,
+        )
+    }
+
     private class RecordingDatabase : SupportSQLiteDatabase {
         val sql = mutableListOf<String>()
 

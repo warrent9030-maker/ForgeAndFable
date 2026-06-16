@@ -33,6 +33,15 @@ interface LibraryItemDao {
     """)
     suspend fun getPendingDebridDownloads(): List<LibraryItemEntity>
 
+    @Query("""
+        SELECT * FROM library_items
+        WHERE download_status = 'FAILED'
+            AND retry_count < :maxAttempts
+            AND (local_file_path IS NULL OR local_file_path = '')
+        ORDER BY added_at ASC
+    """)
+    suspend fun getRetryableFailedDownloads(maxAttempts: Int): List<LibraryItemEntity>
+
     @Query("SELECT * FROM library_items WHERE source = :source AND source_id = :sourceId")
     suspend fun getBySource(source: String, sourceId: String): LibraryItemEntity?
 
