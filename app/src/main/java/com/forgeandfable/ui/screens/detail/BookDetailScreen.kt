@@ -39,9 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -319,12 +316,12 @@ fun BookDetailScreen(
                 }
                 uiState.sourceActionError?.let { message ->
                     Spacer(Modifier.height(8.dp))
-                    FriendlySourceError(
-                        primaryMessage = SourceErrorPresenter.safePrimaryMessage(
-                            raw = message,
-                            fallback = message,
-                        ),
-                        technicalDetails = message.takeIf(SourceErrorPresenter::shouldHideRawPrimary),
+                    Text(
+                        text = SourceErrorPresenter.safePrimaryMessage(raw = message, fallback = message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(8.dp))
                     RetryActionButton(
@@ -725,13 +722,12 @@ private fun SourceResultCard(
 
         if (source.error != null) {
             Spacer(Modifier.height(8.dp))
-            FriendlySourceError(
-                primaryMessage = SourceErrorPresenter.safePrimaryMessage(
-                    raw = source.error,
-                    fallback = source.error,
-                ),
-                technicalDetails = source.technicalError
-                    ?: source.error.takeIf(SourceErrorPresenter::shouldHideRawPrimary),
+            Text(
+                text = SourceErrorPresenter.safePrimaryMessage(raw = source.error, fallback = source.error),
+                style = MaterialTheme.typography.bodySmall,
+                color = Error,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -888,42 +884,6 @@ private fun SourceSignalChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun FriendlySourceError(
-    primaryMessage: String,
-    technicalDetails: String?,
-) {
-    val cleanedDetails = technicalDetails
-        ?.takeIf { it.isNotBlank() }
-        ?.takeUnless { it == primaryMessage }
-    var expanded by remember(primaryMessage, cleanedDetails) { mutableStateOf(false) }
-
-    Column {
-        Text(
-            text = primaryMessage,
-            style = MaterialTheme.typography.bodySmall,
-            color = Error,
-            maxLines = if (expanded) Int.MAX_VALUE else 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (cleanedDetails != null) {
-            TextButton(
-                onClick = { expanded = !expanded },
-                modifier = Modifier.padding(top = 2.dp),
-            ) {
-                Text(if (expanded) "Hide details" else "Details")
-            }
-            if (expanded) {
-                Text(
-                    text = cleanedDetails,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceVariant,
-                )
-            }
-        }
     }
 }
 

@@ -61,7 +61,6 @@ data class SourceResult(
     val scraperName: String,
     val items: List<LibraryItemEntity>,
     val error: String? = null,
-    val technicalError: String? = null,
 )
 
 data class BookDetailUiState(
@@ -211,14 +210,12 @@ class BookDetailViewModel @Inject constructor(
                                 scraperName = scraper.name,
                                 items = emptyList(),
                                 error = presented.message,
-                                technicalError = presented.technicalDetails,
                             )
-                        },
+                        }
                     ) ?: SourceResult(
                         scraperName = scraper.name,
                         items = emptyList(),
                         error = "Search timed out. Try again later.",
-                        technicalError = "Scraper search exceeded ${SCRAPER_SEARCH_TIMEOUT_MS / 1000}s timeout",
                     )
                 }
             }.awaitAll()

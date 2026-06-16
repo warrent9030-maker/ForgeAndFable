@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
@@ -24,11 +25,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -38,6 +43,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -241,7 +249,9 @@ fun DiscoverScreen(
                     genres = uiState.genres,
                     isLoading = uiState.genresLoading,
                     error = uiState.genresError,
+                    selectedGenre = uiState.selectedGenre,
                     onGenreClick = viewModel::onGenreSelected,
+                    onClear = viewModel::clearGenreSelection,
                 )
                 Spacer(Modifier.height(16.dp))
 
@@ -252,7 +262,6 @@ fun DiscoverScreen(
                         isLoading = uiState.genreResultsLoading,
                         error = uiState.genreResultsError,
                         hasMore = uiState.genreResultsHasMore,
-                        onClear = viewModel::clearGenreSelection,
                         onLoadMore = viewModel::loadMoreGenreResults,
                         onResultClick = viewModel::selectSearchResult,
                     )
@@ -547,15 +556,20 @@ private fun FeaturedCard(book: FeaturedBook) {
     }
 }
 
-// ─── Explore Genres (2×2 grid) ──────────────────────────────────
+// ─── Explore Genres (dropdown) ──────────────────────────────────
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExploreGenresSection(
     genres: List<GenreItem>,
     isLoading: Boolean,
     error: String?,
+    selectedGenre: GenreItem?,
     onGenreClick: (GenreItem) -> Unit,
+    onClear: () -> Unit,
 ) {
+    var expanded by remember { mutableStateOf(false) }
+
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         Text(
             text = "Explore Genres",
@@ -582,61 +596,74 @@ private fun ExploreGenresSection(
             return@Column
         }
 
-        genres.chunked(2).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
+        ) {
+            OutlinedTextField(
+                value = selectedGenre?.label ?: "Choose a genre",
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = if (selectedGenre != null) OnSurface
+                    else OnSurfaceVariant.copy(alpha = 0.5f),
+                ),
+                modifier = Modifier
+                    .menuAnchor()
+                    .fillMaxWidth(),
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (selectedGenre != null) {
+                            IconButton(onClick = onClear) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Clear genre selection",
+                                    tint = OnSurfaceVariant,
+                                )
+                            }
+                        }
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Primary,
+                    unfocusedBorderColor = SurfaceContainerHighest,
+                    cursorColor = Primary,
+                ),
+            )
+
+            ExposedDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.heightIn(max = 420.dp),
             ) {
-                row.forEach { genre ->
-                    GenreCard(
-                        genre = genre,
-                        onClick = { onGenreClick(genre) },
-                        modifier = Modifier.weight(1f),
+                genres.forEach { genre ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = genre.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = OnSurface,
+                            )
+                        },
+                        onClick = {
+                            onGenreClick(genre)
+                            expanded = false
+                        },
+                        trailingIcon = {
+                            if (selectedGenre?.subject == genre.subject) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = Primary,
+                                )
+                            }
+                        },
                     )
                 }
-                if (row.size < 2) Spacer(Modifier.weight(1f))
             }
-            Spacer(Modifier.height(12.dp))
         }
-    }
-}
-
-@Composable
-private fun GenreCard(
-    genre: GenreItem,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceContainer)
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(SurfaceContainerHighest),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                genre.icon,
-                fontSize = 14.sp,
-                color = Primary,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = genre.label,
-            style = MaterialTheme.typography.labelLarge,
-            color = OnSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -647,40 +674,10 @@ private fun GenreResultsSection(
     isLoading: Boolean,
     error: String?,
     hasMore: Boolean,
-    onClear: () -> Unit,
     onLoadMore: () -> Unit,
     onResultClick: (com.forgeandfable.data.local.entity.LibraryItemEntity) -> Unit,
 ) {
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = selectedGenre.label,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = OnSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "Open Library subject results",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceVariant,
-                )
-            }
-            IconButton(onClick = onClear) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Browse other genres",
-                    tint = OnSurfaceVariant,
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-
         error?.let { message ->
             FeedbackMessage(
                 message = message,
