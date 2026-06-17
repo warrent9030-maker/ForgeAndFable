@@ -285,7 +285,8 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // Per-part durations, parallel to local_part_paths (JSON List<Long>).
-                db.execSQL("ALTER TABLE library_items ADD COLUMN local_part_durations_ms TEXT")
+                // DEFAULT NULL is required to match the entity's @ColumnInfo defaultValue.
+                db.execSQL("ALTER TABLE library_items ADD COLUMN local_part_durations_ms TEXT DEFAULT NULL")
                 // Persisted chapter list on a book-wide timeline.
                 db.execSQL(
                     """
