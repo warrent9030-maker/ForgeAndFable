@@ -56,6 +56,17 @@ object DebridAudioParts {
         }.getOrDefault(emptyList())
     }
 
+    /** Encode a list of per-part durations (ms) parallel to [encodeLocalPaths]. */
+    fun encodeLocalDurations(durationsMs: List<Long>): String =
+        json.encodeToString(durationsMs)
+
+    fun decodeLocalDurations(raw: String?): List<Long> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            json.decodeFromString(ListSerializer(Long.serializer()), raw)
+        }.getOrDefault(emptyList())
+    }
+
     val partComparator: Comparator<DebridAudioPart> =
         compareBy<DebridAudioPart> { naturalSortKey(it.path ?: it.displayName) }
             .thenBy { it.id }
@@ -87,6 +98,12 @@ object TorBoxAudioParts {
 
     fun decodeLocalPaths(raw: String?): List<String> =
         DebridAudioParts.decodeLocalPaths(raw)
+
+    fun encodeLocalDurations(durationsMs: List<Long>): String =
+        DebridAudioParts.encodeLocalDurations(durationsMs)
+
+    fun decodeLocalDurations(raw: String?): List<Long> =
+        DebridAudioParts.decodeLocalDurations(raw)
 
     val partComparator: Comparator<TorBoxAudioPart> =
         DebridAudioParts.partComparator

@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.AppDatabase
 import com.forgeandfable.data.local.dao.BookmarkDao
+import com.forgeandfable.data.local.dao.ChapterDao
 import com.forgeandfable.data.local.dao.CollectionDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
@@ -24,6 +25,7 @@ import com.forgeandfable.data.remote.auth.TokenInterceptor
 import com.forgeandfable.data.remote.auth.TokenProvider
 import okhttp3.MediaType.Companion.toMediaType
 import com.forgeandfable.data.repository.AudibleRepository
+import com.forgeandfable.data.repository.ChapterRepository
 import com.forgeandfable.data.repository.GoogleBooksRepository
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.repository.LibraryRepository
@@ -87,6 +89,7 @@ object AppModule {
                 AppDatabase.MIGRATION_10_11,
                 AppDatabase.MIGRATION_11_12,
                 AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14,
             )
             .build()
     }
@@ -99,6 +102,7 @@ object AppModule {
         db.playbackSpeedOverrideDao()
     @Provides fun provideCollectionDao(db: AppDatabase): CollectionDao = db.collectionDao()
     @Provides fun provideBookmarkDao(db: AppDatabase): BookmarkDao = db.bookmarkDao()
+    @Provides fun provideChapterDao(db: AppDatabase): ChapterDao = db.chapterDao()
 
     // ── Auth / Token ─────────────────────────────────────────────
 
@@ -207,6 +211,11 @@ object AppModule {
         collectionDao: CollectionDao,
         bookmarkDao: BookmarkDao,
     ): LibraryRepository = LibraryRepository(libraryItemDao, progressDao, collectionDao, bookmarkDao)
+
+    @Provides
+    @Singleton
+    fun provideChapterRepository(chapterDao: ChapterDao): ChapterRepository =
+        ChapterRepository(chapterDao)
 
     @Provides
     @Singleton

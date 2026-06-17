@@ -3,6 +3,7 @@ package com.forgeandfable.data.localimport
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.forgeandfable.data.metadata.AudioMetadataReader
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -33,7 +34,19 @@ class LocalFileImporter @Inject constructor(
             runCatching {
                 copyUri(uri, displayName, format)
             }.fold(
-                onSuccess = { copiedFiles += it },
+                onSuccess = { copied ->
+                    // Enrich audiobooks with tag-derived metadata + embedded chapters.
+                    // Failures are non-fatal: import proceeds with whatever we could read.
+                    val enriched = if (copied.mediaType == MediaType.AUDIOBOOK) {
+                        val audioMeta = runCatching {
+                            AudioMetadataReader.read(File(copied.copiedPath), copied.format)
+                        }.getOrNull() ?: copied.metadata
+                        copied.copy(metadata = audioMeta)
+                    } else {
+                        copied
+                    }
+                    copiedFiles += enriched
+                },
                 onFailure = { error ->
                     failures += "$displayName: ${error.message ?: "could not be imported"}"
                 },
@@ -81,11 +94,11 @@ class LocalFileImporter @Inject constructor(
             .groupBy { LocalFileImportMetadata.groupKeyForAudio(it.displayName) ?: it.sha256 }
 
         val groupedAudio = audioGroups.values.map { group ->
-            if (group.size == 1) {
-                group.first().toImportedItem()
+            val sorted = group.sortedWith(compareBy<CopiedLocalFile> { naturalSortKey(it.displayName) })
+            if (sorted.size == 1) {
+                sorted.first().toImportedItem()
             } else {
-                val sorted = group.sortedWith(compareBy<CopiedLocalFile> { naturalSortKey(it.displayName) })
-                val (title, author) = LocalFileImportMetadata.parseTitleAndAuthor(sorted.first().displayName)
+                val (title, author) = resolveTitleAndAuthor(sorted)
                 ImportedLibraryItem(
                     title = title,
                     author = author,
@@ -95,6 +108,9 @@ class LocalFileImporter @Inject constructor(
                     sizeBytes = sorted.sumOf { it.sizeBytes },
                     sourceId = LocalFileImportMetadata.sourceIdForHashes(sorted.map { it.sha256 }),
                     warnings = listOf("Grouped ${sorted.size} audio parts"),
+                    perFileMetadata = sorted.map { it.metadata ?: defaultMetadata(it.format) },
+                    tagTitle = sorted.firstNotNullOfOrNull { it.metadata?.title },
+                    tagAuthor = sorted.firstNotNullOfOrNull { it.metadata?.author },
                 )
             }
         }
@@ -106,8 +122,26 @@ class LocalFileImporter @Inject constructor(
         return (ebooks + groupedAudio).sortedBy { it.title.lowercase() }
     }
 
+    /**
+     * Prefer non-blank tag metadata (title/author) over filename parsing when
+     * the filename would yield "Unknown Author" or a generic stem; otherwise
+     * keep filename-derived values as the final fallback.
+     */
+    private fun resolveTitleAndAuthor(sorted: List<CopiedLocalFile>): Pair<String, String> {
+        val (fileTitle, fileAuthor) = LocalFileImportMetadata.parseTitleAndAuthor(sorted.first().displayName)
+        val tagTitle = sorted.firstNotNullOfOrNull { it.metadata?.title }?.takeIf { it.isNotBlank() }
+        val tagAuthor = sorted.firstNotNullOfOrNull { it.metadata?.author }?.takeIf { it.isNotBlank() }
+        val title = tagTitle ?: fileTitle
+        val author = tagAuthor ?: fileAuthor
+        return title to author
+    }
+
     private fun CopiedLocalFile.toImportedItem(): ImportedLibraryItem {
-        val (title, author) = LocalFileImportMetadata.parseTitleAndAuthor(displayName)
+        val (fileTitle, fileAuthor) = LocalFileImportMetadata.parseTitleAndAuthor(displayName)
+        val tagTitle = metadata?.title?.takeIf { it.isNotBlank() }
+        val tagAuthor = metadata?.author?.takeIf { it.isNotBlank() }
+        val title = tagTitle ?: fileTitle
+        val author = tagAuthor ?: fileAuthor
         return ImportedLibraryItem(
             title = title,
             author = author,
@@ -117,8 +151,14 @@ class LocalFileImporter @Inject constructor(
             sizeBytes = sizeBytes,
             sourceId = LocalFileImportMetadata.sourceIdForHash(sha256),
             warnings = warnings,
+            perFileMetadata = listOfNotNull(metadata),
+            tagTitle = tagTitle,
+            tagAuthor = tagAuthor,
         )
     }
+
+    private fun defaultMetadata(format: MediaFormat) =
+        com.forgeandfable.data.metadata.AudioFileMetadata(format = format)
 
     private fun displayNameFor(uri: Uri): String {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)

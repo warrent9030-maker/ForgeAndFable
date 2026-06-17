@@ -198,6 +198,7 @@ class LibraryViewModel @Inject constructor(
                 seekToMs = existingProgress?.positionMs ?: 0L,
                 libraryItemId = item.id,
                 chapterTitles = audibleChapters,
+                partDurationsMs = TorBoxAudioParts.decodeLocalDurations(item.localPartDurationsMs),
             )
             _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id)
         }

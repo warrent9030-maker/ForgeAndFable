@@ -225,6 +225,10 @@ fun BookDetailScreen(
                     if (item.mediaType == MediaType.AUDIOBOOK && item.durationMs > 0) {
                         add(formatDuration(item.durationMs))
                     }
+                    if (item.mediaType == MediaType.AUDIOBOOK && uiState.chapterCount > 0) {
+                        val noun = if (uiState.chapterCount == 1) "chapter" else "chapters"
+                        add("${uiState.chapterCount} $noun")
+                    }
                     add(item.source.name.replace("_", " "))
                 }
                 chips.forEach { label ->

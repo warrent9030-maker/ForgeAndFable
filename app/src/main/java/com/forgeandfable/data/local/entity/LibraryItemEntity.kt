@@ -72,6 +72,10 @@ data class LibraryItemEntity(
     @ColumnInfo(name = "local_part_paths")
     val localPartPaths: String? = null,
 
+    /** JSON `List<Long>` of per-part durations, parallel to [localPartPaths]. */
+    @ColumnInfo(name = "local_part_durations_ms", defaultValue = "NULL")
+    val localPartDurationsMs: String? = null,
+
     @ColumnInfo(name = "torbox_audio_parts")
     val torBoxAudioParts: String? = null,
 

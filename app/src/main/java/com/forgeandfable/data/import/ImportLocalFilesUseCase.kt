@@ -2,10 +2,12 @@ package com.forgeandfable.data.localimport
 
 import android.net.Uri
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.repository.ChapterRepository
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.TorBoxAudioParts
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.MediaType
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -22,6 +24,7 @@ data class LocalImportSummary(
 class ImportLocalFilesUseCase @Inject constructor(
     private val localFileImporter: LocalFileImporter,
     private val libraryRepository: LibraryRepository,
+    private val chapterRepository: ChapterRepository,
 ) {
     suspend operator fun invoke(uris: List<Uri>, onProgress: (Float) -> Unit = {}): LocalImportSummary {
         val result = localFileImporter.importFiles(uris)
@@ -38,8 +41,10 @@ class ImportLocalFilesUseCase @Inject constructor(
                 return@forEachIndexed
             }
 
+            val entity = imported.toEntity()
             runCatching {
-                libraryRepository.insert(imported.toEntity())
+                val newId = libraryRepository.insert(entity)
+                persistChapters(newId, imported)
             }.fold(
                 onSuccess = { importedCount++ },
                 onFailure = { error ->
@@ -57,6 +62,22 @@ class ImportLocalFilesUseCase @Inject constructor(
         )
     }
 
+    private suspend fun persistChapters(itemId: Long, imported: ImportedLibraryItem) {
+        if (imported.mediaType != MediaType.AUDIOBOOK) return
+        if (imported.perFileMetadata.isEmpty()) return
+
+        val partTitles = imported.copiedPaths.map { path ->
+            File(path).nameWithoutExtension
+        }
+        val bookChapters = chapterRepository.buildBookChapters(
+            perFile = imported.perFileMetadata,
+            partTitles = partTitles,
+        )
+        if (bookChapters.isNotEmpty()) {
+            chapterRepository.save(itemId, bookChapters)
+        }
+    }
+
     private fun ImportedLibraryItem.toEntity(): LibraryItemEntity =
         LibraryItemEntity(
             title = title,
@@ -67,8 +88,13 @@ class ImportLocalFilesUseCase @Inject constructor(
             source = ContentSource.LOCAL,
             sourceId = sourceId,
             fileSize = sizeBytes,
+            durationMs = totalDurationMs.takeIf { it > 0L } ?: 0L,
             localFilePath = copiedPaths.firstOrNull(),
             localPartPaths = copiedPaths.takeIf { it.size > 1 }?.let(TorBoxAudioParts::encodeLocalPaths),
+            localPartDurationsMs = perFileMetadata
+                .takeIf { it.size > 1 }
+                ?.map { meta -> meta.durationMs.coerceAtLeast(0L) }
+                ?.let(TorBoxAudioParts::encodeLocalDurations),
             downloadStatus = DownloadStatus.DOWNLOADED,
         )
 }

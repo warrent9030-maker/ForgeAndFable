@@ -19,6 +19,10 @@ import androidx.media3.session.MediaSessionService
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
+import com.forgeandfable.data.metadata.AudioFileMetadata
+import com.forgeandfable.data.metadata.AudioMetadataReader
+import com.forgeandfable.data.repository.BookTimeline
+import com.forgeandfable.data.repository.ChapterRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +76,7 @@ class ForgePlayerManager @Inject constructor(
     private val context: Context,
     private val userSettingsDao: UserSettingsDao,
     private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
+    private val chapterRepository: ChapterRepository,
 ) {
 
     private val _playbackState = MutableStateFlow(PlaybackState())
@@ -82,6 +87,12 @@ class ForgePlayerManager @Inject constructor(
     private var resumeJob: Job? = null
     private var shouldApplyResumeRewind = false
     private val chapters = mutableListOf<PlayerChapter>()
+    /**
+     * Per-part durations (ms), parallel to the ExoPlayer playlist. Empty for
+     * single-file playback — in that case book-wide positions equal in-file
+     * positions and all the book-timeline helpers collapse to identity.
+     */
+    private var partDurationsMs: List<Long> = emptyList()
     private var playbackSpeed = 1.0f
     private var currentMediaUrl: String = ""
     private var currentMediaTitle: String = ""
@@ -146,6 +157,7 @@ class ForgePlayerManager @Inject constructor(
         seekToMs: Long = 0L,
         libraryItemId: Long? = null,
         chapterTitles: List<PlayerChapter> = emptyList(),
+        partDurationsMs: List<Long> = emptyList(),
     ) = loadAndPlay(
         urls = listOf(url),
         title = title,
@@ -155,10 +167,16 @@ class ForgePlayerManager @Inject constructor(
         seekToMs = seekToMs,
         libraryItemId = libraryItemId,
         chapterTitles = chapterTitles,
+        partDurationsMs = partDurationsMs,
     )
 
     /**
      * Load and start playing a remote or local audio playlist as one logical audiobook.
+     *
+     * [partDurationsMs] is the per-part duration list (parallel to [urls]); it
+     * lets us translate a book-wide [seekToMs] and chapter list into the
+     * (mediaItemIndex, positionInItem) pair ExoPlayer needs. Pass an empty list
+     * for single-file playback.
      */
     suspend fun loadAndPlay(
         urls: List<String>,
@@ -169,6 +187,7 @@ class ForgePlayerManager @Inject constructor(
         seekToMs: Long = 0L,
         libraryItemId: Long? = null,
         chapterTitles: List<PlayerChapter> = emptyList(),
+        partDurationsMs: List<Long> = emptyList(),
     ) {
         val playableUrls = urls.filter { it.isNotBlank() }
         if (playableUrls.isEmpty()) return
@@ -180,10 +199,22 @@ class ForgePlayerManager @Inject constructor(
         currentArtworkUri = coverUrl?.let { Uri.parse(it) }
         lastPublishedChapterIndex = -1
         shouldApplyResumeRewind = false
+        // Single-file => no per-part offsets; treat as a one-item playlist.
+        this.partDurationsMs = if (playableUrls.size == 1) emptyList() else partDurationsMs
         exoPlayer.apply {
             chapters.clear()
-            if (playableUrls.size == 1) {
-                chapters.addAll(parseLocalChapters(firstUrl))
+            // Load persisted chapters (book-wide timeline) for the library item.
+            // Covers both single-file (MP3/M4B/...) and multi-file books. Falls
+            // back to async ID3 emission via onMetadata for streams/unpersisted items.
+            if (libraryItemId != null) {
+                val persisted = chapterRepository.playerChapters(libraryItemId)
+                if (persisted.isNotEmpty()) {
+                    chapters.addAll(persisted)
+                } else if (playableUrls.any { it.startsWith("/") }) {
+                    // Legacy item imported before chapter persistence: extract
+                    // once on a background thread and populate the live list.
+                    backfillChapters(libraryItemId, playableUrls)
+                }
             }
             applyChapterTitles(chapterTitles)
             val initialChapterLabel = PlaybackUx.displayCurrentChapterLabel(
@@ -216,7 +247,7 @@ class ForgePlayerManager @Inject constructor(
             applyPlaybackSpeed(resolvedSpeed)
             prepare()
             play()
-            if (seekToMs > 0L) seekTo(seekToMs)
+            if (seekToMs > 0L) seekToBookPosition(seekToMs)
         }
         ensurePlaybackService()
 
@@ -251,7 +282,8 @@ class ForgePlayerManager @Inject constructor(
             resumeJob = scope.launch {
                 val rewindMs = if (applyResumeRewind) resolveResumeRewindMs() else 0L
                 if (!exoPlayer.isPlaying && rewindMs > 0L) {
-                    exoPlayer.seekTo((exoPlayer.currentPosition - rewindMs).coerceAtLeast(0L))
+                    val target = (currentBookPositionMs() - rewindMs).coerceAtLeast(0L)
+                    seekToBookPosition(target)
                 }
                 if (!exoPlayer.isPlaying) {
                     exoPlayer.play()
@@ -283,25 +315,24 @@ class ForgePlayerManager @Inject constructor(
         if (exoPlayer.isPlaying) pause() else play()
     }
 
+    /**
+     * Seek to a book-wide [positionMs]. For single-file playback this is an
+     * identity seek within the one media item. For multi-file books it resolves
+     * the (partIndex, offsetInPart) via the per-part duration list.
+     */
     fun seekTo(positionMs: Long) {
-        val duration = exoPlayer.duration
-        val targetPosition = if (duration > 0L) {
-            positionMs.coerceIn(0L, duration)
-        } else {
-            positionMs.coerceAtLeast(0L)
-        }
-        exoPlayer.seekTo(targetPosition)
+        seekToBookPosition(positionMs)
         updateProgressIfReady()
     }
 
     fun seekBy(offsetMs: Long) {
-        val currentPosition = exoPlayer.currentPosition.coerceAtLeast(0L)
-        val requestedPosition = currentPosition + offsetMs
-        val duration = exoPlayer.duration
-        val newPos = if (duration > 0L) {
-            requestedPosition.coerceIn(0L, duration)
+        val current = currentBookPositionMs()
+        val total = totalBookDurationMs()
+        val requested = current + offsetMs
+        val newPos = if (total > 0L) {
+            requested.coerceIn(0L, total)
         } else {
-            requestedPosition.coerceAtLeast(0L)
+            requested.coerceAtLeast(0L)
         }
         seekTo(newPos)
     }
@@ -426,19 +457,19 @@ class ForgePlayerManager @Inject constructor(
         if (exoPlayer.playbackState == Player.STATE_READY ||
             exoPlayer.playbackState == Player.STATE_BUFFERING
         ) {
-            val dur = exoPlayer.duration
-            val currentPosition = exoPlayer.currentPosition
+            val currentBookMs = currentBookPositionMs()
+            val totalMs = totalBookDurationMs()
             val snapshot = chapters.sortedBy { it.startMs }
-            val currentChapterIndex = snapshot.indexOfLast { it.startMs <= currentPosition }
+            val currentChapterIndex = snapshot.indexOfLast { it.startMs <= currentBookMs }
                 .takeIf { it >= 0 }
                 ?: snapshot.indices.firstOrNull()
                 ?: -1
             val currentChapter = snapshot.getOrNull(currentChapterIndex)
             updateMediaMetadataForChapter(currentChapterIndex, currentChapter)
             _playbackState.value = _playbackState.value.copy(
-                positionMs = currentPosition,
-                durationMs = dur,
-                progressFraction = if (dur > 0L) currentPosition.toFloat() / dur else 0f,
+                positionMs = currentBookMs,
+                durationMs = totalMs,
+                progressFraction = if (totalMs > 0L) currentBookMs.toFloat() / totalMs else 0f,
                 libraryItemId = _playbackState.value.libraryItemId,
                 currentChapter = currentChapter?.title.orEmpty(),
                 chapters = snapshot,
@@ -490,15 +521,88 @@ class ForgePlayerManager @Inject constructor(
         }
     }
 
-    private fun parseLocalChapters(url: String): List<PlayerChapter> {
-        if (!url.startsWith("/")) return emptyList()
-        val file = File(url)
-        return when (file.extension.lowercase()) {
-            "m4b",
-            "m4a",
-            "mp4" -> Mp4ChapterParser.parse(file)
-            else -> emptyList()
+    /**
+     * Lazy one-time chapter extraction for items imported before chapter
+     * persistence existed. Reads each local file's tags, builds a book-wide
+     * chapter list, persists it, and populates the live [chapters] list + the
+     * per-part durations needed for book-wide seeking.
+     */
+    private fun backfillChapters(libraryItemId: Long, urls: List<String>) {
+        val localFiles = urls.filter { it.startsWith("/") }.map { File(it) }
+        if (localFiles.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            val perFile = localFiles.map { file ->
+                runCatching {
+                    AudioMetadataReader.read(file, formatForExtension(file.extension))
+                }.getOrNull() ?: AudioFileMetadata(format = formatForExtension(file.extension))
+            }
+            val partTitles = localFiles.map { it.nameWithoutExtension }
+            val bookChapters = chapterRepository.buildBookChapters(perFile, partTitles)
+            if (bookChapters.isNotEmpty()) {
+                chapterRepository.save(libraryItemId, bookChapters)
+            }
+            val durations = perFile.map { it.durationMs.coerceAtLeast(0L) }
+            withContext(Dispatchers.Main.immediate) {
+                if (partDurationsMs.isEmpty() && urls.size > 1) {
+                    partDurationsMs = durations
+                }
+                if (chapters.isEmpty()) {
+                    chapters.addAll(chapterRepository.playerChapters(libraryItemId))
+                    updateProgressIfReady()
+                }
+            }
         }
+    }
+
+    private fun formatForExtension(ext: String): com.forgeandfable.domain.model.MediaFormat =
+        when (ext.lowercase()) {
+            "mp3" -> com.forgeandfable.domain.model.MediaFormat.MP3
+            "m4b" -> com.forgeandfable.domain.model.MediaFormat.M4B
+            "m4a" -> com.forgeandfable.domain.model.MediaFormat.M4A
+            "mp4" -> com.forgeandfable.domain.model.MediaFormat.M4A
+            "aac" -> com.forgeandfable.domain.model.MediaFormat.AAC
+            "ogg" -> com.forgeandfable.domain.model.MediaFormat.OGG
+            "flac" -> com.forgeandfable.domain.model.MediaFormat.FLAC
+            else -> com.forgeandfable.domain.model.MediaFormat.UNKNOWN
+        }
+
+    /**
+     * Current position expressed as a book-wide ms. For single-file playback this
+     * is just the in-file position; for multi-file it adds the cumulative offset
+     * of all parts before the current media item.
+     */
+    private fun currentBookPositionMs(): Long {
+        val windowIndex = exoPlayer.currentMediaItemIndex
+        val positionInWindow = exoPlayer.currentPosition.coerceAtLeast(0L)
+        return BookTimeline.bookPositionMs(windowIndex, positionInWindow, partDurationsMs)
+    }
+
+    /**
+     * Total book duration. Prefers the sum of per-part durations (known up
+     * front); falls back to the current ExoPlayer duration (single-file or
+     * legacy single-URL playback where partDurationsMs is empty).
+     */
+    private fun totalBookDurationMs(): Long {
+        val summed = BookTimeline.totalDurationMs(partDurationsMs)
+        if (summed > 0L) return summed
+        return exoPlayer.duration.coerceAtLeast(0L)
+    }
+
+    /**
+     * Seek to a book-wide [bookMs]. Resolves the (partIndex, offsetInPart) and
+     * asks ExoPlayer to seek there. Identity for single-file playback.
+     */
+    private fun seekToBookPosition(bookMs: Long) {
+        if (partDurationsMs.isEmpty()) {
+            val duration = exoPlayer.duration
+            val target = if (duration > 0L) bookMs.coerceIn(0L, duration) else bookMs.coerceAtLeast(0L)
+            exoPlayer.seekTo(target)
+            return
+        }
+        val total = BookTimeline.totalDurationMs(partDurationsMs)
+        val clamped = if (total > 0L) bookMs.coerceIn(0L, total) else bookMs.coerceAtLeast(0L)
+        val (partIndex, offsetInPart) = BookTimeline.resolvePosition(clamped, partDurationsMs)
+        exoPlayer.seekTo(partIndex, offsetInPart)
     }
 
     private fun addChapter(frame: ChapterFrame) {

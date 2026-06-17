@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.migration.Migration
 import androidx.room.RoomDatabase
 import com.forgeandfable.data.local.dao.BookmarkDao
+import com.forgeandfable.data.local.dao.ChapterDao
 import com.forgeandfable.data.local.dao.CollectionDao
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.forgeandfable.data.local.dao.LibraryItemDao
@@ -12,6 +13,7 @@ import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.BookmarkEntity
+import com.forgeandfable.data.local.entity.ChapterEntity
 import com.forgeandfable.data.local.entity.CollectionEntity
 import com.forgeandfable.data.local.entity.CollectionItemCrossRef
 import com.forgeandfable.data.local.entity.HighlightEntity
@@ -32,8 +34,9 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         CollectionItemCrossRef::class,
         BookmarkEntity::class,
         HighlightEntity::class,
+        ChapterEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -45,10 +48,11 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun playbackSpeedOverrideDao(): PlaybackSpeedOverrideDao
     abstract fun collectionDao(): CollectionDao
     abstract fun bookmarkDao(): BookmarkDao
+    abstract fun chapterDao(): ChapterDao
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 13
+        const val VERSION = 14
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -274,6 +278,32 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE library_items ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Per-part durations, parallel to local_part_paths (JSON List<Long>).
+                db.execSQL("ALTER TABLE library_items ADD COLUMN local_part_durations_ms TEXT")
+                // Persisted chapter list on a book-wide timeline.
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS chapters (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        library_item_id INTEGER NOT NULL,
+                        chapter_index INTEGER NOT NULL,
+                        title TEXT NOT NULL,
+                        start_ms INTEGER NOT NULL,
+                        end_ms INTEGER,
+                        source_part_index INTEGER NOT NULL,
+                        source_offset_ms INTEGER NOT NULL,
+                        FOREIGN KEY(library_item_id) REFERENCES library_items(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_chapters_library_item_id ON chapters(library_item_id)",
                 )
             }
         }

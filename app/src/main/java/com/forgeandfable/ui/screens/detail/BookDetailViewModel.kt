@@ -13,6 +13,7 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.auth.DebridProviderKey
 import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.data.repository.AudibleRepository
+import com.forgeandfable.data.repository.ChapterRepository
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.RealDebridCreateResult
 import com.forgeandfable.data.repository.RealDebridDownloadableFile
@@ -79,6 +80,8 @@ data class BookDetailUiState(
     val downloadProgress: Float? = null,
     val sourceActionMessage: String? = null,
     val sourceActionError: String? = null,
+    /** Persisted chapter count for the loaded audiobook; 0 if none detected. */
+    val chapterCount: Int = 0,
 )
 
 enum class DownloadProvider { TORBOX, REAL_DEBRID }
@@ -113,6 +116,7 @@ class BookDetailViewModel @Inject constructor(
     private val appStorageDownloader: AppStorageDownloader,
     private val downloadNetworkPolicy: DownloadNetworkPolicy,
     private val playerManager: ForgePlayerManager,
+    private val chapterRepository: ChapterRepository,
     private val selectedItemHolder: SelectedItemHolder,
     private val snackbarController: SnackbarController,
     @ApplicationContext
@@ -142,6 +146,7 @@ class BookDetailViewModel @Inject constructor(
                     item = item,
                     isLoading = false,
                 )
+                observeChapterCount(item.id)
                 autoResumeDownload(item, manual = false)
                 searchSources(item, targetMediaType)
                 return@launch
@@ -160,6 +165,7 @@ class BookDetailViewModel @Inject constructor(
                     isLoading = false,
                 )
                 if (savedPendingItem != null) {
+                    observeChapterCount(savedPendingItem.id)
                     autoResumeDownload(savedPendingItem, manual = false)
                 }
                 searchSources(savedPendingItem ?: pendingItem, targetMediaType)
@@ -263,6 +269,7 @@ class BookDetailViewModel @Inject constructor(
                 seekToMs = libraryRepository.getProgress(item.id)?.positionMs ?: 0L,
                 libraryItemId = item.id,
                 chapterTitles = audibleChapters,
+                partDurationsMs = partDurations(item),
             )
         }
     }
@@ -1360,6 +1367,27 @@ class BookDetailViewModel @Inject constructor(
         TorBoxAudioParts.decodeLocalPaths(item.localPartPaths)
             .ifEmpty { TorBoxAudioParts.decode(item.torBoxAudioParts).mapNotNull { it.localPath } }
             .ifEmpty { listOfNotNull(item.localFilePath).filter { it.isNotBlank() } }
+
+    /**
+     * Per-part durations for [item] (parallel to [playbackUrls]). Only populated
+     * for multi-part books; empty for single-file, where book-wide seeking is an
+     * identity. Pass-through for [ForgePlayerManager.loadAndPlay].
+     */
+    private fun partDurations(item: LibraryItemEntity): List<Long> =
+        TorBoxAudioParts.decodeLocalDurations(item.localPartDurationsMs)
+
+    /**
+     * Observe the persisted chapter count for [itemId] and publish it to the UI
+     * state. A cheap pre-play signal that chapter detection succeeded for both
+     * single- and multi-file audiobooks.
+     */
+    private fun observeChapterCount(itemId: Long) {
+        viewModelScope.launch {
+            chapterRepository.observe(itemId).collect { chapters ->
+                _uiState.value = _uiState.value.copy(chapterCount = chapters.size)
+            }
+        }
+    }
 
     private suspend fun downloadDirectRealDebridLink(item: LibraryItemEntity, remote: String) {
         val downloading = item.copy(
