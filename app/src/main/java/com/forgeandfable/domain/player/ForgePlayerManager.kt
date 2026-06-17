@@ -9,8 +9,11 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
+import kotlinx.coroutines.flow.asSharedFlow
+import android.media.audiofx.LoudnessEnhancer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.extractor.metadata.id3.ChapterFrame
@@ -100,25 +103,82 @@ class ForgePlayerManager @Inject constructor(
     private var currentArtworkUri: Uri? = null
     private var lastPublishedChapterIndex: Int = -1
 
-    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH) // audiobooks
-                .setUsage(C.USAGE_MEDIA)
-                .build(),
-            /* handleAudioFocus = */ true,
-        )
-        .setHandleAudioBecomingNoisy(true)
-        .setWakeMode(C.WAKE_MODE_LOCAL)
-        .build()
+    private val _shakeResetEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
+    val shakeResetEvent = _shakeResetEvent.asSharedFlow()
+
+    private var sensorManager: android.hardware.SensorManager? = null
+    private var accelerometerListener: android.hardware.SensorEventListener? = null
+
+    lateinit var exoPlayer: ExoPlayer
+        private set
+
+    private fun registerShakeListener() {
+        val manager = context.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
+        this.sensorManager = manager
+        val accelerometer = manager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+        
+        var lastShakeTime = 0L
+
+        accelerometerListener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent?) {
+                if (event == null) return
+                val x = event.values[0]
+                val y = event.values[1]
+                val z = event.values[2]
+                val acceleration = Math.sqrt((x * x + y * y + z * z).toDouble()).toFloat()
+                
+                if (acceleration > 20f) { // ~2.5g (if standard gravity ~9.8)
+                    val now = System.currentTimeMillis()
+                    if (now - lastShakeTime > 2000L) {
+                        lastShakeTime = now
+                        handleShake()
+                    }
+                }
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        }
+        manager.registerListener(accelerometerListener, accelerometer, android.hardware.SensorManager.SENSOR_DELAY_UI)
+    }
+
+    private fun unregisterShakeListener() {
+        sensorManager?.unregisterListener(accelerometerListener)
+        accelerometerListener = null
+    }
+
+    private fun handleShake() {
+        val state = _playbackState.value
+        val originalMinutes = state.sleepTimerDurationMinutes
+        if (originalMinutes != null) {
+            setSleepTimer(SleepTimerPreset.FixedDuration(originalMinutes))
+            scope.launch { _shakeResetEvent.emit(Unit) }
+        }
+    }
 
     init {
+        exoPlayer = ExoPlayer.Builder(context)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH) // audiobooks
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _playbackState.value = _playbackState.value.copy(isPlaying = isPlaying)
-                if (isPlaying) startProgressTicker() else {
+                if (isPlaying) {
+                    startProgressTicker()
+                    val state = _playbackState.value
+                    if (state.sleepTimerRemainingMs != null || state.sleepTimerIsEndOfChapter) {
+                        registerShakeListener()
+                    }
+                } else {
                     updateProgressIfReady()
                     stopProgressTicker()
+                    unregisterShakeListener()
                 }
             }
 
@@ -142,7 +202,7 @@ class ForgePlayerManager @Inject constructor(
                 updateProgressIfReady()
             }
         })
-        setPlaybackSpeed(playbackSpeed)
+        applyPlaybackSpeed(playbackSpeed)
     }
 
     /**
@@ -403,6 +463,7 @@ class ForgePlayerManager @Inject constructor(
                     sleepTimerIsEndOfChapter = true,
                     sleepTimerChapterTargetIndex = state.currentChapterIndex,
                 )
+                if (state.isPlaying) registerShakeListener()
                 return
             }
             is SleepTimerPreset.FixedDuration -> {
@@ -421,12 +482,13 @@ class ForgePlayerManager @Inject constructor(
                     sleepTimerIsEndOfChapter = false,
                     sleepTimerChapterTargetIndex = -1,
                 )
+                if (_playbackState.value.isPlaying) registerShakeListener()
                 sleepTimerJob = scope.launch {
                     while (true) {
                         val remainingMs = PlaybackUx.remainingTimerMs(endsAtMs, System.currentTimeMillis()) ?: 0L
                         _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
                         if (remainingMs <= 0L) {
-                            pause()
+                            startVolumeFade()
                             clearSleepTimer()
                             break
                         }
@@ -434,6 +496,20 @@ class ForgePlayerManager @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    private fun startVolumeFade() {
+        scope.launch {
+            val steps = 30
+            val interval = 1_000L
+            val initialVolume = exoPlayer.volume
+            for (i in 1..steps) {
+                delay(interval)
+                exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
+            }
+            exoPlayer.pause()
+            exoPlayer.volume = initialVolume
         }
     }
 
@@ -509,7 +585,7 @@ class ForgePlayerManager @Inject constructor(
 
     private fun applyPlaybackSpeed(speed: Float) {
         playbackSpeed = PlaybackUx.closestSpeed(speed)
-        exoPlayer.setPlaybackSpeed(playbackSpeed)
+        exoPlayer.setPlaybackParameters(PlaybackParameters(playbackSpeed, 1.0f))
         _playbackState.value = _playbackState.value.copy(playbackSpeed = playbackSpeed)
     }
 
@@ -730,6 +806,7 @@ class ForgePlayerManager @Inject constructor(
     private fun clearSleepTimer() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
+        unregisterShakeListener()
         _playbackState.value = _playbackState.value.copy(
             sleepTimerEndsAtMs = null,
             sleepTimerRemainingMs = null,

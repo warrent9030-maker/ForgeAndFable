@@ -88,9 +88,15 @@ fun PlayerScreen(
     var showChapters by rememberSaveable { mutableStateOf(false) }
     var showBookmarks by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(viewModel.bookmarkAddedEvent) {
+    LaunchedEffect(Unit) {
         viewModel.bookmarkAddedEvent.collect {
             snackbarHostState.showSnackbar("Bookmark added")
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.shakeResetEvent.collect {
+            snackbarHostState.showSnackbar("Sleep timer reset")
         }
     }
 

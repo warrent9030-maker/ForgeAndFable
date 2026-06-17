@@ -13,15 +13,15 @@ data class PlaybackProgressMetrics(
 )
 
 object PlaybackUx {
-    val audiobookSpeeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+    val audiobookSpeeds = (5..30).map { it / 10f }
     val sleepTimerMinutes = listOf(15, 30, 45, 60)
 
     fun nextSpeed(currentSpeed: Float): Float {
         val currentIndex = audiobookSpeeds.indexOfFirst { it.nearlyEquals(currentSpeed) }
-        return if (currentIndex == -1) {
+        return if (currentIndex == -1 || currentIndex == audiobookSpeeds.lastIndex) {
             audiobookSpeeds.first()
         } else {
-            audiobookSpeeds[(currentIndex + 1) % audiobookSpeeds.size]
+            audiobookSpeeds[currentIndex + 1]
         }
     }
 
