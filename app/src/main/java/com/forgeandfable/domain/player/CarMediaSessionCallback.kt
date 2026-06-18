@@ -14,6 +14,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.asListenableFuture
 import kotlinx.coroutines.async
@@ -33,6 +34,10 @@ class CarMediaSessionCallback @Inject constructor(
 
     companion object {
         const val ROOT_ID = "__ROOT__"
+    }
+
+    fun cancel() {
+        scope.cancel()
     }
 
     override fun onGetChildren(
