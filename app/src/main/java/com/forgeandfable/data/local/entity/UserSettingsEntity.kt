@@ -37,6 +37,9 @@ data class UserSettingsEntity(
     @ColumnInfo(name = "allow_mobile_data_downloads")
     val allowMobileDataDownloads: Boolean = false,
 
+    @ColumnInfo(name = "loudness_normalization_enabled")
+    val loudnessNormalizationEnabled: Boolean = true,
+
     @ColumnInfo(name = "download_quality")
     val downloadQuality: String = "medium",
 

@@ -36,7 +36,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         HighlightEntity::class,
         ChapterEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -52,7 +52,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 14
+        const val VERSION = 15
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -306,6 +306,12 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_chapters_library_item_id ON chapters(library_item_id)",
                 )
+            }
+        }
+
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN loudness_normalization_enabled INTEGER NOT NULL DEFAULT 1")
             }
         }
     }

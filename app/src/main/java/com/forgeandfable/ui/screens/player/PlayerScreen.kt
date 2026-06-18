@@ -52,8 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,7 +120,7 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButtonSurface(onClick = onNavigateBack) {
+                IconButtonSurface(onClick = onNavigateBack, size = 48.dp, radius = 24.dp) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
@@ -149,6 +152,7 @@ fun PlayerScreen(
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
             Spacer(Modifier.height(6.dp))
             val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(state)
@@ -175,6 +179,7 @@ fun PlayerScreen(
                     color = OnSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             if (state.hasChapters && state.currentChapter.isBlank()) {
@@ -621,7 +626,7 @@ private fun ChapterMetadataButton(
         )
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
+            contentDescription = "Open chapters",
             tint = OnSurfaceVariant,
             modifier = Modifier.size(if (compact) 16.dp else 18.dp),
         )
@@ -682,8 +687,8 @@ private fun OptionChip(
 ) {
     Box(
         modifier = Modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(if (selected) Primary else SurfaceContainerHighest)
             .semantics {
                 contentDescription = accessibilityLabel
@@ -753,6 +758,7 @@ private fun IconButtonSurface(
             .size(size)
             .clip(RoundedCornerShape(radius))
             .background(background)
+            .focusable()
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

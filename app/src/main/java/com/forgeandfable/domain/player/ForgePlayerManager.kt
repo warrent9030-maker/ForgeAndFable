@@ -108,6 +108,7 @@ class ForgePlayerManager @Inject constructor(
 
     private var sensorManager: android.hardware.SensorManager? = null
     private var accelerometerListener: android.hardware.SensorEventListener? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
 
     lateinit var exoPlayer: ExoPlayer
         private set
@@ -166,6 +167,13 @@ class ForgePlayerManager @Inject constructor(
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        initLoudnessEnhancer()
+        scope.launch {
+            val savedValue = withContext(Dispatchers.IO) {
+                userSettingsDao.get()?.loudnessNormalizationEnabled ?: true
+            }
+            setLoudnessNormalizationEnabled(savedValue)
+        }
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _playbackState.value = _playbackState.value.copy(isPlaying = isPlaying)
@@ -587,6 +595,20 @@ class ForgePlayerManager @Inject constructor(
         playbackSpeed = PlaybackUx.closestSpeed(speed)
         exoPlayer.setPlaybackParameters(PlaybackParameters(playbackSpeed, 1.0f))
         _playbackState.value = _playbackState.value.copy(playbackSpeed = playbackSpeed)
+    }
+
+    private fun initLoudnessEnhancer() {
+        loudnessEnhancer?.release()
+        loudnessEnhancer = try {
+            LoudnessEnhancer(exoPlayer.audioSessionId).apply {
+                setTargetGain(200) // +2 LU
+                enabled = true
+            }
+        } catch (_: Exception) { null }
+    }
+
+    fun setLoudnessNormalizationEnabled(enabled: Boolean) {
+        loudnessEnhancer?.enabled = enabled
     }
 
     private fun addChapters(metadata: Metadata) {

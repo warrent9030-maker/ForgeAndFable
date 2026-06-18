@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Android Auto / Automotive support (optional) -->
+    <uses-feature
+        android:name="android.hardware.type.automotive"
+        android:required="false" />
+
     <application
         android:name=".ForgeAndFableApp"
         android:allowBackup="true"
@@ -33,13 +38,14 @@
             </intent-filter>
         </activity>
 
-        <!-- Media3 Playback Service -->
+        <!-- Media3 Playback / Media Library Service (Android Auto / Automotive) -->
         <service
             android:name=".domain.player.PlaybackService"
-            android:exported="false"
+            android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="androidx.media3.session.MediaLibraryService" />
             </intent-filter>
         </service>
 

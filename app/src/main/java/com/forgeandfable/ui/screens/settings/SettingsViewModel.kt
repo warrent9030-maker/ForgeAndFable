@@ -49,6 +49,7 @@ data class SettingsUiState(
     val weeklyPageGoalText: String = "0",
     val weeklyMinutesGoalText: String = "0",
     val allowMobileDataDownloads: Boolean = false,
+    val loudnessNormalizationEnabled: Boolean = true,
     val isSaving: Boolean = false,
     val isTestingTorBoxConnection: Boolean = false,
     val isTestingRealDebridConnection: Boolean = false,
@@ -152,6 +153,7 @@ class SettingsViewModel @Inject constructor(
                 weeklyPageGoalText = normalized.weeklyPageGoal.toString(),
                 weeklyMinutesGoalText = normalized.weeklyMinutesGoal.toString(),
                 allowMobileDataDownloads = normalized.allowMobileDataDownloads,
+                loudnessNormalizationEnabled = normalized.loudnessNormalizationEnabled,
                 backupState = BackupState(lastBackupAt = lastBackupTimestamp()),
             )
         }
@@ -262,6 +264,10 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(allowMobileDataDownloads = enabled)
     }
 
+    fun toggleLoudnessNormalization(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(loudnessNormalizationEnabled = enabled)
+    }
+
     fun saveSettings() {
         val state = _uiState.value
         if (state.isTestingTorBoxConnection || state.isTestingRealDebridConnection) return
@@ -281,6 +287,7 @@ class SettingsViewModel @Inject constructor(
                     weeklyPageGoal = state.weeklyPageGoalText.toIntOrNull() ?: existing?.weeklyPageGoal ?: 0,
                     weeklyMinutesGoal = state.weeklyMinutesGoalText.toIntOrNull() ?: existing?.weeklyMinutesGoal ?: 0,
                     allowMobileDataDownloads = state.allowMobileDataDownloads,
+                    loudnessNormalizationEnabled = state.loudnessNormalizationEnabled,
                 ))
                 userSettingsDao.upsert(entity)
                 // Also save the API key to the encrypted token provider

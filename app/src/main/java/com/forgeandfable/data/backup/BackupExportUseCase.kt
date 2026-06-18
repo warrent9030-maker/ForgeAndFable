@@ -129,6 +129,7 @@ class BackupExportUseCase @Inject constructor(
             fontFamily = fontFamily,
             autoDownload = autoDownload,
             allowMobileDataDownloads = allowMobileDataDownloads,
+            loudnessNormalizationEnabled = loudnessNormalizationEnabled,
             downloadQuality = downloadQuality,
             dailyPageGoal = dailyPageGoal,
             dailyMinutesGoal = dailyMinutesGoal,
