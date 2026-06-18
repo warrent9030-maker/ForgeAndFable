@@ -2,6 +2,7 @@ package com.forgeandfable.ui.screens.stats
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.forgeandfable.data.local.dao.ListeningSessionDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.LibraryRepository
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import javax.inject.Inject
 
@@ -34,6 +36,7 @@ data class StatsUiState(
     val weeklyPageGoal: Int = 0,
     val weeklyMinutesGoal: Int = 0,
     val badges: List<StatsBadgeUi> = emptyList(),
+    val peakListeningText: String = "",
     val isLoading: Boolean = true,
 )
 
@@ -49,23 +52,35 @@ enum class StatsBadgeType { Completed, Library, Hours, Pages, ActiveDays, InProg
 class StatsViewModel @Inject constructor(
     libraryRepository: LibraryRepository,
     userSettingsDao: UserSettingsDao,
+    listeningSessionDao: ListeningSessionDao,
 ) : ViewModel() {
 
     private val zoneId = ZoneId.systemDefault()
+
+    private val thirtyDaysAgoEpochMs: Long =
+        LocalDate.now(zoneId).minus(30, ChronoUnit.DAYS)
+            .atStartOfDay(zoneId)
+            .toInstant()
+            .toEpochMilli()
 
     val uiState: StateFlow<StatsUiState> =
         combine(
             libraryRepository.observeAll(),
             userSettingsDao.observe(),
-        ) { items, settingsOrNull ->
-            items to (settingsOrNull ?: UserSettingsEntity())
+            listeningSessionDao.observeHourlyListeningSince(thirtyDaysAgoEpochMs),
+        ) { items, settingsOrNull, hourlyListening ->
+            Triple(items, settingsOrNull ?: UserSettingsEntity(), hourlyListening)
         }
-            .map { (items, settings) ->
+            .map { (items, settings, hourlyListening) ->
+                val peakHour = hourlyListening.maxByOrNull { it.totalMs }?.hour ?: -1
                 val summary = StatsCalculator.calculate(
                     items = items,
                     today = LocalDate.now(zoneId),
                     zoneId = zoneId,
+                    peakHour = peakHour,
                 )
+                val peakLabel = peakListeningTimeLabel(peakHour)
+                val peakText = if (peakLabel.isNotEmpty()) "Peak: $peakLabel" else ""
                 StatsUiState(
                     summary = summary,
                     weeklyListeningText = formatHours(summary.weeklyListeningMs),
@@ -80,6 +95,7 @@ class StatsViewModel @Inject constructor(
                     weeklyPageGoal = settings.weeklyPageGoal,
                     weeklyMinutesGoal = settings.weeklyMinutesGoal,
                     badges = summary.toBadges(),
+                    peakListeningText = peakText,
                     isLoading = false,
                 )
             }.stateIn(

@@ -19,8 +19,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.extractor.metadata.id3.ChapterFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.session.MediaSessionService
+import com.forgeandfable.data.local.dao.ListeningSessionDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.ListeningSessionEntity
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.metadata.AudioFileMetadata
 import com.forgeandfable.data.metadata.AudioMetadataReader
@@ -79,6 +81,7 @@ class ForgePlayerManager @Inject constructor(
     private val context: Context,
     private val userSettingsDao: UserSettingsDao,
     private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
+    private val listeningSessionDao: ListeningSessionDao,
     private val chapterRepository: ChapterRepository,
 ) {
 
@@ -109,6 +112,7 @@ class ForgePlayerManager @Inject constructor(
     private var sensorManager: android.hardware.SensorManager? = null
     private var accelerometerListener: android.hardware.SensorEventListener? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var sessionStartMs: Long = 0L
 
     lateinit var exoPlayer: ExoPlayer
         private set
@@ -178,12 +182,14 @@ class ForgePlayerManager @Inject constructor(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _playbackState.value = _playbackState.value.copy(isPlaying = isPlaying)
                 if (isPlaying) {
+                    sessionStartMs = System.currentTimeMillis()
                     startProgressTicker()
                     val state = _playbackState.value
                     if (state.sleepTimerRemainingMs != null || state.sleepTimerIsEndOfChapter) {
                         registerShakeListener()
                     }
                 } else {
+                    flushListeningSession()
                     updateProgressIfReady()
                     stopProgressTicker()
                     unregisterShakeListener()
@@ -536,6 +542,27 @@ class ForgePlayerManager @Inject constructor(
     }
 
     // ── Private ─────────────────────────────────────────────────
+
+    private fun flushListeningSession() {
+        val itemId = _playbackState.value.libraryItemId ?: return
+        val start = sessionStartMs
+        if (start <= 0L) return
+        val now = System.currentTimeMillis()
+        val durationMs = now - start
+        if (durationMs < 5_000L) return // ignore sessions < 5s
+        sessionStartMs = 0L
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                listeningSessionDao.insert(
+                    ListeningSessionEntity(
+                        libraryItemId = itemId,
+                        startedAt = start,
+                        durationMs = durationMs,
+                    ),
+                )
+            }
+        }
+    }
 
     private fun updateProgressIfReady() {
         if (exoPlayer.playbackState == Player.STATE_READY ||

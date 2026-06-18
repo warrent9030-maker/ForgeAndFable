@@ -8,6 +8,7 @@ import com.forgeandfable.data.local.dao.BookmarkDao
 import com.forgeandfable.data.local.dao.ChapterDao
 import com.forgeandfable.data.local.dao.CollectionDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
+import com.forgeandfable.data.local.dao.ListeningSessionDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
@@ -91,6 +92,7 @@ object AppModule {
                 AppDatabase.MIGRATION_12_13,
                 AppDatabase.MIGRATION_13_14,
                 AppDatabase.MIGRATION_14_15,
+                AppDatabase.MIGRATION_15_16,
             )
             .build()
     }
@@ -104,6 +106,8 @@ object AppModule {
     @Provides fun provideCollectionDao(db: AppDatabase): CollectionDao = db.collectionDao()
     @Provides fun provideBookmarkDao(db: AppDatabase): BookmarkDao = db.bookmarkDao()
     @Provides fun provideChapterDao(db: AppDatabase): ChapterDao = db.chapterDao()
+
+    @Provides fun provideListeningSessionDao(db: AppDatabase): ListeningSessionDao = db.listeningSessionDao()
 
     // ── Auth / Token ─────────────────────────────────────────────
 

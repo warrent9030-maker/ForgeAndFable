@@ -163,6 +163,14 @@ fun StatsScreen(
 
                 Spacer(Modifier.height(24.dp))
 
+                // 3b. Peak listening time insight
+                if (uiState.peakListeningText.isNotEmpty()) {
+                    PeakListeningCard(
+                        peakLabel = uiState.peakListeningText,
+                    )
+                    Spacer(Modifier.height(24.dp))
+                }
+
                 // 4. Activity chart
                 ActivityChartSection(days = summary.chartDays)
                 Spacer(Modifier.height(24.dp))
@@ -582,3 +590,39 @@ private fun StatsBadgeUi.icon() =
 
 private fun Long.minutesRoundedUp(): Int =
     if (this <= 0L) 0 else ((this + 59_999L) / 60_000L).toInt()
+
+@Composable
+private fun PeakListeningCard(peakLabel: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainerLow)
+            .padding(16.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Schedule,
+                contentDescription = null,
+                tint = Primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    peakLabel,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = OnSurface,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    "Based on your last 30 days",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            }
+        }
+    }
+}

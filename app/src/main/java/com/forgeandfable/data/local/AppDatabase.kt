@@ -8,6 +8,7 @@ import com.forgeandfable.data.local.dao.ChapterDao
 import com.forgeandfable.data.local.dao.CollectionDao
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.forgeandfable.data.local.dao.LibraryItemDao
+import com.forgeandfable.data.local.dao.ListeningSessionDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
@@ -18,6 +19,7 @@ import com.forgeandfable.data.local.entity.CollectionEntity
 import com.forgeandfable.data.local.entity.CollectionItemCrossRef
 import com.forgeandfable.data.local.entity.HighlightEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.ListeningSessionEntity
 import com.forgeandfable.data.local.entity.PlaybackSpeedOverrideEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
@@ -35,8 +37,9 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         BookmarkEntity::class,
         HighlightEntity::class,
         ChapterEntity::class,
+        ListeningSessionEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -49,10 +52,11 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun collectionDao(): CollectionDao
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun chapterDao(): ChapterDao
+    abstract fun listeningSessionDao(): ListeningSessionDao
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 15
+        const val VERSION = 16
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -312,6 +316,28 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_14_15 = object : Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE user_settings ADD COLUMN loudness_normalization_enabled INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `listening_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `library_item_id` INTEGER NOT NULL,
+                        `started_at` INTEGER NOT NULL,
+                        `duration_ms` INTEGER NOT NULL,
+                        FOREIGN KEY(`library_item_id`) REFERENCES `library_items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_listening_sessions_library_item_id` ON `listening_sessions` (`library_item_id`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_listening_sessions_started_at` ON `listening_sessions` (`started_at`)",
+                )
             }
         }
     }
