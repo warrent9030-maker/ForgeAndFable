@@ -55,7 +55,7 @@ data class PlaybackState(
     val coverUrl: String? = null,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val progressFraction: Float = 0f, // 0f … 1f
+    val progressFraction: Float = 0f, // 0f \u2026 1f
     val libraryItemId: Long? = null,
     val chapters: List<PlayerChapter> = emptyList(),
     val currentChapterIndex: Int = -1,
@@ -96,7 +96,7 @@ class ForgePlayerManager @Inject constructor(
     private val chapters = mutableListOf<PlayerChapter>()
     /**
      * Per-part durations (ms), parallel to the ExoPlayer playlist. Empty for
-     * single-file playback — in that case book-wide positions equal in-file
+     * single-file playback \u2014 in that case book-wide positions equal in-file
      * positions and all the book-timeline helpers collapse to identity.
      */
     private var partDurationsMs: List<Long> = emptyList()
@@ -173,7 +173,7 @@ class ForgePlayerManager @Inject constructor(
             // Normal range, e.g. 22..7 means 22:00-07:00
             now in start until end
         } else {
-            // Wraps midnight, e.g. start=22, end=7 → 22-23 or 0-6
+            // Wraps midnight, e.g. start=22, end=7 \u2192 22-23 or 0-6
             now >= start || now < end
         }
     }
@@ -397,8 +397,24 @@ class ForgePlayerManager @Inject constructor(
         fadeJob?.cancel()
         if (exoPlayer.isPlaying) {
             shouldApplyResumeRewind = true
+            fadeJob = scope.launch {
+                val steps = 5
+                val interval = 10L
+                val initialVolume = exoPlayer.volume
+                for (i in 1..steps) {
+                    delay(interval)
+                    withContext(Dispatchers.Main.immediate) {
+                        exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
+                    }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    exoPlayer.pause()
+                    exoPlayer.volume = initialVolume
+                }
+            }
+        } else {
+            exoPlayer.pause()
         }
-        exoPlayer.pause()
     }
 
     fun stop() {
