@@ -11,8 +11,12 @@ import com.forgeandfable.domain.model.MediaType
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.guava.asListenableFuture
+import kotlinx.coroutines.async
 import javax.inject.Inject
 
 /**
@@ -24,6 +28,8 @@ import javax.inject.Inject
 class CarMediaSessionCallback @Inject constructor(
     private val libraryRepository: LibraryRepository,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     companion object {
         const val ROOT_ID = "__ROOT__"
@@ -43,9 +49,9 @@ class CarMediaSessionCallback @Inject constructor(
             )
         }
 
-        return try {
-            val items = runBlocking {
-                libraryRepository.observeAll().first().map { withProgress ->
+        return scope.async(Dispatchers.IO) {
+            try {
+                val items = libraryRepository.observeAll().first().map { withProgress ->
                     val item = withProgress.item
                     buildMediaItem(
                         mediaId = item.id.toString(),
@@ -58,15 +64,11 @@ class CarMediaSessionCallback @Inject constructor(
                             MediaMetadata.MEDIA_TYPE_MUSIC,
                     )
                 }
+                LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            } catch (e: Exception) {
+                LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
             }
-            Futures.immediateFuture(
-                LibraryResult.ofItemList(ImmutableList.copyOf(items), params),
-            )
-        } catch (e: Exception) {
-            Futures.immediateFuture(
-                LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
-            )
-        }
+        }.asListenableFuture()
     }
 
     override fun onGetItem(
@@ -79,27 +81,25 @@ class CarMediaSessionCallback @Inject constructor(
                 LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
             )
 
-        return try {
-            val entity = runBlocking { libraryRepository.getById(id) }
-                ?: return Futures.immediateFuture(
-                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
+        return scope.async(Dispatchers.IO) {
+            try {
+                val entity = libraryRepository.getById(id)
+                    ?: return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                val mediaItem = buildMediaItem(
+                    mediaId = entity.id.toString(),
+                    title = entity.title,
+                    artist = entity.author,
+                    coverUrl = entity.coverUrl,
+                    mediaType = if (entity.mediaType == MediaType.AUDIOBOOK)
+                        MediaMetadata.MEDIA_TYPE_AUDIO_BOOK
+                    else
+                        MediaMetadata.MEDIA_TYPE_MUSIC,
                 )
-            val mediaItem = buildMediaItem(
-                mediaId = entity.id.toString(),
-                title = entity.title,
-                artist = entity.author,
-                coverUrl = entity.coverUrl,
-                mediaType = if (entity.mediaType == MediaType.AUDIOBOOK)
-                    MediaMetadata.MEDIA_TYPE_AUDIO_BOOK
-                else
-                    MediaMetadata.MEDIA_TYPE_MUSIC,
-            )
-            Futures.immediateFuture(LibraryResult.ofItem(mediaItem, null))
-        } catch (e: Exception) {
-            Futures.immediateFuture(
-                LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
-            )
-        }
+                LibraryResult.ofItem(mediaItem, null)
+            } catch (e: Exception) {
+                LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+            }
+        }.asListenableFuture()
     }
 
     private fun buildMediaItem(
