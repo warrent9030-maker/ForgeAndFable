@@ -50,6 +50,9 @@ data class SettingsUiState(
     val weeklyMinutesGoalText: String = "0",
     val allowMobileDataDownloads: Boolean = false,
     val loudnessNormalizationEnabled: Boolean = true,
+    val shakeResetEnabled: Boolean = false,
+    val shakeResetWindowStart: Int = 22,  // default 10pm
+    val shakeResetWindowEnd: Int = 7,     // default 7am
     val isSaving: Boolean = false,
     val isTestingTorBoxConnection: Boolean = false,
     val isTestingRealDebridConnection: Boolean = false,
@@ -154,6 +157,9 @@ class SettingsViewModel @Inject constructor(
                 weeklyMinutesGoalText = normalized.weeklyMinutesGoal.toString(),
                 allowMobileDataDownloads = normalized.allowMobileDataDownloads,
                 loudnessNormalizationEnabled = normalized.loudnessNormalizationEnabled,
+                shakeResetEnabled = normalized.shakeResetWindowStart != null,
+                shakeResetWindowStart = normalized.shakeResetWindowStart ?: 22,
+                shakeResetWindowEnd = normalized.shakeResetWindowEnd ?: 7,
                 backupState = BackupState(lastBackupAt = lastBackupTimestamp()),
             )
         }
@@ -268,6 +274,18 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(loudnessNormalizationEnabled = enabled)
     }
 
+    fun toggleShakeReset(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(shakeResetEnabled = enabled)
+    }
+
+    fun setShakeWindowStart(hour: Int) {
+        _uiState.value = _uiState.value.copy(shakeResetWindowStart = hour.coerceIn(0, 23))
+    }
+
+    fun setShakeWindowEnd(hour: Int) {
+        _uiState.value = _uiState.value.copy(shakeResetWindowEnd = hour.coerceIn(0, 23))
+    }
+
     fun saveSettings() {
         val state = _uiState.value
         if (state.isTestingTorBoxConnection || state.isTestingRealDebridConnection) return
@@ -288,6 +306,8 @@ class SettingsViewModel @Inject constructor(
                     weeklyMinutesGoal = state.weeklyMinutesGoalText.toIntOrNull() ?: existing?.weeklyMinutesGoal ?: 0,
                     allowMobileDataDownloads = state.allowMobileDataDownloads,
                     loudnessNormalizationEnabled = state.loudnessNormalizationEnabled,
+                    shakeResetWindowStart = if (state.shakeResetEnabled) state.shakeResetWindowStart else null,
+                    shakeResetWindowEnd = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
                 ))
                 userSettingsDao.upsert(entity)
                 // Also save the API key to the encrypted token provider

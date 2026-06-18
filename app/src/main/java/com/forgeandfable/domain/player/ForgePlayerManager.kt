@@ -113,6 +113,8 @@ class ForgePlayerManager @Inject constructor(
     private var accelerometerListener: android.hardware.SensorEventListener? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var sessionStartMs: Long = 0L
+    private var shakeWindowStart: Int? = null  // cached from settings
+    private var shakeWindowEnd: Int? = null    // cached from settings
 
     lateinit var exoPlayer: ExoPlayer
         private set
@@ -151,11 +153,26 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun handleShake() {
+        if (!isShakeWindowActive()) return
         val state = _playbackState.value
         val originalMinutes = state.sleepTimerDurationMinutes
         if (originalMinutes != null) {
             setSleepTimer(SleepTimerPreset.FixedDuration(originalMinutes))
             scope.launch { _shakeResetEvent.emit(Unit) }
+        }
+    }
+
+    private fun isShakeWindowActive(): Boolean {
+        val start = shakeWindowStart
+        val end = shakeWindowEnd
+        if (start == null || end == null) return true // no window set = always active
+        val now = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return if (start <= end) {
+            // Normal range, e.g. 22..7 means 22:00-07:00
+            now in start until end
+        } else {
+            // Wraps midnight, e.g. start=22, end=7 → 22-23 or 0-6
+            now >= start || now < end
         }
     }
 
@@ -177,6 +194,11 @@ class ForgePlayerManager @Inject constructor(
                 userSettingsDao.get()?.loudnessNormalizationEnabled ?: true
             }
             setLoudnessNormalizationEnabled(savedValue)
+        }
+        scope.launch {
+            val settings = withContext(Dispatchers.IO) { userSettingsDao.get() }
+            shakeWindowStart = settings?.shakeResetWindowStart
+            shakeWindowEnd = settings?.shakeResetWindowEnd
         }
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -636,6 +658,11 @@ class ForgePlayerManager @Inject constructor(
 
     fun setLoudnessNormalizationEnabled(enabled: Boolean) {
         loudnessEnhancer?.enabled = enabled
+    }
+
+    fun setShakeWindow(start: Int?, end: Int?) {
+        shakeWindowStart = start
+        shakeWindowEnd = end
     }
 
     private fun addChapters(metadata: Metadata) {

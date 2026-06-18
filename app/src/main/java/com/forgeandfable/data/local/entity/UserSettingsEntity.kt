@@ -31,6 +31,9 @@ data class UserSettingsEntity(
     @ColumnInfo(name = "font_family")
     val fontFamily: String = "Inter",
 
+    @ColumnInfo(name = "download_quality")
+    val downloadQuality: String = "medium",
+
     @ColumnInfo(name = "auto_download")
     val autoDownload: Boolean = false,
 
@@ -40,8 +43,13 @@ data class UserSettingsEntity(
     @ColumnInfo(name = "loudness_normalization_enabled")
     val loudnessNormalizationEnabled: Boolean = true,
 
-    @ColumnInfo(name = "download_quality")
-    val downloadQuality: String = "medium",
+    /** Hour (0-23) when the shake-to-reset window begins. Null = always active. */
+    @ColumnInfo(name = "shake_reset_window_start")
+    val shakeResetWindowStart: Int? = null,
+
+    /** Hour (0-23) when the shake-to-reset window ends. Null = always active. */
+    @ColumnInfo(name = "shake_reset_window_end")
+    val shakeResetWindowEnd: Int? = null,
 
     @ColumnInfo(name = "daily_page_goal")
     val dailyPageGoal: Int = 0,

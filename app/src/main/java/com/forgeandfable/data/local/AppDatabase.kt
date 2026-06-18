@@ -39,7 +39,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ChapterEntity::class,
         ListeningSessionEntity::class,
     ],
-    version = 16,
+    version = 17,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -56,7 +56,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 16
+        const val VERSION = 17
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -338,6 +338,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_listening_sessions_started_at` ON `listening_sessions` (`started_at`)",
                 )
+            }
+        }
+
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN shake_reset_window_start INTEGER")
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN shake_reset_window_end INTEGER")
             }
         }
     }
