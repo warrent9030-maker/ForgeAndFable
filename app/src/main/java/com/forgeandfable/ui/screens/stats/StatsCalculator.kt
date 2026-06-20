@@ -23,7 +23,26 @@ data class StatsSummary(
     val totalListeningMs: Long = 0L,
     val totalPagesRead: Int = 0,
     val activeDays: Int = 0,
+    val peakListeningHour: Int = -1,
 )
+
+fun peakListeningTimeLabel(hour: Int): String = when (hour) {
+    in 6..11 -> "Morning"
+    in 12..16 -> "Afternoon"
+    in 17..20 -> "Evening"
+    in 21..23 -> "Late night"
+    in 0..5 -> "Overnight"
+    else -> ""
+}
+
+fun peakListeningTimeRange(hour: Int): String = when (hour) {
+    in 6..11 -> "6 AM – 12 PM"
+    in 12..16 -> "12 – 5 PM"
+    in 17..20 -> "5 – 9 PM"
+    in 21..23 -> "9 PM – 12 AM"
+    in 0..5 -> "12 – 6 AM"
+    else -> ""
+}
 
 data class ActivityChartDay(
     val date: LocalDate,
@@ -38,6 +57,7 @@ object StatsCalculator {
         items: List<LibraryWithProgress>,
         today: LocalDate,
         zoneId: ZoneId,
+        peakHour: Int = -1,
     ): StatsSummary {
         val activity = items.mapNotNull { item ->
             item.activityDate(zoneId)?.let { date -> item to date }
@@ -80,6 +100,7 @@ object StatsCalculator {
             totalListeningMs = totalListeningMs,
             totalPagesRead = totalPagesRead,
             activeDays = activityDates.size,
+            peakListeningHour = peakHour,
         )
     }
 

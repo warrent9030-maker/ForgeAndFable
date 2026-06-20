@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -51,6 +53,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -397,6 +404,55 @@ fun SettingsScreen(
                     }
                 }
 
+                Spacer(Modifier.height(12.dp))
+
+                ToggleSetting(
+                    label = "Loudness normalization",
+                    subtitle = "Boost quiet audio for consistent volume across books",
+                    checked = uiState.loudnessNormalizationEnabled,
+                    onCheckedChange = { viewModel.toggleLoudnessNormalization(it) },
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                // Shake to reset sleep timer
+                ToggleSetting(
+                    label = "Shake to reset sleep timer",
+                    subtitle = if (uiState.shakeResetEnabled)
+                        "Active ${String.format("%02d:00", uiState.shakeResetWindowStart)} – ${String.format("%02d:00", uiState.shakeResetWindowEnd)}"
+                    else
+                        "Shake your device to restart the sleep timer",
+                    checked = uiState.shakeResetEnabled,
+                    onCheckedChange = { viewModel.toggleShakeReset(it) },
+                )
+
+                if (uiState.shakeResetEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            "Window",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = OnSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HourPicker(
+                            label = "From",
+                            selectedHour = uiState.shakeResetWindowStart,
+                            onHourSelected = { viewModel.setShakeWindowStart(it) },
+                        )
+                        Text("–", color = OnSurfaceVariant)
+                        HourPicker(
+                            label = "To",
+                            selectedHour = uiState.shakeResetWindowEnd,
+                            onHourSelected = { viewModel.setShakeWindowEnd(it) },
+                        )
+                    }
+                }
+
                 Spacer(Modifier.height(24.dp))
 
                 // ── Section: Reading ────────────────────────────
@@ -498,7 +554,7 @@ fun SettingsScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.FolderOpen,
-                        contentDescription = null,
+                        contentDescription = "Import files",
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -1118,6 +1174,11 @@ private fun ToggleSetting(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics {
+                role = Role.Switch
+                contentDescription = "$label, $subtitle"
+                stateDescription = if (checked) "On" else "Off"
+            }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1150,6 +1211,46 @@ private fun ToggleSetting(
                     .clip(RoundedCornerShape(10.dp))
                     .background(OnSurface),
             )
+        }
+    }
+}
+
+@Composable
+private fun HourPicker(
+    @Suppress("UNUSED_PARAMETER") label: String,
+    selectedHour: Int,
+    onHourSelected: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Text(
+            text = String.format("%02d:00", selectedHour),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Primary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(SurfaceContainerHighest)
+                .clickable { expanded = true }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            (0..23).forEach { hour ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            String.format("%02d:00", hour),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    onClick = {
+                        onHourSelected(hour)
+                        expanded = false
+                    },
+                )
+            }
         }
     }
 }

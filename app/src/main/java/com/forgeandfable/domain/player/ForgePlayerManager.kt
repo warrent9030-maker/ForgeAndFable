@@ -9,15 +9,20 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
+import kotlinx.coroutines.flow.asSharedFlow
+import android.media.audiofx.LoudnessEnhancer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.extractor.metadata.id3.ChapterFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.session.MediaSessionService
+import com.forgeandfable.data.local.dao.ListeningSessionDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.ListeningSessionEntity
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.metadata.AudioFileMetadata
 import com.forgeandfable.data.metadata.AudioMetadataReader
@@ -32,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -50,7 +56,7 @@ data class PlaybackState(
     val coverUrl: String? = null,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val progressFraction: Float = 0f, // 0f … 1f
+    val progressFraction: Float = 0f, // 0f \u2026 1f
     val libraryItemId: Long? = null,
     val chapters: List<PlayerChapter> = emptyList(),
     val currentChapterIndex: Int = -1,
@@ -61,6 +67,8 @@ data class PlaybackState(
     val sleepTimerDurationMinutes: Int? = null,
     val sleepTimerIsEndOfChapter: Boolean = false,
     val sleepTimerChapterTargetIndex: Int = -1,
+    /** True while the volume fade-out (sleep timer shutdown) is in progress. */
+    val sleepTimerIsFading: Boolean = false,
 )
 
 data class PlayerChapter(
@@ -76,6 +84,7 @@ class ForgePlayerManager @Inject constructor(
     private val context: Context,
     private val userSettingsDao: UserSettingsDao,
     private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
+    private val listeningSessionDao: ListeningSessionDao,
     private val chapterRepository: ChapterRepository,
 ) {
 
@@ -84,12 +93,13 @@ class ForgePlayerManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressTicker: Job? = null
     private var sleepTimerJob: Job? = null
+    private var fadeJob: Job? = null
     private var resumeJob: Job? = null
     private var shouldApplyResumeRewind = false
     private val chapters = mutableListOf<PlayerChapter>()
     /**
      * Per-part durations (ms), parallel to the ExoPlayer playlist. Empty for
-     * single-file playback — in that case book-wide positions equal in-file
+     * single-file playback \u2014 in that case book-wide positions equal in-file
      * positions and all the book-timeline helpers collapse to identity.
      */
     private var partDurationsMs: List<Long> = emptyList()
@@ -100,25 +110,118 @@ class ForgePlayerManager @Inject constructor(
     private var currentArtworkUri: Uri? = null
     private var lastPublishedChapterIndex: Int = -1
 
-    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH) // audiobooks
-                .setUsage(C.USAGE_MEDIA)
-                .build(),
-            /* handleAudioFocus = */ true,
-        )
-        .setHandleAudioBecomingNoisy(true)
-        .setWakeMode(C.WAKE_MODE_LOCAL)
-        .build()
+    private val _shakeResetEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
+    val shakeResetEvent = _shakeResetEvent.asSharedFlow()
+
+    private var sensorManager: android.hardware.SensorManager? = null
+    private var accelerometerListener: android.hardware.SensorEventListener? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var sessionStartMs: Long = 0L
+    private var shakeWindowStart: Int? = null  // cached from settings
+    private var shakeWindowEnd: Int? = null    // cached from settings
+
+    lateinit var exoPlayer: ExoPlayer
+        private set
+
+    private fun registerShakeListener() {
+        if (accelerometerListener != null) return
+        val manager = context.applicationContext.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
+        this.sensorManager = manager
+        val accelerometer = manager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+        
+        var lastShakeTime = 0L
+
+        accelerometerListener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent?) {
+                if (event == null) return
+                if (!isShakeWindowActive()) return
+                val x = event.values[0]
+                val y = event.values[1]
+                val z = event.values[2]
+                val acceleration = Math.sqrt((x * x + y * y + z * z).toDouble()).toFloat()
+                
+                if (acceleration > 20f) { // ~2.5g (if standard gravity ~9.8)
+                    val now = System.currentTimeMillis()
+                    if (now - lastShakeTime > 2000L) {
+                        lastShakeTime = now
+                        handleShake()
+                    }
+                }
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        }
+        manager.registerListener(accelerometerListener, accelerometer, android.hardware.SensorManager.SENSOR_DELAY_UI)
+    }
+
+    private fun unregisterShakeListener() {
+        sensorManager?.unregisterListener(accelerometerListener)
+        accelerometerListener = null
+        sensorManager = null
+    }
+
+    private fun handleShake() {
+        val state = _playbackState.value
+        val originalMinutes = state.sleepTimerDurationMinutes
+        if (originalMinutes != null) {
+            setSleepTimer(SleepTimerPreset.FixedDuration(originalMinutes))
+            scope.launch { _shakeResetEvent.emit(Unit) }
+        }
+    }
+
+    private fun isShakeWindowActive(): Boolean {
+        val start = shakeWindowStart
+        val end = shakeWindowEnd
+        if (start == null || end == null) return true // no window set = always active
+        if (start == end) return true // degenerate "always on" window
+        val now = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return if (start <= end) {
+            // Normal range, e.g. 7..22 means 07:00-22:00
+            now in start until end
+        } else {
+            // Wraps midnight, e.g. start=22, end=7 \u2192 22-23 or 0-6
+            now >= start || now < end
+        }
+    }
 
     init {
+        exoPlayer = ExoPlayer.Builder(context)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH) // audiobooks
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        initLoudnessEnhancer()
+        scope.launch {
+            val savedValue = withContext(Dispatchers.IO) {
+                userSettingsDao.get()?.loudnessNormalizationEnabled ?: true
+            }
+            setLoudnessNormalizationEnabled(savedValue)
+        }
+        scope.launch {
+            val settings = withContext(Dispatchers.IO) { userSettingsDao.get() }
+            shakeWindowStart = settings?.shakeResetWindowStart
+            shakeWindowEnd = settings?.shakeResetWindowEnd
+        }
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _playbackState.value = _playbackState.value.copy(isPlaying = isPlaying)
-                if (isPlaying) startProgressTicker() else {
+                if (isPlaying) {
+                    sessionStartMs = System.currentTimeMillis()
+                    startProgressTicker()
+                    val state = _playbackState.value
+                    if (state.sleepTimerRemainingMs != null || state.sleepTimerIsEndOfChapter) {
+                        registerShakeListener()
+                    }
+                } else {
+                    flushListeningSession()
                     updateProgressIfReady()
                     stopProgressTicker()
+                    unregisterShakeListener()
                 }
             }
 
@@ -141,8 +244,12 @@ class ForgePlayerManager @Inject constructor(
             ) {
                 updateProgressIfReady()
             }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                initLoudnessEnhancer()
+            }
         })
-        setPlaybackSpeed(playbackSpeed)
+        applyPlaybackSpeed(playbackSpeed)
     }
 
     /**
@@ -189,6 +296,7 @@ class ForgePlayerManager @Inject constructor(
         chapterTitles: List<PlayerChapter> = emptyList(),
         partDurationsMs: List<Long> = emptyList(),
     ) {
+        flushListeningSession()
         val playableUrls = urls.filter { it.isNotBlank() }
         if (playableUrls.isEmpty()) return
         val resolvedSpeed = resolvePlaybackSpeed(libraryItemId)
@@ -201,53 +309,52 @@ class ForgePlayerManager @Inject constructor(
         shouldApplyResumeRewind = false
         // Single-file => no per-part offsets; treat as a one-item playlist.
         this.partDurationsMs = if (playableUrls.size == 1) emptyList() else partDurationsMs
-        exoPlayer.apply {
-            chapters.clear()
-            // Load persisted chapters (book-wide timeline) for the library item.
-            // Covers both single-file (MP3/M4B/...) and multi-file books. Falls
-            // back to async ID3 emission via onMetadata for streams/unpersisted items.
-            if (libraryItemId != null) {
-                val persisted = chapterRepository.playerChapters(libraryItemId)
-                if (persisted.isNotEmpty()) {
-                    chapters.addAll(persisted)
-                } else if (playableUrls.any { it.startsWith("/") }) {
-                    // Legacy item imported before chapter persistence: extract
-                    // once on a background thread and populate the live list.
-                    backfillChapters(libraryItemId, playableUrls)
+        
+        withContext(Dispatchers.Main.immediate) {
+            exoPlayer.apply {
+                chapters.clear()
+                // Load persisted chapters (book-wide timeline) for the library item.
+                if (libraryItemId != null) {
+                    val persisted = chapterRepository.playerChapters(libraryItemId)
+                    if (persisted.isNotEmpty()) {
+                        chapters.addAll(persisted)
+                    } else if (playableUrls.any { it.startsWith("/") }) {
+                        backfillChapters(libraryItemId, playableUrls)
+                    }
                 }
-            }
-            applyChapterTitles(chapterTitles)
-            val initialChapterLabel = PlaybackUx.displayCurrentChapterLabel(
-                currentChapter = chapters.sortedBy { it.startMs }.firstOrNull()?.title ?: chapter,
-                chapters = chapters,
-                currentChapterIndex = chapters.indexOfFirst {
-                    it.startMs == chapters.minOfOrNull(PlayerChapter::startMs)
-                },
-            )
-            val mediaItems = playableUrls.mapIndexed { index, playableUrl ->
-                val mediaUri = if (playableUrl.startsWith("/")) {
-                    Uri.fromFile(File(playableUrl))
-                } else {
-                    Uri.parse(playableUrl)
+                applyChapterTitles(chapterTitles)
+                val initialChapterLabel = PlaybackUx.displayCurrentChapterLabel(
+                    currentChapter = chapters.sortedBy { it.startMs }.firstOrNull()?.title ?: chapter,
+                    chapters = chapters,
+                    currentChapterIndex = chapters.indexOfFirst {
+                        it.startMs == chapters.minOfOrNull(PlayerChapter::startMs)
+                    },
+                )
+                val mediaItems = playableUrls.mapIndexed { index, playableUrl ->
+                    val mediaUri = if (playableUrl.startsWith("/")) {
+                        Uri.fromFile(File(playableUrl))
+                    } else {
+                        Uri.parse(playableUrl)
+                    }
+                    MediaItem.Builder()
+                        .setUri(mediaUri)
+                        .setMediaId(playableUrl)
+                        .setMediaMetadata(
+                            buildMediaMetadata(
+                                title,
+                                author,
+                                if (playableUrls.size > 1) "Part ${index + 1}" else initialChapterLabel,
+                                currentArtworkUri,
+                            ),
+                        )
+                        .build()
                 }
-                MediaItem.Builder()
-                    .setUri(mediaUri)
-                    .setMediaId(playableUrl)
-                    .setMediaMetadata(
-                        buildMediaMetadata(
-                            title,
-                            author,
-                            if (playableUrls.size > 1) "Part ${index + 1}" else initialChapterLabel,
-                            currentArtworkUri,
-                        ),
-                    )
-                    .build()
+                setMediaItems(mediaItems)
+                applyPlaybackSpeed(resolvedSpeed)
+                prepare()
+                play()
+                if (seekToMs > 0L) seekToBookPosition(seekToMs)
             }
-            setMediaItems(mediaItems)
-            applyPlaybackSpeed(resolvedSpeed)
-            prepare()
-            play()
-            if (seekToMs > 0L) seekToBookPosition(seekToMs)
         }
         ensurePlaybackService()
 
@@ -281,13 +388,15 @@ class ForgePlayerManager @Inject constructor(
             shouldApplyResumeRewind = false
             resumeJob = scope.launch {
                 val rewindMs = if (applyResumeRewind) resolveResumeRewindMs() else 0L
-                if (!exoPlayer.isPlaying && rewindMs > 0L) {
-                    val target = (currentBookPositionMs() - rewindMs).coerceAtLeast(0L)
-                    seekToBookPosition(target)
-                }
-                if (!exoPlayer.isPlaying) {
-                    exoPlayer.play()
-                    ensurePlaybackService()
+                withContext(Dispatchers.Main.immediate) {
+                    if (!exoPlayer.isPlaying && rewindMs > 0L) {
+                        val target = (currentBookPositionMs() - rewindMs).coerceAtLeast(0L)
+                        seekToBookPosition(target)
+                    }
+                    if (!exoPlayer.isPlaying) {
+                        exoPlayer.play()
+                        ensurePlaybackService()
+                    }
                 }
             }
         }
@@ -295,14 +404,32 @@ class ForgePlayerManager @Inject constructor(
 
     fun pause() {
         resumeJob?.cancel()
+        fadeJob?.cancel()
         if (exoPlayer.isPlaying) {
             shouldApplyResumeRewind = true
+            fadeJob = scope.launch {
+                val steps = 5
+                val interval = 10L
+                val initialVolume = exoPlayer.volume
+                for (i in 1..steps) {
+                    delay(interval)
+                    withContext(Dispatchers.Main.immediate) {
+                        exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
+                    }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    exoPlayer.pause()
+                    exoPlayer.volume = initialVolume
+                }
+            }
+        } else {
+            exoPlayer.pause()
         }
-        exoPlayer.pause()
     }
 
     fun stop() {
         resumeJob?.cancel()
+        fadeJob?.cancel()
         shouldApplyResumeRewind = false
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
@@ -377,7 +504,7 @@ class ForgePlayerManager @Inject constructor(
         scope.launch(Dispatchers.IO) {
             playbackSpeedOverrideDao.upsert(
                 libraryItemId = itemId,
-                playbackSpeed = PlaybackSpeedResolver.settingsSpeed(resolvedSpeed),
+                playbackSpeed = resolvedSpeed,
             )
         }
     }
@@ -385,6 +512,8 @@ class ForgePlayerManager @Inject constructor(
     fun setSleepTimer(preset: SleepTimerPreset) {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
+        fadeJob?.cancel()
+        fadeJob = null
         when (preset) {
             SleepTimerPreset.Off -> {
                 clearSleepTimer()
@@ -402,7 +531,9 @@ class ForgePlayerManager @Inject constructor(
                     sleepTimerDurationMinutes = null,
                     sleepTimerIsEndOfChapter = true,
                     sleepTimerChapterTargetIndex = state.currentChapterIndex,
+                    sleepTimerIsFading = false,
                 )
+                if (state.isPlaying) registerShakeListener()
                 return
             }
             is SleepTimerPreset.FixedDuration -> {
@@ -420,14 +551,19 @@ class ForgePlayerManager @Inject constructor(
                     sleepTimerDurationMinutes = minutes,
                     sleepTimerIsEndOfChapter = false,
                     sleepTimerChapterTargetIndex = -1,
+                    sleepTimerIsFading = false,
                 )
+                if (_playbackState.value.isPlaying) registerShakeListener()
                 sleepTimerJob = scope.launch {
+                    var lastReportedRemainingMs = -1L
                     while (true) {
                         val remainingMs = PlaybackUx.remainingTimerMs(endsAtMs, System.currentTimeMillis()) ?: 0L
-                        _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
+                        if (remainingMs != lastReportedRemainingMs) {
+                            lastReportedRemainingMs = remainingMs
+                            _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
+                        }
                         if (remainingMs <= 0L) {
-                            pause()
-                            clearSleepTimer()
+                            startVolumeFade()
                             break
                         }
                         delay(1_000L)
@@ -437,10 +573,42 @@ class ForgePlayerManager @Inject constructor(
         }
     }
 
+    private fun startVolumeFade() {
+        fadeJob?.cancel()
+        _playbackState.value = _playbackState.value.copy(sleepTimerIsFading = true)
+        val initialVolume = exoPlayer.volume
+        fadeJob = scope.launch(Dispatchers.Default) {
+            try {
+                val steps = 30
+                val interval = 1_000L
+                for (i in 1..steps) {
+                    delay(interval)
+                    withContext(Dispatchers.Main.immediate) {
+                        exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
+                    }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    exoPlayer.pause()
+                    exoPlayer.volume = initialVolume
+                }
+            } finally {
+                withContext(Dispatchers.Main.immediate) {
+                    exoPlayer.volume = initialVolume
+                }
+            }
+            clearSleepTimer()
+        }
+    }
+
     fun release() {
         resumeJob?.cancel()
+        fadeJob?.cancel()
         stopProgressTicker()
         sleepTimerJob?.cancel()
+        unregisterShakeListener()
+        loudnessEnhancer?.release()
+        loudnessEnhancer = null
+        scope.cancel()
         exoPlayer.release()
     }
 
@@ -451,7 +619,28 @@ class ForgePlayerManager @Inject constructor(
         updateProgressIfReady()
     }
 
-    // ── Private ─────────────────────────────────────────────────
+    // \u2500\u2500 Private \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
+
+    private fun flushListeningSession() {
+        val itemId = _playbackState.value.libraryItemId ?: return
+        val start = sessionStartMs
+        if (start <= 0L) return
+        val now = System.currentTimeMillis()
+        val durationMs = now - start
+        if (durationMs < 5_000L) return // ignore sessions < 5s
+        sessionStartMs = 0L
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                listeningSessionDao.insert(
+                    ListeningSessionEntity(
+                        libraryItemId = itemId,
+                        startedAt = start,
+                        durationMs = durationMs,
+                    ),
+                )
+            }
+        }
+    }
 
     private fun updateProgressIfReady() {
         if (exoPlayer.playbackState == Player.STATE_READY ||
@@ -509,8 +698,27 @@ class ForgePlayerManager @Inject constructor(
 
     private fun applyPlaybackSpeed(speed: Float) {
         playbackSpeed = PlaybackUx.closestSpeed(speed)
-        exoPlayer.setPlaybackSpeed(playbackSpeed)
+        exoPlayer.setPlaybackParameters(PlaybackParameters(playbackSpeed, 1.0f))
         _playbackState.value = _playbackState.value.copy(playbackSpeed = playbackSpeed)
+    }
+
+    private fun initLoudnessEnhancer() {
+        loudnessEnhancer?.release()
+        loudnessEnhancer = try {
+            LoudnessEnhancer(exoPlayer.audioSessionId).apply {
+                setTargetGain(200) // +2 LU
+                enabled = true
+            }
+        } catch (_: Exception) { null }
+    }
+
+    fun setLoudnessNormalizationEnabled(enabled: Boolean) {
+        loudnessEnhancer?.enabled = enabled
+    }
+
+    fun setShakeWindow(start: Int?, end: Int?) {
+        shakeWindowStart = start
+        shakeWindowEnd = end
     }
 
     private fun addChapters(metadata: Metadata) {
@@ -649,7 +857,7 @@ class ForgePlayerManager @Inject constructor(
         val visibleSubtitle = listOf(author, chapter)
             .map { it.trim() }
             .filter { it.isNotBlank() }
-            .joinToString(" · ")
+            .joinToString(" \u00b7 ")
         return MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(visibleSubtitle.ifBlank { author })
@@ -728,14 +936,18 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun clearSleepTimer() {
+        fadeJob?.cancel()
+        fadeJob = null
         sleepTimerJob?.cancel()
         sleepTimerJob = null
+        unregisterShakeListener()
         _playbackState.value = _playbackState.value.copy(
             sleepTimerEndsAtMs = null,
             sleepTimerRemainingMs = null,
             sleepTimerDurationMinutes = null,
             sleepTimerIsEndOfChapter = false,
             sleepTimerChapterTargetIndex = -1,
+            sleepTimerIsFading = false,
         )
     }
 

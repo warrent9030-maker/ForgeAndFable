@@ -30,6 +30,8 @@ class PlayerViewModel @Inject constructor(
     private var observedItemId: Long? = null
     private var lastBookmarkTime = 0L
 
+    val shakeResetEvent = playerManager.shakeResetEvent
+
     init {
         viewModelScope.launch {
             playbackState.collect { state ->

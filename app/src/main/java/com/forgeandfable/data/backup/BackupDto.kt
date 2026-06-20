@@ -81,11 +81,14 @@ data class UserSettingsBackupDto(
     val fontFamily: String = "Inter",
     val autoDownload: Boolean = false,
     val allowMobileDataDownloads: Boolean = false,
+    val loudnessNormalizationEnabled: Boolean = true,
     val downloadQuality: String = "medium",
     val dailyPageGoal: Int = 0,
     val dailyMinutesGoal: Int = 0,
     val weeklyPageGoal: Int = 0,
     val weeklyMinutesGoal: Int = 0,
+    val shakeResetWindowStart: Int? = null,
+    val shakeResetWindowEnd: Int? = null,
 )
 
 @Serializable

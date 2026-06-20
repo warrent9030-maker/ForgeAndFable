@@ -2,33 +2,25 @@ package com.forgeandfable.domain.player
 
 import android.app.PendingIntent
 import android.content.Intent
-import androidx.media3.common.Player
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import com.forgeandfable.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
- * Foreground service that hosts the ExoPlayer via Media3 MediaSession.
+ * Foreground service that hosts the ExoPlayer via Media3 MediaLibrarySession.
  *
- * Required manifest entry:
- * ```xml
- * <service
- *     android:name=".domain.player.PlaybackService"
- *     android:exported="false"
- *     android:foregroundServiceType="mediaPlayback">
- *     <intent-filter>
- *         <action android:name="androidx.media3.session.MediaSessionService"/>
- *     </intent-filter>
- * </service>
- * ```
+ * Uses [MediaLibraryService] instead of plain [MediaSessionService] so that
+ * Android Auto / Android Automotive OS can browse the library through
+ * [CarMediaSessionCallback].
  */
 @AndroidEntryPoint
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private lateinit var mediaSession: MediaSession
+    private lateinit var mediaLibrarySession: MediaLibrarySession
     @Inject lateinit var playerManager: ForgePlayerManager
+    @Inject lateinit var carMediaSessionCallback: CarMediaSessionCallback
 
     override fun onCreate() {
         super.onCreate()
@@ -41,29 +33,32 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        mediaSession = MediaSession.Builder(this, playerManager.exoPlayer)
-            .setSessionActivity(pendingIntent)
-            .setId("forge_and_fable_playback")
-            .build()
+        mediaLibrarySession =
+            MediaLibrarySession.Builder(this, playerManager.exoPlayer, carMediaSessionCallback)
+                .setSessionActivity(pendingIntent)
+                .setId("forge_and_fable_playback")
+                .build()
 
-        addSession(mediaSession)
+        addSession(mediaLibrarySession)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        return mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
+        return mediaLibrarySession
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaSession.player
+        val player = mediaLibrarySession.player
         if (player.playWhenReady) {
-            // Keep playing in background — don't stop
+            // Keep playing in background \u2014 don't stop
         } else {
             stopSelf()
         }
     }
 
     override fun onDestroy() {
-        mediaSession.release()
+        mediaLibrarySession.release()
+        carMediaSessionCallback.cancel()
+        playerManager.release()
         super.onDestroy()
     }
 }

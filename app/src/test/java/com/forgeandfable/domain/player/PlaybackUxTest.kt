@@ -7,14 +7,14 @@ class PlaybackUxTest {
 
     @Test
     fun nextSpeedCyclesThroughAudiobookSpeeds() {
-        assertEquals(1.25f, PlaybackUx.nextSpeed(1.0f), 0.001f)
-        assertEquals(0.75f, PlaybackUx.nextSpeed(2.0f), 0.001f)
+        assertEquals(1.1f, PlaybackUx.nextSpeed(1.0f), 0.001f)
+        assertEquals(2.1f, PlaybackUx.nextSpeed(2.0f), 0.001f)
     }
 
     @Test
     fun closestSpeedSelectsNearestAllowedSpeed() {
-        assertEquals(1.25f, PlaybackUx.closestSpeed(1.3f), 0.001f)
-        assertEquals(2.0f, PlaybackUx.closestSpeed(4.0f), 0.001f)
+        assertEquals(1.3f, PlaybackUx.closestSpeed(1.3f), 0.001f)
+        assertEquals(3.0f, PlaybackUx.closestSpeed(4.0f), 0.001f)
     }
 
     @Test
@@ -47,6 +47,16 @@ class PlaybackUxTest {
                     sleepTimerIsEndOfChapter = false,
                     sleepTimerRemainingMs = 1L,
                 ),
+            ),
+        )
+    }
+
+    @Test
+    fun sleepTimerStatusShowsFadingOutWhenFading() {
+        assertEquals(
+            "Fading out\u2026",
+            PlaybackUx.sleepTimerStatus(
+                PlaybackState(sleepTimerIsFading = true),
             ),
         )
     }

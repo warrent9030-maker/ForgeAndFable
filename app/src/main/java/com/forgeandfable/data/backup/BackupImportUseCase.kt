@@ -211,11 +211,14 @@ class BackupImportUseCase @Inject constructor(
             fontFamily = fontFamily,
             autoDownload = autoDownload,
             allowMobileDataDownloads = allowMobileDataDownloads,
+            loudnessNormalizationEnabled = loudnessNormalizationEnabled,
             downloadQuality = downloadQuality,
             dailyPageGoal = dailyPageGoal,
             dailyMinutesGoal = dailyMinutesGoal,
             weeklyPageGoal = weeklyPageGoal,
             weeklyMinutesGoal = weeklyMinutesGoal,
+            shakeResetWindowStart = shakeResetWindowStart,
+            shakeResetWindowEnd = shakeResetWindowEnd,
         )
 
     private fun ScraperConfigBackupDto.toEntity(id: Long): ScraperConfigEntity =
