@@ -28,7 +28,7 @@ fun EpubWebView(
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 setOnScrollChangeListener { view, _, scrollY, _, _ ->
                     val webView = view as WebView
-                    val contentHeightPx = (webView.contentHeight * webView.scale).toInt()
+                    val contentHeightPx = webView.contentHeight
                     val scrollable = (contentHeightPx - webView.height).coerceAtLeast(1)
                     onScrollFractionChanged(scrollY.toDouble() / scrollable)
                 }

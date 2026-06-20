@@ -17,6 +17,15 @@ class PlaybackSpeedResolverTest {
     }
 
     @Test
+    fun settingsSpeedPreservesOneTenthGranularity() {
+        // Regression guard: settingsSpeed() must not re-quantize an already
+        // resolved 0.1x speed back to a coarser step.
+        assertEquals(1.3f, PlaybackSpeedResolver.settingsSpeed(1.3f), 0.001f)
+        assertEquals(1.7f, PlaybackSpeedResolver.settingsSpeed(1.75f), 0.001f)
+        assertEquals(2.2f, PlaybackSpeedResolver.settingsSpeed(2.2f), 0.001f)
+    }
+
+    @Test
     fun activeItemSpeedPrefersPerItemOverrideOverGlobalDefault() {
         assertEquals(1.7f, PlaybackSpeedResolver.activeItemSpeed(1.75f, 1.0f), 0.001f)
     }

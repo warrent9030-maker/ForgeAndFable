@@ -120,8 +120,17 @@ class ForgePlayerManager @Inject constructor(
     private var shakeWindowStart: Int? = null  // cached from settings
     private var shakeWindowEnd: Int? = null    // cached from settings
 
-    lateinit var exoPlayer: ExoPlayer
-        private set
+    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH) // audiobooks
+                .setUsage(C.USAGE_MEDIA)
+                .build(),
+            /* handleAudioFocus = */ true,
+        )
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_LOCAL)
+        .build()
 
     private fun registerShakeListener() {
         if (accelerometerListener != null) return
@@ -168,33 +177,14 @@ class ForgePlayerManager @Inject constructor(
         }
     }
 
-    private fun isShakeWindowActive(): Boolean {
-        val start = shakeWindowStart
-        val end = shakeWindowEnd
-        if (start == null || end == null) return true // no window set = always active
-        if (start == end) return true // degenerate "always on" window
-        val now = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        return if (start <= end) {
-            // Normal range, e.g. 7..22 means 07:00-22:00
-            now in start until end
-        } else {
-            // Wraps midnight, e.g. start=22, end=7 \u2192 22-23 or 0-6
-            now >= start || now < end
-        }
-    }
+    private fun isShakeWindowActive(): Boolean =
+        ShakeWindowPolicy.isActive(
+            shakeWindowStart,
+            shakeWindowEnd,
+            java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
+        )
 
     init {
-        exoPlayer = ExoPlayer.Builder(context)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH) // audiobooks
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                /* handleAudioFocus = */ true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
         initLoudnessEnhancer()
         scope.launch {
             val savedValue = withContext(Dispatchers.IO) {
@@ -575,9 +565,11 @@ class ForgePlayerManager @Inject constructor(
 
     private fun startVolumeFade() {
         fadeJob?.cancel()
-        _playbackState.value = _playbackState.value.copy(sleepTimerIsFading = true)
         val initialVolume = exoPlayer.volume
         fadeJob = scope.launch(Dispatchers.Default) {
+            withContext(Dispatchers.Main.immediate) {
+                _playbackState.value = _playbackState.value.copy(sleepTimerIsFading = true)
+            }
             try {
                 val steps = 30
                 val interval = 1_000L

@@ -150,6 +150,8 @@ class BackupImportUseCase @Inject constructor(
             isFinished = isFinished,
             genres = genres,
             remoteUrl = remoteUrl,
+            // Local file paths are intentionally cleared: backups are cloud-only metadata,
+            // so restored items must be re-downloaded from remoteUrl or re-imported.
             localFilePath = null,
             localPartPaths = null,
             torBoxAudioParts = torBoxAudioParts,

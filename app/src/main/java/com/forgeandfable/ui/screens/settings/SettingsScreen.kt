@@ -788,7 +788,7 @@ private fun BackupSection(
             )
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
-                progress = backup.progress.coerceIn(0f, 1f),
+                progress = { backup.progress.coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth(),
                 color = Primary,
                 trackColor = SurfaceContainerHighest,
@@ -1089,7 +1089,7 @@ private fun SettingsImportStatus(
             )
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
-                progress = uiState.importProgress.coerceIn(0f, 1f),
+                progress = { uiState.importProgress.coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth(),
                 color = Primary,
                 trackColor = SurfaceContainerHighest,
