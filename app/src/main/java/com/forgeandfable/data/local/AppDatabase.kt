@@ -319,6 +319,9 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v15 -> v16: Added ListeningSession tracking for stats/analytics.
+         */
         val MIGRATION_15_16 = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -341,10 +344,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v16 -> v17: Added configurable time window for shake-to-reset sleep timer.
+         * Explicitly setting DEFAULT NULL to match UserSettingsEntity and Room's expected schema.
+         */
         val MIGRATION_16_17 = object : Migration(16, 17) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE user_settings ADD COLUMN shake_reset_window_start INTEGER")
-                db.execSQL("ALTER TABLE user_settings ADD COLUMN shake_reset_window_end INTEGER")
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN shake_reset_window_start INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN shake_reset_window_end INTEGER DEFAULT NULL")
             }
         }
     }

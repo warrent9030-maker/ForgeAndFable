@@ -49,7 +49,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaLibrarySession.player
         if (player.playWhenReady) {
-            // Keep playing in background — don't stop
+            // Keep playing in background \u2014 don't stop
         } else {
             stopSelf()
         }
@@ -57,6 +57,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         mediaLibrarySession.release()
+        carMediaSessionCallback.cancel()
+        playerManager.release()
         super.onDestroy()
     }
 }
