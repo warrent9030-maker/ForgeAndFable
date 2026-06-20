@@ -54,6 +54,7 @@ data class SettingsUiState(
     val shakeResetEnabled: Boolean = false,
     val shakeResetWindowStart: Int = 22,  // default 10pm
     val shakeResetWindowEnd: Int = 7,     // default 7am
+    val fadeOutAtChapterEnd: Boolean = false,
     val isSaving: Boolean = false,
     val isTestingTorBoxConnection: Boolean = false,
     val isTestingRealDebridConnection: Boolean = false,
@@ -162,6 +163,7 @@ class SettingsViewModel @Inject constructor(
                 shakeResetEnabled = normalized.shakeResetWindowStart != null,
                 shakeResetWindowStart = normalized.shakeResetWindowStart ?: 22,
                 shakeResetWindowEnd = normalized.shakeResetWindowEnd ?: 7,
+                fadeOutAtChapterEnd = normalized.fadeOutAtChapterEnd,
                 backupState = BackupState(lastBackupAt = lastBackupTimestamp()),
             )
         }
@@ -276,6 +278,10 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(loudnessNormalizationEnabled = enabled)
     }
 
+    fun toggleFadeOutAtChapterEnd(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(fadeOutAtChapterEnd = enabled)
+    }
+
     fun toggleShakeReset(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(shakeResetEnabled = enabled)
     }
@@ -310,12 +316,14 @@ class SettingsViewModel @Inject constructor(
                     loudnessNormalizationEnabled = state.loudnessNormalizationEnabled,
                     shakeResetWindowStart = if (state.shakeResetEnabled) state.shakeResetWindowStart else null,
                     shakeResetWindowEnd = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
+                    fadeOutAtChapterEnd = state.fadeOutAtChapterEnd,
                 ))
                 userSettingsDao.upsert(entity)
                 playerManager.setShakeWindow(
                     start = if (state.shakeResetEnabled) state.shakeResetWindowStart else null,
                     end = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
                 )
+                playerManager.setFadeOutAtChapterEnd(state.fadeOutAtChapterEnd)
                 // Also save the API key to the encrypted token provider
                 if (state.torBoxApiKey.isNotBlank()) {
                     tokenProvider.saveToken(state.torBoxApiKey)

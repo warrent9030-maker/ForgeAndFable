@@ -119,6 +119,7 @@ class ForgePlayerManager @Inject constructor(
     private var sessionStartMs: Long = 0L
     private var shakeWindowStart: Int? = null  // cached from settings
     private var shakeWindowEnd: Int? = null    // cached from settings
+    private var fadeOutAtChapterEnd: Boolean = false
 
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
         .setAudioAttributes(
@@ -196,6 +197,10 @@ class ForgePlayerManager @Inject constructor(
             val settings = withContext(Dispatchers.IO) { userSettingsDao.get() }
             shakeWindowStart = settings?.shakeResetWindowStart
             shakeWindowEnd = settings?.shakeResetWindowEnd
+        }
+        scope.launch {
+            val settings = withContext(Dispatchers.IO) { userSettingsDao.get() }
+            fadeOutAtChapterEnd = settings?.fadeOutAtChapterEnd ?: false
         }
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -663,8 +668,12 @@ class ForgePlayerManager @Inject constructor(
                 updatedState.sleepTimerIsEndOfChapter &&
                 currentChapterIndex > updatedState.sleepTimerChapterTargetIndex
             ) {
-                pause()
                 clearSleepTimer()
+                if (fadeOutAtChapterEnd) {
+                    startVolumeFade()
+                } else {
+                    pause()
+                }
             }
         }
     }
@@ -711,6 +720,10 @@ class ForgePlayerManager @Inject constructor(
     fun setShakeWindow(start: Int?, end: Int?) {
         shakeWindowStart = start
         shakeWindowEnd = end
+    }
+
+    fun setFadeOutAtChapterEnd(enabled: Boolean) {
+        fadeOutAtChapterEnd = enabled
     }
 
     private fun addChapters(metadata: Metadata) {

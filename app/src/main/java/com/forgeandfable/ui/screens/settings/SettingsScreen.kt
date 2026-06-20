@@ -453,6 +453,15 @@ fun SettingsScreen(
                     }
                 }
 
+                Spacer(Modifier.height(12.dp))
+
+                ToggleSetting(
+                    label = "Fade out at chapter end",
+                    subtitle = "Gradually lower volume instead of stopping instantly when sleep timer reaches end of chapter",
+                    checked = uiState.fadeOutAtChapterEnd,
+                    onCheckedChange = viewModel::toggleFadeOutAtChapterEnd,
+                )
+
                 Spacer(Modifier.height(24.dp))
 
                 // ── Section: Reading ────────────────────────────

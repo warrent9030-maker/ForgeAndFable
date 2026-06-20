@@ -39,7 +39,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ChapterEntity::class,
         ListeningSessionEntity::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -56,7 +56,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 17
+        const val VERSION = 18
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -352,6 +352,17 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE user_settings ADD COLUMN shake_reset_window_start INTEGER DEFAULT NULL")
                 db.execSQL("ALTER TABLE user_settings ADD COLUMN shake_reset_window_end INTEGER DEFAULT NULL")
+            }
+        }
+
+        /**
+         * v17 -> v18: Added configurable fade-out at end-of-chapter sleep timer.
+         */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE user_settings ADD COLUMN fade_out_at_chapter_end INTEGER NOT NULL DEFAULT 0",
+                )
             }
         }
     }

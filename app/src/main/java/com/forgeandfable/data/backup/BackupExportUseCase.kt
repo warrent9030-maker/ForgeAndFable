@@ -137,6 +137,7 @@ class BackupExportUseCase @Inject constructor(
             weeklyMinutesGoal = weeklyMinutesGoal,
             shakeResetWindowStart = shakeResetWindowStart,
             shakeResetWindowEnd = shakeResetWindowEnd,
+            fadeOutAtChapterEnd = fadeOutAtChapterEnd,
         )
 
     private fun ScraperConfigEntity.toBackupDto(): ScraperConfigBackupDto =

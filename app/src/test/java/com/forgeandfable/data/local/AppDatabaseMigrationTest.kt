@@ -123,6 +123,22 @@ class AppDatabaseMigrationTest {
         )
     }
 
+    @Test
+    fun migration17To18AddsFadeOutAtChapterEnd() {
+        val db = RecordingDatabase()
+
+        AppDatabase.MIGRATION_17_18.migrate(db)
+
+        assertEquals(17, AppDatabase.MIGRATION_17_18.startVersion)
+        assertEquals(18, AppDatabase.MIGRATION_17_18.endVersion)
+        assertEquals(
+            listOf(
+                "ALTER TABLE user_settings ADD COLUMN fade_out_at_chapter_end INTEGER NOT NULL DEFAULT 0",
+            ),
+            db.sql,
+        )
+    }
+
     private class RecordingDatabase : SupportSQLiteDatabase {
         val sql = mutableListOf<String>()
 

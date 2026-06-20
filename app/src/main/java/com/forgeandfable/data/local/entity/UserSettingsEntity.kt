@@ -51,6 +51,9 @@ data class UserSettingsEntity(
     @ColumnInfo(name = "shake_reset_window_end")
     val shakeResetWindowEnd: Int? = null,
 
+    @ColumnInfo(name = "fade_out_at_chapter_end")
+    val fadeOutAtChapterEnd: Boolean = false,
+
     @ColumnInfo(name = "daily_page_goal")
     val dailyPageGoal: Int = 0,
 

@@ -89,6 +89,7 @@ data class UserSettingsBackupDto(
     val weeklyMinutesGoal: Int = 0,
     val shakeResetWindowStart: Int? = null,
     val shakeResetWindowEnd: Int? = null,
+    val fadeOutAtChapterEnd: Boolean = false,
 )
 
 @Serializable

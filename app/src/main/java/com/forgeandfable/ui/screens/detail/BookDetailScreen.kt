@@ -376,6 +376,28 @@ fun BookDetailScreen(
                 onSave = viewModel::saveMetadata,
             )
         }
+
+        uiState.pendingDownloadConfirmation?.let {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissPendingDownload,
+                title = { Text("Download without Wi-Fi?") },
+                text = {
+                    Text(
+                        "You’re not connected to Wi-Fi. Downloading this item may use mobile data."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = viewModel::confirmPendingDownload) {
+                        Text("Download anyway")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::dismissPendingDownload) {
+                        Text("Cancel")
+                    }
+                },
+            )
+        }
     }
 }
 

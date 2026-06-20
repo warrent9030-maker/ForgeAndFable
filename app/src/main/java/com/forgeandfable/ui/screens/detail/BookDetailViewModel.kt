@@ -82,6 +82,8 @@ data class BookDetailUiState(
     val sourceActionError: String? = null,
     /** Persisted chapter count for the loaded audiobook; 0 if none detected. */
     val chapterCount: Int = 0,
+    val pendingDownloadConfirmation: LibraryItemEntity? = null,
+    val pendingDownloadIsRetry: Boolean = false,
 )
 
 enum class DownloadProvider { TORBOX, REAL_DEBRID }
@@ -127,6 +129,7 @@ class BookDetailViewModel @Inject constructor(
     val uiState: StateFlow<BookDetailUiState> = _uiState.asStateFlow()
     val playbackState = playerManager.playbackState
     private val autoResumingItemIds = mutableSetOf<Long>()
+    private var pendingDownloadProceed: (suspend () -> Unit)? = null
 
     /**
      * Load an existing library item by ID, then search active scrapers
@@ -487,72 +490,115 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    fun confirmPendingDownload() {
+        val proceed = pendingDownloadProceed
+        pendingDownloadProceed = null
+        _uiState.value = _uiState.value.copy(
+            pendingDownloadConfirmation = null,
+            pendingDownloadIsRetry = false,
+        )
+        proceed?.let { action ->
+            viewModelScope.launch { action() }
+        }
+    }
+
+    fun dismissPendingDownload() {
+        pendingDownloadProceed = null
+        _uiState.value = _uiState.value.copy(
+            pendingDownloadConfirmation = null,
+            pendingDownloadIsRetry = false,
+        )
+    }
+
+    private suspend fun checkNetworkBeforeDownload(
+        item: LibraryItemEntity,
+        isRetry: Boolean,
+        proceed: suspend () -> Unit,
+    ) {
+        val allowMobileDataDownloads = userSettingsDao.get()?.allowMobileDataDownloads == true
+        if (downloadNetworkPolicy.isWifiConnected() || allowMobileDataDownloads) {
+            proceed()
+            return
+        }
+        pendingDownloadProceed = proceed
+        _uiState.value = _uiState.value.copy(
+            pendingDownloadConfirmation = item,
+            pendingDownloadIsRetry = isRetry,
+        )
+    }
+
     fun addSource(target: LibraryItemEntity) {
         viewModelScope.launch {
-            if (target.shouldResumeDownload()) {
-                runWithDownloadLock(target.id) {
-                    resumeSavedDownload(target, manual = true)
-                }
-                return@launch
+            checkNetworkBeforeDownload(target, isRetry = false) {
+                startAddSourceDownload(target)
             }
+        }
+    }
 
-            val remote = target.remoteUrl
-            if (
-                remote.isNullOrBlank() &&
-                target.torBoxTorrentId == null &&
-                target.realDebridTorrentId == null &&
-                !DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)
-            ) {
-                _uiState.value = _uiState.value.copy(
-                    sourceActionError = "This source has no downloadable URL.",
-                    sourceActionMessage = null,
-                )
-                return@launch
+    private suspend fun startAddSourceDownload(target: LibraryItemEntity) {
+        if (target.shouldResumeDownload()) {
+            runWithDownloadLock(target.id) {
+                resumeSavedDownload(target, manual = true)
             }
+            return
+        }
 
+        val remote = target.remoteUrl
+        if (
+            remote.isNullOrBlank() &&
+            target.torBoxTorrentId == null &&
+            target.realDebridTorrentId == null &&
+            !DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)
+        ) {
             _uiState.value = _uiState.value.copy(
-                sourceAddingId = target.sourceId,
-                sourceActionError = null,
-                sourceActionMessage = "Starting download...",
+                sourceActionError = "This source has no downloadable URL.",
+                sourceActionMessage = null,
             )
+            return
+        }
 
-            val settings = userSettingsDao.get() ?: com.forgeandfable.data.local.entity.UserSettingsEntity()
-            val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.normalize(
-                torBoxEnabled = settings.torBoxEnabled,
-                realDebridEnabled = settings.realDebridEnabled,
+        _uiState.value = _uiState.value.copy(
+            sourceAddingId = target.sourceId,
+            sourceActionError = null,
+            sourceActionMessage = "Starting download...",
+        )
+
+        val settings = userSettingsDao.get() ?: com.forgeandfable.data.local.entity.UserSettingsEntity()
+        val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.normalize(
+            torBoxEnabled = settings.torBoxEnabled,
+            realDebridEnabled = settings.realDebridEnabled,
+        )
+        val shouldUseRealDebrid = realDebridEnabled &&
+            DownloadSourcePolicy.canStartRealDebridDownload(target)
+        val shouldUseTorBox = torBoxEnabled &&
+            DownloadSourcePolicy.canStartTorBoxDownload(target)
+        val torBoxAddSourceType = DownloadSourcePolicy.torBoxAddSourceType(target)
+
+        if (shouldUseRealDebrid) {
+            startRealDebridSource(target, remote.orEmpty())
+        } else if (realDebridEnabled) {
+            _uiState.value = _uiState.value.copy(
+                sourceAddingId = null,
+                downloadProgress = null,
+                sourceActionMessage = null,
+                sourceActionError = "Real-Debrid cannot download this source.",
             )
-            val shouldUseRealDebrid = realDebridEnabled &&
-                DownloadSourcePolicy.canStartRealDebridDownload(target)
-            val shouldUseTorBox = torBoxEnabled &&
-                DownloadSourcePolicy.canStartTorBoxDownload(target)
-            val torBoxAddSourceType = DownloadSourcePolicy.torBoxAddSourceType(target)
-
-            if (shouldUseRealDebrid) {
-                startRealDebridSource(target, remote.orEmpty())
-            } else if (realDebridEnabled) {
-                _uiState.value = _uiState.value.copy(
-                    sourceAddingId = null,
-                    downloadProgress = null,
-                    sourceActionMessage = null,
-                    sourceActionError = "Real-Debrid cannot download this source.",
-                )
-            } else if (shouldUseTorBox || (torBoxEnabled && torBoxAddSourceType != null)) {
-                startTorBoxSource(target, remote, torBoxAddSourceType)
-            } else if (torBoxEnabled) {
-                _uiState.value = _uiState.value.copy(
-                    sourceAddingId = null,
-                    downloadProgress = null,
-                    sourceActionMessage = null,
-                    sourceActionError = "TorBox cannot download this source. Enable Real-Debrid in Settings to use this link.",
-                )
-            } else {
-                _uiState.value = _uiState.value.copy(
-                    sourceAddingId = null,
-                    downloadProgress = null,
-                    sourceActionMessage = null,
-                    sourceActionError = "Choose a download provider in Settings before downloading.",
-                )
-            }
+        } else if (shouldUseTorBox || (torBoxEnabled && torBoxAddSourceType != null)) {
+            startTorBoxSource(target, remote, torBoxAddSourceType)
+        } else if (torBoxEnabled) {
+            _uiState.value = _uiState.value.copy(
+                sourceAddingId = null,
+                downloadProgress = null,
+                sourceActionMessage = null,
+                sourceActionError = "TorBox cannot download this source. Enable Real-Debrid in Settings to use this link.",
+            )
+        } else {
+            _uiState.value = _uiState.value.copy(
+                sourceAddingId = null,
+                downloadProgress = null,
+                sourceActionMessage = null,
+                sourceActionError = "Choose a download provider in Settings before downloading.",
+            )
         }
     }
 
@@ -681,14 +727,16 @@ class BookDetailViewModel @Inject constructor(
             val stateItem = _uiState.value.item ?: return@launch
             val savedItem = stateItem.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: stateItem
             if (savedItem.shouldResumeDownload()) {
-                val acquired = runWithDownloadLock(savedItem.id) {
-                    resumeSavedDownload(savedItem, manual = true)
-                }
-                if (!acquired) {
-                    _uiState.value = _uiState.value.copy(
-                        sourceActionError = null,
-                        sourceActionMessage = "Download is already running\u2014give it a moment\u2026",
-                    )
+                checkNetworkBeforeDownload(savedItem, isRetry = false) {
+                    val acquired = runWithDownloadLock(savedItem.id) {
+                        resumeSavedDownload(savedItem, manual = true)
+                    }
+                    if (!acquired) {
+                        _uiState.value = _uiState.value.copy(
+                            sourceActionError = null,
+                            sourceActionMessage = "Download is already running\u2014give it a moment\u2026",
+                        )
+                    }
                 }
             } else {
                 // A manual Retry on a failed item always resets the automatic-retry budget so
@@ -705,7 +753,9 @@ class BookDetailViewModel @Inject constructor(
                     sourceActionError = null,
                     sourceActionMessage = "Retrying download\u2026",
                 )
-                addSource(resetItem)
+                checkNetworkBeforeDownload(resetItem, isRetry = true) {
+                    startAddSourceDownload(resetItem)
+                }
             }
         }
     }
