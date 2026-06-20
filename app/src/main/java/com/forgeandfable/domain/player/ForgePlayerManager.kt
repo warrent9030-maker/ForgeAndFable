@@ -37,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -66,6 +67,8 @@ data class PlaybackState(
     val sleepTimerDurationMinutes: Int? = null,
     val sleepTimerIsEndOfChapter: Boolean = false,
     val sleepTimerChapterTargetIndex: Int = -1,
+    /** True while the volume fade-out (sleep timer shutdown) is in progress. */
+    val sleepTimerIsFading: Boolean = false,
 )
 
 data class PlayerChapter(
@@ -90,6 +93,7 @@ class ForgePlayerManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressTicker: Job? = null
     private var sleepTimerJob: Job? = null
+    private var fadeJob: Job? = null
     private var resumeJob: Job? = null
     private var shouldApplyResumeRewind = false
     private val chapters = mutableListOf<PlayerChapter>()
@@ -120,7 +124,7 @@ class ForgePlayerManager @Inject constructor(
         private set
 
     private fun registerShakeListener() {
-        val manager = context.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
+        val manager = context.applicationContext.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
         this.sensorManager = manager
         val accelerometer = manager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
         
@@ -166,9 +170,10 @@ class ForgePlayerManager @Inject constructor(
         val start = shakeWindowStart
         val end = shakeWindowEnd
         if (start == null || end == null) return true // no window set = always active
+        if (start == end) return true // degenerate "always on" window
         val now = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         return if (start <= end) {
-            // Normal range, e.g. 22..7 means 22:00-07:00
+            // Normal range, e.g. 7..22 means 07:00-22:00
             now in start until end
         } else {
             // Wraps midnight, e.g. start=22, end=7 → 22-23 or 0-6
@@ -285,6 +290,7 @@ class ForgePlayerManager @Inject constructor(
         chapterTitles: List<PlayerChapter> = emptyList(),
         partDurationsMs: List<Long> = emptyList(),
     ) {
+        flushListeningSession()
         val playableUrls = urls.filter { it.isNotBlank() }
         if (playableUrls.isEmpty()) return
         val resolvedSpeed = resolvePlaybackSpeed(libraryItemId)
@@ -473,7 +479,7 @@ class ForgePlayerManager @Inject constructor(
         scope.launch(Dispatchers.IO) {
             playbackSpeedOverrideDao.upsert(
                 libraryItemId = itemId,
-                playbackSpeed = PlaybackSpeedResolver.settingsSpeed(resolvedSpeed),
+                playbackSpeed = resolvedSpeed,
             )
         }
     }
@@ -481,6 +487,8 @@ class ForgePlayerManager @Inject constructor(
     fun setSleepTimer(preset: SleepTimerPreset) {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
+        fadeJob?.cancel()
+        fadeJob = null
         when (preset) {
             SleepTimerPreset.Off -> {
                 clearSleepTimer()
@@ -498,6 +506,7 @@ class ForgePlayerManager @Inject constructor(
                     sleepTimerDurationMinutes = null,
                     sleepTimerIsEndOfChapter = true,
                     sleepTimerChapterTargetIndex = state.currentChapterIndex,
+                    sleepTimerIsFading = false,
                 )
                 if (state.isPlaying) registerShakeListener()
                 return
@@ -517,15 +526,19 @@ class ForgePlayerManager @Inject constructor(
                     sleepTimerDurationMinutes = minutes,
                     sleepTimerIsEndOfChapter = false,
                     sleepTimerChapterTargetIndex = -1,
+                    sleepTimerIsFading = false,
                 )
                 if (_playbackState.value.isPlaying) registerShakeListener()
                 sleepTimerJob = scope.launch {
+                    var lastReportedRemainingMs = -1L
                     while (true) {
                         val remainingMs = PlaybackUx.remainingTimerMs(endsAtMs, System.currentTimeMillis()) ?: 0L
-                        _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
+                        if (remainingMs != lastReportedRemainingMs) {
+                            lastReportedRemainingMs = remainingMs
+                            _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
+                        }
                         if (remainingMs <= 0L) {
                             startVolumeFade()
-                            clearSleepTimer()
                             break
                         }
                         delay(1_000L)
@@ -536,23 +549,39 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun startVolumeFade() {
-        scope.launch {
-            val steps = 30
-            val interval = 1_000L
-            val initialVolume = exoPlayer.volume
-            for (i in 1..steps) {
-                delay(interval)
-                exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
+        fadeJob?.cancel()
+        _playbackState.value = _playbackState.value.copy(sleepTimerIsFading = true)
+        val initialVolume = exoPlayer.volume
+        fadeJob = scope.launch(Dispatchers.Default) {
+            try {
+                val steps = 30
+                val interval = 1_000L
+                for (i in 1..steps) {
+                    delay(interval)
+                    withContext(Dispatchers.Main.immediate) {
+                        exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
+                    }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    exoPlayer.pause()
+                    exoPlayer.volume = initialVolume
+                }
+            } finally {
+                withContext(Dispatchers.Main.immediate) {
+                    exoPlayer.volume = initialVolume
+                }
             }
-            exoPlayer.pause()
-            exoPlayer.volume = initialVolume
+            clearSleepTimer()
         }
     }
 
     fun release() {
         resumeJob?.cancel()
         stopProgressTicker()
+        fadeJob?.cancel()
+        fadeJob = null
         sleepTimerJob?.cancel()
+        scope.cancel()
         exoPlayer.release()
     }
 
@@ -880,6 +909,8 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun clearSleepTimer() {
+        fadeJob?.cancel()
+        fadeJob = null
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         unregisterShakeListener()
@@ -889,6 +920,7 @@ class ForgePlayerManager @Inject constructor(
             sleepTimerDurationMinutes = null,
             sleepTimerIsEndOfChapter = false,
             sleepTimerChapterTargetIndex = -1,
+            sleepTimerIsFading = false,
         )
     }
 

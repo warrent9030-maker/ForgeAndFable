@@ -8,17 +8,17 @@ class PlaybackSpeedResolverTest {
     @Test
     fun settingsSpeedUsesSameAllowedAudiobookSpeeds() {
         assertEquals(
-            listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f),
+            (5..30).map { it / 10f },
             PlaybackUx.audiobookSpeeds,
         )
-        assertEquals(0.75f, PlaybackSpeedResolver.settingsSpeed(0.5f), 0.001f)
-        assertEquals(1.25f, PlaybackSpeedResolver.settingsSpeed(1.3f), 0.001f)
-        assertEquals(2.0f, PlaybackSpeedResolver.settingsSpeed(3.0f), 0.001f)
+        assertEquals(0.5f, PlaybackSpeedResolver.settingsSpeed(0.5f), 0.001f)
+        assertEquals(1.3f, PlaybackSpeedResolver.settingsSpeed(1.3f), 0.001f)
+        assertEquals(3.0f, PlaybackSpeedResolver.settingsSpeed(3.0f), 0.001f)
     }
 
     @Test
     fun activeItemSpeedPrefersPerItemOverrideOverGlobalDefault() {
-        assertEquals(1.75f, PlaybackSpeedResolver.activeItemSpeed(1.75f, 1.0f), 0.001f)
+        assertEquals(1.7f, PlaybackSpeedResolver.activeItemSpeed(1.75f, 1.0f), 0.001f)
     }
 
     @Test

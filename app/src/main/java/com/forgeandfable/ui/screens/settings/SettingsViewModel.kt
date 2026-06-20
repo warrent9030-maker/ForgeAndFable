@@ -18,6 +18,7 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.storage.StorageManager
+import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import com.forgeandfable.domain.player.ResumeRewindResolver
 import com.forgeandfable.ui.screens.stats.StatsCalculator
@@ -129,6 +130,7 @@ class SettingsViewModel @Inject constructor(
     private val storageManager: StorageManager,
     private val backupExportUseCase: BackupExportUseCase,
     private val backupImportUseCase: BackupImportUseCase,
+    private val playerManager: ForgePlayerManager,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -310,6 +312,10 @@ class SettingsViewModel @Inject constructor(
                     shakeResetWindowEnd = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
                 ))
                 userSettingsDao.upsert(entity)
+                playerManager.setShakeWindow(
+                    start = if (state.shakeResetEnabled) state.shakeResetWindowStart else null,
+                    end = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
+                )
                 // Also save the API key to the encrypted token provider
                 if (state.torBoxApiKey.isNotBlank()) {
                     tokenProvider.saveToken(state.torBoxApiKey)

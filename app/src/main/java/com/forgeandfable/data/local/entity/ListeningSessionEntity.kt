@@ -29,7 +29,7 @@ data class ListeningSessionEntity(
     val libraryItemId: Long,
 
     @ColumnInfo(name = "started_at")
-    val startedAt: Long = System.currentTimeMillis(),
+    val startedAt: Long,
 
     @ColumnInfo(name = "duration_ms")
     val durationMs: Long = 0L,

@@ -13,7 +13,14 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import javax.inject.Inject
+
+/**
+ * Maximum time to wait for database queries in Android Auto callbacks.
+ * Prevents indefinite blocking of Binder threads.
+ */
+private const val AUTO_CALLBACK_TIMEOUT_MS = 5_000L
 
 /**
  * Media browse callback for Android Auto / Android Automotive OS.
@@ -45,18 +52,20 @@ class CarMediaSessionCallback @Inject constructor(
 
         return try {
             val items = runBlocking {
-                libraryRepository.observeAll().first().map { withProgress ->
-                    val item = withProgress.item
-                    buildMediaItem(
-                        mediaId = item.id.toString(),
-                        title = item.title,
-                        artist = item.author,
-                        coverUrl = item.coverUrl,
-                        mediaType = if (item.mediaType == MediaType.AUDIOBOOK)
-                            MediaMetadata.MEDIA_TYPE_AUDIO_BOOK
-                        else
-                            MediaMetadata.MEDIA_TYPE_MUSIC,
-                    )
+                withTimeout(AUTO_CALLBACK_TIMEOUT_MS) {
+                    libraryRepository.observeAll().first().map { withProgress ->
+                        val item = withProgress.item
+                        buildMediaItem(
+                            mediaId = item.id.toString(),
+                            title = item.title,
+                            artist = item.author,
+                            coverUrl = item.coverUrl,
+                            mediaType = if (item.mediaType == MediaType.AUDIOBOOK)
+                                MediaMetadata.MEDIA_TYPE_AUDIO_BOOK
+                            else
+                                MediaMetadata.MEDIA_TYPE_MUSIC,
+                        )
+                    }
                 }
             }
             Futures.immediateFuture(
@@ -80,7 +89,9 @@ class CarMediaSessionCallback @Inject constructor(
             )
 
         return try {
-            val entity = runBlocking { libraryRepository.getById(id) }
+            val entity = runBlocking {
+                withTimeout(AUTO_CALLBACK_TIMEOUT_MS) { libraryRepository.getById(id) }
+            }
                 ?: return Futures.immediateFuture(
                     LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
                 )

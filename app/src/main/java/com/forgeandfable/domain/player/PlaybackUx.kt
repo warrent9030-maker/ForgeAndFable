@@ -13,7 +13,10 @@ data class PlaybackProgressMetrics(
 )
 
 object PlaybackUx {
-    val audiobookSpeeds = (5..30).map { it / 10f }
+    const val MIN_SPEED = 0.5f
+    const val MAX_SPEED = 3.0f
+    const val SPEED_STEP = 0.1f
+    val audiobookSpeeds = ((MIN_SPEED * 10).toInt()..(MAX_SPEED * 10).toInt()).map { it / 10f }
     val sleepTimerMinutes = listOf(15, 30, 45, 60)
 
     fun nextSpeed(currentSpeed: Float): Float {
@@ -32,10 +35,10 @@ object PlaybackUx {
         endsAtMs?.minus(nowMs)?.coerceAtLeast(0L)
 
     fun sleepTimerStatus(state: PlaybackState): String =
-        if (state.sleepTimerIsEndOfChapter) {
-            "Stops after chapter"
-        } else {
-            sleepTimerStatus(state.sleepTimerRemainingMs)
+        when {
+            state.sleepTimerIsFading -> "Fading out\u2026"
+            state.sleepTimerIsEndOfChapter -> "Stops after chapter"
+            else -> sleepTimerStatus(state.sleepTimerRemainingMs)
         }
 
     fun sleepTimerStatus(remainingMs: Long?): String =
