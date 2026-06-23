@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -119,7 +120,7 @@ class LocalFileImporter @Inject constructor(
             .filter { it.mediaType == MediaType.EBOOK }
             .map { it.toImportedItem() }
 
-        return (ebooks + groupedAudio).sortedBy { it.title.lowercase() }
+        return (ebooks + groupedAudio).sortedBy { it.title.lowercase(Locale.US) }
     }
 
     /**
