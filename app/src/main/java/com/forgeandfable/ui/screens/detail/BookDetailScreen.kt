@@ -716,12 +716,18 @@ private fun SourceResultCard(
     addingSourceId: String?,
     onAdd: (LibraryItemEntity) -> Unit,
 ) {
+    // Dedupe upstream results before any display logic. Custom scraper providers
+    // (Forge & Fable Best Search in particular) return up to 500 results per
+    // query, often with the same book indexed under several slightly-different
+    // titles, casings, or source labels. Without deduplication users see 5+
+    // near-identical rows.
+    val dedupedItems = SourceResultDeduper.dedupe(source.items)
     val lowConfidenceItems = if (target == null) {
         emptyList()
     } else {
-        source.items.filter { SourceTrustMapper.score(target, it) < SOURCE_MEDIUM_CONFIDENCE_SCORE }
+        dedupedItems.filter { SourceTrustMapper.score(target, it) < SOURCE_MEDIUM_CONFIDENCE_SCORE }
     }
-    val primaryItems = source.items - lowConfidenceItems.toSet()
+    val primaryItems = dedupedItems - lowConfidenceItems.toSet()
 
     Column(
         modifier = Modifier
@@ -743,7 +749,7 @@ private fun SourceResultCard(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = if (source.error != null) "Error" else "${source.items.size} results",
+                text = if (source.error != null) "Error" else "${dedupedItems.size} results",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (source.error != null) Error else Primary,
             )
@@ -975,14 +981,27 @@ private fun sourceDetailLines(item: LibraryItemEntity, scraperName: String): Lis
 
 private fun splitSourceDescription(description: String, item: LibraryItemEntity): List<String> {
     val primary = sourcePrimaryLine(item)
+    // Build a token set covering the title, author, and the canonical primary line.
+    // Tokens are lowercased and stripped of punctuation so we can do robust matching
+    // against description chunks like "Anna's Brave New World" or "Brave New World
+    // by Aldous Huxley" — which would otherwise leak through as duplicate detail.
+    val filterTokens = (sequenceOf(item.title, item.author, primary)
+        .flatMap { it.split(Regex("[^A-Za-z0-9]+")) }
+        .map { it.lowercase() }
+        .filter { it.length >= 2 }
+        .toSet())
     return description
         .split("•", "|", "\n")
         .map { it.trim() }
         .filter { part ->
-            part.isNotBlank() &&
-                !part.equals(item.title, ignoreCase = true) &&
-                !part.equals(item.author, ignoreCase = true) &&
-                !part.equals(primary, ignoreCase = true)
+            if (part.isBlank()) return@filter false
+            val partTokens = part.split(Regex("[^A-Za-z0-9]+"))
+                .map { it.lowercase() }
+                .filter { it.length >= 2 }
+            // Keep chunks that contain at least one token NOT in the title/author set —
+            // those are genuine metadata (e.g. "Standard", "Solid", "16 seeds"). Drop
+            // chunks whose every meaningful token is just a restatement of identity.
+            partTokens.any { it !in filterTokens }
         }
 }
 
