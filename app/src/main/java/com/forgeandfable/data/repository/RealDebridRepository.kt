@@ -286,8 +286,8 @@ class RealDebridRepository(
         this[name]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
 
     companion object {
-        private val AUDIO_EXTS = setOf(".m4b", ".mp3", ".m4a", ".aac", ".ogg", ".opus")
-        private val EBOOK_EXTS = setOf(".epub", ".pdf")
+        private val AUDIO_EXTS = setOf(".m4b", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac")
+        private val EBOOK_EXTS = setOf(".epub", ".pdf", ".mobi", ".azw3")
         private val JUNK_EXTS = setOf(".jpg", ".jpeg", ".png", ".gif", ".nfo", ".txt", ".cue", ".m3u", ".pls")
 
         fun isAllowedFile(name: String): Boolean {
@@ -316,6 +316,8 @@ class RealDebridRepository(
         fun inferFormat(filename: String): MediaFormat = when {
             filename.endsWith(".epub", ignoreCase = true) -> MediaFormat.EPUB
             filename.endsWith(".pdf", ignoreCase = true) -> MediaFormat.PDF
+            filename.endsWith(".mobi", ignoreCase = true) -> MediaFormat.MOBI
+            filename.endsWith(".azw3", ignoreCase = true) -> MediaFormat.AZW3
             filename.endsWith(".mp3", ignoreCase = true) -> MediaFormat.MP3
             filename.endsWith(".m4b", ignoreCase = true) -> MediaFormat.M4B
             filename.endsWith(".m4a", ignoreCase = true) -> MediaFormat.M4A

@@ -31,10 +31,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -48,8 +50,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -77,13 +82,25 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeTopAppBar
+import com.forgeandfable.ui.components.BulkActionsToolbar
+import com.forgeandfable.ui.components.SelectableItemOverlay
+import com.forgeandfable.ui.components.ForgeEmptyState
 import com.forgeandfable.ui.model.LibrarySeriesDownloadBadgeKind
 import com.forgeandfable.ui.model.LibrarySeriesDownloadBadgeState
 import com.forgeandfable.ui.model.isDownloadedToDevice
 import com.forgeandfable.ui.model.libraryGridDownloadBadgeLabel
 import com.forgeandfable.ui.model.librarySeriesDownloadBadgeState
 import com.forgeandfable.ui.screens.onboarding.OnboardingScreen
+import com.forgeandfable.ui.screens.kindle.KindleExportBottomSheet
+import com.forgeandfable.ui.screens.kindle.KindleExportProgressCard
+import com.forgeandfable.domain.export.KindleExportStatus
+import com.forgeandfable.domain.model.canSelectAll
+import com.forgeandfable.domain.model.isSelected
+import com.forgeandfable.domain.model.selectedCount
+import com.forgeandfable.domain.model.toggleBook
+import com.forgeandfable.domain.model.toggleSeries
 import com.forgeandfable.ui.theme.Background
+import androidx.activity.compose.BackHandler
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
@@ -115,6 +132,14 @@ fun LibraryScreen(
     var renameCollection by remember { mutableStateOf<CollectionEntity?>(null) }
     var deleteCollection by remember { mutableStateOf<CollectionEntity?>(null) }
     var showAllInProgress by remember { mutableStateOf(false) }
+    val selectionState = uiState.selectionState
+    val selectedCount = selectionState.selectedCount(uiState.libraryEntries)
+    val isSelectionActive = selectionState.isActive
+
+    // Intercept back press to exit selection mode first
+    BackHandler(enabled = isSelectionActive) {
+        viewModel.exitSelectionMode()
+    }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
@@ -133,8 +158,8 @@ fun LibraryScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
         PullToRefreshBox(
-            isRefreshing = uiState.isRefreshing,
-            onRefresh = viewModel::refresh,
+            isRefreshing = uiState.isRefreshing && !isSelectionActive,
+            onRefresh = { if (!isSelectionActive) viewModel.refresh() },
             modifier = Modifier.fillMaxSize(),
         ) {
             Column(
@@ -162,6 +187,34 @@ fun LibraryScreen(
                     .padding(horizontal = 20.dp),
             ) {
                 Spacer(Modifier.height(6.dp))
+
+                // ── Category tabs ──────────────────────────────
+                val categoryTabs = listOf(
+                    null to "All",
+                    MediaType.EBOOK to "Ebook",
+                    MediaType.AUDIOBOOK to "Audio",
+                )
+                val selectedTab = categoryTabs.indexOfFirst { it.first == uiState.selectedCategory }
+                TabRow(
+                    selectedTabIndex = selectedTab,
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = SurfaceContainerLow,
+                ) {
+                    categoryTabs.forEachIndexed { index, (category, label) ->
+                        Tab(
+                            selected = selectedTab == index,
+                            onClick = { viewModel.selectCategory(category) },
+                            text = {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
 
                 // ── Continue Reading (horizontal row) ──────────
                 if (uiState.inProgressItems.isNotEmpty()) {
@@ -250,6 +303,39 @@ fun LibraryScreen(
                 }
                 Spacer(Modifier.height(12.dp))
 
+                OutlinedTextField(
+                    value = uiState.librarySearchQuery,
+                    onValueChange = { viewModel.onLibrarySearchQueryChanged(it) },
+                    placeholder = {
+                        Text(
+                            "Search by title, author, or filename…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = OnSurfaceVariant.copy(alpha = 0.5f),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+                    trailingIcon = {
+                        if (uiState.librarySearchQuery.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.clearLibrarySearch() }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Clear,
+                                    contentDescription = "Clear search",
+                                    tint = OnSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Primary,
+                        unfocusedBorderColor = SurfaceContainerHighest,
+                        cursorColor = Primary,
+                    ),
+                )
+
+                Spacer(Modifier.height(12.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -281,15 +367,23 @@ fun LibraryScreen(
                 Spacer(Modifier.height(12.dp))
 
                 if (uiState.libraryEntries.isEmpty()) {
-                    OnboardingScreen(
-                        onImportFiles = launchImportPicker,
-                        onAddDebridToken = onNavigateToSettings,
-                        onBrowseDiscover = onNavigateToDiscover,
-                        onAddSource = onNavigateToSources,
-                    )
+                    if (uiState.librarySearchQuery.trim().length >= 2) {
+                        ForgeEmptyState(
+                            icon = Icons.Filled.SearchOff,
+                            title = "No results found",
+                            subtitle = "No items match \"${uiState.librarySearchQuery.trim()}\".",
+                        )
+                    } else {
+                        OnboardingScreen(
+                            onImportFiles = launchImportPicker,
+                            onAddDebridToken = onNavigateToSettings,
+                            onBrowseDiscover = onNavigateToDiscover,
+                            onAddSource = onNavigateToSources,
+                        )
+                    }
                     Spacer(Modifier.height(24.dp))
                 } else {
-                    // 3-column grid
+                    // 3-column grid with selection support
                     val columns = 3
                     val chunked = uiState.libraryEntries.chunked(columns)
                     chunked.forEach { row ->
@@ -301,20 +395,62 @@ fun LibraryScreen(
                                 when (entry) {
                                     is LibraryDisplayEntry.Book -> {
                                         val wp = entry.item
-                                        LibraryGridItem(
-                                            item = wp.item,
-                                            progress = wp.progress?.progress ?: 0.0,
-                                            onClick = { viewModel.onItemTap(wp.item, onNavigateToBookDetail) },
-                                            onLongClick = { viewModel.showAddToCollection(wp.item.id) },
+                                        val selected = selectionState.isSelected(entry)
+                                        SelectableItemOverlay(
+                                            isSelected = selected,
+                                            isSelectionActive = isSelectionActive,
+                                            contentDescriptionLabel = wp.item.title,
+                                            onToggleSelection = {
+                                                viewModel.toggleBookSelection(wp.item.id)
+                                            },
+                                            onLongPress = {
+                                                viewModel.enterSelectionAndToggleBook(wp.item.id)
+                                            },
                                             modifier = Modifier.weight(1f),
-                                        )
+                                        ) {
+                                            LibraryGridItem(
+                                                item = wp.item,
+                                                progress = wp.progress?.progress ?: 0.0,
+                                                onClick = {
+                                                    if (isSelectionActive) {
+                                                        viewModel.toggleBookSelection(wp.item.id)
+                                                    } else {
+                                                        viewModel.onItemTap(wp.item, onNavigateToBookDetail)
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    viewModel.enterSelectionAndToggleBook(wp.item.id)
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
                                     }
                                     is LibraryDisplayEntry.Series -> {
-                                        SeriesGridItem(
-                                            shelf = entry.shelf,
-                                            onClick = { selectedSeries = entry.shelf },
+                                        val selected = selectionState.isSelected(entry)
+                                        SelectableItemOverlay(
+                                            isSelected = selected,
+                                            isSelectionActive = isSelectionActive,
+                                            contentDescriptionLabel = entry.shelf.name,
+                                            onToggleSelection = {
+                                                viewModel.toggleSeriesSelection(entry.shelf.name)
+                                            },
+                                            onLongPress = {
+                                                viewModel.enterSelectionAndToggleSeries(entry.shelf.name)
+                                            },
                                             modifier = Modifier.weight(1f),
-                                        )
+                                        ) {
+                                            SeriesGridItem(
+                                                shelf = entry.shelf,
+                                                onClick = {
+                                                    if (isSelectionActive) {
+                                                        viewModel.toggleSeriesSelection(entry.shelf.name)
+                                                    } else {
+                                                        selectedSeries = entry.shelf
+                                                    }
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -334,9 +470,30 @@ fun LibraryScreen(
                     uiState = uiState,
                     onAdd = viewModel::addTorrentToLibrary,
                 )
+
+                // Kindle export progress/status card
+                uiState.kindleExportStatus?.let { status ->
+                    KindleExportProgressCard(
+                        status = status,
+                        onDismiss = viewModel::dismissKindleExportStatus,
+                        onRetry = viewModel::retryKindleExport,
+                        onOpenSettings = onNavigateToSettings,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
             }
             }
         }
+
+        // Bulk actions toolbar anchored at bottom
+        BulkActionsToolbar(
+            selectedCount = selectedCount,
+            canSelectAll = selectionState.canSelectAll(uiState.libraryEntries),
+            onSelectAll = viewModel::selectAll,
+            onClear = viewModel::clearSelection,
+            onExportToKindle = viewModel::showKindleExport,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
 
         pendingDelete?.let { item ->
             ConfirmDeleteDialog(
@@ -434,7 +591,30 @@ fun LibraryScreen(
                 },
             )
         }
+
+        // Kindle export bottom sheet
+        if (uiState.showKindleExportSheet) {
+            val selectedItems = remember(uiState.selectionState, uiState.libraryEntries) {
+                val seriesItems = uiState.libraryEntries
+                    .filterIsInstance<LibraryDisplayEntry.Series>()
+                    .filter { it.shelf.name in uiState.selectionState.selectedSeriesNames }
+                    .flatMap { it.shelf.items.map { wp -> wp.item } }
+                val bookItems = uiState.libraryEntries
+                    .filterIsInstance<LibraryDisplayEntry.Book>()
+                    .filter { it.item.item.id in uiState.selectionState.selectedItemIds }
+                    .map { it.item.item }
+                (seriesItems + bookItems).distinctBy { it.id }
+            }
+            KindleExportBottomSheet(
+                selectedItems = selectedItems,
+                defaultKindleEmail = uiState.kindleEmail,
+                onSend = viewModel::sendToKindle,
+                onDismiss = viewModel::dismissKindleExport,
+            )
+        }
     }
+
+    // ---- top-level composables below ----
 }
 
 @Composable

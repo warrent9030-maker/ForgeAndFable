@@ -21,6 +21,7 @@ import com.forgeandfable.data.storage.StorageManager
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import com.forgeandfable.domain.player.ResumeRewindResolver
+import com.forgeandfable.domain.export.KindleEmailValidator
 import com.forgeandfable.ui.screens.stats.StatsCalculator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -55,6 +56,8 @@ data class SettingsUiState(
     val shakeResetWindowStart: Int = 22,  // default 10pm
     val shakeResetWindowEnd: Int = 7,     // default 7am
     val fadeOutAtChapterEnd: Boolean = false,
+    val kindleEmail: String = "",
+    val kindleEmailError: String? = null,
     val isSaving: Boolean = false,
     val isTestingTorBoxConnection: Boolean = false,
     val isTestingRealDebridConnection: Boolean = false,
@@ -164,6 +167,7 @@ class SettingsViewModel @Inject constructor(
                 shakeResetWindowStart = normalized.shakeResetWindowStart ?: 22,
                 shakeResetWindowEnd = normalized.shakeResetWindowEnd ?: 7,
                 fadeOutAtChapterEnd = normalized.fadeOutAtChapterEnd,
+                kindleEmail = normalized.kindleEmail,
                 backupState = BackupState(lastBackupAt = lastBackupTimestamp()),
             )
         }
@@ -282,6 +286,13 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(fadeOutAtChapterEnd = enabled)
     }
 
+    fun updateKindleEmail(email: String) {
+        _uiState.value = _uiState.value.copy(
+            kindleEmail = email,
+            kindleEmailError = null,
+        )
+    }
+
     fun toggleShakeReset(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(shakeResetEnabled = enabled)
     }
@@ -297,7 +308,17 @@ class SettingsViewModel @Inject constructor(
     fun saveSettings() {
         val state = _uiState.value
         if (state.isTestingTorBoxConnection || state.isTestingRealDebridConnection) return
-        _uiState.value = state.copy(isSaving = true, error = null)
+
+        // Validate Kindle email if non-empty
+        val trimmedKindle = state.kindleEmail.trim()
+        if (trimmedKindle.isNotBlank() && !isValidKindleEmail(trimmedKindle)) {
+            _uiState.value = state.copy(
+                kindleEmailError = "Enter a valid @kindle.com or @free.kindle.com address",
+            )
+            return
+        }
+
+        _uiState.value = state.copy(isSaving = true, error = null, kindleEmailError = null)
         viewModelScope.launch {
             try {
                 val existing = userSettingsDao.get()
@@ -317,6 +338,7 @@ class SettingsViewModel @Inject constructor(
                     shakeResetWindowStart = if (state.shakeResetEnabled) state.shakeResetWindowStart else null,
                     shakeResetWindowEnd = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
                     fadeOutAtChapterEnd = state.fadeOutAtChapterEnd,
+                    kindleEmail = trimmedKindle,
                 ))
                 userSettingsDao.upsert(entity)
                 playerManager.setShakeWindow(
@@ -709,6 +731,9 @@ class SettingsViewModel @Inject constructor(
             else -> "Real-Debrid connection failed: $message"
         }
     }
+
+    private fun isValidKindleEmail(email: String): Boolean =
+        KindleEmailValidator.isValid(email)
 
     private fun normalizeDownloadProvider(settings: UserSettingsEntity): UserSettingsEntity =
         DebridDownloadProviderSelection.normalize(

@@ -50,6 +50,9 @@ class LibraryRepository(
     fun search(query: String): Flow<List<LibraryItemEntity>> =
         libraryItemDao.search(query)
 
+    fun searchWithProgress(query: String): Flow<List<LibraryWithProgress>> =
+        libraryItemDao.searchWithProgress(query)
+
     suspend fun getById(id: Long): LibraryItemEntity? =
         libraryItemDao.getById(id)
 

@@ -535,6 +535,14 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(24.dp))
 
+                KindleEmailSection(
+                    email = uiState.kindleEmail,
+                    error = uiState.kindleEmailError,
+                    onEmailChange = viewModel::updateKindleEmail,
+                )
+
+                Spacer(Modifier.height(24.dp))
+
                 // ── Section: Downloads ──────────────────────────
                 SectionHeader("Downloads")
 
@@ -624,6 +632,14 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Bold,
                     )
                 }
+
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "Version ${com.forgeandfable.BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -1221,6 +1237,59 @@ private fun ToggleSetting(
                     .background(OnSurface),
             )
         }
+    }
+}
+
+@Composable
+private fun KindleEmailSection(
+    email: String,
+    error: String?,
+    onEmailChange: (String) -> Unit,
+) {
+    SectionHeader("Send-to-Kindle")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainer)
+            .padding(14.dp),
+    ) {
+        Text(
+            "Kindle Email Address",
+            style = MaterialTheme.typography.labelMedium,
+            color = OnSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        OutlinedTextField(
+            value = email,
+            onValueChange = onEmailChange,
+            placeholder = {
+                Text("yourname@kindle.com", color = OnSurface.copy(alpha = 0.65f))
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Email,
+                imeAction = ImeAction.Done,
+            ),
+            isError = error != null,
+            supportingText = error?.let {
+                { Text(it, color = Error, style = MaterialTheme.typography.bodySmall) }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Primary,
+                unfocusedBorderColor = SurfaceContainerHighest,
+                cursorColor = Primary,
+                errorBorderColor = Error,
+            ),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Amazon requires you to add the sender's email to your Approved Personal Document E-mail List in Manage Your Content and Devices.",
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+        )
     }
 }
 

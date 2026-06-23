@@ -1381,6 +1381,8 @@ class BookDetailViewModel @Inject constructor(
         val extension = when (item.format) {
             MediaFormat.EPUB -> ".epub"
             MediaFormat.PDF -> ".pdf"
+            MediaFormat.MOBI -> ".mobi"
+            MediaFormat.AZW3 -> ".azw3"
             MediaFormat.MP3 -> ".mp3"
             MediaFormat.M4B -> ".m4b"
             MediaFormat.M4A -> ".m4a"

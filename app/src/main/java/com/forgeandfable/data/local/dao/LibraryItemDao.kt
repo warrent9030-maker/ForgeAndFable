@@ -47,7 +47,9 @@ interface LibraryItemDao {
 
     @Query("""
         SELECT * FROM library_items 
-        WHERE title LIKE '%' || :query || '%' OR author LIKE '%' || :query || '%'
+        WHERE title LIKE '%' || :query || '%' 
+           OR author LIKE '%' || :query || '%'
+           OR local_file_path LIKE '%' || :query || '%'
         ORDER BY added_at DESC
     """)
     fun search(query: String): Flow<List<LibraryItemEntity>>
@@ -115,6 +117,16 @@ interface LibraryItemDao {
     @Transaction
     @Query("SELECT * FROM library_items ORDER BY last_opened_at DESC, added_at DESC")
     fun observeAllWithProgress(): Flow<List<LibraryWithProgress>>
+
+    @Transaction
+    @Query("""
+        SELECT * FROM library_items
+        WHERE title LIKE '%' || :query || '%'
+           OR author LIKE '%' || :query || '%'
+           OR local_file_path LIKE '%' || :query || '%'
+        ORDER BY added_at DESC
+    """)
+    fun searchWithProgress(query: String): Flow<List<LibraryWithProgress>>
 }
 
 /** Result wrapper that joins an item with its progress row. */

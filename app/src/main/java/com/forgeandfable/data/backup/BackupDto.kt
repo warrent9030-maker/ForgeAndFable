@@ -90,6 +90,7 @@ data class UserSettingsBackupDto(
     val shakeResetWindowStart: Int? = null,
     val shakeResetWindowEnd: Int? = null,
     val fadeOutAtChapterEnd: Boolean = false,
+    val kindleEmail: String = "",
 )
 
 @Serializable

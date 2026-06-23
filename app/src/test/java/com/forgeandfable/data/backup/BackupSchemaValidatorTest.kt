@@ -29,7 +29,7 @@ class BackupSchemaValidatorTest {
             ),
         )
 
-        val errors = BackupSchemaValidator.validate(file, currentDatabaseVersion = 11)
+        val errors = BackupSchemaValidator.validate(file, currentDatabaseVersion = 19)
 
         assertTrue(errors.any { it.contains("newer database", ignoreCase = true) })
         assertTrue(errors.any { it.contains("missing a title", ignoreCase = true) })

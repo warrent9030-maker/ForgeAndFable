@@ -65,4 +65,7 @@ data class UserSettingsEntity(
 
     @ColumnInfo(name = "weekly_minutes_goal")
     val weeklyMinutesGoal: Int = 0,
+
+    @ColumnInfo(name = "kindle_email")
+    val kindleEmail: String = "",
 )

@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.migration.Migration
 import androidx.room.RoomDatabase
 import com.forgeandfable.data.local.dao.BookmarkDao
+import com.forgeandfable.data.local.dao.BulkExportJobDao
 import com.forgeandfable.data.local.dao.ChapterDao
 import com.forgeandfable.data.local.dao.CollectionDao
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -23,6 +24,7 @@ import com.forgeandfable.data.local.entity.ListeningSessionEntity
 import com.forgeandfable.data.local.entity.PlaybackSpeedOverrideEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
+import com.forgeandfable.data.local.entity.BulkExportJobEntity
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 
 @Database(
@@ -38,8 +40,9 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         HighlightEntity::class,
         ChapterEntity::class,
         ListeningSessionEntity::class,
+        BulkExportJobEntity::class,
     ],
-    version = 18,
+    version = 20,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,10 +56,11 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun chapterDao(): ChapterDao
     abstract fun listeningSessionDao(): ListeningSessionDao
+    abstract fun bulkExportJobDao(): BulkExportJobDao
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 18
+        const val VERSION = 19
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -362,6 +366,41 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE user_settings ADD COLUMN fade_out_at_chapter_end INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        /**
+         * v18 -> v19: Added Kindle email address for Send-to-Kindle bulk export.
+         */
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN kindle_email TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * v19 -> v20: Added bulk_export_jobs table for persisting bulk export metadata.
+         */
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS bulk_export_jobs (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        user_id TEXT NOT NULL DEFAULT 'local',
+                        book_ids TEXT NOT NULL,
+                        destination_email TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        updated_at INTEGER NOT NULL,
+                        completed_at INTEGER,
+                        failure_log TEXT
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_bulk_export_jobs_created_at ON bulk_export_jobs(created_at)",
                 )
             }
         }

@@ -34,6 +34,23 @@ class EpubLibParserTest {
     }
 
     @Test
+    fun parseAcceptsEpubWithDocType() = runBlocking {
+        val file = createEpub(
+            "doctype.epub",
+            chapters = listOf(
+                "chapters/one.xhtml" to "<!DOCTYPE html><html><body><h1>One</h1></body></html>",
+            ),
+            containerDoctype = "<!DOCTYPE container>",
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Success)
+        val success = result as EpubParseResult.Success
+        assertEquals(listOf("One"), success.chapters.map { it.title })
+    }
+
+    @Test
     fun parseRejectsDrmProtectedEpub() = runBlocking {
         val file = createEpub(
             "drm.epub",
@@ -51,6 +68,7 @@ class EpubLibParserTest {
         name: String,
         chapters: List<Pair<String, String>>,
         encrypted: Boolean = false,
+        containerDoctype: String = "",
     ): File {
         val file = temp.newFile(name)
         ZipOutputStream(file.outputStream()).use { zip ->
@@ -58,6 +76,7 @@ class EpubLibParserTest {
                 "META-INF/container.xml",
                 """
                 <?xml version="1.0"?>
+                $containerDoctype
                 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
                   <rootfiles>
                     <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>

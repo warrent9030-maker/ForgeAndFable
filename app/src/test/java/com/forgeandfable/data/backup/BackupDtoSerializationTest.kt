@@ -28,7 +28,7 @@ class BackupDtoSerializationTest {
                     ),
                 ),
                 progress = listOf(ProgressBackupDto(id = 1, libraryItemId = 1, chapterIndex = 2)),
-                userSettings = UserSettingsBackupDto(fontSize = 20),
+                userSettings = UserSettingsBackupDto(fontSize = 20, kindleEmail = "test@kindle.com"),
             ),
         )
 

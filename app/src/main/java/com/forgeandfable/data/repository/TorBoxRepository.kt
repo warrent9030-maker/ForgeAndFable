@@ -408,7 +408,7 @@ class TorBoxRepository(
 
     companion object {
         // Supported content extensions (ebooks + audiobooks only, no video)
-        private val AUDIO_EXTS = setOf(".mp3", ".m4b", ".aac", ".ogg", ".wav", ".flac")
+        private val AUDIO_EXTS = setOf(".mp3", ".m4b", ".m4a", ".aac", ".ogg", ".wav", ".flac")
         private val EBOOK_EXTS = setOf(".epub", ".pdf", ".mobi", ".cbr", ".cbz", ".azw3")
         private val VIDEO_EXTS = setOf(".mkv", ".mp4", ".avi", ".mov", ".wmv", ".flv",
             ".webm", ".m4v", ".ts", ".iso", ".bdmv", ".m2ts")
@@ -585,18 +585,20 @@ class TorBoxRepository(
     private fun inferMediaType(filename: String): MediaType {
         val lower = filename.lowercase()
         return if (lower.endsWith(".mp3") || lower.endsWith(".m4b") ||
-            lower.endsWith(".aac") || lower.endsWith(".ogg") ||
-            lower.endsWith(".wav") || lower.endsWith(".flac")
+            lower.endsWith(".m4a") || lower.endsWith(".aac") ||
+            lower.endsWith(".ogg") || lower.endsWith(".wav") ||
+            lower.endsWith(".flac")
         ) MediaType.AUDIOBOOK else MediaType.EBOOK
     }
 
     private fun inferFormat(filename: String): MediaFormat = when {
         filename.endsWith(".epub", ignoreCase = true) -> MediaFormat.EPUB
         filename.endsWith(".pdf", ignoreCase = true) -> MediaFormat.PDF
+        filename.endsWith(".mobi", ignoreCase = true) -> MediaFormat.MOBI
+        filename.endsWith(".azw3", ignoreCase = true) -> MediaFormat.AZW3
         filename.endsWith(".mp3", ignoreCase = true) -> MediaFormat.MP3
         filename.endsWith(".m4b", ignoreCase = true) -> MediaFormat.M4B
         filename.endsWith(".m4a", ignoreCase = true) -> MediaFormat.M4A
-        filename.endsWith(".mobi", ignoreCase = true) -> MediaFormat.UNKNOWN
         filename.endsWith(".aac", ignoreCase = true) -> MediaFormat.AAC
         filename.endsWith(".ogg", ignoreCase = true) -> MediaFormat.OGG
         filename.endsWith(".flac", ignoreCase = true) -> MediaFormat.FLAC

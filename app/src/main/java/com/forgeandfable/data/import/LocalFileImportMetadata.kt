@@ -8,6 +8,8 @@ object LocalFileImportMetadata {
     private val extensionFormats = mapOf(
         "epub" to MediaFormat.EPUB,
         "pdf" to MediaFormat.PDF,
+        "mobi" to MediaFormat.MOBI,
+        "azw3" to MediaFormat.AZW3,
         "mp3" to MediaFormat.MP3,
         "m4b" to MediaFormat.M4B,
         "m4a" to MediaFormat.M4A,
@@ -32,6 +34,8 @@ object LocalFileImportMetadata {
         return when {
             mimeType == "application/epub+zip" -> MediaFormat.EPUB
             mimeType == "application/pdf" -> MediaFormat.PDF
+            mimeType == "application/x-mobipocket-ebook" || mimeType == "application/mobi" -> MediaFormat.MOBI
+            mimeType == "application/vnd.amazon.ebook" || mimeType == "application/x-mobi8-ebook" -> MediaFormat.AZW3
             mimeType == "audio/mpeg" || mimeType == "audio/mp3" -> MediaFormat.MP3
             mimeType == "audio/mp4" || mimeType == "audio/x-m4a" -> MediaFormat.M4A
             mimeType == "audio/aac" -> MediaFormat.AAC

@@ -99,7 +99,7 @@ class EpubLibParser @Inject constructor() : EpubParser {
     private fun parseXml(input: java.io.InputStream): Document {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", false)
             setFeature("http://xml.org/sax/features/external-general-entities", false)
             setFeature("http://xml.org/sax/features/external-parameter-entities", false)
         }

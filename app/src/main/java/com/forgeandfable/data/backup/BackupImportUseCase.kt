@@ -222,6 +222,7 @@ class BackupImportUseCase @Inject constructor(
             shakeResetWindowStart = shakeResetWindowStart,
             shakeResetWindowEnd = shakeResetWindowEnd,
             fadeOutAtChapterEnd = fadeOutAtChapterEnd,
+            kindleEmail = kindleEmail,
         )
 
     private fun ScraperConfigBackupDto.toEntity(id: Long): ScraperConfigEntity =

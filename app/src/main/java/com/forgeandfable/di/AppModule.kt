@@ -95,6 +95,8 @@ object AppModule {
                 AppDatabase.MIGRATION_15_16,
                 AppDatabase.MIGRATION_16_17,
                 AppDatabase.MIGRATION_17_18,
+                AppDatabase.MIGRATION_18_19,
+                AppDatabase.MIGRATION_19_20,
             )
             .build()
     }
@@ -108,6 +110,7 @@ object AppModule {
     @Provides fun provideCollectionDao(db: AppDatabase): CollectionDao = db.collectionDao()
     @Provides fun provideBookmarkDao(db: AppDatabase): BookmarkDao = db.bookmarkDao()
     @Provides fun provideChapterDao(db: AppDatabase): ChapterDao = db.chapterDao()
+    @Provides fun provideBulkExportJobDao(db: AppDatabase): com.forgeandfable.data.local.dao.BulkExportJobDao = db.bulkExportJobDao()
 
     @Provides fun provideListeningSessionDao(db: AppDatabase): ListeningSessionDao = db.listeningSessionDao()
 
@@ -242,6 +245,14 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideBulkExportRepository(
+        bulkExportJobDao: com.forgeandfable.data.local.dao.BulkExportJobDao,
+        @ApplicationContext context: Context,
+    ): com.forgeandfable.data.repository.BulkExportRepository =
+        com.forgeandfable.data.repository.BulkExportRepository(bulkExportJobDao, context)
+
+    @Provides
+    @Singleton
     fun provideAppStorageDownloader(
         @ApplicationContext context: Context,
         @PublicApiClient publicOkHttpClient: OkHttpClient,
@@ -291,6 +302,19 @@ object AppModule {
     @Singleton
     fun provideGoogleBooksRepository(googleBooksApi: GoogleBooksApi): GoogleBooksRepository =
         GoogleBooksRepository(googleBooksApi)
+
+    @Provides
+    @Singleton
+    fun provideBulkExportJobQueue(
+        repo: com.forgeandfable.data.repository.BulkExportRepository
+    ): com.forgeandfable.domain.export.BulkExportJobQueue = repo
+
+    @Provides
+    @Singleton
+    fun provideExportStatusPoller(
+        repo: com.forgeandfable.data.repository.BulkExportRepository
+    ): com.forgeandfable.domain.export.ExportStatusPoller =
+        com.forgeandfable.domain.export.ExportStatusPoller(repo)
 
     // ── Shared state ─────────────────────────────────────────────
 

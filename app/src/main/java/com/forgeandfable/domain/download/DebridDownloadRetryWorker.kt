@@ -700,6 +700,8 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             MediaFormat.OGG -> ".ogg"
             MediaFormat.AAC -> ".aac"
             MediaFormat.FLAC -> ".flac"
+            MediaFormat.MOBI -> ".mobi"
+            MediaFormat.AZW3 -> ".azw3"
             MediaFormat.UNKNOWN -> ""
         }
         return if (extension.isNotBlank() && !title.endsWith(extension, ignoreCase = true)) {

@@ -31,9 +31,24 @@ import com.forgeandfable.data.remote.auth.DebridProviderKey
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.LibrarySelectionState
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.SnackbarController
+import com.forgeandfable.domain.model.clearSelections
+import com.forgeandfable.domain.model.exit
+import com.forgeandfable.domain.model.selectAll
+import com.forgeandfable.domain.model.selectedCount
+import com.forgeandfable.domain.model.toggleBook
+import com.forgeandfable.domain.model.toggleSeries
+import com.forgeandfable.domain.export.BulkExportApi
+import com.forgeandfable.domain.export.BulkExportResponse
+import com.forgeandfable.domain.export.KindleExportRequestBuilder
+import com.forgeandfable.domain.export.KindleExportStatus
+import com.forgeandfable.domain.export.KindleExportWorker
+import androidx.work.Data
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -42,14 +57,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import java.util.Locale
 import javax.inject.Inject
 
 data class LibraryUiState(
+    val allItems: List<LibraryWithProgress> = emptyList(),
     val items: List<LibraryWithProgress> = emptyList(),
     val libraryEntries: List<LibraryDisplayEntry> = emptyList(),
     val inProgressItems: List<LibraryWithProgress> = emptyList(),
+    val selectedCategory: MediaType? = null,
+    val librarySearchQuery: String = "",
     val collections: List<CollectionEntity> = emptyList(),
     val collectionItemRefs: List<CollectionItemCrossRef> = emptyList(),
     val collectionShelves: List<LibraryCollectionShelf> = emptyList(),
@@ -73,6 +93,10 @@ data class LibraryUiState(
     val isImporting: Boolean = false,
     val importProgress: Float = 0f,
     val importSummary: LocalImportSummary? = null,
+    val selectionState: LibrarySelectionState = LibrarySelectionState(),
+    val showKindleExportSheet: Boolean = false,
+    val kindleEmail: String = "",
+    val kindleExportStatus: KindleExportStatus? = null,
 )
 
 data class LibraryCollectionShelf(
@@ -96,6 +120,7 @@ data class DebridInboxItem(
     val realDebridTorrentId: String? = null,
 )
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
@@ -106,6 +131,7 @@ class LibraryViewModel @Inject constructor(
     private val tokenProvider: TokenProvider,
     private val appStorageDownloader: AppStorageDownloader,
     private val importLocalFiles: ImportLocalFilesUseCase,
+    private val bulkExportApi: BulkExportApi,
     val playerManager: ForgePlayerManager,
     private val snackbarController: SnackbarController,
     @ApplicationContext
@@ -114,20 +140,22 @@ class LibraryViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
+    private val _searchQuery = MutableStateFlow("")
     init {
         viewModelScope.launch {
-            libraryRepository.observeAll().collect { items ->
-                val inProgress = items.filter { wp ->
-                    wp.progress != null && !wp.progress.isCompleted
+            _searchQuery
+                .debounce { query -> if (query.isEmpty()) 0L else 300L }
+                .flatMapLatest { query ->
+                    val trimmed = query.trim()
+                    if (trimmed.length >= 2) {
+                        libraryRepository.searchWithProgress(trimmed)
+                    } else {
+                        libraryRepository.observeAll()
+                    }
                 }
-                val updated = _uiState.value.copy(
-                    items = items,
-                    libraryEntries = LibrarySeriesMapper.libraryEntriesFor(items),
-                    inProgressItems = inProgress,
-                    isLoading = false,
-                )
-                _uiState.value = updated.withCollectionShelves()
-            }
+                .collect { allItems ->
+                    _uiState.value = _uiState.value.applyFilters(allItems)
+                }
         }
 
         viewModelScope.launch {
@@ -147,11 +175,12 @@ class LibraryViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            userSettingsDao.observe().collect {
+            userSettingsDao.observe().collect { settings ->
                 val hasDebridToken = !tokenProvider.getToken().isNullOrBlank() ||
                     !tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).isNullOrBlank()
                 val current = _uiState.value
                 _uiState.value = current.copy(
+                    kindleEmail = settings?.kindleEmail ?: "",
                     torBoxInboxEnabled = hasDebridToken,
                     torBoxInboxItems = if (hasDebridToken) current.torBoxInboxItems else emptyList(),
                     torBoxInboxError = if (hasDebridToken) current.torBoxInboxError else null,
@@ -332,6 +361,24 @@ class LibraryViewModel @Inject constructor(
 
     fun dismissAddToCollection() {
         _uiState.value = _uiState.value.copy(addToCollectionItemId = null)
+    }
+
+    /** Switch library category tab (Ebook / Audio / All). */
+    fun selectCategory(category: MediaType?) {
+        _uiState.value = _uiState.value.copy(
+            selectedCategory = category,
+            selectionState = _uiState.value.selectionState.exit(),
+        ).applyFilters(_uiState.value.allItems)
+    }
+
+    fun onLibrarySearchQueryChanged(query: String) {
+        _uiState.value = _uiState.value.copy(librarySearchQuery = query)
+        _searchQuery.value = query
+    }
+
+    fun clearLibrarySearch() {
+        _uiState.value = _uiState.value.copy(librarySearchQuery = "")
+        _searchQuery.value = ""
     }
 
     fun createCollection(name: String) {
@@ -888,6 +935,8 @@ class LibraryViewModel @Inject constructor(
         val extension = when (item.format) {
             MediaFormat.EPUB -> ".epub"
             MediaFormat.PDF -> ".pdf"
+            MediaFormat.MOBI -> ".mobi"
+            MediaFormat.AZW3 -> ".azw3"
             MediaFormat.MP3 -> ".mp3"
             MediaFormat.M4B -> ".m4b"
             MediaFormat.M4A -> ".m4a"
@@ -979,6 +1028,205 @@ class LibraryViewModel @Inject constructor(
             else -> "Real-Debrid request failed: $message"
         }
     }
+
+    /** User long-pressed an item — enter selection mode and select it. */
+    fun enterSelectionAndToggleBook(itemId: Long) {
+        val current = _uiState.value.selectionState
+        _uiState.value = _uiState.value.copy(
+            selectionState = current.copy(isActive = true).toggleBook(itemId)
+        )
+    }
+
+    /** User long-pressed a series shelf — enter selection mode and select it. */
+    fun enterSelectionAndToggleSeries(seriesName: String) {
+        val current = _uiState.value.selectionState
+        _uiState.value = _uiState.value.copy(
+            selectionState = current.copy(isActive = true).toggleSeries(seriesName)
+        )
+    }
+
+    /** Toggle selection of a single book (assumes already in selection mode). */
+    fun toggleBookSelection(itemId: Long) {
+        val current = _uiState.value.selectionState
+        _uiState.value = _uiState.value.copy(
+            selectionState = current.toggleBook(itemId)
+        )
+    }
+
+    /** Toggle selection of a whole series shelf. */
+    fun toggleSeriesSelection(seriesName: String) {
+        val current = _uiState.value.selectionState
+        _uiState.value = _uiState.value.copy(
+            selectionState = current.toggleSeries(seriesName)
+        )
+    }
+
+    /** Select every item in the library. */
+    fun selectAll() {
+        val current = _uiState.value.selectionState
+        val entries = _uiState.value.libraryEntries
+        _uiState.value = _uiState.value.copy(
+            selectionState = current.selectAll(entries)
+        )
+    }
+
+    /** Clear selection but remain in selection mode (tap again to exit). */
+    fun clearSelection() {
+        val current = _uiState.value.selectionState
+        _uiState.value = _uiState.value.copy(
+            selectionState = if (current.hasSelection) current.clearSelections() else current.exit()
+        )
+    }
+
+    /** Fully exit selection mode (e.g. on back press). */
+    fun exitSelectionMode() {
+        _uiState.value = _uiState.value.copy(
+            selectionState = _uiState.value.selectionState.exit()
+        )
+    }
+
+    /** Show the Export to Kindle bottom sheet. */
+    fun showKindleExport() {
+        _uiState.value = _uiState.value.copy(showKindleExportSheet = true)
+    }
+
+    /** Dismiss the Export to Kindle bottom sheet. */
+    fun dismissKindleExport() {
+        _uiState.value = _uiState.value.copy(showKindleExportSheet = false)
+    }
+
+    /** Enqueue the Kindle export worker via the bulk-export API endpoint. */
+    fun sendToKindle(email: String) {
+        val request = KindleExportRequestBuilder.build(
+            selectedItemIds = _uiState.value.selectionState.selectedItemIds,
+            selectedSeriesNames = _uiState.value.selectionState.selectedSeriesNames,
+            libraryEntries = _uiState.value.libraryEntries,
+            email = email,
+        ) ?: return
+
+        viewModelScope.launch {
+            val apiResponse = bulkExportApi.createBulkExport(
+                com.forgeandfable.domain.export.BulkExportRequest(
+                    bookIds = request.itemIds.map { it.toString() },
+                ),
+            )
+            when (apiResponse) {
+                is BulkExportResponse.Success -> {
+                    snackbarController.show("Sending ${request.itemIds.size} book(s) to Kindle…")
+                    observeKindleExportWork(apiResponse.workId)
+                }
+                is BulkExportResponse.Error -> {
+                    snackbarController.show("Export failed: ${apiResponse.reason}")
+                }
+            }
+        }
+
+        dismissKindleExport()
+        exitSelectionMode()
+    }
+
+    /** Poll WorkManager for export job progress and surface it in UI state. */
+    private fun observeKindleExportWork(workId: java.util.UUID) {
+        viewModelScope.launch {
+            WorkManager.getInstance(appContext)
+                .getWorkInfoByIdFlow(workId)
+                .collect { info ->
+                    if (info == null) return@collect
+                    val status = KindleExportWorker.parseStatus(info)
+                    _uiState.value = _uiState.value.copy(kindleExportStatus = status)
+                    if (status?.isComplete == true) {
+                        when (status.state) {
+                            KindleExportStatus.State.DONE -> {
+                                snackbarController.show(
+                                    "Sent ${status.successCount}/${status.totalBooks} book(s) to Kindle"
+                                )
+                            }
+                            KindleExportStatus.State.FAILED -> {
+                                snackbarController.show(
+                                    "Kindle export failed: ${status.failures.size} book(s) failed"
+                                )
+                            }
+                            else -> { /* no-op */ }
+                        }
+                    }
+                }
+        }
+    }
+
+    /**
+     * Poll the bulk export API directly (GET /api/exports/:jobId) every 2 seconds.
+     *
+     * This is the frontend polling path used when observing a job that was
+     * created elsewhere or when WorkManager observation is not desired.
+     * Polling stops automatically once the job reaches a terminal state.
+     */
+    fun observeExportJobPolling(jobId: String) {
+        viewModelScope.launch {
+            com.forgeandfable.domain.export.exportPollingFlow(
+                jobId = jobId,
+                intervalMillis = 2_000L,
+                fetch = { id -> bulkExportApi.getExportStatus(id) },
+            ).collect { status ->
+                _uiState.value = _uiState.value.copy(kindleExportStatus = status)
+                if (status.isComplete) {
+                    when (status.state) {
+                        KindleExportStatus.State.DONE ->
+                            snackbarController.show(
+                                "Sent ${status.successCount}/${status.totalBooks} book(s) to Kindle"
+                            )
+                        KindleExportStatus.State.FAILED ->
+                            snackbarController.show(
+                                "Kindle export failed: ${status.failures.size} book(s) failed"
+                            )
+                        else -> { /* no-op */ }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Dismiss the Kindle export status card. */
+    fun dismissKindleExportStatus() {
+        _uiState.value = _uiState.value.copy(kindleExportStatus = null)
+    }
+
+    /** Retry a failed Kindle export with the same items. */
+    fun retryKindleExport() {
+        val status = _uiState.value.kindleExportStatus ?: return
+        val failedIds = status.failures.map { it.bookId }
+        val email = _uiState.value.kindleEmail
+        if (failedIds.isEmpty() || email.isBlank()) return
+
+        val input = Data.Builder()
+            .putLongArray(KindleExportWorker.KEY_ITEM_IDS, failedIds.toLongArray())
+            .putString(KindleExportWorker.KEY_KINDLE_EMAIL, email)
+            .build()
+
+        val workRequest = OneTimeWorkRequestBuilder<KindleExportWorker>()
+            .setInputData(input)
+            .build()
+
+        WorkManager.getInstance(appContext).enqueue(workRequest)
+        observeKindleExportWork(workRequest.id)
+        snackbarController.show("Retrying ${failedIds.size} failed book(s)…")
+    }
+}
+
+private fun List<LibraryWithProgress>.filterByCategory(category: MediaType?): List<LibraryWithProgress> {
+    if (category == null) return this
+    return filter { it.item.mediaType == category }
+}
+
+private fun LibraryUiState.applyFilters(allItems: List<LibraryWithProgress>): LibraryUiState {
+    val items = allItems.filterByCategory(selectedCategory)
+    val inProgress = items.filter { wp -> wp.progress != null && !wp.progress.isCompleted }
+    return copy(
+        allItems = allItems,
+        items = items,
+        libraryEntries = LibrarySeriesMapper.libraryEntriesFor(items),
+        inProgressItems = inProgress,
+        isLoading = false,
+    ).withCollectionShelves()
 }
 
 private fun LibraryUiState.withCollectionShelves(): LibraryUiState {
