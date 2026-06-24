@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 20,
-    "identityHash": "99f626e6a552ce0afeeb8226e602c607",
+    "identityHash": "17b7ffe38a3e0379032138a4a49bc43d",
     "entities": [
       {
         "tableName": "library_items",
@@ -1073,7 +1073,7 @@
       },
       {
         "tableName": "bulk_export_jobs",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `user_id` TEXT NOT NULL, `book_ids` TEXT NOT NULL, `destination_email` TEXT NOT NULL, `status` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `completed_at` INTEGER, `failure_log` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `user_id` TEXT NOT NULL DEFAULT 'local', `book_ids` TEXT NOT NULL, `destination_email` TEXT NOT NULL, `status` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `completed_at` INTEGER, `failure_log` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -1085,7 +1085,8 @@
             "fieldPath": "userId",
             "columnName": "user_id",
             "affinity": "TEXT",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "'local'"
           },
           {
             "fieldPath": "bookIds",
@@ -1136,14 +1137,24 @@
             "id"
           ]
         },
-        "indices": [],
+        "indices": [
+          {
+            "name": "index_bulk_export_jobs_created_at",
+            "unique": false,
+            "columnNames": [
+              "created_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_bulk_export_jobs_created_at` ON `${TABLE_NAME}` (`created_at`)"
+          }
+        ],
         "foreignKeys": []
       }
     ],
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '99f626e6a552ce0afeeb8226e602c607')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '17b7ffe38a3e0379032138a4a49bc43d')"
     ]
   }
 }

@@ -2,6 +2,7 @@ package com.forgeandfable.data.local.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
@@ -10,12 +11,15 @@ import androidx.room.PrimaryKey
  * Each row represents one user-initiated bulk export (e.g. Send-to-Kindle).
  * The [bookIds] are stored as a comma-separated list of longs.
  */
-@Entity(tableName = "bulk_export_jobs")
+@Entity(
+    tableName = "bulk_export_jobs",
+    indices = [Index("created_at")],
+)
 data class BulkExportJobEntity(
     @PrimaryKey
     val id: String,
 
-    @ColumnInfo(name = "user_id")
+    @ColumnInfo(name = "user_id", defaultValue = "'local'")
     val userId: String = "local",
 
     /** Comma-separated book IDs, e.g. "1,2,3". */
