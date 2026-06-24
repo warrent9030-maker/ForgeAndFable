@@ -27,11 +27,16 @@ object KindleExportRequestBuilder {
         selectedSeriesNames: Set<String>,
         libraryEntries: List<LibraryDisplayEntry>,
         email: String,
+        includeSeriesItems: Boolean = true,
     ): ExportRequest? {
-        val seriesItems = libraryEntries
-            .filterIsInstance<LibraryDisplayEntry.Series>()
-            .filter { it.shelf.name in selectedSeriesNames }
-            .flatMap { series -> series.shelf.items.map { it.item.id } }
+        val seriesItems = if (includeSeriesItems) {
+            libraryEntries
+                .filterIsInstance<LibraryDisplayEntry.Series>()
+                .filter { it.shelf.name in selectedSeriesNames }
+                .flatMap { series -> series.shelf.items.map { it.item.id } }
+        } else {
+            emptyList()
+        }
         val allIds = (selectedItemIds + seriesItems).distinct()
 
         if (allIds.isEmpty() || !KindleEmailValidator.isValid(email)) {

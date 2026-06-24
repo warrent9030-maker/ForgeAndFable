@@ -109,11 +109,12 @@ class KindleExportFlowIntegrationTest {
             selectedSeriesNames = setOf("Saga"),
             libraryEntries = entries,
             email = "user@free.kindle.com",
+            includeSeriesItems = false,
         )
 
         assertNotNull(request)
-        assertEquals(6, request!!.itemIds.size)
-        assertEquals((1L..6L).toList(), request.itemIds.sorted())
+        assertEquals(1, request!!.itemIds.size)
+        assertEquals(listOf(6L), request.itemIds.sorted())
     }
 
     @Test
