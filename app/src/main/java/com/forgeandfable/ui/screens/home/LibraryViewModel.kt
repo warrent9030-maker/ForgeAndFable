@@ -97,7 +97,20 @@ data class LibraryUiState(
     val showKindleExportSheet: Boolean = false,
     val kindleEmail: String = "",
     val kindleExportStatus: KindleExportStatus? = null,
-)
+    /** Inbox filter: media type (null = show all). */
+    val inboxMediaTypeFilter: MediaType? = null,
+    /** Inbox filter: text search query. */
+    val inboxSearchQuery: String = "",
+) {
+    /** Inbox items filtered by media type + search query. */
+    val filteredInboxItems: List<DebridInboxItem> by lazy {
+        torBoxInboxItems.filter { item ->
+            val matchesType = inboxMediaTypeFilter == null || item.inferredMediaType == inboxMediaTypeFilter
+            val matchesSearch = inboxSearchQuery.isBlank() || item.name.contains(inboxSearchQuery, ignoreCase = true)
+            matchesType && matchesSearch
+        }
+    }
+}
 
 data class LibraryCollectionShelf(
     val collection: CollectionEntity,
@@ -118,7 +131,19 @@ data class DebridInboxItem(
     val torBoxItem: TorBoxRemoteItem? = null,
     val realDebridItems: List<LibraryItemEntity> = emptyList(),
     val realDebridTorrentId: String? = null,
-)
+) {
+    /** Infer media type from file extensions present in the name. */
+    val inferredMediaType: MediaType? by lazy {
+        val lower = name.lowercase()
+        val audioExts = listOf(".m4b", ".m4a", ".mp3", ".flac", ".ogg", ".opus", ".aac", ".wma")
+        val ebookExts = listOf(".epub", ".mobi", ".azw3", ".azw", ".pdf", ".fb2", ".txt", ".cbz", ".cbr")
+        when {
+            audioExts.any { it in lower } -> MediaType.AUDIOBOOK
+            ebookExts.any { it in lower } -> MediaType.EBOOK
+            else -> null
+        }
+    }
+}
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 @HiltViewModel
@@ -379,6 +404,16 @@ class LibraryViewModel @Inject constructor(
     fun clearLibrarySearch() {
         _uiState.value = _uiState.value.copy(librarySearchQuery = "")
         _searchQuery.value = ""
+    }
+
+    /** Switch inbox media type filter (null = show all). */
+    fun setInboxMediaTypeFilter(type: MediaType?) {
+        _uiState.value = _uiState.value.copy(inboxMediaTypeFilter = type)
+    }
+
+    /** Update inbox text search query. */
+    fun setInboxSearchQuery(query: String) {
+        _uiState.value = _uiState.value.copy(inboxSearchQuery = query)
     }
 
     fun createCollection(name: String) {

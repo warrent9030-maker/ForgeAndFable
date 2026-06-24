@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
@@ -76,6 +77,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.local.entity.CollectionEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
@@ -101,15 +103,21 @@ import com.forgeandfable.domain.model.toggleBook
 import com.forgeandfable.domain.model.toggleSeries
 import com.forgeandfable.ui.theme.Background
 import androidx.activity.compose.BackHandler
+import com.forgeandfable.ui.theme.OnPrimary
+import com.forgeandfable.ui.theme.OnSecondaryContainer
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
+import com.forgeandfable.ui.theme.OnTertiaryContainer
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.SecondaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainer
+import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.SurfaceVariant
+import com.forgeandfable.ui.theme.TertiaryContainer
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -188,33 +196,7 @@ fun LibraryScreen(
             ) {
                 Spacer(Modifier.height(6.dp))
 
-                // ── Category tabs ──────────────────────────────
-                val categoryTabs = listOf(
-                    null to "All",
-                    MediaType.EBOOK to "Ebook",
-                    MediaType.AUDIOBOOK to "Audio",
-                )
-                val selectedTab = categoryTabs.indexOfFirst { it.first == uiState.selectedCategory }
-                TabRow(
-                    selectedTabIndex = selectedTab,
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = SurfaceContainerLow,
-                ) {
-                    categoryTabs.forEachIndexed { index, (category, label) ->
-                        Tab(
-                            selected = selectedTab == index,
-                            onClick = { viewModel.selectCategory(category) },
-                            text = {
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
-                                )
-                            },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(10.dp))
 
                 // ── Continue Reading (horizontal row) ──────────
                 if (uiState.inProgressItems.isNotEmpty()) {
@@ -469,6 +451,8 @@ fun LibraryScreen(
                 TorBoxInboxSection(
                     uiState = uiState,
                     onAdd = viewModel::addTorrentToLibrary,
+                    onMediaTypeFilter = viewModel::setInboxMediaTypeFilter,
+                    onSearchQueryChange = viewModel::setInboxSearchQuery,
                 )
 
                 // Kindle export progress/status card
@@ -1249,11 +1233,12 @@ private fun LibraryUiState.librarySummaryLabel(): String {
         "$itemLabel · $seriesCount ${if (seriesCount == 1) "series" else "series"}"
     }
 }
-
 @Composable
 private fun TorBoxInboxSection(
     uiState: LibraryUiState,
     onAdd: (DebridInboxItem) -> Unit,
+    onMediaTypeFilter: (MediaType?) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
 ) {
     if (!uiState.torBoxInboxEnabled) return
 
@@ -1277,6 +1262,7 @@ private fun TorBoxInboxSection(
                 style = MaterialTheme.typography.labelSmall,
                 color = Primary,
                 fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
             )
             Spacer(Modifier.height(6.dp))
             Row(
@@ -1323,13 +1309,84 @@ private fun TorBoxInboxSection(
                         )
                     }
                     uiState.torBoxInboxItems.isNotEmpty() -> {
-                        uiState.torBoxInboxItems.forEach { torrent ->
-                            TorBoxInboxRow(
-                                item = torrent,
-                                added = uiState.torBoxAddedItemId == torrent.id,
-                                onAdd = { onAdd(torrent) },
+                        // ── Search field ───────────────────────
+                        OutlinedTextField(
+                            value = uiState.inboxSearchQuery,
+                            onValueChange = onSearchQueryChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Search inbox...", color = OnSurface.copy(alpha = 0.5f)) },
+                            singleLine = true,
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = "Search", tint = OnSurface.copy(alpha = 0.5f))
+                            },
+                            trailingIcon = {
+                                if (uiState.inboxSearchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { onSearchQueryChange("") }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear search", tint = OnSurface.copy(alpha = 0.5f))
+                                    }
+                                }
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = SurfaceContainerLow,
+                                unfocusedContainerColor = SurfaceContainerLow,
+                                focusedBorderColor = Primary,
+                                unfocusedBorderColor = OnSurface.copy(alpha = 0.2f),
+                                focusedTextColor = OnSurface,
+                                unfocusedTextColor = OnSurface,
+                                cursorColor = Primary,
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                        )
+                        Spacer(Modifier.height(10.dp))
+
+                        // ── Media type filter chips ───────────
+                        val filters = listOf(
+                            null to "All",
+                            MediaType.EBOOK to "Ebook",
+                            MediaType.AUDIOBOOK to "Audio",
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            filters.forEach { (type, label) ->
+                                val selected = uiState.inboxMediaTypeFilter == type
+                                Surface(
+                                    color = if (selected) Primary else SurfaceContainerHigh,
+                                    contentColor = if (selected) OnPrimary else OnSurface.copy(alpha = 0.8f),
+                                    shape = RoundedCornerShape(20.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable { onMediaTypeFilter(type) }
+                                ) {
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+
+                        // ── Filtered results ──────────────────
+                        val filteredItems = uiState.filteredInboxItems
+                        if (filteredItems.isEmpty()) {
+                            Text(
+                                "No items match your filters.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = OnSurface.copy(alpha = 0.5f),
                             )
-                            Spacer(Modifier.height(6.dp))
+                        } else {
+                            filteredItems.forEach { torrent ->
+                                TorBoxInboxRow(
+                                    item = torrent,
+                                    added = uiState.torBoxAddedItemId == torrent.id,
+                                    onAdd = { onAdd(torrent) },
+                                )
+                                Spacer(Modifier.height(6.dp))
+                            }
                         }
                     }
                 }
@@ -1376,6 +1433,24 @@ private fun TorBoxInboxRow(
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
+                }
+                // Media type badge
+                val inferredType = item.inferredMediaType
+                if (inferredType != null) {
+                    val typeLabel = if (inferredType == MediaType.AUDIOBOOK) "Audio" else "Ebook"
+                    val badgeColor = if (inferredType == MediaType.AUDIOBOOK) TertiaryContainer else SecondaryContainer
+                    val badgeContent = if (inferredType == MediaType.AUDIOBOOK) OnTertiaryContainer else OnSecondaryContainer
+                    Surface(
+                        color = badgeColor,
+                        contentColor = badgeContent,
+                        shape = RoundedCornerShape(6.dp),
+                    ) {
+                        Text(
+                            typeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
                 if (item.size != null) {
                     Text(
