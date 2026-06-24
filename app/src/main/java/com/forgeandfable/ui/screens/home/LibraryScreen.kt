@@ -593,7 +593,7 @@ fun LibraryScreen(
 
         // Kindle export bottom sheet
         if (uiState.showKindleExportSheet) {
-            val selectedItems = remember(uiState.selectionState, uiState.libraryEntries) {
+            val allSelectedItems = remember(uiState.selectionState, uiState.libraryEntries) {
                 val seriesItems = uiState.libraryEntries
                     .filterIsInstance<LibraryDisplayEntry.Series>()
                     .filter { it.shelf.name in uiState.selectionState.selectedSeriesNames }
@@ -604,8 +604,12 @@ fun LibraryScreen(
                     .map { it.item.item }
                 (seriesItems + bookItems).distinctBy { it.id }
             }
+            val kindleExportable = allSelectedItems.filter { it.mediaType == MediaType.EBOOK }
+            val audiobookCount = allSelectedItems.size - kindleExportable.size
+
             KindleExportBottomSheet(
-                selectedItems = selectedItems,
+                selectedItems = kindleExportable,
+                audiobookCount = audiobookCount,
                 kindleEmail = uiState.kindleEmail,
                 onSend = viewModel::sendToKindle,
                 onDismiss = viewModel::dismissKindleExport,
