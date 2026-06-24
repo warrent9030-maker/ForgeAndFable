@@ -67,7 +67,7 @@ class KindleExportFlowIntegrationTest {
     }
 
     @Test
-    fun seriesSelectionExpandsToIndividualItems() {
+    fun seriesSelectionWithIncludeSeriesItemsFalseExcludesSeriesItems() {
         val entries = listOf(
             seriesEntry(
                 name = "Saga",

@@ -46,8 +46,7 @@ import com.forgeandfable.domain.export.BulkExportResponse
 import com.forgeandfable.domain.export.KindleExportRequestBuilder
 import com.forgeandfable.domain.export.KindleExportStatus
 import com.forgeandfable.domain.export.KindleExportWorker
-import androidx.work.Data
-import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
@@ -1260,25 +1259,28 @@ class LibraryViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(kindleExportStatus = null)
     }
 
-    /** Retry a failed Kindle export with the same items. */
+    /** Retry a failed Kindle export with the same items via the bulk-export API. */
     fun retryKindleExport() {
         val status = _uiState.value.kindleExportStatus ?: return
         val failedIds = status.failures.map { it.bookId }
-        val email = _uiState.value.kindleEmail
-        if (failedIds.isEmpty() || email.isBlank()) return
+        if (failedIds.isEmpty()) return
 
-        val input = Data.Builder()
-            .putLongArray(KindleExportWorker.KEY_ITEM_IDS, failedIds.toLongArray())
-            .putString(KindleExportWorker.KEY_KINDLE_EMAIL, email)
-            .build()
-
-        val workRequest = OneTimeWorkRequestBuilder<KindleExportWorker>()
-            .setInputData(input)
-            .build()
-
-        WorkManager.getInstance(appContext).enqueue(workRequest)
-        observeKindleExportWork(workRequest.id)
-        snackbarController.show("Retrying ${failedIds.size} failed book(s)…")
+        viewModelScope.launch {
+            val apiResponse = bulkExportApi.createBulkExport(
+                com.forgeandfable.domain.export.BulkExportRequest(
+                    bookIds = failedIds.map { it.toString() },
+                ),
+            )
+            when (apiResponse) {
+                is BulkExportResponse.Success -> {
+                    snackbarController.show("Retrying ${failedIds.size} failed book(s)…")
+                    observeKindleExportWork(apiResponse.workId)
+                }
+                is BulkExportResponse.Error -> {
+                    snackbarController.show(apiResponse.reason)
+                }
+            }
+        }
     }
 }
 

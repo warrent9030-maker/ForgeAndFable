@@ -74,7 +74,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -480,18 +479,13 @@ fun LibraryScreen(
         }
 
         // Bulk actions toolbar anchored at bottom
-        // Using zIndex to ensure it draws above the PullToRefreshBox's nested content
-        // and explicit navigationBarsPadding at the call site (the component's internal
-        // navigationBarsPadding can be a no-op if insets aren't propagated).
         BulkActionsToolbar(
             selectedCount = selectedCount,
             canSelectAll = selectionState.canSelectAll(uiState.libraryEntries),
             onSelectAll = viewModel::selectAll,
             onClear = viewModel::clearSelection,
             onExportToKindle = viewModel::showKindleExport,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .zIndex(2f),
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
 
         pendingDelete?.let { item ->
