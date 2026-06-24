@@ -1006,7 +1006,7 @@ private fun cleanSourceTitle(raw: String): String {
     return cleaned.ifBlank { raw }
 }
 
-private fun sourceDetailLines(item: LibraryItemEntity, @Suppress("UNUSED_PARAMETER") scraperName: String): List<String> {
+private fun sourceDetailLines(item: LibraryItemEntity, scraperName: String): List<String> {
     val parts = mutableListOf<String>()
     // Format (MP3, EPUB, etc.)
     if (item.format.name != "UNKNOWN") parts += item.format.name
@@ -1014,6 +1014,8 @@ private fun sourceDetailLines(item: LibraryItemEntity, @Suppress("UNUSED_PARAMET
     item.fileSize.takeIf { it > 0L }?.let { parts += formatFileSize(it) }
     // Seeders — extracted from raw title since no structured field exists
     extractSeedsFromTitle(item.title)?.let { parts += it }
+    // Provider/source name so users know which indexer it came from
+    if (scraperName.isNotBlank()) parts += scraperName
     val detail = parts.joinToString(" • ")
     return listOfNotNull(detail.takeIf { it.isNotBlank() })
 }
