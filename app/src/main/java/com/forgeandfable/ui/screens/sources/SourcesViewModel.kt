@@ -55,6 +55,8 @@ class SourcesViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(SourcesUiState())
     val uiState: StateFlow<SourcesUiState> = _uiState.asStateFlow()
+    private val autoRetestedProviderIds = mutableSetOf<Long>()
+    private var autoRetestStarted = false
 
     init {
         // Load persisted settings
@@ -72,6 +74,7 @@ class SourcesViewModel @Inject constructor(
                     providers = providers,
                     isLoading = false,
                 )
+                maybeAutoRetestErrorProviders(providers)
             }
         }
     }
@@ -273,13 +276,31 @@ class SourcesViewModel @Inject constructor(
         }
     }
 
+    private fun maybeAutoRetestErrorProviders(providers: List<ScraperConfigEntity>) {
+        if (autoRetestStarted) return
+        val errorProviders = providers.filter { it.status == ScraperStatus.ERROR }
+        if (errorProviders.isEmpty()) return
+
+        autoRetestStarted = true
+        viewModelScope.launch {
+            errorProviders.forEach { provider ->
+                if (autoRetestedProviderIds.add(provider.id)) {
+                    testProvider(provider.id)
+                }
+            }
+        }
+    }
+
     fun refresh() {
         if (_uiState.value.isRefreshing) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isRefreshing = true)
             _uiState.value.providers
                 .filter { it.status == ScraperStatus.ERROR }
-                .forEach { testProvider(it.id) }
+                .forEach {
+                    autoRetestedProviderIds.add(it.id)
+                    testProvider(it.id)
+                }
             kotlinx.coroutines.delay(400)
             _uiState.value = _uiState.value.copy(isRefreshing = false)
         }
