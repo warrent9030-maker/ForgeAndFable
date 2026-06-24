@@ -148,8 +148,9 @@ fun KindleExportStatusCard(
 
         if (status.whitelistWarning) {
             Spacer(Modifier.height(8.dp))
+            val possessive = if (status.totalBooks == 1) "your" else "the"
             Text(
-                "Tip: Make sure ${status.totalBooks > 1 || status.totalBooks == 0} Kindle email address is whitelisted in your Amazon account settings.",
+                "Tip: Make sure $possessive Kindle email address is whitelisted in your Amazon account settings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = OnSurfaceVariant,
             )
