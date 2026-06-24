@@ -132,11 +132,11 @@ class KindleExportFlowIntegrationTest {
     private fun bookItem(id: Long) = LibraryItemEntity(
         id = id,
         title = "Book $id",
-        authors = "Author $id",
-        filePath = "/books/$id.epub",
-        mediaFormat = MediaFormat.EBOOK,
+        author = "Author $id",
+        localFilePath = "/books/$id.epub",
+        format = MediaFormat.EPUB,
         mediaType = MediaType.EBOOK,
-        contentSource = ContentSource.LOCAL,
+        source = ContentSource.LOCAL,
         addedAt = System.currentTimeMillis(),
     )
 
@@ -145,7 +145,7 @@ class KindleExportFlowIntegrationTest {
         items: List<LibraryItemEntity>,
     ) = LibraryDisplayEntry.Series(
         shelf = LibrarySeriesShelf(
-            seriesName = name,
+            name = name,
             items = items.map { LibraryWithProgress(item = it, progress = null) },
         ),
     )
