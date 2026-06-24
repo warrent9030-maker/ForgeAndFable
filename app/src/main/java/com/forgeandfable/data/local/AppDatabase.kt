@@ -60,7 +60,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 19
+        const val VERSION = 20
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

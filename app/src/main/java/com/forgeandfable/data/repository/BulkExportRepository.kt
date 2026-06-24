@@ -11,6 +11,7 @@ import com.forgeandfable.domain.export.BulkExportJobQueue
 import com.forgeandfable.domain.export.KindleExportWorker
 import com.forgeandfable.domain.export.toDomain
 import com.forgeandfable.domain.export.toEntity
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -30,7 +31,7 @@ open class BulkExportRepository @Inject constructor(
     // Nullable to keep unit-test fakes cheap: test subclasses override
     // [createAndEnqueue] so the Context is never read. Production DI
     // always supplies a non-null Context via @ApplicationContext.
-    private val appContext: Context? = null,
+    @ApplicationContext private val appContext: Context? = null,
 ) : BulkExportJobQueue {
 
     /** Observe a single job by its ID. */
