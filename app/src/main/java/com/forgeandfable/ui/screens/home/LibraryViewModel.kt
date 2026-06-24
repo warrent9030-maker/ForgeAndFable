@@ -1167,12 +1167,11 @@ class LibraryViewModel @Inject constructor(
     }
 
     /** Enqueue the Kindle export worker via the bulk-export API endpoint. */
-    fun sendToKindle(email: String) {
+    fun sendToKindle() {
         val request = KindleExportRequestBuilder.build(
             selectedItemIds = _uiState.value.selectionState.selectedItemIds,
             selectedSeriesNames = _uiState.value.selectionState.selectedSeriesNames,
             libraryEntries = _uiState.value.libraryEntries,
-            email = email,
         ) ?: return
 
         viewModelScope.launch {

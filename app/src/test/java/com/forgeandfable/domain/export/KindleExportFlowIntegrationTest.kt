@@ -29,7 +29,6 @@ class KindleExportFlowIntegrationTest {
             selectedItemIds = selectedIds,
             selectedSeriesNames = emptySet(),
             libraryEntries = entries,
-            email = "user@kindle.com",
         )
 
         assertNotNull(request)
@@ -39,9 +38,6 @@ class KindleExportFlowIntegrationTest {
 
     @Test
     fun partialFailureSomeBooksMissingFiles() {
-        // The request builder succeeds regardless of file state;
-        // validation happens inside the worker.  We verify the builder
-        // still produces a request for mixed-valid selections.
         val entries = listOf(
             bookEntry(id = 1L),
             bookEntry(id = 2L),
@@ -52,7 +48,6 @@ class KindleExportFlowIntegrationTest {
             selectedItemIds = setOf(1L, 2L, 3L),
             selectedSeriesNames = emptySet(),
             libraryEntries = entries,
-            email = "user@kindle.com",
         )
 
         assertNotNull(request)
@@ -60,36 +55,13 @@ class KindleExportFlowIntegrationTest {
     }
 
     @Test
-    fun invalidKindleEmailReturnsNull() {
+    fun emptySelectionReturnsNull() {
         val entries = listOf(bookEntry(id = 1L))
-
-        // Missing @
         assertNull(
             KindleExportRequestBuilder.build(
-                selectedItemIds = setOf(1L),
+                selectedItemIds = emptySet(),
                 selectedSeriesNames = emptySet(),
                 libraryEntries = entries,
-                email = "userkindle.com",
-            ),
-        )
-
-        // Wrong domain
-        assertNull(
-            KindleExportRequestBuilder.build(
-                selectedItemIds = setOf(1L),
-                selectedSeriesNames = emptySet(),
-                libraryEntries = entries,
-                email = "user@gmail.com",
-            ),
-        )
-
-        // Blank
-        assertNull(
-            KindleExportRequestBuilder.build(
-                selectedItemIds = setOf(1L),
-                selectedSeriesNames = emptySet(),
-                libraryEntries = entries,
-                email = "",
             ),
         )
     }
@@ -108,7 +80,6 @@ class KindleExportFlowIntegrationTest {
             selectedItemIds = setOf(6L),
             selectedSeriesNames = setOf("Saga"),
             libraryEntries = entries,
-            email = "user@free.kindle.com",
             includeSeriesItems = false,
         )
 
@@ -118,12 +89,11 @@ class KindleExportFlowIntegrationTest {
     }
 
     @Test
-    fun emptySelectionReturnsNull() {
+    fun emptySelectionNoBooksReturnsNull() {
         val request = KindleExportRequestBuilder.build(
             selectedItemIds = emptySet(),
             selectedSeriesNames = emptySet(),
             libraryEntries = emptyList(),
-            email = "user@kindle.com",
         )
         assertNull(request)
     }
@@ -143,35 +113,40 @@ class KindleExportFlowIntegrationTest {
             selectedItemIds = setOf(1L, 4L),
             selectedSeriesNames = setOf("Fantasy"),
             libraryEntries = entries,
-            email = "reader@kindle.com",
         )
 
         assertNotNull(request)
         assertEquals(4, request!!.itemIds.size)
-        assertEquals(listOf(1L, 2L, 3L, 4L), request.itemIds.sorted())
+        assertEquals((1L..4L).toList(), request.itemIds.sorted())
     }
 
-    // --- helpers ---
-
-    private fun bookItem(id: Long, title: String = "Book $id") = LibraryItemEntity(
-        id = id,
-        title = title,
-        author = "Author",
-        seriesName = "",
-        mediaType = MediaType.EBOOK,
-        format = MediaFormat.EPUB,
-        source = ContentSource.LOCAL,
-    )
+    // --- Helpers ---
 
     private fun bookEntry(id: Long) = LibraryDisplayEntry.Book(
-        item = LibraryWithProgress(item = bookItem(id), progress = null),
+        item = LibraryWithProgress(
+            item = bookItem(id),
+            progress = null,
+        ),
     )
 
-    private fun seriesEntry(name: String, items: List<LibraryItemEntity>) =
-        LibraryDisplayEntry.Series(
-            shelf = LibrarySeriesShelf(
-                name = name,
-                items = items.map { LibraryWithProgress(item = it, progress = null) },
-            ),
-        )
+    private fun bookItem(id: Long) = LibraryItemEntity(
+        id = id,
+        title = "Book $id",
+        authors = "Author $id",
+        filePath = "/books/$id.epub",
+        mediaFormat = MediaFormat.EBOOK,
+        mediaType = MediaType.EBOOK,
+        contentSource = ContentSource.LOCAL,
+        addedAt = System.currentTimeMillis(),
+    )
+
+    private fun seriesEntry(
+        name: String,
+        items: List<LibraryItemEntity>,
+    ) = LibraryDisplayEntry.Series(
+        shelf = LibrarySeriesShelf(
+            seriesName = name,
+            items = items.map { LibraryWithProgress(item = it, progress = null) },
+        ),
+    )
 }

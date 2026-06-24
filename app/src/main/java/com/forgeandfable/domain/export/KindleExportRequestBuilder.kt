@@ -10,7 +10,6 @@ object KindleExportRequestBuilder {
 
     data class ExportRequest(
         val itemIds: List<Long>,
-        val email: String,
     )
 
     /**
@@ -19,14 +18,12 @@ object KindleExportRequestBuilder {
      * @param selectedItemIds IDs of individually selected books.
      * @param selectedSeriesNames Names of selected series shelves.
      * @param libraryEntries Full list of library display entries (used to expand series).
-     * @param email Destination Kindle email.
-     * @return A non-empty [ExportRequest] if the selection and email are valid, or null.
+     * @return A non-empty [ExportRequest] if the selection is valid, or null.
      */
     fun build(
         selectedItemIds: Set<Long>,
         selectedSeriesNames: Set<String>,
         libraryEntries: List<LibraryDisplayEntry>,
-        email: String,
         includeSeriesItems: Boolean = true,
     ): ExportRequest? {
         val seriesItems = if (includeSeriesItems) {
@@ -39,9 +36,7 @@ object KindleExportRequestBuilder {
         }
         val allIds = (selectedItemIds + seriesItems).distinct()
 
-        if (allIds.isEmpty() || !KindleEmailValidator.isValid(email)) {
-            return null
-        }
-        return ExportRequest(itemIds = allIds, email = email)
+        if (allIds.isEmpty()) return null
+        return ExportRequest(itemIds = allIds)
     }
 }

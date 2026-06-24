@@ -8,44 +8,49 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.domain.export.KindleEmailValidator
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
+import com.forgeandfable.ui.theme.Primary
 
 /**
  * Bottom sheet shown when the user initiates Export to Kindle from the bulk actions toolbar.
  *
+ * If a Kindle email is configured in settings, it's shown read-only and the Send button works.
+ * If not configured, shows a message directing the user to Settings with a button to navigate there.
+ *
  * @param selectedItems The books currently selected for export.
- * @param defaultKindleEmail Pre-filled Kindle email from user settings (if any).
- * @param onSend Called with the confirmed email address; caller enqueues KindleExportWorker.
- * @param onDismiss Sheet close request.
+ * @param kindleEmail   Pre-filled Kindle email from user settings (empty if not configured).
+ * @param onSend        Called to start the export; the email is read from settings by the backend.
+ * @param onDismiss     Sheet close request.
+ * @param onNavigateToSettings Called when user taps the "Open Settings" button.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KindleExportBottomSheet(
     selectedItems: List<LibraryItemEntity>,
-    defaultKindleEmail: String,
-    onSend: (String) -> Unit,
+    kindleEmail: String,
+    onSend: () -> Unit,
     onDismiss: () -> Unit,
+    onNavigateToSettings: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var email by remember { mutableStateOf(defaultKindleEmail) }
+    val emailConfigured = kindleEmail.isNotBlank()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -87,28 +92,74 @@ fun KindleExportBottomSheet(
 
             Spacer(Modifier.height(16.dp))
 
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Kindle email address") },
-                singleLine = true,
-                isError = email.isNotBlank() && !KindleEmailValidator.isValid(email),
-                supportingText = {
-                    KindleEmailValidator.validationMessage(email)?.let { msg ->
-                        Text(msg, color = MaterialTheme.colorScheme.error)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (emailConfigured) {
+                // Show the configured email read-only
+                Text(
+                    text = "Sending to:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+                Text(
+                    text = kindleEmail,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = OnSurface,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
 
-            Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(20.dp))
 
-            Button(
-                onClick = { onSend(email.trim()) },
-                enabled = selectedItems.isNotEmpty() && KindleEmailValidator.isValid(email.trim()),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Send to Kindle")
+                Button(
+                    onClick = { onSend() },
+                    enabled = selectedItems.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Send to Kindle")
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                TextButton(
+                    onClick = onNavigateToSettings,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .height(18.dp),
+                    )
+                    Text("Change email in Settings")
+                }
+            } else {
+                // No email configured — direct user to Settings
+                Text(
+                    text = "No Kindle email configured",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = OnSurface,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Set your Kindle email address in Settings, then come back to export.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurfaceVariant,
+                )
+
+                Spacer(Modifier.height(20.dp))
+
+                Button(
+                    onClick = onNavigateToSettings,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .height(18.dp),
+                    )
+                    Text("Open Settings")
+                }
             }
         }
     }

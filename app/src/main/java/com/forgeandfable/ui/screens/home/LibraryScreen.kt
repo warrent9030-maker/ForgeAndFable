@@ -606,9 +606,10 @@ fun LibraryScreen(
             }
             KindleExportBottomSheet(
                 selectedItems = selectedItems,
-                defaultKindleEmail = uiState.kindleEmail,
+                kindleEmail = uiState.kindleEmail,
                 onSend = viewModel::sendToKindle,
                 onDismiss = viewModel::dismissKindleExport,
+                onNavigateToSettings = onNavigateToSettings,
             )
         }
     }
