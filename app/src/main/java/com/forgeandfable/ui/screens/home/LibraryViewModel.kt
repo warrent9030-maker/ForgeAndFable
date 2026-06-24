@@ -105,7 +105,9 @@ data class LibraryUiState(
     /** Inbox items filtered by media type + search query. */
     val filteredInboxItems: List<DebridInboxItem> by lazy {
         torBoxInboxItems.filter { item ->
-            val matchesType = inboxMediaTypeFilter == null || item.inferredMediaType == inboxMediaTypeFilter
+            val matchesType = inboxMediaTypeFilter == null
+                || item.inferredMediaType == null  // unknown type → always show
+                || item.inferredMediaType == inboxMediaTypeFilter
             val matchesSearch = inboxSearchQuery.isBlank() || item.name.contains(inboxSearchQuery, ignoreCase = true)
             matchesType && matchesSearch
         }
@@ -132,15 +134,49 @@ data class DebridInboxItem(
     val realDebridItems: List<LibraryItemEntity> = emptyList(),
     val realDebridTorrentId: String? = null,
 ) {
-    /** Infer media type from file extensions present in the name. */
+    /** Infer media type from files, name keywords, or file extensions. */
     val inferredMediaType: MediaType? by lazy {
-        val lower = name.lowercase()
-        val audioExts = listOf(".m4b", ".m4a", ".mp3", ".flac", ".ogg", ".opus", ".aac", ".wma")
-        val ebookExts = listOf(".epub", ".mobi", ".azw3", ".azw", ".pdf", ".fb2", ".txt", ".cbz", ".cbr")
-        when {
-            audioExts.any { it in lower } -> MediaType.AUDIOBOOK
-            ebookExts.any { it in lower } -> MediaType.EBOOK
-            else -> null
+        // Best source: actual file list from TorBox detail endpoint
+        val files = torBoxItem?.item?.files
+        if (!files.isNullOrEmpty()) {
+            val hasAudio = files.any { f ->
+                val fn = f.name.lowercase()
+                val mt = f.mimeType?.lowercase()
+                mt?.startsWith("audio/") == true
+                    || listOf(".m4b", ".m4a", ".mp3", ".flac", ".ogg", ".opus", ".aac", ".wma").any { it in fn }
+            }
+            val hasEbook = files.any { f ->
+                val fn = f.name.lowercase()
+                val mt = f.mimeType?.lowercase()
+                mt?.startsWith("application/epub") == true
+                    || mt == "application/pdf"
+                    || mt?.startsWith("application/x-mobipocket") == true
+                    || listOf(".epub", ".mobi", ".azw3", ".azw", ".pdf", ".fb2", ".cbz", ".cbr").any { it in fn }
+            }
+            when {
+                hasAudio && !hasEbook -> MediaType.AUDIOBOOK
+                hasEbook && !hasAudio -> MediaType.EBOOK
+                hasAudio -> MediaType.AUDIOBOOK  // mixed → prefer audio label
+                else -> null
+            }
+        } else {
+            // Real-Debrid items already have mediaType set on their LibraryItemEntities
+            if (realDebridItems.isNotEmpty()) {
+                realDebridItems.firstOrNull()?.mediaType
+            } else {
+                val lower = name.lowercase()
+                // Extension check (covers filenames in torrent name)
+                val audioExts = listOf(".m4b", ".m4a", ".mp3", ".flac", ".ogg", ".opus", ".aac", ".wma")
+                val ebookExts = listOf(".epub", ".mobi", ".azw3", ".azw", ".pdf", ".fb2", ".txt", ".cbz", ".cbr")
+                when {
+                    audioExts.any { it in lower } -> MediaType.AUDIOBOOK
+                    ebookExts.any { it in lower } -> MediaType.EBOOK
+                    // Keyword heuristics for torrent names without extensions
+                    listOf("audiobook", "audio book", "narrated", "narrator", "read by").any { it in lower } -> MediaType.AUDIOBOOK
+                    listOf("ebook", "e-book", "e book", "kindle", "digital edition").any { it in lower } -> MediaType.EBOOK
+                    else -> null
+                }
+            }
         }
     }
 }
