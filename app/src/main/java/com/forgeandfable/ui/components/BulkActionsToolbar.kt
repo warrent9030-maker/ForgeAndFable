@@ -1,8 +1,5 @@
 package com.forgeandfable.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
@@ -54,17 +52,14 @@ fun BulkActionsToolbar(
     onExportToKindle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    AnimatedVisibility(
-        visible = selectedCount > 0,
-        enter = slideInVertically { it },
-        exit = slideOutVertically { it },
-    ) {
+    if (selectedCount > 0) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
                 .background(SurfaceContainerHighest)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .zIndex(2f),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
