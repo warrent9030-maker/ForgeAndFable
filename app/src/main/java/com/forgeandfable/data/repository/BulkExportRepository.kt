@@ -11,12 +11,9 @@ import com.forgeandfable.domain.export.BulkExportJobQueue
 import com.forgeandfable.domain.export.KindleExportWorker
 import com.forgeandfable.domain.export.toDomain
 import com.forgeandfable.domain.export.toEntity
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Repository that persists bulk-export job metadata to Room and enqueues
@@ -25,13 +22,12 @@ import javax.inject.Singleton
  * In tests the [WorkManager] dependency can be faked by providing a
  * test-double [Context] or by mocking the enqueue call.
  */
-@Singleton
-open class BulkExportRepository @Inject constructor(
+open class BulkExportRepository constructor(
     private val jobDao: BulkExportJobDao,
     // Nullable to keep unit-test fakes cheap: test subclasses override
     // [createAndEnqueue] so the Context is never read. Production DI
     // always supplies a non-null Context via @ApplicationContext.
-    @ApplicationContext private val appContext: Context? = null,
+    private val appContext: Context? = null,
 ) : BulkExportJobQueue {
 
     /** Observe a single job by its ID. */
