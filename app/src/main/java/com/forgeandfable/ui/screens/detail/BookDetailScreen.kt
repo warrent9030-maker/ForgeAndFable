@@ -955,7 +955,7 @@ private fun SourceFailureSummary(
 }
 
 private fun sourcePrimaryLine(item: LibraryItemEntity): String {
-    val title = item.title.trim()
+    val title = cleanSourceTitle(item.title.trim())
     val author = item.author.trim()
     return when {
         title.isBlank() -> author.ifBlank { "Untitled source" }
@@ -967,49 +967,62 @@ private fun sourcePrimaryLine(item: LibraryItemEntity): String {
     }
 }
 
-private fun sourceDetailLines(item: LibraryItemEntity, scraperName: String): List<String> {
-    val details = mutableListOf<String>()
-    val metadata = mutableListOf<String>()
-    addDistinctDetail(metadata, item.format.name)
-    addDistinctDetail(metadata, item.mediaType.name.lowercase().replaceFirstChar { it.uppercase() })
-    addDistinctDetail(metadata, item.fileSize.takeIf { it > 0L }?.let(::formatFileSize) ?: "Unknown size")
-    splitSourceDescription(item.description, item).forEach { addDistinctDetail(metadata, it) }
-    addDistinctDetail(details, metadata.joinToString(" • ").takeIf { it.isNotBlank() })
-    addDistinctDetail(details, scraperName.takeUnless { it.equals(item.title, ignoreCase = true) })
-    return details.take(2)
-}
+/**
+ * Strip leading metadata bullets from raw torrent-style titles.
+ *
+ * Many scrapers return titles like:
+ *   "Audio • Standard • 10 Seeds • Tcsv • Paulo Coelho - The Alchemist"
+ * where leading segments duplicate structured fields (format, quality,
+ * seeders, source label). This strips leading short segments separated
+ * by bullets until we hit a segment that looks like an actual title
+ * (contains a hyphen, is long enough, etc.), supporting any JSON source.
+ */
+private fun cleanSourceTitle(raw: String): String {
+    if (raw.isBlank()) return raw
+    val segments = raw.split("•", "|").map { it.trim() }.filter { it.isNotEmpty() }
+    if (segments.size <= 1) return raw
 
-private fun splitSourceDescription(description: String, item: LibraryItemEntity): List<String> {
-    val primary = sourcePrimaryLine(item)
-    // Build a token set covering the title, author, and the canonical primary line.
-    // Tokens are lowercased and stripped of punctuation so we can do robust matching
-    // against description chunks like "Anna's Brave New World" or "Brave New World
-    // by Aldous Huxley" — which would otherwise leak through as duplicate detail.
-    val filterTokens = (sequenceOf(item.title, item.author, primary)
-        .flatMap { it.split(Regex("[^A-Za-z0-9]+")) }
-        .map { it.lowercase() }
-        .filter { it.length >= 2 }
-        .toSet())
-    return description
-        .split("•", "|", "\n")
-        .map { it.trim() }
-        .filter { part ->
-            if (part.isBlank()) return@filter false
-            val partTokens = part.split(Regex("[^A-Za-z0-9]+"))
-                .map { it.lowercase() }
-                .filter { it.length >= 2 }
-            // Keep chunks that contain at least one token NOT in the title/author set —
-            // those are genuine metadata (e.g. "Standard", "Solid", "16 seeds"). Drop
-            // chunks whose every meaningful token is just a restatement of identity.
-            partTokens.any { it !in filterTokens }
+    // Leading segments that are just metadata noise — short, keyword-ish.
+    // Keep scanning until we hit something that looks like a real title.
+    val noiseKeywords = setOf(
+        "audio", "ebook", "book", "standard", "pro", "direct",
+        "torrent", "nzb", "usenet", "rss", "rssdler",
+    )
+    var firstReal = 0
+    for ((i, seg) in segments.withIndex()) {
+        val lower = seg.lowercase()
+        val isNoise = lower in noiseKeywords
+            || lower.matches(Regex("\\d+\\s*seeds?"))
+            || lower.matches(Regex("\\d+\\s*seeders?"))
+            || lower.length <= 3
+            || lower.matches(Regex("[a-z]{2,5}")) // short source labels like "tcsv", "knaben"
+        if (!isNoise) {
+            firstReal = i
+            break
         }
+        firstReal = i + 1
+    }
+    val cleaned = segments.drop(firstReal).joinToString(" - ").trim()
+    return cleaned.ifBlank { raw }
 }
 
-private fun addDistinctDetail(details: MutableList<String>, value: String?) {
-    val cleaned = value?.trim()?.takeIf { it.isNotBlank() } ?: return
-    if (details.none { it.equals(cleaned, ignoreCase = true) }) {
-        details += cleaned
-    }
+private fun sourceDetailLines(item: LibraryItemEntity, @Suppress("UNUSED_PARAMETER") scraperName: String): List<String> {
+    val parts = mutableListOf<String>()
+    // Format (MP3, EPUB, etc.)
+    if (item.format.name != "UNKNOWN") parts += item.format.name
+    // File size
+    item.fileSize.takeIf { it > 0L }?.let { parts += formatFileSize(it) }
+    // Seeders — extracted from raw title since no structured field exists
+    extractSeedsFromTitle(item.title)?.let { parts += it }
+    val detail = parts.joinToString(" • ")
+    return listOfNotNull(detail.takeIf { it.isNotBlank() })
+}
+
+/** Extract seed count from titles like "10 Seeds •" or "24 seeders". */
+private fun extractSeedsFromTitle(title: String): String? {
+    val match = Regex("(\\d+)\\s+[Ss]eeds?").find(title)
+        ?: Regex("(\\d+)\\s+[Ss]eeders?").find(title)
+    return match?.let { "${it.groupValues[1]} seeds" }
 }
 
 @Composable
