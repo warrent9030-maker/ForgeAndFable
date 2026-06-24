@@ -968,14 +968,34 @@ private fun sourcePrimaryLine(item: LibraryItemEntity): String {
 }
 
 /**
- * Strip leading metadata bullets from raw torrent-style titles.
- *
- * Many scrapers return titles like:
- *   "Audio • Standard • 10 Seeds • Tcsv • Paulo Coelho - The Alchemist"
- * where leading segments duplicate structured fields (format, quality,
- * seeders, source label). This strips leading short segments separated
- * by bullets until we hit a segment that looks like an actual title
- * (contains a hyphen, is long enough, etc.), supporting any JSON source.
+ * Extract the indexer/source label (e.g. "Tcsv", "Knaben", "Nzbindex") from
+ * a raw torrent title. These appear as short alphabetic segments in the
+ * leading metadata portion, before the real title starts.
+ */
+private fun extractIndexerLabel(raw: String): String? {
+    if (raw.isBlank()) return null
+    val segments = raw.split("•", "|").map { it.trim() }.filter { it.isNotEmpty() }
+    if (segments.size <= 1) return null
+
+    val noiseKeywords = setOf(
+        "audio", "ebook", "book", "standard", "pro", "direct",
+        "torrent", "nzb", "usenet", "rss", "rssdler",
+    )
+    for (seg in segments) {
+        val lower = seg.lowercase()
+        if (lower in noiseKeywords) continue
+        if (lower.matches(Regex("\\d+\\s*seeds?"))) continue
+        if (lower.matches(Regex("\\d+\\s*seeders?"))) continue
+        if (lower.matches(Regex("[a-z]{2,5}"))) return seg  // short label like "Tcsv"
+        break  // hit a real title segment, stop looking
+    }
+    return null
+}
+
+/**
+ * Strip leading metadata segments (format, quality, seeders, source labels)
+ * from raw torrent titles, where leading segments duplicate structured fields.
+ * Supports any JSON source format.
  */
 private fun cleanSourceTitle(raw: String): String {
     if (raw.isBlank()) return raw
@@ -1006,7 +1026,7 @@ private fun cleanSourceTitle(raw: String): String {
     return cleaned.ifBlank { raw }
 }
 
-private fun sourceDetailLines(item: LibraryItemEntity, scraperName: String): List<String> {
+private fun sourceDetailLines(item: LibraryItemEntity, @Suppress("UNUSED_PARAMETER") scraperName: String): List<String> {
     val parts = mutableListOf<String>()
     // Format (MP3, EPUB, etc.)
     if (item.format.name != "UNKNOWN") parts += item.format.name
@@ -1014,8 +1034,8 @@ private fun sourceDetailLines(item: LibraryItemEntity, scraperName: String): Lis
     item.fileSize.takeIf { it > 0L }?.let { parts += formatFileSize(it) }
     // Seeders — extracted from raw title since no structured field exists
     extractSeedsFromTitle(item.title)?.let { parts += it }
-    // Provider/source name so users know which indexer it came from
-    if (scraperName.isNotBlank()) parts += scraperName
+    // Indexer label extracted from raw title (e.g. "Tcsv", "Knaben")
+    extractIndexerLabel(item.title)?.let { parts += it }
     val detail = parts.joinToString(" • ")
     return listOfNotNull(detail.takeIf { it.isNotBlank() })
 }
