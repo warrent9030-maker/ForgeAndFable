@@ -1,6 +1,7 @@
 package com.forgeandfable.ui.screens.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -78,6 +80,12 @@ import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
+
+// UI UX Batch 1: skip duration centralised. Currently a constant at 10s, matching
+// the user's "Rewind after pause" setting default. If/when skip duration becomes
+// user-configurable, swap this for a Flow read from PlayerViewModel.
+private const val SKIP_DURATION_MS = 10_000L
+private const val SKIP_DURATION_LABEL = "10s"
 
 @Composable
 fun PlayerScreen(
@@ -204,9 +212,9 @@ fun PlayerScreen(
             TransportControls(
                 state = state,
                 onPreviousChapter = viewModel::previousChapter,
-                onReplay = { viewModel.seekBy(-10_000L) },
+                onReplay = { viewModel.seekBy(-SKIP_DURATION_MS) },
                 onPlayPause = viewModel::togglePlayPause,
-                onForward = { viewModel.seekBy(10_000L) },
+                onForward = { viewModel.seekBy(SKIP_DURATION_MS) },
                 onNextChapter = viewModel::nextChapter,
             )
 
@@ -220,6 +228,9 @@ fun PlayerScreen(
 
             Spacer(Modifier.height(12.dp))
 
+            // UI UX Batch 1: Notes chip switches presentation based on count.
+            // Empty: dashed "Add a note" CTA (avoids the "0" reading as a bug).
+            // Non-empty: existing counter chip pattern.
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OptionChip(
                     label = "Bookmark",
@@ -227,12 +238,16 @@ fun PlayerScreen(
                     accessibilityLabel = "Bookmark current position",
                     onClick = viewModel::addBookmark,
                 )
-                OptionChip(
-                    label = "Notes ${bookmarks.size}",
-                    selected = showBookmarks,
-                    accessibilityLabel = "Open audiobook bookmarks and notes",
-                    onClick = { showBookmarks = true },
-                )
+                if (bookmarks.isEmpty()) {
+                    AddNoteCta(onClick = { showBookmarks = true })
+                } else {
+                    OptionChip(
+                        label = "Notes ${bookmarks.size}",
+                        selected = showBookmarks,
+                        accessibilityLabel = "Open audiobook bookmarks and notes",
+                        onClick = { showBookmarks = true },
+                    )
+                }
             }
 
             Spacer(Modifier.height(24.dp))
@@ -375,14 +390,14 @@ private fun TransportControls(
             "Previous chapter",
             enabled = state.hasChapters,
         ) { onPreviousChapter() }
-        PlayerControlButton(Icons.Filled.Replay10, "Replay 10s") { onReplay() }
+        PlayerControlButton(Icons.Filled.Replay10, "Replay 10s", subtitle = SKIP_DURATION_LABEL, onClick = onReplay)
         PlayerControlButton(
             imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
             contentDescription = if (state.isPlaying) "Pause" else "Play",
             large = true,
             onClick = onPlayPause,
         )
-        PlayerControlButton(Icons.Filled.Forward10, "Forward 10s") { onForward() }
+        PlayerControlButton(Icons.Filled.Forward10, "Forward 10s", subtitle = SKIP_DURATION_LABEL, onClick = onForward)
         PlayerControlButton(
             Icons.Filled.SkipNext,
             "Next chapter",
@@ -711,35 +726,89 @@ private fun OptionChip(
     }
 }
 
+// UI UX Batch 1: empty-state CTA for the Notes row. Dashed gold border, primary-tinted
+// label, gold icon. Replaces the previous "Notes 0" chip which read as a bug.
+@Composable
+private fun AddNoteCta(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Primary.copy(alpha = 0.08f))
+            .border(
+                width = 1.dp,
+                color = Primary.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(24.dp),
+            )
+            .semantics {
+                contentDescription = "Add a note at the current timestamp"
+            }
+            .clickable(
+                onClickLabel = "Add a note",
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Edit,
+            contentDescription = null,
+            tint = Primary,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = "Add a note",
+            color = Primary,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
 @Composable
 private fun PlayerControlButton(
     imageVector: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     large: Boolean = false,
     enabled: Boolean = true,
+    subtitle: String? = null,
     onClick: () -> Unit,
 ) {
-    IconButtonSurface(
-        size = if (large) 64.dp else 48.dp,
-        radius = if (large) 32.dp else 24.dp,
-        enabled = enabled,
-        background = when {
-            !enabled -> SurfaceContainerHighest
-            large -> Primary
-            else -> SurfaceContainerHigh
-        },
-        onClick = onClick,
-    ) {
-        Icon(
-            imageVector = imageVector,
-            contentDescription = contentDescription,
-            tint = when {
-                !enabled -> OnSurfaceVariant
-                large -> Background
-                else -> OnSurface
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        IconButtonSurface(
+            size = if (large) 64.dp else 48.dp,
+            radius = if (large) 32.dp else 24.dp,
+            enabled = enabled,
+            background = when {
+                !enabled -> SurfaceContainerHighest
+                large -> Primary
+                else -> SurfaceContainerHigh
             },
-            modifier = Modifier.size(if (large) 34.dp else 24.dp),
-        )
+            onClick = onClick,
+        ) {
+            Icon(
+                imageVector = imageVector,
+                contentDescription = contentDescription,
+                tint = when {
+                    !enabled -> OnSurfaceVariant
+                    large -> Background
+                    else -> OnSurface
+                },
+                modifier = Modifier.size(if (large) 34.dp else 24.dp),
+            )
+        }
+        if (subtitle != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                color = OnSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 

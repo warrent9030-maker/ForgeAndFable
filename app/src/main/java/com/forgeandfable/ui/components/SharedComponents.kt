@@ -183,7 +183,10 @@ fun ForgeBottomNavBar(
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = Primary,
                     selectedTextColor = Primary,
-                    indicatorColor = Primary.copy(alpha = 0.12f),
+                    // UI UX Batch 1: indicator is a subtle surface tint instead of a
+                    // glow-y gold. The mockup's gold inset border would require the
+                    // `indicator` slot (Material3 1.4+); this version is 1.3.1.
+                    indicatorColor = SurfaceContainerHighest,
                     unselectedIconColor = OnSurfaceVariant,
                     unselectedTextColor = OnSurfaceVariant,
                 ),
