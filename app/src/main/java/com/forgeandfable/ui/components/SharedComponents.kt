@@ -1,6 +1,7 @@
 package com.forgeandfable.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -152,46 +153,74 @@ fun ForgeBottomNavBar(
     onSelect: (BottomNavDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    NavigationBar(
+    // UI UX Batch 3: hand-rolled nav row to get a gold inset border on the
+    // active tab (Material3 1.3.1's NavigationBarItem doesn't expose the
+    // `indicator` slot needed for this — added in 1.4+).
+    Row(
         modifier = modifier
-            .fillMaxWidth(),
-        containerColor = Background.copy(alpha = 0.97f),
-        contentColor = OnSurfaceVariant,
+            .fillMaxWidth()
+            .background(Background.copy(alpha = 0.97f))
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         BottomNavDestination.entries.forEach { dest ->
             val isSelected = dest == selected
-            NavigationBarItem(
-                selected = isSelected,
+            ForgeBottomNavItem(
+                destination = dest,
+                isSelected = isSelected,
                 onClick = { onSelect(dest) },
-                icon = {
-                    Icon(
-                        imageVector = dest.icon,
-                        contentDescription = dest.label,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = {
-                    Text(
-                        text = dest.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = Primary,
-                    selectedTextColor = Primary,
-                    // UI UX Batch 1: indicator is a subtle surface tint instead of a
-                    // glow-y gold. The mockup's gold inset border would require the
-                    // `indicator` slot (Material3 1.4+); this version is 1.3.1.
-                    indicatorColor = SurfaceContainerHighest,
-                    unselectedIconColor = OnSurfaceVariant,
-                    unselectedTextColor = OnSurfaceVariant,
-                ),
             )
         }
+    }
+}
+
+@Composable
+private fun ForgeBottomNavItem(
+    destination: BottomNavDestination,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+) {
+    val iconColor = if (isSelected) Primary else OnSurfaceVariant
+    val textColor = if (isSelected) Primary else OnSurfaceVariant
+    val pillModifier = Modifier
+        .padding(horizontal = 6.dp, vertical = 4.dp)
+        .clip(RoundedCornerShape(20.dp))
+        .background(if (isSelected) SurfaceContainerHighest else Color.Transparent)
+        .then(
+            if (isSelected) {
+                Modifier.border(
+                    width = 1.dp,
+                    color = Primary.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(20.dp),
+                )
+            } else {
+                Modifier
+            },
+        )
+        .clickable(onClick = onClick)
+        .padding(horizontal = 14.dp, vertical = 8.dp)
+
+    Column(
+        modifier = pillModifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(
+            imageVector = destination.icon,
+            contentDescription = destination.label,
+            tint = iconColor,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = destination.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = textColor,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

@@ -916,11 +916,14 @@ private fun NewArrivalCard(arrival: NewArrival, modifier: Modifier = Modifier) {
 
         Spacer(Modifier.height(8.dp))
 
+        // UI UX Batch 2: titles get 2 lines so longer names like
+        // "He Who Fights with Monsters" don't all show as ellipsis. Author
+        // stays single-line since it's always short.
         Text(
             text = arrival.title,
             style = MaterialTheme.typography.labelLarge,
             color = OnSurface,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Text(

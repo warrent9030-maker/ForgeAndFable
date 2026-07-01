@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -1256,14 +1257,24 @@ private fun TorBoxInboxSection(
 ) {
     if (!uiState.torBoxInboxEnabled) return
 
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    // UI UX Batch 2: open by default when there are unhandled items, so the
+    // user can't miss pending inbox content. Collapsed only when truly empty.
+    val hasItems = uiState.torBoxInboxItems.isNotEmpty()
+    var expanded by rememberSaveable(hasItems) { mutableStateOf(hasItems) }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(),
+        // UI UX Batch 2: gold accent border so the inbox card visually anchors
+        // even when collapsed. Helps users not forget about pending items.
+        border = if (hasItems) androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = Primary.copy(alpha = 0.4f),
+        ) else null,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+            containerColor = if (hasItems) Primary.copy(alpha = 0.04f)
+                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
             contentColor = OnSurface,
         ),
         shape = RoundedCornerShape(12.dp),
@@ -1284,11 +1295,29 @@ private fun TorBoxInboxSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        "Debrid Inbox",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = OnSurface,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Debrid Inbox",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = OnSurface,
+                        )
+                        // UI UX Batch 2: pending count chip next to title.
+                        // Makes the "3 new items" state unmissable.
+                        if (hasItems) {
+                            Surface(
+                                color = Primary,
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text(
+                                    "${uiState.torBoxInboxItems.size} new",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SurfaceDim,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Book and audiobook items available to add to your library.",
@@ -1709,6 +1738,23 @@ private fun LibraryCoverWithProgress(
                 .align(Alignment.TopEnd)
                 .padding(6.dp),
         )
+        // Source badge sits above the progress bar so it doesn't fight the
+        // download indicator (top-left) or media type (top-right).
+        if (progress > 0f) {
+            LibrarySourceBadge(
+                item = item,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 6.dp, bottom = 8.dp),
+            )
+        } else {
+            LibrarySourceBadge(
+                item = item,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp),
+            )
+        }
     }
 }
 
@@ -1732,6 +1778,50 @@ private fun LibraryMediaTypeBadge(
                 .size(13.dp),
             tint = OnSurface.copy(alpha = 0.82f),
         )
+    }
+}
+
+// UI UX Batch 2: source provenance badge. Top-left position pairs with the
+// download indicator below; media type stays top-right. Source = where the
+// file came from (publisher/distributor), format (Headphones/MenuBook) = file type.
+// Monochrome dot — colour-coding deferred (no new palette in Batch 2).
+@Composable
+private fun LibrarySourceBadge(
+    item: LibraryItemEntity,
+    modifier: Modifier = Modifier,
+) {
+    val sourceLabel = when (item.source) {
+        com.forgeandfable.domain.model.ContentSource.TORBOX -> "TorBox"
+        com.forgeandfable.domain.model.ContentSource.REAL_DEBRID -> "Debrid"
+        com.forgeandfable.domain.model.ContentSource.CUSTOM_SCRAPER -> "Custom"
+        com.forgeandfable.domain.model.ContentSource.AUDIBLE -> "Audible"
+        com.forgeandfable.domain.model.ContentSource.OPEN_LIBRARY -> "OpenLib"
+        com.forgeandfable.domain.model.ContentSource.GOOGLE_BOOKS -> "Google"
+        com.forgeandfable.domain.model.ContentSource.LOCAL -> "Local"
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = Background.copy(alpha = 0.76f),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(Primary),
+            )
+            Text(
+                sourceLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = OnSurface,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 
