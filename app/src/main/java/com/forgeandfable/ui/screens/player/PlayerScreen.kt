@@ -83,9 +83,11 @@ import com.forgeandfable.ui.theme.SurfaceContainerHighest
 
 // UI UX Batch 1: skip duration centralised. Currently a constant at 10s, matching
 // the user's "Rewind after pause" setting default. If/when skip duration becomes
-// user-configurable, swap this for a Flow read from PlayerViewModel.
+// user-configurable, swap this for a Flow read from PlayerViewModel and derive the
+// label from the configured value.
 private const val SKIP_DURATION_MS = 10_000L
-private const val SKIP_DURATION_LABEL = "10s"
+private val SKIP_DURATION_LABEL: String
+    get() = "${SKIP_DURATION_MS / 1000}s"
 
 @Composable
 fun PlayerScreen(
@@ -740,9 +742,6 @@ private fun AddNoteCta(onClick: () -> Unit) {
                 color = Primary.copy(alpha = 0.5f),
                 shape = RoundedCornerShape(24.dp),
             )
-            .semantics {
-                contentDescription = "Add a note at the current timestamp"
-            }
             .clickable(
                 onClickLabel = "Add a note",
                 role = Role.Button,

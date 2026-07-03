@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -185,6 +188,7 @@ private fun ForgeBottomNavItem(
     val textColor = if (isSelected) Primary else OnSurfaceVariant
     val pillModifier = Modifier
         .padding(horizontal = 6.dp, vertical = 4.dp)
+        .heightIn(min = 48.dp)   // WCAG/Material 48dp tap-target floor
         .clip(RoundedCornerShape(20.dp))
         .background(if (isSelected) SurfaceContainerHighest else Color.Transparent)
         .then(
@@ -198,7 +202,11 @@ private fun ForgeBottomNavItem(
                 Modifier
             },
         )
-        .clickable(onClick = onClick)
+        .selectable(
+            selected = isSelected,
+            onClick = onClick,
+            role = Role.Tab,
+        )
         .padding(horizontal = 14.dp, vertical = 8.dp)
 
     Column(

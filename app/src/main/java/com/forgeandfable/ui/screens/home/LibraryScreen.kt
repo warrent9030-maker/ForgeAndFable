@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -62,6 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1259,8 +1261,15 @@ private fun TorBoxInboxSection(
 
     // UI UX Batch 2: open by default when there are unhandled items, so the
     // user can't miss pending inbox content. Collapsed only when truly empty.
+    //
+    // `rememberSaveable` is keyed on nothing here — re-keying on `hasItems`
+    // churns the saved bundle on every inbox update. The empty → non-empty
+    // transition is handled by the LaunchedEffect below.
     val hasItems = uiState.torBoxInboxItems.isNotEmpty()
-    var expanded by rememberSaveable(hasItems) { mutableStateOf(hasItems) }
+    var expanded by rememberSaveable { mutableStateOf(hasItems) }
+    LaunchedEffect(hasItems) {
+        if (hasItems) expanded = true
+    }
 
     Card(
         modifier = Modifier
@@ -1268,7 +1277,7 @@ private fun TorBoxInboxSection(
             .animateContentSize(),
         // UI UX Batch 2: gold accent border so the inbox card visually anchors
         // even when collapsed. Helps users not forget about pending items.
-        border = if (hasItems) androidx.compose.foundation.BorderStroke(
+        border = if (hasItems) BorderStroke(
             width = 1.dp,
             color = Primary.copy(alpha = 0.4f),
         ) else null,
@@ -1740,21 +1749,19 @@ private fun LibraryCoverWithProgress(
         )
         // Source badge sits above the progress bar so it doesn't fight the
         // download indicator (top-left) or media type (top-right).
-        if (progress > 0f) {
-            LibrarySourceBadge(
-                item = item,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 6.dp, bottom = 8.dp),
-            )
-        } else {
-            LibrarySourceBadge(
-                item = item,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp),
-            )
-        }
+        // Bottom padding is bumped when the progress bar is visible so the
+        // badge doesn't visually collide with it.
+        LibrarySourceBadge(
+            item = item,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    start = 6.dp,
+                    top = 6.dp,
+                    end = 6.dp,
+                    bottom = if (progress > 0f) 8.dp else 6.dp,
+                ),
+        )
     }
 }
 
