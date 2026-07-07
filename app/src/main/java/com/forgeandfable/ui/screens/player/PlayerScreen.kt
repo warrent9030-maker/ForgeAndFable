@@ -315,35 +315,64 @@ private fun ProgressBar(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Slider(
-            value = displayedFraction,
-            onValueChange = { scrubFraction = it.coerceIn(0f, 1f) },
-            onValueChangeFinished = {
-                scrubFraction?.let { targetFraction ->
-                    onSeekTo(PlaybackUx.scrubPositionMs(progress, targetFraction))
-                }
-                scrubFraction = null
-            },
-            valueRange = 0f..1f,
-            enabled = canSeek,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics {
-                    contentDescription = if (progress.isChapterRelative) {
-                        "Seek within current chapter"
-                    } else {
-                        "Seek within book"
+        // UI UX Batch 3: skip-window markers. Two faint gold zones at each
+        // end of the scrubber showing the 30s skip range. Lets users see the
+        // skip window visually instead of guessing after they tap.
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            // Faint gold zones at the leading/trailing 30s of the scrubber.
+            val chapterMs = progress.chapterDurationMs
+            if (chapterMs > 0L) {
+                val skipFraction = (SKIP_DURATION_MS.toFloat() / chapterMs.toFloat())
+                    .coerceIn(0f, 0.5f)
+                // Leading 30s window (left edge).
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(skipFraction)
+                        .height(4.dp)
+                        .align(Alignment.CenterStart)
+                        .background(Primary.copy(alpha = 0.22f)),
+                )
+                // Trailing 30s window (right edge).
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(skipFraction)
+                        .height(4.dp)
+                        .align(Alignment.CenterEnd)
+                        .background(Primary.copy(alpha = 0.22f)),
+                )
+            }
+            Slider(
+                value = displayedFraction,
+                onValueChange = { scrubFraction = it.coerceIn(0f, 1f) },
+                onValueChangeFinished = {
+                    scrubFraction?.let { targetFraction ->
+                        onSeekTo(PlaybackUx.scrubPositionMs(progress, targetFraction))
                     }
+                    scrubFraction = null
                 },
-            colors = SliderDefaults.colors(
-                thumbColor = Primary,
-                activeTrackColor = PrimaryContainer,
-                inactiveTrackColor = SurfaceContainerHighest,
-                disabledThumbColor = OnSurfaceVariant,
-                disabledActiveTrackColor = SurfaceContainerHighest,
-                disabledInactiveTrackColor = SurfaceContainerHighest,
-            ),
-        )
+                valueRange = 0f..1f,
+                enabled = canSeek,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        contentDescription = if (progress.isChapterRelative) {
+                            "Seek within current chapter"
+                        } else {
+                            "Seek within book"
+                        }
+                    },
+                colors = SliderDefaults.colors(
+                    thumbColor = Primary,
+                    activeTrackColor = PrimaryContainer,
+                    inactiveTrackColor = SurfaceContainerHighest,
+                    disabledThumbColor = OnSurfaceVariant,
+                    disabledActiveTrackColor = SurfaceContainerHighest,
+                    disabledInactiveTrackColor = SurfaceContainerHighest,
+                ),
+            )
+        }
 
         Spacer(Modifier.height(2.dp))
         Row(

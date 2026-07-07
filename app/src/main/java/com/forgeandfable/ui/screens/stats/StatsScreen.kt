@@ -1,6 +1,8 @@
 package com.forgeandfable.ui.screens.stats
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,9 +38,11 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material.icons.filled.Refresh
 import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.theme.Background
@@ -47,6 +51,7 @@ import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainer
+import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceVariant
@@ -122,6 +127,22 @@ fun StatsScreen(
                     color = OnSurfaceVariant,
                 )
                 Spacer(Modifier.height(24.dp))
+
+                // UI UX Batch 3: zero-state hero. When the user has no data
+                // (streak=0, no listening, no reading, no goals set), collapse
+                // the 6 zero-value cards into one prominent CTA. As soon as
+                // any data appears, fall through to the full layout below.
+                val isEmptyState = summary.currentStreakDays == 0 &&
+                    summary.weeklyListeningMs == 0L &&
+                    summary.weeklyPagesRead == 0 &&
+                    summary.dailyPagesRead == 0 &&
+                    summary.dailyListeningMs == 0L
+                if (isEmptyState) {
+                    EmptyStatsHero(
+                        onStartSession = onNavigateToSearch,
+                    )
+                    return@Column
+                }
 
                 // 2. Streak card (full width)
                 StreakCard(days = summary.currentStreakDays)
@@ -623,6 +644,105 @@ private fun PeakListeningCard(peakLabel: String) {
                     color = OnSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+// UI UX Batch 3: zero-state hero. Replaces the 6 empty cards with one big
+// "0 days" number + framing message + a "Start a session" CTA. As soon as
+// the user has any reading/listening data, the parent falls through to the
+// full StatsScreen layout (no regression for populated users).
+@Composable
+private fun EmptyStatsHero(
+    onStartSession: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = listOf(
+                        SurfaceContainer,
+                        SurfaceContainerHigh,
+                    ),
+                ),
+            )
+            .border(
+                width = 1.dp,
+                color = androidx.compose.ui.graphics.Color.Transparent,
+                shape = RoundedCornerShape(18.dp),
+            )
+            .padding(32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "CURRENT STREAK",
+                style = MaterialTheme.typography.labelSmall,
+                color = Primary,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    "0",
+                    style = MaterialTheme.typography.displayLarge,
+                    color = OnSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "days",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Listen or read for 1 minute today to start your streak.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Primary,
+                modifier = Modifier.clickable(onClick = onStartSession),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = androidx.compose.ui.graphics.Color.Black,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        "Start a session",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = androidx.compose.ui.graphics.Color.Black,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Text(
+                "Set daily goals in Settings → Reading Goals",
+                style = MaterialTheme.typography.labelSmall,
+                color = OnSurfaceVariant.copy(alpha = 0.7f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
         }
     }
 }
