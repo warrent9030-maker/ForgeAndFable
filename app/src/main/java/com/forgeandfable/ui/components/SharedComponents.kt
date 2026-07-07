@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -156,6 +158,7 @@ fun ForgeBottomNavBar(
     selected: BottomNavDestination,
     onSelect: (BottomNavDestination) -> Unit,
     modifier: Modifier = Modifier,
+    inboxBadgeCount: Int = 0,
 ) {
     // K2 migration: project now on Compose BOM 2025.09.00 (Material3 1.4+),
     // so NavigationBarItem exposes the `indicator` slot — but the gold inset
@@ -168,6 +171,10 @@ fun ForgeBottomNavBar(
     // so the chrome owns its own inset handling — mirroring ForgeTopAppBar's
     // statusBars handling. Without this the nav row clipped against the gesture
     // pill on phones with bottom system bars.
+    //
+    // inboxBadgeCount: UI UX Batch 3 — gold chip on Library destination when
+    // there are unprocessed items in the debrid inbox. Wiring (lifting inbox
+    // state to MainActivity) is a follow-up; the primitive is in place.
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -183,6 +190,7 @@ fun ForgeBottomNavBar(
                 destination = dest,
                 isSelected = isSelected,
                 onClick = { onSelect(dest) },
+                badgeCount = if (dest == BottomNavDestination.LIBRARY) inboxBadgeCount else 0,
             )
         }
     }
@@ -193,6 +201,7 @@ private fun ForgeBottomNavItem(
     destination: BottomNavDestination,
     isSelected: Boolean,
     onClick: () -> Unit,
+    badgeCount: Int = 0,
 ) {
     val iconColor = if (isSelected) Primary else OnSurfaceVariant
     val textColor = if (isSelected) Primary else OnSurfaceVariant
@@ -226,12 +235,36 @@ private fun ForgeBottomNavItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(
-            imageVector = destination.icon,
-            contentDescription = destination.label,
-            tint = iconColor,
-            modifier = Modifier.size(20.dp),
-        )
+        Box {
+            Icon(
+                imageVector = destination.icon,
+                contentDescription = destination.label,
+                tint = iconColor,
+                modifier = Modifier.size(20.dp),
+            )
+            // UI UX Batch 3: gold chip on Library tab when there are unprocessed
+            // inbox items. Positioned at the top-right of the icon container;
+            // doesn't fight the gold inset border because it's outside the pill.
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 6.dp, y = (-4).dp)
+                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Primary)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
         Text(
             text = destination.label,
             style = MaterialTheme.typography.labelSmall,

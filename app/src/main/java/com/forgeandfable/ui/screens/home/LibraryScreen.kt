@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -41,6 +42,8 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -74,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
@@ -698,8 +702,6 @@ private fun CollectionsSection(
     onItemClick: (LibraryItemEntity) -> Unit,
     onRemoveFromCollection: (Long, Long) -> Unit,
 ) {
-    if (collections.isEmpty()) return
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -742,17 +744,89 @@ private fun CollectionsSection(
     }
     Spacer(Modifier.height(12.dp))
 
-    if (shelves.isEmpty()) {
-        Text(
-            "Create collections or long-press a book to add it to a shelf.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = OnSurfaceVariant,
+    if (collections.isEmpty() || shelves.isEmpty()) {
+        // UI UX Batch 3: empty Collections CTA. Gold border + icon +
+        // title + description + CTA pill. Replaces the passive hint bubble
+        // (and the previous early-return when collections were undefined).
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(SurfaceContainerLow)
-                .padding(14.dp),
-        )
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        colors = listOf(
+                            Primary.copy(alpha = 0.10f),
+                            androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                    ),
+                )
+                .border(
+                    width = 1.dp,
+                    color = Primary,
+                    shape = RoundedCornerShape(14.dp),
+                )
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(SurfaceContainerLow)
+                    .border(
+                        width = 1.dp,
+                        color = Primary.copy(alpha = 0.30f),
+                        shape = RoundedCornerShape(10.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CollectionsBookmark,
+                    contentDescription = null,
+                    tint = Primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Group books your way",
+                style = MaterialTheme.typography.titleSmall,
+                color = OnSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Collections let you organize by series, mood, or anything else.",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Primary,
+                modifier = Modifier.clickable(onClick = onCreate),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = null,
+                        tint = androidx.compose.ui.graphics.Color.Black,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        "Create your first collection",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = androidx.compose.ui.graphics.Color.Black,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(24.dp))
         return
     }
@@ -1676,6 +1750,7 @@ private fun LibraryGridItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    seriesProgress: String? = null,
 ) {
     val onLongPress = rememberHapticLongClick(onLongClick)
     Column(
@@ -1685,22 +1760,54 @@ private fun LibraryGridItem(
             onLongClickLabel = "Add to collection",
         ),
     ) {
-        LibraryCoverWithProgress(item = item, progress = progress)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            item.title,
-            style = MaterialTheme.typography.labelMedium,
-            color = OnSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        LibraryCoverWithProgress(
+            item = item,
+            progress = progress,
+            seriesProgress = seriesProgress,
         )
+        Spacer(Modifier.height(8.dp))
+        // UI UX Batch 3: title truncation fix. Cover already carries the title
+        // visually; the under-cover metadata becomes author + runtime/page count
+        // + format chip. Always exactly two lines, regardless of title length.
         Text(
             item.author,
-            style = MaterialTheme.typography.bodyMedium,
-            color = OnSurface.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.labelMedium,
+            color = OnSurface,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(top = 2.dp),
+        ) {
+            Text(
+                text = LibraryItemMeta.durationLabel(item),
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+            )
+            Text(
+                text = "·",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant.copy(alpha = 0.6f),
+            )
+            Icon(
+                imageVector = if (item.mediaType == MediaType.AUDIOBOOK)
+                    Icons.Filled.Headphones else Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = if (item.mediaType == MediaType.AUDIOBOOK)
+                    "Audiobook" else "Ebook",
+                tint = OnSurfaceVariant,
+                modifier = Modifier.size(11.dp),
+            )
+            Text(
+                text = if (item.mediaType == MediaType.AUDIOBOOK) "Audio" else "Ebook",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -1708,6 +1815,7 @@ private fun LibraryGridItem(
 private fun LibraryCoverWithProgress(
     item: LibraryItemEntity,
     progress: Double,
+    seriesProgress: String? = null,
 ) {
     Box {
         ForgeCoverImage(
@@ -1718,6 +1826,45 @@ private fun LibraryCoverWithProgress(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f),
             shape = RoundedCornerShape(2.dp),
+        )
+        // UI UX Batch 3: standardised badge grammar.
+        //   TL = source pill   (where the file came from)
+        //   TR = format icon   (audiobook / ebook)
+        //   BL = series chip   (only when item is in a series)
+        //   BR = download state (was TL in Batch 2; moved to free TL for source)
+        // Source is rendered above the format badge so the dot pattern reads
+        // consistently; download sits in the lower-right opposite the source.
+        LibrarySourceBadge(
+            item = item,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(6.dp),
+        )
+        LibraryMediaTypeBadge(
+            item = item,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp),
+        )
+        if (seriesProgress != null) {
+            LibrarySeriesBadge(
+                text = seriesProgress,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(
+                        start = 6.dp,
+                        bottom = if (progress > 0f) 8.dp else 6.dp,
+                    ),
+            )
+        }
+        LibraryDownloadIndicator(
+            item = item,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    end = 6.dp,
+                    bottom = if (progress > 0f) 8.dp else 6.dp,
+                ),
         )
         if (progress > 0f) {
             Box(
@@ -1735,32 +1882,28 @@ private fun LibraryCoverWithProgress(
                 )
             }
         }
-        LibraryDownloadIndicator(
-            item = item,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(6.dp),
-        )
-        LibraryMediaTypeBadge(
-            item = item,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(6.dp),
-        )
-        // Source badge sits above the progress bar so it doesn't fight the
-        // download indicator (top-left) or media type (top-right).
-        // Bottom padding is bumped when the progress bar is visible so the
-        // badge doesn't visually collide with it.
-        LibrarySourceBadge(
-            item = item,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(
-                    start = 6.dp,
-                    top = 6.dp,
-                    end = 6.dp,
-                    bottom = if (progress > 0f) 8.dp else 6.dp,
-                ),
+    }
+}
+
+// UI UX Batch 3: series progress chip ("2/7" or "1 of 3"). Gold background so
+// it pairs with the source dot colour but reads as a separate semantic (collection
+// membership, not provenance).
+@Composable
+private fun LibrarySeriesBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(Primary.copy(alpha = 0.92f))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.Black,
+            fontWeight = FontWeight.Bold,
         )
     }
 }
@@ -2031,6 +2174,30 @@ private fun rememberHapticLongClick(action: () -> Unit): () -> Unit {
         {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             action()
+        }
+    }
+}
+
+// UI UX Batch 3: small helper for under-cover metadata formatting. Audiobooks
+// get "11h 42m", ebooks get page count. Fallback for missing data is "—".
+private object LibraryItemMeta {
+    fun durationLabel(item: LibraryItemEntity): String {
+        if (item.mediaType == MediaType.AUDIOBOOK) {
+            val totalMinutes = item.durationMs / 60_000L
+            if (totalMinutes <= 0L) return "—"
+            val hours = totalMinutes / 60L
+            val minutes = totalMinutes % 60L
+            return when {
+                hours <= 0L -> "${minutes}m"
+                minutes == 0L -> "${hours}h"
+                else -> "${hours}h ${minutes}m"
+            }
+        }
+        val pages = item.pageCount
+        return when {
+            pages <= 0 -> "—"
+            pages == 1 -> "1 page"
+            else -> "$pages pages"
         }
     }
 }
