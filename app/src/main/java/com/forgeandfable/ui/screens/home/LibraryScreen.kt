@@ -149,6 +149,9 @@ fun LibraryScreen(
     var renameCollection by remember { mutableStateOf<CollectionEntity?>(null) }
     var deleteCollection by remember { mutableStateOf<CollectionEntity?>(null) }
     var showAllInProgress by remember { mutableStateOf(false) }
+    // UI UX Batch 7: segmented tab control. Single page, four tabs.
+    // Persisted across config changes + process death via rememberSaveable.
+    var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.All) }
     val selectionState = uiState.selectionState
     val selectedCount = selectionState.selectedCount(uiState.libraryEntries)
     val isSelectionActive = selectionState.isActive
@@ -190,6 +193,21 @@ fun LibraryScreen(
                 onSearchClick = onNavigateToSearch,
             )
 
+            // UI UX Batch 7: 4-tab segmented control replaces the four
+            // stacked sections that used to scroll-jockey for vertical
+            // space. Each tab gets the full viewport for its specialised
+            // content. Inbox count badge is gold (urgent); others are muted.
+            if (!isSelectionActive) {
+                LibrarySegmentedTabs(
+                    selected = selectedTab,
+                    onSelect = { selectedTab = it },
+                    continueCount = uiState.inProgressItems.size,
+                    shelfCount = uiState.collections.size,
+                    inboxCount = if (uiState.torBoxInboxEnabled) uiState.torBoxInboxItems.size else 0,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+
             if (uiState.isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Loading library…", color = OnSurfaceVariant)
@@ -215,7 +233,8 @@ fun LibraryScreen(
                 Spacer(Modifier.height(10.dp))
 
                 // ── Continue Reading (horizontal row) ──────────
-                if (uiState.inProgressItems.isNotEmpty()) {
+                if ((selectedTab == LibraryTab.All || selectedTab == LibraryTab.Reading) &&
+                    uiState.inProgressItems.isNotEmpty()) {
                     // UI UX Batch 6: drop the giant 'Continue Reading' headline.
                     // Gold eyebrow + the rows themselves are sufficient —
                     // the prior layout had three stacked serif headlines that
@@ -259,23 +278,25 @@ fun LibraryScreen(
                     Spacer(Modifier.height(24.dp))
                 }
 
-                CollectionsSection(
-                    shelves = uiState.collectionShelves,
-                    collections = uiState.collections,
-                    expandedCollectionId = uiState.expandedCollectionId,
-                    onToggleExpanded = viewModel::toggleCollectionExpanded,
-                    onManage = { showManageCollectionsDialog = true },
-                    onCreate = { showCreateCollectionDialog = true },
-                    onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
-                    onRemoveFromCollection = viewModel::removeItemFromCollection,
-                )
+                if (selectedTab == LibraryTab.All || selectedTab == LibraryTab.Shelves) {
+                    CollectionsSection(
+                        shelves = uiState.collectionShelves,
+                        collections = uiState.collections,
+                        expandedCollectionId = uiState.expandedCollectionId,
+                        onToggleExpanded = viewModel::toggleCollectionExpanded,
+                        onManage = { showManageCollectionsDialog = true },
+                        onCreate = { showCreateCollectionDialog = true },
+                        onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
+                        onRemoveFromCollection = viewModel::removeItemFromCollection,
+                    )
+                }
 
                 // ── All Library Items ───────────────────────────
-                // UI UX Batch 6: demote the giant 'My Library' headline. Keep
-                // the gold eyebrow (which already names the section) and add
-                // a small summary inline. The page header 'Forge & Fable' is
-                // the only big serif headline now.
-                Text(
+                // UI UX Batch 7: only render on All tab. Reading/Shelves/
+                // Inbox tabs each get their own specialised content; the
+                // My Library grid lives here in the default All tab.
+                if (selectedTab == LibraryTab.All) {
+                    Text(
                     "MY LIBRARY",
                     style = MaterialTheme.typography.labelSmall,
                     color = Primary,
@@ -448,16 +469,19 @@ fun LibraryScreen(
                         }
                         Spacer(Modifier.height(16.dp))
                     }
+                    }
                 }
 
                 Spacer(Modifier.height(24.dp))
 
-                TorBoxInboxSection(
-                    uiState = uiState,
-                    onAdd = viewModel::addTorrentToLibrary,
-                    onMediaTypeFilter = viewModel::setInboxMediaTypeFilter,
-                    onSearchQueryChange = viewModel::setInboxSearchQuery,
-                )
+                if (selectedTab == LibraryTab.All || selectedTab == LibraryTab.Inbox) {
+                    TorBoxInboxSection(
+                        uiState = uiState,
+                        onAdd = viewModel::addTorrentToLibrary,
+                        onMediaTypeFilter = viewModel::setInboxMediaTypeFilter,
+                        onSearchQueryChange = viewModel::setInboxSearchQuery,
+                    )
+                }
 
                 // Kindle export progress/status card
                 uiState.kindleExportStatus?.let { status ->
@@ -2303,6 +2327,89 @@ private object LibraryItemMeta {
             pages <= 0 -> "—"
             pages == 1 -> "1 page"
             else -> "$pages pages"
+        }
+    }
+}
+
+// UI UX Batch 7: 4-tab segmented control for the Library page. Replaces
+// the four stacked sections that used to scroll-jockey for vertical
+// space. Each tab gets the full viewport for its specialised content.
+private enum class LibraryTab { All, Reading, Shelves, Inbox }
+
+@Composable
+private fun LibrarySegmentedTabs(
+    selected: LibraryTab,
+    onSelect: (LibraryTab) -> Unit,
+    continueCount: Int,
+    shelfCount: Int,
+    inboxCount: Int,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(999.dp))
+            .background(SurfaceContainerLow)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        LibraryTab.values().forEach { tab ->
+            val isSelected = tab == selected
+            val (label, count) = when (tab) {
+                LibraryTab.All -> "All" to null
+                LibraryTab.Reading -> "Reading" to continueCount
+                LibraryTab.Shelves -> "Shelves" to shelfCount
+                LibraryTab.Inbox -> "Inbox" to inboxCount
+            }
+            val isInbox = tab == LibraryTab.Inbox && inboxCount > 0
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isSelected) Background else androidx.compose.ui.graphics.Color.Transparent)
+                    .clickable { onSelect(tab) }
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            isSelected && isInbox -> Primary
+                            isSelected -> OnSurface
+                            isInbox -> Primary
+                            else -> OnSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (count != null) {
+                        Text(
+                            "$count",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when {
+                                isInbox -> OnSurface
+                                else -> OnSurfaceVariant
+                            },
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    when {
+                                        isInbox -> Primary
+                                        isSelected -> Primary.copy(alpha = 0.18f)
+                                        else -> SurfaceContainerHighest
+                                    },
+                                )
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
