@@ -136,11 +136,13 @@ fun SourcesScreen(
                     isChecked = uiState.isTorBoxEnabled,
                     onCheckedChange = { viewModel.toggleTorBox(it) },
                 )
-                Spacer(Modifier.height(10.dp))
-                TorBoxQueueCard(
-                    enabled = uiState.isTorBoxEnabled,
-                    onClick = onNavigateToTorBoxQueue,
-                )
+                if (uiState.isTorBoxEnabled) {
+                    Spacer(Modifier.height(10.dp))
+                    TorBoxQueueCard(
+                        enabled = uiState.isTorBoxEnabled,
+                        onClick = onNavigateToTorBoxQueue,
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
 
                 // ── Real-Debrid toggle ─────────────────────────────
@@ -151,11 +153,13 @@ fun SourcesScreen(
                     isChecked = uiState.isRealDebridEnabled,
                     onCheckedChange = { viewModel.toggleRealDebrid(it) },
                 )
-                Spacer(Modifier.height(10.dp))
-                RealDebridQueueCard(
-                    enabled = uiState.isRealDebridEnabled,
-                    onClick = onNavigateToRealDebridQueue,
-                )
+                if (uiState.isRealDebridEnabled) {
+                    Spacer(Modifier.height(10.dp))
+                    RealDebridQueueCard(
+                        enabled = uiState.isRealDebridEnabled,
+                        onClick = onNavigateToRealDebridQueue,
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
 
                 SourcesFeedback(

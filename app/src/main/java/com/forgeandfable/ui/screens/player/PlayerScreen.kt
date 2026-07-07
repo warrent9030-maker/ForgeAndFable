@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -612,41 +614,54 @@ private fun ChapterMetadataButton(
     compact: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Row(
+    // UI UX Batch 2: gold left-border so the chapter pill parses as the most
+    // useful "where am I" signal on the player.
+    Box(
         modifier = Modifier
             .widthIn(max = 320.dp)
             .clip(RoundedCornerShape(if (compact) 14.dp else 16.dp))
-            .background(SurfaceContainerHigh)
-            .semantics {
-                contentDescription = accessibilityLabel
-            }
-            .clickable(
-                onClickLabel = accessibilityLabel,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(
-                horizontal = if (compact) 10.dp else 12.dp,
-                vertical = if (compact) 5.dp else 7.dp,
-            ),
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(SurfaceContainerHigh),
     ) {
-        Text(
-            label,
-            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
-            color = OnSurface,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+        // 3dp gold accent on the leading edge.
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .requiredWidth(3.dp)
+                .background(Primary),
         )
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = "Open chapters",
-            tint = OnSurfaceVariant,
-            modifier = Modifier.size(if (compact) 16.dp else 18.dp),
-        )
+        Row(
+            modifier = Modifier
+                .semantics {
+                    contentDescription = accessibilityLabel
+                }
+                .clickable(
+                    onClickLabel = accessibilityLabel,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(
+                    horizontal = if (compact) 10.dp else 12.dp,
+                    vertical = if (compact) 5.dp else 7.dp,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                color = OnSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Open chapters",
+                tint = OnSurfaceVariant,
+                modifier = Modifier.size(if (compact) 16.dp else 18.dp),
+            )
+        }
     }
 }
 

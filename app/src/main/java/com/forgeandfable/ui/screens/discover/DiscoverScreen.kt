@@ -179,6 +179,16 @@ fun DiscoverScreen(
                     selected = uiState.searchMediaFilter,
                     onSelect = viewModel::onSearchMediaFilterChanged,
                 )
+                // UI UX Batch 2: make active filter explicit so users know results are scoped.
+                Text(
+                    text = "Showing " + when (uiState.searchMediaFilter) {
+                        SearchMediaFilter.AUDIOBOOKS -> "Audiobooks"
+                        SearchMediaFilter.EBOOKS -> "Ebooks"
+                    } + " only",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                )
                 }
 
                 item {
