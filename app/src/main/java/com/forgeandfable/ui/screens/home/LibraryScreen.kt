@@ -216,19 +216,17 @@ fun LibraryScreen(
 
                 // ── Continue Reading (horizontal row) ──────────
                 if (uiState.inProgressItems.isNotEmpty()) {
+                    // UI UX Batch 6: drop the giant 'Continue Reading' headline.
+                    // Gold eyebrow + the rows themselves are sufficient —
+                    // the prior layout had three stacked serif headlines that
+                    // made the page feel like a table of contents.
                     Text(
-                        "ACTIVE ENGAGEMENTS",
+                        "CONTINUE READING",
                         style = MaterialTheme.typography.labelSmall,
                         color = Primary,
                         fontWeight = FontWeight.Bold,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Continue Reading",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = OnSurface,
-                    )
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(10.dp))
 
                     val inProgress = uiState.inProgressItems
                     val visibleInProgress = if (showAllInProgress) inProgress else inProgress.take(4)
@@ -258,7 +256,7 @@ fun LibraryScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 CollectionsSection(
@@ -273,32 +271,22 @@ fun LibraryScreen(
                 )
 
                 // ── All Library Items ───────────────────────────
+                // UI UX Batch 6: demote the giant 'My Library' headline. Keep
+                // the gold eyebrow (which already names the section) and add
+                // a small summary inline. The page header 'Forge & Fable' is
+                // the only big serif headline now.
                 Text(
-                    "RECENT ADDITIONS",
+                    "MY LIBRARY",
                     style = MaterialTheme.typography.labelSmall,
                     color = Primary,
                     fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "My Library",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = OnSurface,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     uiState.librarySummaryLabel(),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurface.copy(alpha = 0.7f),
+                    color = OnSurfaceVariant,
                 )
-                if (uiState.items.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        "Tip: long-press a book to add it to a collection.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = OnSurfaceVariant,
-                    )
-                }
                 Spacer(Modifier.height(12.dp))
 
                 OutlinedTextField(
@@ -746,8 +734,11 @@ private fun CollectionsSection(
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        // UI UX Batch 6: demote the giant 'Custom Shelves' headline. Gold
+        // eyebrow is sufficient; small collection-count summary next to
+        // it gives the count info without doubling the visual weight.
         Column {
             Text(
                 "COLLECTIONS",
@@ -755,31 +746,33 @@ private fun CollectionsSection(
                 color = Primary,
                 fontWeight = FontWeight.Bold,
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Custom Shelves",
-                style = MaterialTheme.typography.headlineMedium,
-                color = OnSurface,
-            )
+            if (collections.isNotEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${collections.size} ${if (collections.size == 1) "collection" else "collections"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 "New",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 color = Primary,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onCreate)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             )
             Text(
                 "Manage",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 color = Primary,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onManage)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
     }
@@ -903,20 +896,18 @@ private fun CollectionsSection(
                 .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    shelf.collection.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = OnSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${shelf.items.size} ${if (shelf.items.size == 1) "item" else "items"}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurfaceVariant,
-                )
-            }
+            // UI UX Batch 6: drop the 'X items' subtitle on the row itself.
+            // The header already shows 'N collections' summary; per-shelf
+            // count is implicit in the thumbnails and can be inferred from
+            // the chevron. Two lines per row was visual noise.
+            Text(
+                shelf.collection.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = OnSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             Icon(
                 imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                 contentDescription = if (expanded) "Collapse collection" else "Expand collection",
