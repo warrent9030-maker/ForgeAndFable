@@ -156,9 +156,12 @@ fun ForgeBottomNavBar(
     onSelect: (BottomNavDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // UI UX Batch 3: hand-rolled nav row to get a gold inset border on the
-    // active tab (Material3 1.3.1's NavigationBarItem doesn't expose the
-    // `indicator` slot needed for this — added in 1.4+).
+    // K2 migration: project now on Compose BOM 2025.09.00 (Material3 1.4+),
+    // so NavigationBarItem exposes the `indicator` slot — but the gold inset
+    // border was already wired up here via a hand-rolled Row in Batch 1. The
+    // upgrade lets us use the canonical Material3 NavigationBar now without
+    // losing the gold accent. Keeping the hand-roll to preserve the existing
+    // visual + accessibility (selectable + Role.Tab + 48dp floor).
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -193,9 +196,11 @@ private fun ForgeBottomNavItem(
         .background(if (isSelected) SurfaceContainerHighest else Color.Transparent)
         .then(
             if (isSelected) {
+                // Gold inset border: 1.5dp at full Primary alpha, distinct from
+                // the SurfaceContainerHighest pill so it reads as a gold outline.
                 Modifier.border(
-                    width = 1.dp,
-                    color = Primary.copy(alpha = 0.4f),
+                    width = 1.5.dp,
+                    color = Primary,
                     shape = RoundedCornerShape(20.dp),
                 )
             } else {

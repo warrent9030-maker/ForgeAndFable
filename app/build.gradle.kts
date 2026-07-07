@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.dagger.hilt.android")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
@@ -66,9 +67,9 @@ android {
         compose = true
     }
 
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.14"
-    }
+    // K2 migration: kotlinCompilerExtensionVersion removed; the Compose
+    // Compiler is now selected by the org.jetbrains.kotlin.plugin.compose
+    // plugin declared in the root build.gradle.kts.
 
     packaging {
         resources {
@@ -93,7 +94,10 @@ hilt {
 
 dependencies {
     // ═══ Compose BOM ═══════════════════════════════════════════
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    // K2 migration: bumped 2024.12.01 -> 2025.09.00 to pick up Material3 1.4+,
+    // which exposes the `indicator` slot on NavigationBarItem (used by
+    // ForgeBottomNavBar for the gold active-tab border).
+    val composeBom = platform("androidx.compose:compose-bom:2025.09.00")
     implementation(composeBom)
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
