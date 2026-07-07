@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.SendToMobile
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +43,8 @@ import com.forgeandfable.ui.theme.WhiteOverlay10
  * @param canSelectAll Whether the "Select All" action should be shown.
  * @param onSelectAll Select every item.
  * @param onClear Deselect all and exit selection mode.
+ * @param onAddToCollection Open the AddToCollection sheet for the selection.
+ * @param onRemoveFromLibrary Open the confirm-delete dialog for the selection.
  * @param onExportToKindle Trigger the Export to Kindle flow.
  */
 @Composable
@@ -49,6 +53,8 @@ fun BulkActionsToolbar(
     canSelectAll: Boolean,
     onSelectAll: () -> Unit,
     onClear: () -> Unit,
+    onAddToCollection: () -> Unit,
+    onRemoveFromLibrary: () -> Unit,
     onExportToKindle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -57,7 +63,7 @@ fun BulkActionsToolbar(
             modifier = modifier
                 .fillMaxWidth()
                 .background(SurfaceContainerHighest)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .navigationBarsPadding()
                 .zIndex(2f),
         ) {
@@ -74,7 +80,7 @@ fun BulkActionsToolbar(
                         fontWeight = FontWeight.Bold,
                         color = OnSurface,
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(4.dp))
                     TextButton(onClick = onClear) {
                         Text("Clear", color = Primary)
                     }
@@ -91,7 +97,37 @@ fun BulkActionsToolbar(
                             )
                         }
                     }
+                    // Add to collection — gold filled circle (matches mockup CTA pattern).
+                    IconButton(
+                        onClick = onAddToCollection,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Primary.copy(alpha = 0.12f))
+                            .size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Bookmark,
+                            contentDescription = "Add to collection",
+                            tint = Primary,
+                        )
+                    }
                     Spacer(Modifier.width(4.dp))
+                    // Remove from library — error-tinted, destructive.
+                    IconButton(
+                        onClick = onRemoveFromLibrary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
+                            .size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = "Remove from library",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    // Export to Kindle (existing).
                     IconButton(
                         onClick = onExportToKindle,
                         modifier = Modifier

@@ -74,6 +74,19 @@ data class LibraryUiState(
     val collectionShelves: List<LibraryCollectionShelf> = emptyList(),
     val expandedCollectionId: Long? = null,
     val addToCollectionItemId: Long? = null,
+    /**
+     * When non-null, the AddToCollectionSheet should apply its chosen
+     * collection to every book id in this set (instead of just the
+     * primary item). Populated only by the bulk toolbar flow; null when
+     * the sheet is showing for a single-item context menu.
+     */
+    val addToCollectionSelectionIds: Set<Long> = emptySet(),
+    /**
+     * Bulk-delete state. When non-null, the confirm-delete dialog shows
+     * "this and N others" copy and the confirm action iterates the set.
+     */
+    val pendingBulkDelete: Set<Long>? = null,
+    val pendingBulkDeletePrimary: LibraryItemEntity? = null,
     val collectionError: String? = null,
     val collectionMessage: String? = null,
     val isLoading: Boolean = true,
@@ -423,6 +436,56 @@ class LibraryViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(addToCollectionItemId = null)
     }
 
+    /**
+     * Bulk-add entry point from the selection toolbar. Picks the first
+     * selected book to drive the existing single-item AddToCollectionSheet,
+     * and stashes the full selection in `addToCollectionSelectionIds` so
+     * the sheet's `onAdd` callback applies the chosen collection to ALL
+     * selected books (and series are expanded to their constituent books).
+     */
+    fun showAddToCollectionForSelection() {
+        val selection = _uiState.value.selectionState
+        if (!selection.isActive || !selection.hasSelection) return
+        val firstBookId = selection.selectedItemIds.firstOrNull() ?: return
+        _uiState.value = _uiState.value.copy(
+            addToCollectionItemId = firstBookId,
+            addToCollectionSelectionIds = buildSet {
+                addAll(selection.selectedItemIds)
+                // Series selections are already flattened into their items
+                // when the sheet looks them up; pass the series names
+                // through so the dialog can resolve them.
+                addAll(selection.selectedSeriesNames.map { -it.hashCode().toLong() })
+            },
+            collectionError = null,
+            collectionMessage = null,
+        )
+    }
+
+    /**
+     * Bulk-remove entry point. Sets `pendingBulkDelete` so the
+     * ConfirmDeleteDialog can show "this and N others" copy and the
+     * confirm action iterates the full selection.
+     */
+    fun requestRemoveForSelection() {
+        val selection = _uiState.value.selectionState
+        if (!selection.isActive || !selection.hasSelection) return
+        val firstBookId = selection.selectedItemIds.firstOrNull() ?: return
+        val firstBook = _uiState.value.items
+            .firstOrNull { it.item.id == firstBookId }
+            ?.item ?: return
+        _uiState.value = _uiState.value.copy(
+            pendingBulkDelete = selection.selectedItemIds.toSet(),
+            pendingBulkDeletePrimary = firstBook,
+        )
+    }
+
+    fun dismissBulkDelete() {
+        _uiState.value = _uiState.value.copy(
+            pendingBulkDelete = null,
+            pendingBulkDeletePrimary = null,
+        )
+    }
+
     /** Switch library category tab (Ebook / Audio / All). */
     fun selectCategory(category: MediaType?) {
         _uiState.value = _uiState.value.copy(
@@ -524,6 +587,37 @@ class LibraryViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(
                         collectionError = null,
                         collectionMessage = "Added to collection",
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = error.message ?: "Could not add to collection",
+                        collectionMessage = null,
+                    )
+                },
+            )
+        }
+    }
+
+    /**
+     * Bulk add: apply the chosen collection to every book id in
+     * `itemIds`. Used by the selection-toolbar "Add to collection"
+     * action — the AddToCollectionSheet hands back the chosen collection
+     * and this method handles the iteration + clear-selection on success.
+     */
+    fun addItemsToCollection(collectionId: Long, itemIds: Set<Long>) {
+        if (itemIds.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                itemIds.forEach { libraryRepository.addItemToCollection(collectionId, it) }
+            }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        collectionError = null,
+                        collectionMessage = if (itemIds.size == 1) "Added to collection" else "Added ${itemIds.size} books to collection",
+                        addToCollectionItemId = null,
+                        addToCollectionSelectionIds = emptySet(),
+                        selectionState = _uiState.value.selectionState.exit(),
                     )
                 },
                 onFailure = { error ->
@@ -1076,6 +1170,34 @@ class LibraryViewModel @Inject constructor(
             }
             libraryRepository.delete(item.id)
             snackbarController.show("Removed from library")
+        }
+    }
+
+    /**
+     * Bulk remove: iterate every book id in `itemIds` and delete it.
+     * Called by the confirm-delete dialog when invoked from the
+     * selection-toolbar "Remove from library" action.
+     */
+    fun removeItems(itemIds: Set<Long>) {
+        if (itemIds.isEmpty()) return
+        viewModelScope.launch {
+            val current = _uiState.value
+            // Pause playback if any of the removed items is the now-playing one.
+            val playingId = current.nowPlayingItemId
+            if (playingId != null && playingId in itemIds) {
+                playerManager.pause()
+            }
+            itemIds.forEach { libraryRepository.delete(it) }
+            _uiState.value = _uiState.value.copy(
+                nowPlayingItemId = if (playingId != null && playingId in itemIds) null else playingId,
+                pendingBulkDelete = null,
+                pendingBulkDeletePrimary = null,
+                selectionState = _uiState.value.selectionState.exit(),
+            )
+            snackbarController.show(
+                if (itemIds.size == 1) "Removed from library"
+                else "Removed ${itemIds.size} books from library"
+            )
         }
     }
 

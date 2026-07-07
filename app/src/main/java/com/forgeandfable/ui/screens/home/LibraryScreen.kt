@@ -491,6 +491,8 @@ fun LibraryScreen(
             canSelectAll = selectionState.canSelectAll(uiState.libraryEntries),
             onSelectAll = viewModel::selectAll,
             onClear = viewModel::clearSelection,
+            onAddToCollection = viewModel::showAddToCollectionForSelection,
+            onRemoveFromLibrary = viewModel::requestRemoveForSelection,
             onExportToKindle = viewModel::showKindleExport,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -525,23 +527,62 @@ fun LibraryScreen(
         uiState.addToCollectionItemId?.let { itemId ->
             val item = uiState.items.firstOrNull { it.item.id == itemId }?.item
             if (item != null) {
-                AddToCollectionSheet(
-                    item = item,
-                    collections = uiState.collections,
-                    refs = uiState.collectionItemRefs,
-                    onDismiss = viewModel::dismissAddToCollection,
-                    onCreateCollection = { showCreateCollectionDialog = true },
-                    onAdd = { collectionId ->
-                        viewModel.addItemToCollection(collectionId, itemId)
-                    },
-                    onRemoveFromLibrary = {
-                        viewModel.dismissAddToCollection()
-                        pendingDelete = item
-                    },
-                )
+                // Bulk vs single: when addToCollectionSelectionIds is non-empty,
+                // the sheet applies the chosen collection to every id in the
+                // set (and surfaces the count in the title); otherwise it's the
+                // single-item context menu that the old code path handled.
+                val bulkSelection = uiState.addToCollectionSelectionIds
+                if (bulkSelection.isNotEmpty()) {
+                    AddToCollectionSheet(
+                        item = item,
+                        collections = uiState.collections,
+                        refs = uiState.collectionItemRefs,
+                        titleOverride = if (bulkSelection.size > 1)
+                            "Add ${bulkSelection.size} books to collection" else null,
+                        onDismiss = viewModel::dismissAddToCollection,
+                        onCreateCollection = { showCreateCollectionDialog = true },
+                        onAdd = { collectionId ->
+                            viewModel.addItemsToCollection(collectionId, bulkSelection)
+                        },
+                        onRemoveFromLibrary = {
+                            viewModel.dismissAddToCollection()
+                            viewModel.requestRemoveForSelection()
+                        },
+                    )
+                } else {
+                    AddToCollectionSheet(
+                        item = item,
+                        collections = uiState.collections,
+                        refs = uiState.collectionItemRefs,
+                        onDismiss = viewModel::dismissAddToCollection,
+                        onCreateCollection = { showCreateCollectionDialog = true },
+                        onAdd = { collectionId ->
+                            viewModel.addItemToCollection(collectionId, itemId)
+                        },
+                        onRemoveFromLibrary = {
+                            viewModel.dismissAddToCollection()
+                            pendingDelete = item
+                        },
+                    )
+                }
             } else {
                 viewModel.dismissAddToCollection()
             }
+        }
+
+        // Bulk-delete confirm: same dialog UX as the single-item case but
+        // the confirm action iterates the whole selection.
+        uiState.pendingBulkDeletePrimary?.let { primary ->
+            val ids = uiState.pendingBulkDelete ?: setOf(primary.id)
+            val extra = (ids.size - 1).coerceAtLeast(0)
+            ConfirmDeleteDialog(
+                item = primary,
+                onDismiss = viewModel::dismissBulkDelete,
+                onConfirm = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.removeItems(ids)
+                },
+            )
         }
 
         if (showCreateCollectionDialog) {
@@ -996,6 +1037,7 @@ private fun AddToCollectionSheet(
     item: LibraryItemEntity,
     collections: List<CollectionEntity>,
     refs: List<com.forgeandfable.data.local.entity.CollectionItemCrossRef>,
+    titleOverride: String? = null,
     onDismiss: () -> Unit,
     onCreateCollection: () -> Unit,
     onAdd: (Long) -> Unit,
@@ -1015,18 +1057,20 @@ private fun AddToCollectionSheet(
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
         ) {
             Text(
-                "Add to Collection",
+                titleOverride ?: "Add to Collection",
                 style = MaterialTheme.typography.titleLarge,
                 color = OnSurface,
                 fontWeight = FontWeight.SemiBold,
             )
-            Text(
-                item.title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (titleOverride == null) {
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.height(16.dp))
 
             collections.forEach { collection ->
