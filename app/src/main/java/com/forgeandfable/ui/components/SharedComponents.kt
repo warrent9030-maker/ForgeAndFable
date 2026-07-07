@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -162,10 +163,16 @@ fun ForgeBottomNavBar(
     // upgrade lets us use the canonical Material3 NavigationBar now without
     // losing the gold accent. Keeping the hand-roll to preserve the existing
     // visual + accessibility (selectable + Role.Tab + 48dp floor).
+    //
+    // navigationBarsPadding: MainActivity's Scaffold zeroes contentWindowInsets,
+    // so the chrome owns its own inset handling — mirroring ForgeTopAppBar's
+    // statusBars handling. Without this the nav row clipped against the gesture
+    // pill on phones with bottom system bars.
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(Background.copy(alpha = 0.97f))
+            .navigationBarsPadding()
             .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
