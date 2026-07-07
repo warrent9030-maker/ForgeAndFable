@@ -1,0 +1,183 @@
+# Change notes — `feature/ui-ux-batch-1`
+
+Merged into `main` on 2026-07-08 as a fast-forward of 18 commits.
+Branch: `feature/ui-ux-batch-1` → `main`.
+Files changed: 11. Total diff: +1604 / -351.
+
+This was a multi-batch UI/UX pass driven by user feedback on the
+Library page ("too cluttered", missing bulk actions, broken affordances)
+and the Stats page ("plurals wrong", "looks off when populated"). It
+also adds bulk "Save to device" file export.
+
+---
+
+## What's new for users
+
+### Library page — completely restructured
+
+The Library page used to have four sections stacked on a single scrolling
+canvas (Continue Reading, Custom Shelves, My Library grid, Debrid Inbox).
+It felt like a table of contents rather than a usable page. Now it's a
+**4-tab segmented control** with one purpose per tab:
+
+| Tab | Shows |
+|---|---|
+| **Library** *(default)* | Search bar + cover grid only. No other sections. |
+| **Reading** | Continue Reading rows. |
+| **Shelves** | Custom collection rows. |
+| **Inbox** | Debrid Inbox card with full-screen real estate. |
+
+Each tab carries a count badge ("Reading 1", "Shelves 5", "Inbox 13") so
+the user sees activity at a glance. Tab selection persists across app
+restarts. The Inbox badge is muted grey (was previously gold, removed
+because the count was shouting for no reason).
+
+### Library page — collection shelves made compact
+
+Previously: expanded collection shelves rendered **every book** in a
+3-column grid, eating the entire viewport. Collapsed shelves showed
+covers at 104dp wide **plus** a duplicate title text underneath.
+
+Now:
+- Collapsed shelves show **60dp thumbnails only** (no badges, no duplicate
+  titles).
+- Expanded shelves cap at **6 items** with a "+ N more" footer.
+- Shelf rows are single-line: just the collection name and a chevron.
+
+### Library page — bulk action toolbar wired up
+
+The selection toolbar (long-press a cover) now exposes **four** actions:
+
+1. **Add to collection** (gold bookmark)
+2. **Save to device** (gold share icon — *new*)
+3. **Remove from library** (red trash)
+4. **Export to Kindle** (gold phone-with-arrow)
+
+Previously only Export to Kindle was wired. "Add to collection" and
+"Remove from library" both routed to the existing dialogs / sheet —
+which had been sitting unused. Bulk operations are now functional.
+
+### Library page — new "Save to device" export
+
+A new bulk action that opens the system file picker (SAF OpenDocumentTree).
+User picks a destination folder (Documents, Audiobooks, ReadEra's folder,
+SD card, anywhere) and each selected file is copied there with its title
+and format extension as the filename (e.g. `Project Hail Mary.epub`,
+`Mistborn.m4b`).
+
+No permissions required. Works on any Android version. Use case: copy
+library books into another reader app's folder for cross-app workflows.
+
+### Library page — empty-state CTA fix
+
+The "Collections" empty-state CTA was incorrectly showing when the user
+had collections defined but no items in them yet. Now it only shows
+when zero collections exist; passive hint text shows when collections
+exist but are empty.
+
+### Stats page — populated-state redesign
+
+The Stats page had a working empty-state hero card but the populated
+state looked like an afterthought: bookmark icon decoration, "1 Days"
+plural bug, no visual hierarchy, goals showing "—".
+
+Now:
+- Streak is the visual centerpiece (big number with "DAY"/"DAYS" plural).
+- Time listened and pages read inlined next to streak as secondary stats.
+- Goals demoted to a compact horizontal progress bar panel.
+- Bookmark icon decoration removed.
+- Plural fixed (`1 Day`, `2 Days`).
+
+### Cover badge grammar — standardised
+
+Every cover in the library grid now follows the same badge layout:
+- **TL** = source pill (where the file came from)
+- **TR** = format icon (audiobook / ebook)
+- **BL** = series chip (only when item is in a series)
+- **BR** = download state
+
+This replaced ad-hoc badges that were inconsistent across screens.
+
+### Title truncation — fixed
+
+Previously, long titles (e.g. "He Who Fights with Monsters: A LitRPG
+Saga") would truncate with ellipsis under each cover. The fix dropped
+the redundant title line and let the cover art carry the title. Underneath
+each cover is now: **author (bold) · duration · format chip**.
+
+The title is still fully readable — it's on the cover. If you want to
+read it again, you tap the cover and the book detail page shows it large.
+
+### Navigation polish
+
+- Bottom nav now respects the `navigationBars` inset (was previously
+  clipped on devices with software navigation).
+- Active tab in the bottom nav gets a gold border ring around its icon
+  (was just text-color change before).
+- "Source pills" on book covers show origin (Custom / Audible / Open
+  Library etc.) consistently across the app.
+
+---
+
+## What's new for developers
+
+### Tech debt resolved
+
+- **Kotlin 2.0.21 migration** — bumped from 1.9.x. K2 compiler enabled.
+- **AGP 8.7.3** — bumped from 8.5.x.
+- **Compose BOM 2025.09.00** — bumped to latest stable.
+
+### Architecture
+
+- `LibrarySelectionState` was already there for multi-select; the UI
+  finally wires all bulk operations to it.
+- `LibraryUiState.pendingBulkDelete` and `pendingDeviceExport` are
+  new state fields for the bulk-confirmation and SAF-picker flows.
+- `BulkActionsToolbar` is the single source of truth for selection
+  actions — composable, easily extendable.
+- `LibrarySegmentedTabs` is a new private composable in
+  `LibraryScreen.kt` (line ~2330+) — reusable for any future
+  segmented-tab UI.
+
+### Testing
+
+- All existing unit + integration tests still pass.
+- Manual verification on Pixel 9 (Android 15) at every batch boundary.
+
+---
+
+## Migration notes
+
+No breaking API changes for users. No data migrations needed. Existing
+collections, library items, progress data all carry over unchanged.
+
+The `LibraryScreen` composable signature is unchanged. Internal
+implementation is split across more private composables.
+
+---
+
+## Commits in this branch
+
+```
+8045959 feat: bulk 'Save to device' export via SAF folder picker
+d5bc662 fix(ui): drop Inbox card gold border + count pill — redundant with tab
+3564ecd fix(ui): drop Inbox tab gold highlight — same styling as other tabs
+27a56cb fix(ui): Batch 8 — drop 'All' tab, default to dedicated grid view
+d1c62d6 feat(ui): Batch 7 — Library page 4-tab segmented control (Concept B)
+cca68dd fix(ui): declutter Library page — drop redundant headlines and subtitles
+a4c3d26 fix(ui): compact collection shelves — collapsed thumbnails, title fix, cap at 6
+67dccde fix(ui): wire missing bulk-toolbar actions (Add to collection, Remove from library)
+33619d0 fix(ui): regression — Collections CTA was hiding existing collections
+5dc922c feat(ui-ux): Batch 4 — Stats populated-state redesign + quick fixes
+50b2e9d feat(ui-ux): Batch 3 cycle 2 — Stats hero + scrubber skip-window markers
+e64a2dd feat(ui-ux): Batch 3 — Collections CTA, cover badge grammar, title truncation
+b49ab98 fix(ui): respect navigationBars inset on bottom nav
+1504133 feat(ui-ux): K2 migration + gold active-tab border
+897d496 feat(ui-ux): Batch 2 polish — hide disabled debrid cards, explicit search filter, gold chapter pill
+b8e4943 fix(ui-ux): address PR #3 review findings
+6a89048 feat(ui-ux): Batch 2 polish — source badges, inbox prominence, 2-line titles, gold-bordered tab
+51f43b6 feat(ui-ux): Batch 1 polish — consistent active tab, skip duration labels, Notes empty-state CTA
+```
+
+The earliest commit on this branch (`51f43b6`, Batch 1) is the merge
+base. Branches older than Batch 1 in the main history are unrelated.
