@@ -149,9 +149,10 @@ fun LibraryScreen(
     var renameCollection by remember { mutableStateOf<CollectionEntity?>(null) }
     var deleteCollection by remember { mutableStateOf<CollectionEntity?>(null) }
     var showAllInProgress by remember { mutableStateOf(false) }
-    // UI UX Batch 7: segmented tab control. Single page, four tabs.
-    // Persisted across config changes + process death via rememberSaveable.
-    var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.All) }
+    // UI UX Batch 8: 4-tab segmented control. Each tab is single-purpose
+    // and gets the full viewport. No more 'All' aggregator tab — every tab
+    // is specialised, so there's no cluttered combo view anywhere.
+    var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.Grid) }
     val selectionState = uiState.selectionState
     val selectedCount = selectionState.selectedCount(uiState.libraryEntries)
     val isSelectionActive = selectionState.isActive
@@ -193,14 +194,15 @@ fun LibraryScreen(
                 onSearchClick = onNavigateToSearch,
             )
 
-            // UI UX Batch 7: 4-tab segmented control replaces the four
+            // UI UX Batch 8: 4-tab segmented control replaces the four
             // stacked sections that used to scroll-jockey for vertical
-            // space. Each tab gets the full viewport for its specialised
-            // content. Inbox count badge is gold (urgent); others are muted.
+            // space. Each tab is single-purpose. Inbox count badge is
+            // gold (urgent); others are muted.
             if (!isSelectionActive) {
                 LibrarySegmentedTabs(
                     selected = selectedTab,
                     onSelect = { selectedTab = it },
+                    gridCount = uiState.items.size,
                     continueCount = uiState.inProgressItems.size,
                     shelfCount = uiState.collections.size,
                     inboxCount = if (uiState.torBoxInboxEnabled) uiState.torBoxInboxItems.size else 0,
@@ -233,7 +235,7 @@ fun LibraryScreen(
                 Spacer(Modifier.height(10.dp))
 
                 // ── Continue Reading (horizontal row) ──────────
-                if ((selectedTab == LibraryTab.All || selectedTab == LibraryTab.Reading) &&
+                if (selectedTab == LibraryTab.Reading &&
                     uiState.inProgressItems.isNotEmpty()) {
                     // UI UX Batch 6: drop the giant 'Continue Reading' headline.
                     // Gold eyebrow + the rows themselves are sufficient —
@@ -278,7 +280,7 @@ fun LibraryScreen(
                     Spacer(Modifier.height(24.dp))
                 }
 
-                if (selectedTab == LibraryTab.All || selectedTab == LibraryTab.Shelves) {
+                if (selectedTab == LibraryTab.Shelves) {
                     CollectionsSection(
                         shelves = uiState.collectionShelves,
                         collections = uiState.collections,
@@ -291,11 +293,11 @@ fun LibraryScreen(
                     )
                 }
 
-                // ── All Library Items ───────────────────────────
-                // UI UX Batch 7: only render on All tab. Reading/Shelves/
-                // Inbox tabs each get their own specialised content; the
-                // My Library grid lives here in the default All tab.
-                if (selectedTab == LibraryTab.All) {
+                // ── My Library Grid ───────────────────────────
+                // UI UX Batch 8: only render on Grid tab (the canonical
+                // browse view). Reading/Shelves/Inbox tabs each get
+                // their own specialised content; no aggregator view.
+                if (selectedTab == LibraryTab.Grid) {
                     Text(
                     "MY LIBRARY",
                     style = MaterialTheme.typography.labelSmall,
@@ -474,7 +476,7 @@ fun LibraryScreen(
 
                 Spacer(Modifier.height(24.dp))
 
-                if (selectedTab == LibraryTab.All || selectedTab == LibraryTab.Inbox) {
+                if (selectedTab == LibraryTab.Inbox) {
                     TorBoxInboxSection(
                         uiState = uiState,
                         onAdd = viewModel::addTorrentToLibrary,
@@ -2331,35 +2333,36 @@ private object LibraryItemMeta {
     }
 }
 
-// UI UX Batch 7: 4-tab segmented control for the Library page. Replaces
-// the four stacked sections that used to scroll-jockey for vertical
-// space. Each tab gets the full viewport for its specialised content.
-private enum class LibraryTab { All, Reading, Shelves, Inbox }
+// UI UX Batch 8: 4-tab segmented control for the Library page. Each
+    // tab is single-purpose — no 'All' aggregator. Grid is the canonical
+    // browse view; Reading/Shelves/Inbox each get the full viewport.
+    private enum class LibraryTab { Grid, Reading, Shelves, Inbox }
 
-@Composable
-private fun LibrarySegmentedTabs(
-    selected: LibraryTab,
-    onSelect: (LibraryTab) -> Unit,
-    continueCount: Int,
-    shelfCount: Int,
-    inboxCount: Int,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(999.dp))
-            .background(SurfaceContainerLow)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    @Composable
+    private fun LibrarySegmentedTabs(
+        selected: LibraryTab,
+        onSelect: (LibraryTab) -> Unit,
+        gridCount: Int,
+        continueCount: Int,
+        shelfCount: Int,
+        inboxCount: Int,
     ) {
-        LibraryTab.values().forEach { tab ->
-            val isSelected = tab == selected
-            val (label, count) = when (tab) {
-                LibraryTab.All -> "All" to null
-                LibraryTab.Reading -> "Reading" to continueCount
-                LibraryTab.Shelves -> "Shelves" to shelfCount
-                LibraryTab.Inbox -> "Inbox" to inboxCount
-            }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(999.dp))
+                .background(SurfaceContainerLow)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            LibraryTab.values().forEach { tab ->
+                val isSelected = tab == selected
+                val (label, count) = when (tab) {
+                    LibraryTab.Grid -> "Library" to gridCount
+                    LibraryTab.Reading -> "Reading" to continueCount
+                    LibraryTab.Shelves -> "Shelves" to shelfCount
+                    LibraryTab.Inbox -> "Inbox" to inboxCount
+                }
             val isInbox = tab == LibraryTab.Inbox && inboxCount > 0
             Box(
                 modifier = Modifier
