@@ -4,7 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1475,15 +1474,14 @@ private fun TorBoxInboxSection(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(),
-        // UI UX Batch 2: gold accent border so the inbox card visually anchors
-        // even when collapsed. Helps users not forget about pending items.
-        border = if (hasItems) BorderStroke(
-            width = 1.dp,
-            color = Primary.copy(alpha = 0.4f),
-        ) else null,
+        // UI UX Batch 9: dropped the gold accent border and tinted
+        // background. The Inbox card used to anchor itself with a gold
+        // border so users wouldn't forget about pending items when it
+        // was a section on a busy page. Now that the inbox has its own
+        // tab (with a count badge), the card-level emphasis is redundant.
+        // Plain surface, same as any other content card.
         colors = CardDefaults.cardColors(
-            containerColor = if (hasItems) Primary.copy(alpha = 0.04f)
-                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
             contentColor = OnSurface,
         ),
         shape = RoundedCornerShape(12.dp),
@@ -1510,21 +1508,17 @@ private fun TorBoxInboxSection(
                             style = MaterialTheme.typography.titleLarge,
                             color = OnSurface,
                         )
-                        // UI UX Batch 2: pending count chip next to title.
-                        // Makes the "3 new items" state unmissable.
+                        // UI UX Batch 9: pending count shown as plain text. Previously
+                        // wrapped in a gold Surface pill for emphasis — the
+                        // tab badge already shows the count, so the in-card
+                        // pill is redundant.
                         if (hasItems) {
-                            Surface(
-                                color = Primary,
-                                shape = RoundedCornerShape(10.dp),
-                            ) {
-                                Text(
-                                    "${uiState.torBoxInboxItems.size} new",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SurfaceDim,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
+                            Text(
+                                "${uiState.torBoxInboxItems.size} new",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OnSurfaceVariant,
+                                fontWeight = FontWeight.Medium,
+                            )
                         }
                     }
                     Spacer(Modifier.height(4.dp))
