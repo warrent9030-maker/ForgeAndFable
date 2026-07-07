@@ -2363,7 +2363,7 @@ private object LibraryItemMeta {
                     LibraryTab.Shelves -> "Shelves" to shelfCount
                     LibraryTab.Inbox -> "Inbox" to inboxCount
                 }
-            val isInbox = tab == LibraryTab.Inbox && inboxCount > 0
+                val isInbox = false
             Box(
                 modifier = Modifier
                     .weight(1f)
