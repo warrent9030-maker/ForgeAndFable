@@ -744,10 +744,11 @@ private fun CollectionsSection(
     }
     Spacer(Modifier.height(12.dp))
 
-    if (collections.isEmpty() || shelves.isEmpty()) {
+    if (collections.isEmpty()) {
         // UI UX Batch 3: empty Collections CTA. Gold border + icon +
-        // title + description + CTA pill. Replaces the passive hint bubble
-        // (and the previous early-return when collections were undefined).
+        // title + description + CTA pill. Shown only when the user has
+        // defined zero collections at all — once any collection exists,
+        // we fall through to the passive hint or the shelf rows below.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -827,6 +828,26 @@ private fun CollectionsSection(
                 }
             }
         }
+        Spacer(Modifier.height(24.dp))
+        return
+    }
+
+    if (shelves.isEmpty()) {
+        // Collections are defined but none have items in them yet — show a
+        // passive hint, not the onboarding CTA. Batch 4 regression fix:
+        // the previous condition `collections.isEmpty() || shelves.isEmpty()`
+        // conflated 'no collection definitions' with 'collections exist but
+        // are empty' and hid every existing collection behind the CTA.
+        Text(
+            "Create collections or long-press a book to add it to a shelf.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = OnSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(SurfaceContainerLow)
+                .padding(14.dp),
+        )
         Spacer(Modifier.height(24.dp))
         return
     }
