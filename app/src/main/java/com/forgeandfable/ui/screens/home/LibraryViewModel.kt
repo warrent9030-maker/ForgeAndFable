@@ -2,6 +2,7 @@ package com.forgeandfable.ui.screens.home
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.download.AppStorageDownloader
@@ -52,6 +53,7 @@ import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +61,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
 import java.util.Locale
 import javax.inject.Inject
 
@@ -109,6 +114,12 @@ data class LibraryUiState(
     val showKindleExportSheet: Boolean = false,
     val kindleEmail: String = "",
     val kindleExportStatus: KindleExportStatus? = null,
+    /**
+     * Bulk device-export state. When non-null, the SAF OpenDocumentTree
+     * folder picker is about to be launched. Cleared after the picker
+     * returns (success or cancel).
+     */
+    val pendingDeviceExport: Set<Long>? = null,
     /** Inbox filter: media type (null = show all). */
     val inboxMediaTypeFilter: MediaType? = null,
     /** Inbox filter: text search query. */
@@ -484,6 +495,92 @@ class LibraryViewModel @Inject constructor(
             pendingBulkDelete = null,
             pendingBulkDeletePrimary = null,
         )
+    }
+
+    /**
+     * Bulk device-export entry point. Sets `pendingDeviceExport` to the
+     * current selection so the LibraryScreen can react by launching the
+     * SAF OpenDocumentTree folder picker.
+     */
+    fun requestExportForSelection() {
+        val selection = _uiState.value.selectionState
+        if (!selection.isActive || !selection.hasSelection) return
+        _uiState.value = _uiState.value.copy(
+            pendingDeviceExport = selection.selectedItemIds.toSet(),
+        )
+    }
+
+    /**
+     * Cancel a pending device-export (e.g. user backed out of the SAF
+     * picker).
+     */
+    fun dismissDeviceExport() {
+        _uiState.value = _uiState.value.copy(pendingDeviceExport = null)
+    }
+
+    /**
+     * Bulk device-export worker. Copies each selected item's local file
+     * (LibraryItemEntity.localFilePath) to the user-chosen destination
+     * tree, using the item's title and format extension as the filename.
+     *
+     * @param treeUri SAF folder URI returned by ACTION_OPEN_DOCUMENT_TREE.
+     */
+    fun exportSelectedToTreeUri(treeUri: Uri) {
+        val ids = _uiState.value.pendingDeviceExport ?: run {
+            return
+        }
+        if (ids.isEmpty()) {
+            _uiState.value = _uiState.value.copy(pendingDeviceExport = null)
+            return
+        }
+        val items = _uiState.value.items.filter { it.item.id in ids }
+        viewModelScope.launch {
+            val resolver = appContext.contentResolver
+            var success = 0
+            var failed = 0
+            for (entry in items) {
+                val item = entry.item
+                val localPath = item.localFilePath
+                if (localPath.isNullOrBlank() || !File(localPath).exists()) {
+                    failed++
+                    continue
+                }
+                val ext = item.format.name.lowercase()
+                val safeTitle = item.title
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    .trim()
+                    .ifBlank { "untitled" }
+                val fileName = "$safeTitle.$ext"
+                val target = DocumentsContract.createDocument(
+                    resolver, treeUri, "application/octet-stream", fileName,
+                )
+                if (target == null) {
+                    failed++
+                    continue
+                }
+                val ok = runCatching {
+                    withContext(Dispatchers.IO) {
+                        resolver.openOutputStream(target)?.use { out ->
+                            FileInputStream(localPath).use { input ->
+                                input.copyTo(out, bufferSize = 64 * 1024)
+                            }
+                        } ?: error("Could not open output stream")
+                    }
+                    true
+                }.getOrDefault(false)
+                if (ok) success++ else failed++
+            }
+            _uiState.value = _uiState.value.copy(
+                pendingDeviceExport = null,
+                selectionState = _uiState.value.selectionState.exit(),
+            )
+            val msg = when {
+                failed == 0 -> "Saved $success file(s) to chosen folder"
+                success == 0 -> "Could not save $failed file(s)"
+                else -> "Saved $success file(s); $failed failed"
+            }
+            snackbarController.show(msg)
+        }
     }
 
     /** Switch library category tab (Ebook / Audio / All). */

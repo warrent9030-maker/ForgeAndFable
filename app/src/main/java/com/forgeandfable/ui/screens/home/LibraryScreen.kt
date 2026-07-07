@@ -165,6 +165,27 @@ fun LibraryScreen(
     ) { uris ->
         viewModel.importFiles(uris)
     }
+    // UI UX Batch 10: SAF folder picker for the bulk "Save to device"
+    // action. User picks a destination folder; the launcher returns its
+    // tree URI and we hand it to the ViewModel to copy selected files
+    // there. Cancel (uri == null) is a no-op.
+    val exportTreeLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            viewModel.exportSelectedToTreeUri(treeUri)
+        } else {
+            viewModel.dismissDeviceExport()
+        }
+    }
+    // UI UX Batch 10: when the ViewModel signals a pending device export
+    // (user tapped the bulk 'Save to device' button), fire the SAF folder
+    // picker. The state is cleared by the launcher's result callback.
+    LaunchedEffect(uiState.pendingDeviceExport) {
+        if (uiState.pendingDeviceExport != null) {
+            exportTreeLauncher.launch(null)
+        }
+    }
     val launchImportPicker = {
         importLauncher.launch(
             arrayOf(
@@ -506,6 +527,7 @@ fun LibraryScreen(
             onClear = viewModel::clearSelection,
             onAddToCollection = viewModel::showAddToCollectionForSelection,
             onRemoveFromLibrary = viewModel::requestRemoveForSelection,
+            onExportToDevice = viewModel::requestExportForSelection,
             onExportToKindle = viewModel::showKindleExport,
             modifier = Modifier.align(Alignment.BottomCenter),
         )

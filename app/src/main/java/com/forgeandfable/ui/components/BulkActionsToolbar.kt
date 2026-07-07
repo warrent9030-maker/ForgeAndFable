@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.SendToMobile
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +46,9 @@ import com.forgeandfable.ui.theme.WhiteOverlay10
  * @param onClear Deselect all and exit selection mode.
  * @param onAddToCollection Open the AddToCollection sheet for the selection.
  * @param onRemoveFromLibrary Open the confirm-delete dialog for the selection.
+ * @param onExportToDevice Open the system file picker to save selected items
+ *   to a user-chosen folder. Each item is written using its title and format
+ *   extension (e.g. "Project Hail Mary.epub").
  * @param onExportToKindle Trigger the Export to Kindle flow.
  */
 @Composable
@@ -55,6 +59,7 @@ fun BulkActionsToolbar(
     onClear: () -> Unit,
     onAddToCollection: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
+    onExportToDevice: () -> Unit,
     onExportToKindle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -108,6 +113,24 @@ fun BulkActionsToolbar(
                         Icon(
                             imageVector = Icons.Filled.Bookmark,
                             contentDescription = "Add to collection",
+                            tint = Primary,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    // Save to device — gold filled circle. Opens the system
+                    // folder picker (SAF OpenDocumentTree); user picks a
+                    // destination, each selected file is written there with
+                    // its title + format extension as the filename.
+                    IconButton(
+                        onClick = onExportToDevice,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Primary.copy(alpha = 0.12f))
+                            .size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.IosShare,
+                            contentDescription = "Save to device",
                             tint = Primary,
                         )
                     }
