@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.filled.Refresh
 import com.forgeandfable.ui.components.ForgeTopAppBar
@@ -144,45 +146,20 @@ fun StatsScreen(
                     return@Column
                 }
 
-                // 2. Streak card (full width)
-                StreakCard(days = summary.currentStreakDays)
-                Spacer(Modifier.height(16.dp))
+                // 2. UI UX Batch 4: streak is the visual anchor. Big full-width
+                // hero card with the streak number as the dominant element,
+                // weekly stats inlined below as secondary context.
+                PopulatedStreakHero(
+                    streakDays = summary.currentStreakDays,
+                    weeklyListeningText = uiState.weeklyListeningText,
+                    weeklyListeningUnit = uiState.weeklyListeningUnit,
+                    weeklyPagesText = uiState.weeklyPagesText,
+                )
+                Spacer(Modifier.height(20.dp))
 
+                // 3. Today's Goals (compact single-row progress)
                 TodayGoalsSection(uiState = uiState)
-                Spacer(Modifier.height(16.dp))
-
-                // 3. Two-column stats
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    StatCard(
-                        icon = StatIcon.Schedule,
-                        label = "Time Listened",
-                        value = uiState.weeklyListeningText,
-                        unit = uiState.weeklyListeningUnit,
-                        subtitle = "This Week",
-                        accentColor = Primary,
-                        goalActual = summary.weeklyListeningMs.minutesRoundedUp(),
-                        goalTarget = uiState.weeklyMinutesGoal,
-                        goalPercent = uiState.weeklyMinutesGoalPercent,
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatCard(
-                        icon = StatIcon.Book,
-                        label = "Pages Read",
-                        value = uiState.weeklyPagesText,
-                        unit = "",
-                        subtitle = "This Week",
-                        accentColor = Tertiary,
-                        goalActual = summary.weeklyPagesRead,
-                        goalTarget = uiState.weeklyPageGoal,
-                        goalPercent = uiState.weeklyPageGoalPercent,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
 
                 // 3b. Peak listening time insight
                 if (uiState.peakListeningText.isNotEmpty()) {
@@ -206,34 +183,78 @@ fun StatsScreen(
 
 @Composable
 private fun TodayGoalsSection(uiState: StatsUiState) {
-    Column {
+    // UI UX Batch 4: demoted from 2 big circle cards to a single compact
+    // panel with two horizontal progress bars. Keeps the info, drops the
+    // visual weight — the streak hero is the focal point now.
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(SurfaceContainerLow)
+            .padding(16.dp),
+    ) {
         Text(
-            "Today's Goals",
-            style = MaterialTheme.typography.headlineSmall,
-            color = OnSurface,
+            "TODAY'S GOALS",
+            style = MaterialTheme.typography.labelSmall,
+            color = Primary,
+            fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(12.dp))
+        GoalProgressRow(
+            label = "Pages",
+            actual = uiState.summary.dailyPagesRead,
+            goal = uiState.dailyPageGoal,
+            percent = uiState.dailyPageGoalPercent,
+            accentColor = Tertiary,
+        )
+        Spacer(Modifier.height(14.dp))
+        GoalProgressRow(
+            label = "Minutes",
+            actual = uiState.summary.dailyListeningMs.minutesRoundedUp(),
+            goal = uiState.dailyMinutesGoal,
+            percent = uiState.dailyMinutesGoalPercent,
+            accentColor = Primary,
+        )
+    }
+}
+
+@Composable
+private fun GoalProgressRow(
+    label: String,
+    actual: Int,
+    goal: Int,
+    percent: Float,
+    accentColor: Color,
+) {
+    Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            GoalProgressCard(
-                label = "Pages",
-                actual = uiState.summary.dailyPagesRead,
-                goal = uiState.dailyPageGoal,
-                percent = uiState.dailyPageGoalPercent,
-                accentColor = Tertiary,
+            Text(
+                label,
+                style = MaterialTheme.typography.titleSmall,
+                color = OnSurface,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
-            GoalProgressCard(
-                label = "Minutes",
-                actual = uiState.summary.dailyListeningMs.minutesRoundedUp(),
-                goal = uiState.dailyMinutesGoal,
-                percent = uiState.dailyMinutesGoalPercent,
-                accentColor = Primary,
-                modifier = Modifier.weight(1f),
+            Text(
+                if (goal <= 0) "No goal set" else "$actual / $goal",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (goal > 0 && percent >= 1f) accentColor else OnSurfaceVariant,
+                fontWeight = if (goal > 0 && percent >= 1f) FontWeight.Bold else FontWeight.Normal,
             )
         }
+        Spacer(Modifier.height(6.dp))
+        LinearProgressIndicator(
+            progress = { if (goal <= 0) 0f else percent.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            color = accentColor,
+            trackColor = SurfaceContainerHighest,
+        )
     }
 }
 
@@ -311,6 +332,8 @@ private fun StreakCard(days: Int) {
                 ),
         )
 
+        // UI UX Batch 4: removed the bookmark icon — it was decorative noise
+        // that read as 'save this streak'. Plural fix: '1 Day' vs '2 Days'.
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -330,26 +353,11 @@ private fun StreakCard(days: Int) {
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "Days",
+                        if (days == 1) "Day" else "Days",
                         style = MaterialTheme.typography.headlineSmall,
                         color = OnSurfaceVariant,
                     )
                 }
-            }
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(SurfaceContainerHighest)
-                    .padding(4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.BookmarkBorder,
-                    contentDescription = null,
-                    tint = Primary,
-                    modifier = Modifier.size(28.dp),
-                )
             }
         }
     }
@@ -642,6 +650,134 @@ private fun PeakListeningCard(peakLabel: String) {
                     "Based on your last 30 days",
                     style = MaterialTheme.typography.bodySmall,
                     color = OnSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+// UI UX Batch 4: populated-state hero. The streak is the visual anchor;
+// weekly stats get inlined below as secondary context. Replaces the old
+// 6-card stack where streak was buried in row 1.
+@Composable
+private fun PopulatedStreakHero(
+    streakDays: Int,
+    weeklyListeningText: String,
+    weeklyListeningUnit: String,
+    weeklyPagesText: String,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        SurfaceContainer,
+                        SurfaceContainerHigh,
+                    ),
+                ),
+            )
+            .padding(28.dp),
+    ) {
+        // Decorative top-right glow (kept from old StreakCard).
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 32.dp, y = (-32).dp)
+                .size(140.dp)
+                .background(
+                    Brush.radialGradient(
+                        listOf(PrimaryContainer.copy(alpha = 0.18f), Color.Transparent)
+                    )
+                ),
+        )
+
+        Column {
+            // Eyebrow + streak number
+            Text(
+                "CURRENT STREAK",
+                style = MaterialTheme.typography.labelSmall,
+                color = Primary,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    "$streakDays",
+                    style = MaterialTheme.typography.displayLarge,
+                    color = OnSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (streakDays == 1) "Day" else "Days",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            // Inline secondary stats — Time Listened + Pages Read side by side,
+            // dimmer so the streak number stays the focal point.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                HeroSecondaryStat(
+                    label = "Time listened",
+                    value = weeklyListeningText,
+                    unit = weeklyListeningUnit,
+                    modifier = Modifier.weight(1f),
+                )
+                HeroSecondaryStat(
+                    label = "Pages read",
+                    value = weeklyPagesText,
+                    unit = "",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "This Week",
+                style = MaterialTheme.typography.labelSmall,
+                color = OnSurfaceVariant.copy(alpha = 0.7f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroSecondaryStat(
+    label: String,
+    value: String,
+    unit: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            label.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = OnSurfaceVariant.copy(alpha = 0.7f),
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                value,
+                style = MaterialTheme.typography.headlineSmall,
+                color = OnSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (unit.isNotEmpty()) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    unit,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
         }
