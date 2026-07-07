@@ -925,7 +925,13 @@ private fun CollectionsSection(
         }
 
         if (expanded) {
-            shelf.items.chunked(3).forEach { row ->
+            // UI UX Batch 5: cap expanded shelf at first 6 items + a footer
+            // showing the remaining count. Keeps large shelves from eating
+            // the entire viewport (5 collections × 30 books was unscrollable).
+            val maxVisible = 6
+            val visibleItems = shelf.items.take(maxVisible)
+            val hiddenCount = shelf.items.size - visibleItems.size
+            visibleItems.chunked(3).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -944,6 +950,20 @@ private fun CollectionsSection(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
+            }
+            if (hiddenCount > 0) {
+                // '+ N more' footer — tappable to expand to a dedicated screen
+                // (not implemented yet, so for now it's a label).
+                Text(
+                    text = "+ $hiddenCount more in ${shelf.collection.name}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
             }
         } else {
             LazyRow(
@@ -974,24 +994,20 @@ private fun CollectionShelfItem(
     onRemove: () -> Unit,
 ) {
     val onLongPress = rememberHapticLongClick(onRemove)
-    Column(
+    // UI UX Batch 5: collapsed-shelf cover thumbnail. Just the cover with
+    // progress bar — no title (already on the cover), no author (would
+    // duplicate and consume vertical space). 60dp wide so a row of 8
+    // shelves fits in the viewport with a clear "scroll for more" cue.
+    Box(
         modifier = Modifier
-            .width(104.dp)
+            .width(60.dp)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
                 onLongClickLabel = "Remove from collection",
             ),
     ) {
-        LibraryCoverWithProgress(item = item, progress = progress)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            item.title,
-            style = MaterialTheme.typography.labelMedium,
-            color = OnSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        LibraryCoverWithProgress(item = item, progress = progress, showBadges = false)
     }
 }
 
@@ -1005,6 +1021,9 @@ private fun CollectionGridItem(
     modifier: Modifier = Modifier,
 ) {
     val onLongPress = rememberHapticLongClick(onRemove)
+    // UI UX Batch 5: title-truncation fix. Expanded shelf items now match
+    // the main library grid — author (bold) + duration + format chip line.
+    // Title is on the cover; long titles no longer truncate under it.
     Column(
         modifier = modifier.combinedClickable(
             onClick = onClick,
@@ -1013,21 +1032,46 @@ private fun CollectionGridItem(
         ),
     ) {
         LibraryCoverWithProgress(item = item, progress = progress)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            item.title,
-            style = MaterialTheme.typography.labelMedium,
-            color = OnSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Spacer(Modifier.height(8.dp))
         Text(
             item.author,
-            style = MaterialTheme.typography.bodyMedium,
-            color = OnSurface.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.labelMedium,
+            color = OnSurface,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(top = 2.dp),
+        ) {
+            Text(
+                text = LibraryItemMeta.durationLabel(item),
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+            )
+            Text(
+                text = "·",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant.copy(alpha = 0.6f),
+            )
+            Icon(
+                imageVector = if (item.mediaType == MediaType.AUDIOBOOK)
+                    Icons.Filled.Headphones else Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = if (item.mediaType == MediaType.AUDIOBOOK)
+                    "Audiobook" else "Ebook",
+                tint = OnSurfaceVariant,
+                modifier = Modifier.size(11.dp),
+            )
+            Text(
+                text = if (item.mediaType == MediaType.AUDIOBOOK) "Audio" else "Ebook",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -1881,6 +1925,7 @@ private fun LibraryCoverWithProgress(
     item: LibraryItemEntity,
     progress: Double,
     seriesProgress: String? = null,
+    showBadges: Boolean = true,
 ) {
     Box {
         ForgeCoverImage(
@@ -1899,18 +1944,22 @@ private fun LibraryCoverWithProgress(
         //   BR = download state (was TL in Batch 2; moved to free TL for source)
         // Source is rendered above the format badge so the dot pattern reads
         // consistently; download sits in the lower-right opposite the source.
-        LibrarySourceBadge(
-            item = item,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(6.dp),
-        )
-        LibraryMediaTypeBadge(
-            item = item,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(6.dp),
-        )
+        // UI UX Batch 5: collapsed-shelf thumbnails suppress badges — at 60dp
+        // the source pill wraps awkwardly and the format icon clips.
+        if (showBadges) {
+            LibrarySourceBadge(
+                item = item,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp),
+            )
+            LibraryMediaTypeBadge(
+                item = item,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+            )
+        }
         if (seriesProgress != null) {
             LibrarySeriesBadge(
                 text = seriesProgress,
