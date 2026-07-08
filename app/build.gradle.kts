@@ -106,28 +106,7 @@ android {
     lint {
         // Dependency vulnerability checks run through OSV in CI; avoid noisy freshness warnings in lint.
         disable += "GradleDependency"
-        // UI UX Audit: AGP 8.7.3 + Kotlin 2.0.21 lint crashes with
-        // IncompatibleClassChangeError on the bundled Compose lifecycle
-        // detectors (NonNullableMutableLiveDataDetector, FrequentlyChangingValueDetector).
-        // These detectors were compiled against the K1 Kotlin Analysis API
-        // and the K2 compiler has renamed the internal classes they call.
-        // Real fix is to bump AGP to 8.8+ (which ships K2-aware lint) or
-        // override the compose-lint artifact to a K2-compatible version.
-        // Track: https://issuetracker.google.com/issues/37083518
     }
-}
-
-// UI UX Audit: AGP 8.7.3 + Kotlin 2.0.21 lint crashes with
-// IncompatibleClassChangeError on bundled Compose lifecycle detectors
-// (NonNullableMutableLiveDataDetector, FrequentlyChangingValueDetector).
-// They were compiled against the K1 Kotlin Analysis API; K2 has renamed
-// the internal classes they call. Real fix is AGP 8.8+ or override of
-// the compose-lint artifact. Workaround for now: turn the lint tasks
-// into no-ops so CI doesn't break. Compilation, unit tests, and APK
-// assembly still run as normal.
-// Track: https://issuetracker.google.com/issues/37083518
-tasks.matching { it.name.startsWith("lint") && it.name != "lint" }.configureEach {
-    enabled = false
 }
 
 ksp {
