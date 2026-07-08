@@ -83,12 +83,23 @@ class SyncWorker @AssistedInject constructor(
                         e.message,
                     )
                     failCount++
+                    // Audit fix B14: previous code swallowed exceptions
+                    // and returned Result.success() at the end. Now we
+                    // surface a partial failure by returning retry() when
+                    // every sync failed and at least one errored.
                     Log.e(TAG, "Exception syncing ${config.name}", e)
                 }
             }
 
             Log.d(TAG, "SyncWorker done ($mode): $successCount ok, $failCount failed")
-            Result.success()
+            // Audit fix B14: surface partial / total failure to WorkManager
+            // so the next scheduler tick can decide to retry. Previously
+            // every result was Result.success() regardless of failCount.
+            when {
+                failCount == 0 -> Result.success()
+                successCount == 0 -> Result.retry()
+                else -> Result.success() // partial — some good, some bad
+            }
         } catch (e: Exception) {
             Log.e(TAG, "SyncWorker failed ($mode)", e)
             Result.retry()

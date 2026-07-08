@@ -48,7 +48,8 @@ class BulkExportRepositoryTest {
         val found = dao.getById(jobId)
         assertNotNull(found)
         assertEquals(jobId, found!!.id)
-        assertEquals("1,2,3", found.bookIds)
+        // Audit fix B6: encodeBookIds switched from CSV to JSON array.
+        assertEquals("[1, 2, 3]", found.bookIds)
         assertEquals(email, found.destinationEmail)
         assertEquals(BulkExportJobEntity.Status.QUEUED.name, found.status)
     }
@@ -71,14 +72,17 @@ class BulkExportRepositoryTest {
         // The decoder is intentionally lenient: malformed entries are dropped,
         // not the whole string. A single bad entry should not invalidate the
         // whole record (which would force retry-from-scratch on every typo).
-        assertEquals(listOf(1L, 3L), BulkExportJobEntity.decodeBookIds("1,foo,3"))
+        // Audit fix B6: format is now JSON array `[1, 2, 3]`, so malformed
+        // input is `[1,foo,3]` — the inner entry `foo` is dropped.
+        assertEquals(listOf(1L, 3L), BulkExportJobEntity.decodeBookIds("[1,foo,3]"))
     }
 
     @Test
     fun toDomainAndBackRoundTrip() {
+        // Audit fix B6: bookIds is now a JSON array, not CSV.
         val entity = BulkExportJobEntity(
             id = "test-id",
-            bookIds = "10,20",
+            bookIds = "[10, 20]",
             destinationEmail = "a@kindle.com",
             status = BulkExportJobEntity.Status.DONE.name,
             createdAt = 100L,

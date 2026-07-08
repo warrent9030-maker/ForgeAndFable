@@ -48,6 +48,11 @@ class KindleExportWorker @AssistedInject constructor(
         private const val PROGRESS_TOTAL = "progress_total"
         private const val PROGRESS_PROCESSED = "progress_processed"
         private const val PROGRESS_FAILURES = "progress_failures"
+        // Audit fix B2: ASCII control chars as field/record separators.
+        // US (0x1F) and RS (0x1E) cannot appear in user-supplied titles
+        // or developer-supplied reasons, so they survive any punctuation.
+        private const val FIELD_SEP = "\u001F"
+        private const val RECORD_SEP = "\u001E"
         private const val PROGRESS_WHITELIST_WARNING = "progress_whitelist_warning"
         private const val PROGRESS_STATE = "progress_state"
 
@@ -75,11 +80,16 @@ class KindleExportWorker @AssistedInject constructor(
             )
         }
 
-        private fun parseFailures(json: String): List<KindleExportStatus.BookFailure> {
-            if (json == "[]") return emptyList()
-            // Simple format: "id|title|reason,id2|title2|reason2"
-            return json.split(",").mapNotNull { segment ->
-                val parts = segment.split("|", limit = 3)
+        private fun parseFailures(encoded: String): List<KindleExportStatus.BookFailure> {
+            if (encoded == "[]" || encoded.isEmpty()) return emptyList()
+            // Audit fix B2: was splitting on ',' which corrupted any failure
+            // reason that contained a comma (e.g. "Conversion failed, retry
+            // needed"). New format uses ASCII RS (0x1E) between records and
+            // US (0x1F) between fields — control chars that don't appear in
+            // user-supplied titles or developer-supplied reasons.
+            return encoded.split(RECORD_SEP).mapNotNull { segment ->
+                if (segment.isEmpty()) return@mapNotNull null
+                val parts = segment.split(FIELD_SEP, limit = 3)
                 if (parts.size == 3) {
                     KindleExportStatus.BookFailure(
                         bookId = parts[0].toLongOrNull() ?: 0L,
@@ -112,7 +122,7 @@ class KindleExportWorker @AssistedInject constructor(
         items.forEachIndexed { index, item ->
             when (val validation = validateItem(item)) {
                 is Validation.Ok -> {
-                    val uri = fileToShareUri(item.localFilePath!!)
+                    val uri = fileToShareUri(item.localFilePath)
                     if (uri != null) {
                         fileUris.add(uri)
                     } else {
@@ -192,7 +202,10 @@ class KindleExportWorker @AssistedInject constructor(
                 processed = items.size,
                 total = itemIds.size,
                 failures = failures,
-                state = if (failures.isEmpty()) KindleExportStatus.State.DONE else KindleExportStatus.State.DONE,
+                // Audit fix B1: previous code returned DONE on both branches
+                // so partially-failed exports silently reported success.
+                state = if (failures.isEmpty()) KindleExportStatus.State.DONE
+                        else KindleExportStatus.State.FAILED,
                 whitelistWarning = true,
             )
         )
@@ -222,7 +235,7 @@ class KindleExportWorker @AssistedInject constructor(
         return Validation.Ok
     }
 
-    private fun fileToShareUri(path: String): Uri? {
+    private fun fileToShareUri(path: String?): Uri? {
         val file = File(path)
         if (!file.exists()) return null
         return try {
@@ -311,7 +324,9 @@ class KindleExportWorker @AssistedInject constructor(
     ): Data = workDataOf(
         PROGRESS_TOTAL to total,
         PROGRESS_PROCESSED to processed,
-        PROGRESS_FAILURES to failures.joinToString(",") { "${it.bookId}|${it.title}|${it.reason}" },
+        PROGRESS_FAILURES to failures.joinToString(RECORD_SEP) {
+            "${it.bookId}$FIELD_SEP${it.title}$FIELD_SEP${it.reason}"
+        },
         PROGRESS_STATE to state.name,
         PROGRESS_WHITELIST_WARNING to whitelistWarning,
     )

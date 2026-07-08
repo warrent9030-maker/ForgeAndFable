@@ -178,10 +178,11 @@ fun LibraryScreen(
             viewModel.dismissDeviceExport()
         }
     }
-    // UI UX Batch 10: when the ViewModel signals a pending device export
-    // (user tapped the bulk 'Save to device' button), fire the SAF folder
-    // picker. The state is cleared by the launcher's result callback.
-    LaunchedEffect(uiState.pendingDeviceExport) {
+    // UI UX Batch 10 + Audit fix B9: keyed off the monotonic trigger counter
+    // (not the Set itself) so that rotation doesn't re-fire the picker.
+    // Repeated taps with the same selection still re-fire because the
+    // counter increments.
+    LaunchedEffect(uiState.pendingDeviceExportTrigger) {
         if (uiState.pendingDeviceExport != null) {
             exportTreeLauncher.launch(null)
         }

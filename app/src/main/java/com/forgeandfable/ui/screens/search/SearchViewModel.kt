@@ -52,7 +52,11 @@ class SearchViewModel @Inject constructor(
                     isSearching = false,
                 )
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // Audit fix B24: was silently swallowed. Now logs the
+            // exception so search failures show up in logcat and can be
+            // diagnosed without reproducing in person.
+            android.util.Log.w("SearchViewModel", "Search failed", e)
             _uiState.value = _uiState.value.copy(isSearching = false)
         }
     }

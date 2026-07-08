@@ -710,7 +710,12 @@ class ForgePlayerManager @Inject constructor(
                 setTargetGain(200) // +2 LU
                 enabled = true
             }
-        } catch (_: Exception) { null }
+        } catch (e: Exception) {
+            // Audit fix B24: was silently swallowed with no log. LoudnessEnhancer
+            // construction can fail on devices without an audio effect engine.
+            android.util.Log.w("ForgePlayerManager", "LoudnessEnhancer unavailable", e)
+            null
+        }
     }
 
     fun setLoudnessNormalizationEnabled(enabled: Boolean) {

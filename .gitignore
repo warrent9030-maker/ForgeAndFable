@@ -8,6 +8,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+.kotlin/
 
 # App build outputs
 app/build/

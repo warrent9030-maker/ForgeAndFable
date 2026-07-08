@@ -58,7 +58,14 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         mediaLibrarySession.release()
         carMediaSessionCallback.cancel()
-        playerManager.release()
+        // Audit fix B4: do NOT release playerManager here. ForgePlayerManager
+        // is a @Singleton (process-scoped) and tearing down its ExoPlayer on
+        // service destroy would break subsequent PlaybackService recreations
+        // (common on Android Auto connect/disconnect, system kill, memory
+        // pressure). The singleton's lifecycle is the app process, not the
+        // service. PlayerManager.release() is called explicitly from
+        // ForgeAndFableApp.onTerminate() (where available) and from the
+        // manager's own scope cancellation. Do not add it here.
         super.onDestroy()
     }
 }

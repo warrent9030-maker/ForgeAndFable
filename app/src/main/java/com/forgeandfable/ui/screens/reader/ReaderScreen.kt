@@ -86,7 +86,7 @@ fun ReaderScreen(
                 Text("⚠️", fontSize = 40.sp)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    uiState.error!!,
+                    uiState.error.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = OnSurfaceVariant,
                     textAlign = TextAlign.Center,

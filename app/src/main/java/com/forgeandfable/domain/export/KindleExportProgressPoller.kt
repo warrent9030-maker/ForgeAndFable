@@ -52,7 +52,15 @@ class KindleExportProgressPoller(
             while (isActive) {
                 val info = try {
                     workInfoProvider(workId)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    // Audit fix B24: was silently swallowed. Network /
+                    // WorkManager exceptions here would silently kill the
+                    // polling loop otherwise. Log and continue.
+                    android.util.Log.w(
+                        "KindleExportProgressPoller",
+                        "WorkInfo poll failed for $workId",
+                        e,
+                    )
                     null
                 }
 

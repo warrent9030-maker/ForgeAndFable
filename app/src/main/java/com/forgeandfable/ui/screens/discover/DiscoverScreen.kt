@@ -195,7 +195,7 @@ fun DiscoverScreen(
                 // ── Search results ───────────────────────────────
                 if (uiState.searchError != null) {
                     FeedbackMessage(
-                        message = uiState.searchError!!,
+                        message = uiState.searchError.orEmpty(),
                         isError = uiState.searchResults.isEmpty(),
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                     )
@@ -267,8 +267,11 @@ fun DiscoverScreen(
                 Spacer(Modifier.height(16.dp))
 
                 if (uiState.selectedGenre != null) {
+                    // uiState.selectedGenre is GenreItem? — already null-checked.
                     GenreResultsSection(
-                        selectedGenre = uiState.selectedGenre!!,
+                        selectedGenre = requireNotNull(uiState.selectedGenre) {
+                            "selectedGenre must be non-null here"
+                        },
                         results = uiState.genreResults,
                         isLoading = uiState.genreResultsLoading,
                         error = uiState.genreResultsError,

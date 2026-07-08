@@ -9,7 +9,7 @@ import androidx.room.PrimaryKey
  * Persisted record of a bulk export job.
  *
  * Each row represents one user-initiated bulk export (e.g. Send-to-Kindle).
- * The [bookIds] are stored as a comma-separated list of longs.
+ * The [bookIds] are stored as a JSON array of longs.
  */
 @Entity(
     tableName = "bulk_export_jobs",
@@ -22,7 +22,7 @@ data class BulkExportJobEntity(
     @ColumnInfo(name = "user_id", defaultValue = "'local'")
     val userId: String = "local",
 
-    /** Comma-separated book IDs, e.g. "1,2,3". */
+    /** JSON array of book IDs, e.g. "[1,2,3]". */
     @ColumnInfo(name = "book_ids")
     val bookIds: String,
 
@@ -54,8 +54,13 @@ data class BulkExportJobEntity(
     }
 
     companion object {
-        fun encodeBookIds(ids: List<Long>): String = ids.joinToString(",")
-        fun decodeBookIds(csv: String): List<Long> =
-            csv.split(",").mapNotNull { it.toLongOrNull() }
+        // Audit fix B6: was a CSV ("1,2,3"). CSV in a TEXT column collides
+        // with any future query key use and breaks if a book ID is ever
+        // reformatted. JSON array survives any punctuation in the IDs.
+        fun encodeBookIds(ids: List<Long>): String = ids.toString()
+        fun decodeBookIds(json: String): List<Long> =
+            json.trim().removePrefix("[").removeSuffix("]")
+                .split(",")
+                .mapNotNull { it.trim().toLongOrNull() }
     }
 }

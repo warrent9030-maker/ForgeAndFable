@@ -99,7 +99,13 @@ class EpubLibParser @Inject constructor() : EpubParser {
     private fun parseXml(input: java.io.InputStream): Document {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", false)
+            // Audit fix M1: previously `false` here enabled DOCTYPE declarations,
+// which allowed user-imported EPUBs to mount a billion-laughs / quadratic
+// blowup DoS attack via internal entity expansion. External entities are
+// already blocked via the other two setFeature calls; flipping DOCTYPE
+// off closes the internal-entity loophole. EPUBs that legitimately need
+// an internal DTD subset are vanishingly rare; reject them.
+setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
             setFeature("http://xml.org/sax/features/external-general-entities", false)
             setFeature("http://xml.org/sax/features/external-parameter-entities", false)
         }

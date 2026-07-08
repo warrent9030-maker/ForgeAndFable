@@ -34,7 +34,11 @@ class EpubLibParserTest {
     }
 
     @Test
-    fun parseAcceptsEpubWithDocType() = runBlocking {
+    // Audit fix M1: EPUBs that include a DOCTYPE declaration are now
+    // rejected because internal-entity expansion can mount a
+    // billion-laughs DoS attack. External entities were already blocked;
+    // this test guards the additional DOCTYPE hardening.
+    fun parseRejectsEpubWithDocType() = runBlocking {
         val file = createEpub(
             "doctype.epub",
             chapters = listOf(
@@ -45,9 +49,12 @@ class EpubLibParserTest {
 
         val result = EpubLibParser().parse(file.absolutePath)
 
-        assertTrue(result is EpubParseResult.Success)
-        val success = result as EpubParseResult.Success
-        assertEquals(listOf("One"), success.chapters.map { it.title })
+        assertTrue(result is EpubParseResult.Error)
+        val error = result as EpubParseResult.Error
+        assertTrue(
+            error.message.contains("DOCTYPE", ignoreCase = true) ||
+                error.message.contains("doctype", ignoreCase = true),
+        )
     }
 
     @Test
