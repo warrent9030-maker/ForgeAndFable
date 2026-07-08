@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -27,27 +31,30 @@ class PlayerViewModel @Inject constructor(
     val bookmarks: StateFlow<List<BookmarkEntity>> = _bookmarks.asStateFlow()
     private val _bookmarkAddedEvent = MutableSharedFlow<Unit>()
     val bookmarkAddedEvent = _bookmarkAddedEvent.asSharedFlow()
-    private var observedItemId: Long? = null
     private var lastBookmarkTime = 0L
 
     val shakeResetEvent = playerManager.shakeResetEvent
 
     init {
+        // Audit fix B5/B10: previous code started a new nested launch for
+        // each libraryItemId change without cancelling the previous one,
+        // leaking a flow collector per book switch. Using flatMapLatest on
+        // the itemId stream ensures the previous bookmark observation is
+        // cancelled the moment a new itemId arrives.
         viewModelScope.launch {
-            playbackState.collect { state ->
-                val itemId = state.libraryItemId
-                if (itemId != null && itemId != observedItemId) {
-                    observedItemId = itemId
-                    launch {
-                        libraryRepository.observeBookmarks(itemId).collect { bookmarks ->
-                            _bookmarks.value = bookmarks
-                        }
+            playbackState
+                .map { it.libraryItemId }
+                .distinctUntilChanged()
+                .flatMapLatest { itemId ->
+                    if (itemId == null) {
+                        flowOf(emptyList())
+                    } else {
+                        libraryRepository.observeBookmarks(itemId)
                     }
-                } else if (itemId == null) {
-                    observedItemId = null
-                    _bookmarks.value = emptyList()
                 }
-            }
+                .collect { bookmarks ->
+                    _bookmarks.value = bookmarks
+                }
         }
     }
 

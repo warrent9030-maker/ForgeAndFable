@@ -120,6 +120,14 @@ data class LibraryUiState(
      * returns (success or cancel).
      */
     val pendingDeviceExport: Set<Long>? = null,
+    /**
+     * Audit fix B9: monotonic trigger for the SAF-picker LaunchedEffect.
+     * The effect keys off this counter (not the Set itself) so that:
+     *  - Re-composition during rotation does NOT re-fire the picker.
+     *  - Tapping "Save to device" a second time (with the same selection)
+     *    DOES re-fire the picker, because the counter increments.
+     */
+    val pendingDeviceExportTrigger: Int = 0,
     /** Inbox filter: media type (null = show all). */
     val inboxMediaTypeFilter: MediaType? = null,
     /** Inbox filter: text search query. */
@@ -450,9 +458,17 @@ class LibraryViewModel @Inject constructor(
     /**
      * Bulk-add entry point from the selection toolbar. Picks the first
      * selected book to drive the existing single-item AddToCollectionSheet,
-     * and stashes the full selection in `addToCollectionSelectionIds` so
-     * the sheet's `onAdd` callback applies the chosen collection to ALL
-     * selected books (and series are expanded to their constituent books).
+     * and stashes the book IDs in `addToCollectionSelectionIds` so the
+     * sheet's `onAdd` callback applies the chosen collection to ALL
+     * selected books.
+     *
+     * Audit fix B12: previously the set was padded with negative-hashCode
+     * long values derived from series names. That fed phantom IDs into
+     * `libraryRepository.addItemToCollection` which then wrote
+     * cross-ref rows pointing at non-existent books. The series names
+     * are still tracked in `selectionState.selectedSeriesNames` for the
+     * grid filter (LibraryScreen.kt:677), and they need not be encoded
+     * into the book-ID set at all.
      */
     fun showAddToCollectionForSelection() {
         val selection = _uiState.value.selectionState
@@ -460,13 +476,9 @@ class LibraryViewModel @Inject constructor(
         val firstBookId = selection.selectedItemIds.firstOrNull() ?: return
         _uiState.value = _uiState.value.copy(
             addToCollectionItemId = firstBookId,
-            addToCollectionSelectionIds = buildSet {
-                addAll(selection.selectedItemIds)
-                // Series selections are already flattened into their items
-                // when the sheet looks them up; pass the series names
-                // through so the dialog can resolve them.
-                addAll(selection.selectedSeriesNames.map { -it.hashCode().toLong() })
-            },
+            // Audit fix B12: only real book IDs go in here. Series names
+            // are tracked separately in selectionState.
+            addToCollectionSelectionIds = selection.selectedItemIds,
             collectionError = null,
             collectionMessage = null,
         )
@@ -500,13 +512,16 @@ class LibraryViewModel @Inject constructor(
     /**
      * Bulk device-export entry point. Sets `pendingDeviceExport` to the
      * current selection so the LibraryScreen can react by launching the
-     * SAF OpenDocumentTree folder picker.
+     * SAF OpenDocumentTree folder picker. Also bumps the trigger counter
+     * so repeated taps with the same selection re-fire the picker.
      */
     fun requestExportForSelection() {
         val selection = _uiState.value.selectionState
         if (!selection.isActive || !selection.hasSelection) return
-        _uiState.value = _uiState.value.copy(
+        val current = _uiState.value
+        _uiState.value = current.copy(
             pendingDeviceExport = selection.selectedItemIds.toSet(),
+            pendingDeviceExportTrigger = current.pendingDeviceExportTrigger + 1,
         )
     }
 
@@ -533,32 +548,61 @@ class LibraryViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(pendingDeviceExport = null)
             return
         }
+        // UI UX Batch 10 + Audit: persistable URI permission. Without this
+        // call, some SAF providers (notably Files) refuse subsequent writes
+        // after the picker Activity is dismissed. Required on API 19+.
+        runCatching {
+            appContext.contentResolver.takePersistableUriPermission(
+                treeUri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
         val items = _uiState.value.items.filter { it.item.id in ids }
         viewModelScope.launch {
             val resolver = appContext.contentResolver
             var success = 0
             var failed = 0
+            var firstError: String? = null
             for (entry in items) {
                 val item = entry.item
                 val localPath = item.localFilePath
                 if (localPath.isNullOrBlank() || !File(localPath).exists()) {
                     failed++
+                    firstError = firstError ?: "'${item.title}' isn't downloaded"
                     continue
                 }
-                val ext = item.format.name.lowercase()
+                // Audit fix B11: UNKNOWN format previously saved as "Title.unknown" — a
+                // fake extension that confuses other apps. Now we omit the
+                // extension entirely for UNKNOWN, falling back to a generic
+                // "file" name. Title is sanitized in the same pass.
+                // Audit fix L1: previously replaced only filesystem-illegal chars
+                // (\\ / : * ? " < > |). Book titles with literal ".."
+                // sequences passed through unchanged. SAF can't actually
+                // traverse upward via createDocument, but the cosmetic
+                // result is filenames that look like directory navigation.
+                // Collapse runs of dots and strip control chars.
                 val safeTitle = item.title
-                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    .replace(Regex("\\.+"), ".")
+                    .replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1F]"), "_")
+                    .replace(Regex("^\\.+"), "")
                     .trim()
                     .ifBlank { "untitled" }
-                val fileName = "$safeTitle.$ext"
-                val target = DocumentsContract.createDocument(
-                    resolver, treeUri, "application/octet-stream", fileName,
-                )
+                val fileName = when (item.format) {
+                    MediaFormat.UNKNOWN -> safeTitle
+                    else -> "$safeTitle.${item.format.name.lowercase()}"
+                }
+                val target = runCatching {
+                    DocumentsContract.createDocument(
+                        resolver, treeUri, "application/octet-stream", fileName,
+                    )
+                }.getOrNull()
                 if (target == null) {
                     failed++
+                    firstError = firstError ?: "Could not create '$fileName' in chosen folder"
                     continue
                 }
-                val ok = runCatching {
+                val result = runCatching {
                     withContext(Dispatchers.IO) {
                         resolver.openOutputStream(target)?.use { out ->
                             FileInputStream(localPath).use { input ->
@@ -566,9 +610,13 @@ class LibraryViewModel @Inject constructor(
                             }
                         } ?: error("Could not open output stream")
                     }
-                    true
-                }.getOrDefault(false)
-                if (ok) success++ else failed++
+                }
+                if (result.isSuccess) success++
+                else {
+                    failed++
+                    firstError = firstError
+                        ?: "'${item.title}': ${result.exceptionOrNull()?.message ?: "write failed"}"
+                }
             }
             _uiState.value = _uiState.value.copy(
                 pendingDeviceExport = null,
@@ -576,6 +624,7 @@ class LibraryViewModel @Inject constructor(
             )
             val msg = when {
                 failed == 0 -> "Saved $success file(s) to chosen folder"
+                success == 0 && firstError != null -> firstError
                 success == 0 -> "Could not save $failed file(s)"
                 else -> "Saved $success file(s); $failed failed"
             }
@@ -624,7 +673,7 @@ class LibraryViewModel @Inject constructor(
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
-                        collectionError = error.message ?: "Could not create collection",
+                        collectionError = friendlyCollectionError(error),
                         collectionMessage = null,
                     )
                 },
@@ -645,7 +694,7 @@ class LibraryViewModel @Inject constructor(
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
-                        collectionError = error.message ?: "Could not rename collection",
+                        collectionError = friendlyCollectionError(error),
                         collectionMessage = null,
                     )
                 },
@@ -667,7 +716,7 @@ class LibraryViewModel @Inject constructor(
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
-                        collectionError = error.message ?: "Could not delete collection",
+                        collectionError = friendlyCollectionError(error),
                         collectionMessage = null,
                     )
                 },
@@ -688,7 +737,7 @@ class LibraryViewModel @Inject constructor(
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
-                        collectionError = error.message ?: "Could not add to collection",
+                        collectionError = friendlyCollectionError(error),
                         collectionMessage = null,
                     )
                 },
@@ -719,7 +768,7 @@ class LibraryViewModel @Inject constructor(
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
-                        collectionError = error.message ?: "Could not add to collection",
+                        collectionError = friendlyCollectionError(error),
                         collectionMessage = null,
                     )
                 },
@@ -740,7 +789,7 @@ class LibraryViewModel @Inject constructor(
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
-                        collectionError = error.message ?: "Could not remove from collection",
+                        collectionError = friendlyCollectionError(error),
                         collectionMessage = null,
                     )
                 },
@@ -1316,6 +1365,33 @@ class LibraryViewModel @Inject constructor(
             message.isBlank() -> "Real-Debrid request failed. Check your connection and try again."
             else -> "Real-Debrid request failed: $message"
         }
+    }
+
+    /**
+     * Audit fix B13: collection / library-mutation repository methods
+     * throw `IllegalArgumentException` with developer-facing messages
+     * like "Collection not found" or "Default collections cannot be
+     * renamed". These previously leaked straight into snackbars /
+     * error states. This helper maps the known set of domain exceptions
+     * to user-facing copy; unknown exceptions fall back to a generic
+     * message so we never expose stack traces or class names.
+     */
+    private fun friendlyCollectionError(error: Throwable): String = when {
+        error is IllegalArgumentException -> when {
+            error.message?.contains("not found", ignoreCase = true) == true ->
+                "That item no longer exists."
+            error.message?.contains("Default", ignoreCase = true) == true ->
+                "Built-in collections can't be changed."
+            error.message?.contains("already", ignoreCase = true) == true ->
+                "That item is already in this collection."
+            else -> "Couldn't update the collection."
+        }
+        error is SecurityException ->
+            "Permission denied while updating the collection."
+        error.message.isNullOrBlank() ->
+            "Couldn't update the collection."
+        else ->
+            "Couldn't update the collection: ${error.message?.take(80)}"
     }
 
     /** User long-pressed an item — enter selection mode and select it. */

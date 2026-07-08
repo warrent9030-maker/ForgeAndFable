@@ -138,7 +138,12 @@ class DownloadNotificationManager @Inject constructor(
 
     private fun openLibraryIntent(): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            // Audit fix L3: added FLAG_ACTIVITY_NEW_TASK so launching from a
+            // non-Activity context (the NotificationManager trampoline) is
+            // explicit. Required on API 33+ in some launcher paths.
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_NEW_TASK
             putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.OPEN_TAB_LIBRARY)
         }
         return PendingIntent.getActivity(

@@ -37,7 +37,7 @@ gradle wrapper --gradle-version=8.7
 | Variant | Command | APK Location |
 |---------|---------|--------------|
 | Debug   | `./gradlew assembleDebug` | `app/build/outputs/apk/debug/app-debug.apk` |
-| Release | `./gradlew assembleRelease` | `app/build/outputs/apk/release/app-release-unsigned.apk` |
+| Release | `./gradlew assembleRelease` | `app/build/outputs/apk/release/app-release.apk` |
 
 The debug APK is ready to install on any device or emulator.
 
@@ -56,6 +56,17 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 Push to `main` or `dev` triggers an automatic build via the workflow in
 `.github/workflows/build.yml`. The debug APK is uploaded as a build
 artifact and is available under the Actions tab for 7 days.
+
+### Release signing
+
+Release APKs are signed with `app/keystores/forgeandfable-release.jks`.
+Passwords are read from env vars `FORGE_RELEASE_STORE_PASSWORD` and
+`FORGE_RELEASE_KEY_PASSWORD` in CI (set via GitHub Actions secrets).
+Local builds fall back to placeholder values in `app/build.gradle.kts`.
+
+To rotate: generate a new keystore locally (`keytool -genkey ...`),
+upload the `.jks` to a secure location, and update both the file and
+the secrets.
 
 ## Dependencies
 

@@ -284,8 +284,8 @@ class KindleExportProgressPollerTest {
         val progressData = Data.Builder()
             .putInt("progress_total", total)
             .putInt("progress_processed", processed)
-            .putString("progress_failures", failures.joinToString(",") {
-                "${it.bookId}|${it.title}|${it.reason}"
+            .putString("progress_failures", failures.joinToString("\u001E") {
+                "${it.bookId}\u001F${it.title}\u001F${it.reason}"
             }.ifEmpty { "[]" })
             .putString("progress_state", state.name)
             .putBoolean("progress_whitelist_warning", whitelistWarning)
