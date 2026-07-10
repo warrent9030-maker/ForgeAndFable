@@ -42,6 +42,10 @@ open class BulkExportRepository constructor(
     open suspend fun getRecentJobs(limit: Int = 50): List<BulkExportJob> =
         jobDao.getRecent(limit).map { it.toDomain() }
 
+    /** Get exactly one job without relying on its position in the recent-jobs list. */
+    open suspend fun getJob(jobId: String): BulkExportJob? =
+        jobDao.getById(jobId)?.toDomain()
+
     /**
      * Persist a job record with [BulkExportJob.Status.QUEUED] and enqueue
      * the [KindleExportWorker] via WorkManager.
@@ -68,6 +72,7 @@ open class BulkExportRepository constructor(
         val input = Data.Builder()
             .putLongArray(KindleExportWorker.KEY_ITEM_IDS, bookIds.toLongArray())
             .putString(KindleExportWorker.KEY_KINDLE_EMAIL, destinationEmail)
+            .putString(KindleExportWorker.KEY_JOB_ID, jobId)
             .build()
 
         val workRequest = OneTimeWorkRequestBuilder<KindleExportWorker>()

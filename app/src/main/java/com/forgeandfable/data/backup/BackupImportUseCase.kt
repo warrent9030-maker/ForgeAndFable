@@ -24,6 +24,7 @@ import com.forgeandfable.domain.model.ScraperSourceType
 import com.forgeandfable.domain.model.ScraperStatus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.zip.GZIPInputStream
+import java.io.Reader
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,7 @@ class BackupImportUseCase @Inject constructor(
         val raw = withContext(Dispatchers.IO) {
             val input = context.contentResolver.openInputStream(uri)
                 ?: error("Could not open backup file")
-            GZIPInputStream(input).bufferedReader().use { it.readText() }
+            GZIPInputStream(input).bufferedReader().use { it.readTextLimited(MAX_BACKUP_CHARS) }
         }
         val file = json.decodeFromString<ForgeBackupFileDto>(raw)
         val checksum = BackupChecksum.sha256(json.encodeToString(file.payload))
@@ -243,4 +244,20 @@ class BackupImportUseCase @Inject constructor(
 
     private inline fun <reified T : Enum<T>> enumValue(name: String, fallback: T): T =
         runCatching { enumValueOf<T>(name) }.getOrDefault(fallback)
+
+    private fun Reader.readTextLimited(limit: Int): String {
+        val output = StringBuilder(minOf(limit, 64 * 1024))
+        val buffer = CharArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val read = read(buffer)
+            if (read < 0) break
+            require(output.length + read <= limit) { "Backup expands beyond the allowed size" }
+            output.append(buffer, 0, read)
+        }
+        return output.toString()
+    }
+
+    private companion object {
+        const val MAX_BACKUP_CHARS = 25 * 1024 * 1024
+    }
 }

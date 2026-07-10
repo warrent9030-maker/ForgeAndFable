@@ -3,6 +3,7 @@ package com.forgeandfable.domain.player
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -299,7 +300,7 @@ class ForgePlayerManager @Inject constructor(
         currentMediaUrl = firstUrl
         currentMediaTitle = title
         currentMediaAuthor = author
-        currentArtworkUri = coverUrl?.let { Uri.parse(it) }
+        currentArtworkUri = coverUrl?.toUri()
         lastPublishedChapterIndex = -1
         shouldApplyResumeRewind = false
         // Single-file => no per-part offsets; treat as a one-item playlist.
@@ -329,7 +330,7 @@ class ForgePlayerManager @Inject constructor(
                     val mediaUri = if (playableUrl.startsWith("/")) {
                         Uri.fromFile(File(playableUrl))
                     } else {
-                        Uri.parse(playableUrl)
+                        playableUrl.toUri()
                     }
                     MediaItem.Builder()
                         .setUri(mediaUri)

@@ -122,6 +122,12 @@ class ExportStatusPollerTest {
 
     @Test
     fun `BulkExportJob toKindleExportStatus maps FAILED correctly`() {
+        val failureLog = KindleFailureLogCodec.encode(
+            listOf(
+                KindleExportStatus.BookFailure(1L, "Book One, Vol. 2", "whitelist_error"),
+                KindleExportStatus.BookFailure(2L, "Book | Two", "conversion failed, retry needed"),
+            ),
+        )
         val job = BulkExportJob(
             id = "test",
             userId = "local",
@@ -130,13 +136,15 @@ class ExportStatusPollerTest {
             status = BulkExportJob.Status.FAILED,
             createdAt = 0L,
             updatedAt = 0L,
-            failureLog = "1|Book One|whitelist_error,2|Book Two|conversion_failed",
+            failureLog = failureLog,
         )
         val status = job.toKindleExportStatus()
         assertEquals(KindleExportStatus.State.FAILED, status.state)
         assertEquals(2, status.failures.size)
-        assertEquals("Book One", status.failures[0].title)
+        assertEquals("Book One, Vol. 2", status.failures[0].title)
         assertEquals("whitelist_error", status.failures[0].reason)
+        assertEquals("Book | Two", status.failures[1].title)
+        assertEquals("conversion failed, retry needed", status.failures[1].reason)
         assertTrue(status.whitelistWarning)
     }
 
@@ -160,12 +168,11 @@ class ExportStatusPollerTest {
 
     @Test
     fun `failure log parsing handles empty and malformed input`() {
-        assertTrue(parseFailureLogForTest(null).isEmpty())
-        assertTrue(parseFailureLogForTest("").isEmpty())
-        assertTrue(parseFailureLogForTest("[]").isEmpty())
-        assertEquals(1, parseFailureLogForTest("1|Title|reason").size)
-        // malformed segments are dropped
-        assertEquals(0, parseFailureLogForTest("badsegment").size)
+        assertTrue(KindleFailureLogCodec.decode(null).isEmpty())
+        assertTrue(KindleFailureLogCodec.decode("").isEmpty())
+        assertTrue(KindleFailureLogCodec.decode("[]").isEmpty())
+        assertEquals(1, KindleFailureLogCodec.decode("1|Title|reason").size)
+        assertEquals(0, KindleFailureLogCodec.decode("badsegment").size)
     }
 
     // ─── Helpers ───────────────────────────────────────────────────────
@@ -181,18 +188,4 @@ class ExportStatusPollerTest {
         state = state,
     )
 
-    /** Expose internal parser for testing */
-    private fun parseFailureLogForTest(log: String?): List<KindleExportStatus.BookFailure> {
-        if (log.isNullOrBlank() || log == "[]") return emptyList()
-        return log.split(",").mapNotNull { segment ->
-            val parts = segment.split("|", limit = 3)
-            if (parts.size >= 3) {
-                KindleExportStatus.BookFailure(
-                    bookId = parts[0].toLongOrNull() ?: 0L,
-                    title = parts[1],
-                    reason = parts[2],
-                )
-            } else null
-        }
-    }
 }

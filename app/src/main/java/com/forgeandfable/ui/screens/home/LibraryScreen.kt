@@ -720,7 +720,7 @@ private fun ImportStatus(
             )
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
-                progress = uiState.importProgress.coerceIn(0f, 1f),
+                progress = { uiState.importProgress.coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth(),
                 color = Primary,
                 trackColor = SurfaceContainerHighest,
@@ -2380,7 +2380,6 @@ private object LibraryItemMeta {
                     LibraryTab.Shelves -> "Shelves" to shelfCount
                     LibraryTab.Inbox -> "Inbox" to inboxCount
                 }
-                val isInbox = false
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -2398,36 +2397,23 @@ private object LibraryItemMeta {
                         label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = when {
-                            isSelected && isInbox -> Primary
-                            isSelected -> OnSurface
-                            isInbox -> Primary
-                            else -> OnSurfaceVariant
-                        },
+                        color = if (isSelected) OnSurface else OnSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (count != null) {
-                        Text(
-                            "$count",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = when {
-                                isInbox -> OnSurface
-                                else -> OnSurfaceVariant
-                            },
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    when {
-                                        isInbox -> Primary
-                                        isSelected -> Primary.copy(alpha = 0.18f)
-                                        else -> SurfaceContainerHighest
-                                    },
-                                )
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
+                    Text(
+                        "$count",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OnSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (isSelected) Primary.copy(alpha = 0.18f)
+                                else SurfaceContainerHighest,
+                            )
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
                 }
             }
         }

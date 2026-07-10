@@ -7,6 +7,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -69,6 +70,32 @@ class EpubLibParserTest {
 
         assertTrue(result is EpubParseResult.Error)
         assertTrue((result as EpubParseResult.Error).message.contains("DRM", ignoreCase = true))
+    }
+
+    @Test
+    fun pathContainmentRejectsSiblingWithMatchingStringPrefix() {
+        val root = Path.of("/tmp/epub/book-123")
+        val sibling = Path.of("/tmp/epub/book-123-evil/payload")
+
+        assertTrue(!isPathInside(root, sibling))
+    }
+
+    @Test
+    fun parseRejectsOversizedChapter() = runBlocking {
+        val oversizedHtml = "<html><body>" + "x".repeat(10 * 1024 * 1024) + "</body></html>"
+        val file = createEpub(
+            "oversized.epub",
+            chapters = listOf("chapter.xhtml" to oversizedHtml),
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Error)
+        val message = (result as EpubParseResult.Error).message
+        assertTrue(
+            message.contains("size", ignoreCase = true) ||
+                message.contains("compression", ignoreCase = true),
+        )
     }
 
     private fun createEpub(

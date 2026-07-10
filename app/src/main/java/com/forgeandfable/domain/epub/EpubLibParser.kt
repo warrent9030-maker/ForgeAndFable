@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import java.io.File
+import java.io.InputStream
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -63,7 +64,12 @@ class EpubLibParser @Inject constructor() : EpubParser {
                 deleteRecursively()
                 mkdirs()
             }
-            extractResources(zip, resourceDir)
+            try {
+                extractResources(zip, resourceDir)
+            } catch (error: Exception) {
+                resourceDir.deleteRecursively()
+                throw error
+            }
             val resourceBase = File(resourceDir, opfDir).apply { mkdirs() }.toURI().toString()
 
             val chapters = opfDoc.allElements("itemref")
@@ -73,7 +79,8 @@ class EpubLibParser @Inject constructor() : EpubParser {
                     val entryPath = resolveZipPath(opfDir, href)
                     val entry = zip.getEntry(entryPath) ?: return@mapIndexedNotNull null
                     val html = zip.getInputStream(entry).use { input ->
-                        input.readBytes().toString(StandardCharsets.UTF_8)
+                        input.readBytesLimited(MAX_CHAPTER_BYTES, "EPUB chapter")
+                            .toString(StandardCharsets.UTF_8)
                     }
                     EpubChapter(
                         index = index,
@@ -109,7 +116,7 @@ setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
             setFeature("http://xml.org/sax/features/external-general-entities", false)
             setFeature("http://xml.org/sax/features/external-parameter-entities", false)
         }
-        val xml = input.readBytes()
+        val xml = input.readBytesLimited(MAX_XML_BYTES, "EPUB XML")
             .toString(StandardCharsets.UTF_8)
             .removePrefix("\uFEFF")
             .trimStart()
@@ -159,16 +166,64 @@ setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
 
     private fun extractResources(zip: ZipFile, targetDir: File) {
         val root = targetDir.canonicalFile
+        val rootPath = root.toPath()
+        var entryCount = 0
+        var totalBytes = 0L
         zip.entries().asSequence()
             .filterNot { it.isDirectory }
             .forEach { entry ->
+                entryCount += 1
+                require(entryCount <= MAX_ARCHIVE_ENTRIES) { "EPUB contains too many files" }
+                if (entry.size > MAX_ENTRY_BYTES) {
+                    error("EPUB entry is too large: ${entry.name}")
+                }
+                if (
+                    entry.size > 0L &&
+                    entry.compressedSize > 0L &&
+                    entry.size / entry.compressedSize > MAX_COMPRESSION_RATIO
+                ) {
+                    error("EPUB entry has an unsafe compression ratio: ${entry.name}")
+                }
+
                 val target = File(targetDir, entry.name).canonicalFile
-                if (!target.path.startsWith(root.path)) return@forEach
+                if (!isPathInside(rootPath, target.toPath())) {
+                    error("EPUB entry escapes its extraction directory: ${entry.name}")
+                }
                 target.parentFile?.mkdirs()
                 zip.getInputStream(entry).use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var entryBytes = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            entryBytes += read
+                            totalBytes += read
+                            require(entryBytes <= MAX_ENTRY_BYTES) {
+                                "EPUB entry is too large: ${entry.name}"
+                            }
+                            require(totalBytes <= MAX_EXPANDED_BYTES) {
+                                "EPUB expands beyond the allowed size"
+                            }
+                            output.write(buffer, 0, read)
+                        }
+                    }
                 }
             }
+    }
+
+    private fun InputStream.readBytesLimited(limit: Long, label: String): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val read = read(buffer)
+            if (read < 0) break
+            total += read
+            require(total <= limit) { "$label exceeds the allowed size" }
+            output.write(buffer, 0, read)
+        }
+        return output.toByteArray()
     }
 
     private fun resourceDirectoryFor(file: File): File {
@@ -178,4 +233,16 @@ setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
         val fallbackDir = File(System.getProperty("java.io.tmpdir") ?: ".")
         return File(file.parentFile ?: fallbackDir, ".epub_resources/$key")
     }
+
+    private companion object {
+        const val MAX_ARCHIVE_ENTRIES = 10_000
+        const val MAX_XML_BYTES = 2L * 1024L * 1024L
+        const val MAX_CHAPTER_BYTES = 10L * 1024L * 1024L
+        const val MAX_ENTRY_BYTES = 50L * 1024L * 1024L
+        const val MAX_EXPANDED_BYTES = 250L * 1024L * 1024L
+        const val MAX_COMPRESSION_RATIO = 200L
+    }
 }
+
+internal fun isPathInside(root: java.nio.file.Path, target: java.nio.file.Path): Boolean =
+    target.normalize().startsWith(root.normalize())

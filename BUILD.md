@@ -59,14 +59,14 @@ artifact and is available under the Actions tab for 7 days.
 
 ### Release signing
 
-Release APKs are signed with `app/keystores/forgeandfable-release.jks`.
-Passwords are read from env vars `FORGE_RELEASE_STORE_PASSWORD` and
-`FORGE_RELEASE_KEY_PASSWORD` in CI (set via GitHub Actions secrets).
-Local builds fall back to placeholder values in `app/build.gradle.kts`.
+Release APKs are intentionally assembled unsigned. No production private key
+or password is stored in this repository. A distribution workflow must inject
+a new, uncompromised signing key from a protected secret store and sign the
+artifact after the build. Never add a fallback signing password to Gradle.
 
-To rotate: generate a new keystore locally (`keytool -genkey ...`),
-upload the `.jks` to a secure location, and update both the file and
-the secrets.
+When production signing is introduced, generate the key outside the repository,
+store it only in the distribution service's protected secret store, and document
+the rotation/recovery procedure without recording credentials.
 
 ## Dependencies
 

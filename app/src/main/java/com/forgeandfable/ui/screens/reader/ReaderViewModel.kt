@@ -37,6 +37,7 @@ data class ReaderUiState(
     val epubCss: String = "",
     val epubBaseUrl: String = "",
     val epubResourceDirectory: String? = null,
+    val epubChapterHref: String = "",
     val epubScrollFraction: Double = 0.0,
     val epubIsRtl: Boolean = false,
     val fontSize: Int = 16,
@@ -148,6 +149,7 @@ class ReaderViewModel @Inject constructor(
                     ),
                     epubBaseUrl = parsed.resourceBaseUrl,
                     epubResourceDirectory = parsed.resourceDirectory,
+                    epubChapterHref = chapter.href,
                     epubIsRtl = parsed.isRightToLeft,
                     fontSize = settings.fontSize,
                     currentPage = 0,
@@ -355,6 +357,7 @@ class ReaderViewModel @Inject constructor(
                 chapterContent = chapter.html,
                 epubBaseUrl = parsed.resourceBaseUrl,
                 epubResourceDirectory = parsed.resourceDirectory,
+                epubChapterHref = chapter.href,
                 epubScrollFraction = 0.0,
             )
             saveProgress()

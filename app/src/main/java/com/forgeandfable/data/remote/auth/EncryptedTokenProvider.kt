@@ -1,6 +1,9 @@
+@file:Suppress("DEPRECATION")
+
 package com.forgeandfable.data.remote.auth
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
@@ -51,11 +54,11 @@ class EncryptedTokenProvider(
     }
 
     override suspend fun saveToken(provider: DebridProviderKey, token: String) {
-        provider.prefs.edit().putString(provider.prefKey, token).apply()
+        provider.prefs.edit { putString(provider.prefKey, token) }
     }
 
     override suspend fun clearToken(provider: DebridProviderKey) {
-        provider.prefs.edit().remove(provider.prefKey).apply()
+        provider.prefs.edit { remove(provider.prefKey) }
     }
 
     private val DebridProviderKey.prefs

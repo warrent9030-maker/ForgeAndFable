@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -24,6 +25,7 @@ import org.junit.Test
  * persistence layer here.  The WorkManager enqueue side is exercised
  * indirectly in integration tests or by verifying the input data shape.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class BulkExportRepositoryTest {
 
     @Test
@@ -121,7 +123,7 @@ class BulkExportRepositoryTest {
         // subscribing immediately after insert delivers the entity, and
         // after update() delivers the updated entity.
         val collected = mutableListOf<BulkExportJobEntity?>()
-        val collectJob = kotlinx.coroutines.GlobalScope.launch(UnconfinedTestDispatcher()) {
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             dao.observeById(jobId).take(2).toList(collected)
         }
         runCurrent()

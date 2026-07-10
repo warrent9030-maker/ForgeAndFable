@@ -218,7 +218,8 @@ fun ReaderScreen(
                     EpubWebView(
                         html = uiState.chapterContent,
                         css = uiState.epubCss,
-                        baseUrl = uiState.epubBaseUrl,
+                        resourceDirectory = requireNotNull(uiState.epubResourceDirectory),
+                        chapterHref = uiState.epubChapterHref,
                         onScrollFractionChanged = viewModel::updateEpubScrollFraction,
                         modifier = Modifier.fillMaxSize(),
                     )
