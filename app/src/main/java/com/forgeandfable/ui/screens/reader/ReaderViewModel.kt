@@ -23,9 +23,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import javax.inject.Inject
 
@@ -116,6 +119,11 @@ class ReaderViewModel @Inject constructor(
                 // Audio — no reader, just metadata
                 item.mediaType == MediaType.AUDIOBOOK -> _uiState.value =
                     _uiState.value.copy(isLoading = false)
+                // Unsupported ebook formats must not fall through with isLoading=true.
+                else -> _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = unsupportedReaderFormatMessage(item.format),
+                )
             }
         }
     }
@@ -129,7 +137,27 @@ class ReaderViewModel @Inject constructor(
             )
             return
         }
-        when (val parsed = epubParser.parse(path)) {
+        val file = File(path)
+        if (!file.isFile || !file.canRead()) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                error = "The downloaded EPUB file is missing or unreadable.",
+            )
+            return
+        }
+        val parsed = withTimeoutOrNull(EPUB_PARSE_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                epubParser.parse(path)
+            }
+        }
+        if (parsed == null) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                error = "This EPUB is taking too long to open. The file may be damaged or unusually large.",
+            )
+            return
+        }
+        when (parsed) {
             is EpubParseResult.Error -> {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -460,6 +488,16 @@ class ReaderViewModel @Inject constructor(
     private companion object {
         const val MIN_FONT_SIZE = 12
         const val MAX_FONT_SIZE = 28
+        const val EPUB_PARSE_TIMEOUT_MS = 30_000L
         const val PROGRESS_SAVE_DEBOUNCE_MS = 750L
     }
 }
+
+internal fun unsupportedReaderFormatMessage(format: MediaFormat): String =
+    when (format) {
+        MediaFormat.MOBI ->
+            "MOBI books are downloaded, but the reader does not support MOBI yet. Choose an EPUB or PDF source."
+        MediaFormat.AZW3 ->
+            "AZW3 books are downloaded, but the reader does not support AZW3 yet. Choose an EPUB or PDF source."
+        else -> "The reader does not support ${format.name} files yet. Choose an EPUB or PDF source."
+    }
