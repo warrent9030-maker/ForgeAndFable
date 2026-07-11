@@ -18,4 +18,12 @@ class ReaderNavigationTest {
         assertEquals(0.375, ReaderNavigation.progressForChapter(1, 4, 0.5), 0.0)
         assertEquals(0.99975, ReaderNavigation.progressForChapter(3, 4, 2.0), 0.0)
     }
+
+    @Test
+    fun scrollFractionRestoresThePositionWithinAChapter() {
+        assertEquals(0.5, ReaderNavigation.scrollFractionForProgress(0.375, 1, 4), 0.0)
+        assertEquals(0.0, ReaderNavigation.scrollFractionForProgress(0.1, 2, 4), 0.0)
+        assertEquals(0.999, ReaderNavigation.scrollFractionForProgress(1.0, 3, 4), 0.0)
+        assertEquals(0.0, ReaderNavigation.scrollFractionForProgress(0.5, 0, 0), 0.0)
+    }
 }

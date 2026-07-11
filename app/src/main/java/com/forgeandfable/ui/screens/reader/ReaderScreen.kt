@@ -1,8 +1,8 @@
 package com.forgeandfable.ui.screens.reader
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,14 +27,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.ui.components.BookmarkSheet
 import com.forgeandfable.ui.components.EpubWebView
+import com.forgeandfable.ui.components.ForgeErrorState
 import com.forgeandfable.ui.components.PdfPageView
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.OnSurface
@@ -56,6 +56,11 @@ fun ReaderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showBookmarks by remember { mutableStateOf(false) }
+    val navigateBack = {
+        viewModel.close()
+        onNavigateBack()
+    }
+    BackHandler(onBack = navigateBack)
     val readerProgress = when {
         uiState.totalChapters > 0 -> {
             ((uiState.chapterIndex + uiState.epubScrollFraction).toFloat() / uiState.totalChapters)
@@ -72,7 +77,17 @@ fun ReaderScreen(
             modifier = Modifier.fillMaxSize().background(Background),
             contentAlignment = Alignment.Center,
         ) {
-            Text("Loading…", color = OnSurfaceVariant)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = Primary)
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = uiState.item?.title?.let { "Opening $it…" } ?: "Opening book…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                )
+            }
         }
         return
     }
@@ -83,22 +98,13 @@ fun ReaderScreen(
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("⚠️", fontSize = 40.sp)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    uiState.error.orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 32.dp),
+                ForgeErrorState(
+                    message = uiState.error.orEmpty(),
+                    onRetry = viewModel::retry,
                 )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "← Go Back",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Primary,
-                    modifier = Modifier.clickable { onNavigateBack() },
-                )
+                TextButton(onClick = navigateBack) {
+                    Text("Back to library")
+                }
             }
         }
         return
@@ -108,20 +114,7 @@ fun ReaderScreen(
 
         // ── Reading Surface ─────────────────────────────────────
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { offset ->
-                            val midX = size.width / 2f
-                            if (offset.x < midX) {
-                                viewModel.previousPage()
-                            } else {
-                                viewModel.nextPage()
-                            }
-                        },
-                    )
-                },
+            modifier = Modifier.fillMaxSize(),
         ) {
             // ── Top Chrome ──────────────────────────────────────
             Row(
@@ -136,10 +129,7 @@ fun ReaderScreen(
                     "←",
                     fontSize = 20.sp,
                     color = Primary,
-                    modifier = Modifier.clickable {
-                        viewModel.close()
-                        onNavigateBack()
-                    },
+                    modifier = Modifier.clickable(onClick = navigateBack),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -156,44 +146,35 @@ fun ReaderScreen(
                         maxLines = 1,
                     )
                 }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SurfaceDim.copy(alpha = 0.85f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (uiState.chapterContent.isNotBlank()) {
+                    TextButton(onClick = { viewModel.adjustFontSize(-1) }) {
+                        Text("A−")
+                    }
                     Text(
-                        "A−",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Primary,
-                        modifier = Modifier
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                            .clickable { viewModel.adjustFontSize(-1) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        text = "${uiState.fontSize} pt",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OnSurfaceVariant,
                     )
-                    Text(
-                        "A+",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Primary,
-                        modifier = Modifier
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                            .clickable { viewModel.adjustFontSize(1) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                    )
+                    TextButton(onClick = { viewModel.adjustFontSize(1) }) {
+                        Text("A+")
+                    }
                 }
-                Text(
-                    "Bookmark",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Primary,
-                    modifier = Modifier
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                        .clickable { viewModel.addBookmark() }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-                Text(
-                    "Notes",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Primary,
-                    modifier = Modifier
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                        .clickable { showBookmarks = true }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { viewModel.addBookmark() }) {
+                    Text("Bookmark")
+                }
+                TextButton(onClick = { showBookmarks = true }) {
+                    Text("Notes")
+                }
             }
 
             // ── Progress bar ────────────────────────────────────
@@ -220,6 +201,8 @@ fun ReaderScreen(
                         css = uiState.epubCss,
                         resourceDirectory = requireNotNull(uiState.epubResourceDirectory),
                         chapterHref = uiState.epubChapterHref,
+                        initialScrollFraction = uiState.epubScrollFraction,
+                        scrollRequestId = uiState.epubScrollRequestId,
                         onScrollFractionChanged = viewModel::updateEpubScrollFraction,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -270,50 +253,49 @@ fun ReaderScreen(
                 }
             }
 
-            // ── Bottom Chrome (page counter) ────────────────────
-            if (uiState.totalPages > 0 && uiState.chapterContent.isBlank()) {
-                Text(
-                    text = "${uiState.currentPage} / ${uiState.totalPages}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = OnSurfaceVariant,
-                    textAlign = TextAlign.Center,
+            // ── Bottom navigation ───────────────────────────────
+            val isEpub = uiState.totalChapters > 0
+            val isPdf = uiState.totalPages > 0 && uiState.chapterContent.isBlank()
+            if (isEpub || isPdf) {
+                val canGoBack = if (isEpub) uiState.chapterIndex > 0 else uiState.currentPage > 1
+                val canGoForward = if (isEpub) {
+                    uiState.chapterIndex < uiState.totalChapters - 1
+                } else {
+                    uiState.currentPage < uiState.totalPages
+                }
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                )
-            } else if (uiState.totalChapters > 0) {
-                Text(
-                    text = "Chapter ${uiState.chapterIndex + 1} / ${uiState.totalChapters}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = OnSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                )
+                        .background(SurfaceDim.copy(alpha = 0.92f))
+                        .navigationBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = viewModel::previousPage,
+                        enabled = canGoBack,
+                    ) {
+                        Text("Previous")
+                    }
+                    Text(
+                        text = if (isEpub) {
+                            "${uiState.chapterIndex + 1} / ${uiState.totalChapters}"
+                        } else {
+                            "${uiState.currentPage} / ${uiState.totalPages}"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = OnSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = viewModel::nextPage,
+                        enabled = canGoForward,
+                    ) {
+                        Text("Next")
+                    }
+                }
             }
-        }
-
-        // ── Page-turn affordances ───────────────────────────────
-        // Subtle chevrons hinting that the left/right edges flip pages.
-        val isPaged = uiState.chapterContent.isNotBlank() || uiState.totalPages > 0
-        if (isPaged) {
-            Text(
-                "‹",
-                fontSize = 28.sp,
-                color = OnSurfaceVariant.copy(alpha = 0.35f),
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 4.dp),
-            )
-            Text(
-                "›",
-                fontSize = 28.sp,
-                color = OnSurfaceVariant.copy(alpha = 0.35f),
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp),
-            )
         }
     }
 

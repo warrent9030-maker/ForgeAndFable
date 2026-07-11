@@ -14,6 +14,7 @@ import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
+import kotlin.math.roundToInt
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -22,6 +23,8 @@ fun EpubWebView(
     css: String,
     resourceDirectory: String,
     chapterHref: String,
+    initialScrollFraction: Double,
+    scrollRequestId: Long,
     onScrollFractionChanged: (Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -37,6 +40,10 @@ fun EpubWebView(
                 }
 
                 val assetLoader = WebViewAssetLoader.Builder()
+                    .addPathHandler(
+                        ASSET_PATH,
+                        WebViewAssetLoader.AssetsPathHandler(context),
+                    )
                     .addPathHandler(
                         EPUB_PATH,
                         WebViewAssetLoader.InternalStoragePathHandler(context, resourceRoot),
@@ -57,6 +64,16 @@ fun EpubWebView(
                             view: WebView,
                             request: WebResourceRequest,
                         ): Boolean = true
+
+                        override fun onPageFinished(view: WebView, url: String?) {
+                            val requestedFraction = (view.tag as? EpubDocumentTag)
+                                ?.initialScrollFraction
+                                ?.coerceIn(0.0, 1.0)
+                                ?: return
+                            view.post {
+                                view.scrollToFraction(requestedFraction)
+                            }
+                        }
                     }
                     settings.javaScriptEnabled = false
                     settings.allowFileAccess = false
@@ -66,8 +83,7 @@ fun EpubWebView(
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
                     setOnScrollChangeListener { view, _, scrollY, _, _ ->
                         val webView = view as WebView
-                        val contentHeightPx = webView.contentHeight
-                        val scrollable = (contentHeightPx - webView.height).coerceAtLeast(1)
+                        val scrollable = webView.scrollableContentHeight().coerceAtLeast(1)
                         onScrollFractionChanged(scrollY.toDouble() / scrollable)
                     }
                 }
@@ -84,16 +100,27 @@ fun EpubWebView(
                       <body>$sanitized</body>
                     </html>
                 """.trimIndent()
-                val documentKey = document.hashCode()
-                if (webView.tag != documentKey) {
-                    webView.tag = documentKey
-                    webView.loadDataWithBaseURL(
-                        epubChapterBase(chapterHref),
-                        document,
-                        "text/html",
-                        "UTF-8",
-                        null,
-                    )
+                val documentTag = EpubDocumentTag(
+                    documentKey = document.hashCode(),
+                    initialScrollFraction = initialScrollFraction,
+                    scrollRequestId = scrollRequestId,
+                )
+                val previousTag = webView.tag as? EpubDocumentTag
+                when {
+                    previousTag?.documentKey != documentTag.documentKey -> {
+                        webView.tag = documentTag
+                        webView.loadDataWithBaseURL(
+                            epubChapterBase(chapterHref),
+                            document,
+                            "text/html",
+                            "UTF-8",
+                            null,
+                        )
+                    }
+                    previousTag?.scrollRequestId != documentTag.scrollRequestId -> {
+                        webView.tag = documentTag
+                        webView.post { webView.scrollToFraction(initialScrollFraction) }
+                    }
                 }
             },
             onRelease = { webView ->
@@ -105,7 +132,21 @@ fun EpubWebView(
 }
 
 private const val EPUB_PATH = "/epub/"
+private const val ASSET_PATH = "/assets/"
 private const val EPUB_ORIGIN = "https://appassets.androidplatform.net$EPUB_PATH"
+
+private data class EpubDocumentTag(
+    val documentKey: Int,
+    val initialScrollFraction: Double,
+    val scrollRequestId: Long,
+)
+
+private fun WebView.scrollableContentHeight(): Int =
+    (contentHeight * resources.displayMetrics.density - height).roundToInt().coerceAtLeast(0)
+
+private fun WebView.scrollToFraction(fraction: Double) {
+    scrollTo(0, (scrollableContentHeight() * fraction.coerceIn(0.0, 1.0)).roundToInt())
+}
 
 internal fun epubChapterBase(chapterHref: String): String {
     val chapterDirectory = chapterHref.substringBeforeLast('/', missingDelimiterValue = "")
@@ -125,9 +166,21 @@ private fun blockedResourceResponse(): WebResourceResponse =
         ByteArrayInputStream(ByteArray(0)),
     )
 
-internal fun sanitizeEpubHtml(html: String): String =
-    html
+internal fun sanitizeEpubHtml(html: String): String {
+    val cleaned = html
         .replace(Regex("""(?is)<script\b[^>]*>.*?</script>"""), "")
         .replace(Regex("""(?is)<(?:audio|video)\b[^>]*>.*?</(?:audio|video)>"""), "")
-        .replace(Regex("""(?is)<link\b[^>]*rel=["']?stylesheet["']?[^>]*>"""), "")
+        .replace(Regex("""(?is)<(?:link|base)\b[^>]*>"""), "")
         .replace(Regex("""(?i)\son\w+\s*=\s*(['"]).*?\1"""), "")
+    val body = Regex("""(?is)<body\b[^>]*>(.*?)</body>""")
+        .find(cleaned)
+        ?.groupValues
+        ?.get(1)
+        ?: cleaned
+    return body
+        .replace(Regex("""(?is)<\?xml\b.*?\?>"""), "")
+        .replace(Regex("""(?is)<!doctype\b.*?>"""), "")
+        .replace(Regex("""(?is)<head\b[^>]*>.*?</head>"""), "")
+        .replace(Regex("""(?is)</?html\b[^>]*>"""), "")
+        .replace(Regex("""(?is)</?body\b[^>]*>"""), "")
+}

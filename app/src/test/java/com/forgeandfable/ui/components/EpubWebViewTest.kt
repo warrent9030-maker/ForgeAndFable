@@ -19,4 +19,18 @@ class EpubWebViewTest {
             epubChapterBase("Text Files/Part 1/chapter.xhtml"),
         )
     }
+
+    @Test
+    fun sanitizeKeepsOnlyReadableBodyContent() {
+        val sanitized = sanitizeEpubHtml(
+            """
+            <?xml version="1.0"?>
+            <!DOCTYPE html>
+            <html><head><title>Title</title><base href="https://evil.invalid/"></head>
+            <body><h1>Chapter</h1><p onclick="steal()">Text</p><script>steal()</script></body></html>
+            """.trimIndent(),
+        )
+
+        assertEquals("<h1>Chapter</h1><p>Text</p>", sanitized)
+    }
 }
