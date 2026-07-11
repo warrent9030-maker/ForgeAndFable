@@ -104,7 +104,7 @@ class DownloadSourcePolicyTest {
     }
 
     @Test
-    fun externalDirectHttpUrlDefaultsToRealDebridDownload() {
+    fun externalDirectHttpUrlIsDisabledForTorBoxOnlyConfiguration() {
         val item = LibraryItemEntity(
             title = "Book",
             author = "Author",
@@ -116,8 +116,22 @@ class DownloadSourcePolicyTest {
 
         assertFalse(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
         assertFalse(DownloadSourcePolicy.canStartTorBoxDownload(item))
-        assertTrue(DownloadSourcePolicy.canStartDownload(item))
-        assertEquals("Add & Download", DownloadSourcePolicy.actionLabel(item, isAdding = false))
+        assertFalse(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = true,
+                realDebridEnabled = false,
+            ),
+        )
+        assertEquals(
+            "Needs Real-Debrid",
+            DownloadSourcePolicy.actionLabel(
+                item = item,
+                isAdding = false,
+                torBoxEnabled = true,
+                realDebridEnabled = false,
+            ),
+        )
     }
 
     @Test
@@ -131,8 +145,22 @@ class DownloadSourcePolicyTest {
             remoteUrl = "https://example.com/book.epub",
         )
 
-        assertTrue(DownloadSourcePolicy.canStartDownload(item))
-        assertEquals("Add & Download", DownloadSourcePolicy.actionLabel(item, isAdding = false))
+        assertTrue(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = false,
+                realDebridEnabled = true,
+            ),
+        )
+        assertEquals(
+            "Add & Download",
+            DownloadSourcePolicy.actionLabel(
+                item = item,
+                isAdding = false,
+                torBoxEnabled = false,
+                realDebridEnabled = true,
+            ),
+        )
     }
 
     @Test

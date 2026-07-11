@@ -87,7 +87,9 @@ object DownloadSourcePolicy {
             isMagnetUrl(item.remoteUrl) && (torBoxEnabled || realDebridEnabled) -> "Add & Download"
             item.torBoxTorrentId != null -> "Download"
             canDirectDownloadTorBoxSource(item) -> "Download"
-            !item.remoteUrl.isNullOrBlank() -> "Add & Download"
+            canStartDownload(item, torBoxEnabled, realDebridEnabled) -> "Add & Download"
+            !item.remoteUrl.isNullOrBlank() && torBoxEnabled && !realDebridEnabled -> "Needs Real-Debrid"
+            !item.remoteUrl.isNullOrBlank() -> "Unavailable"
             item.remoteUrl.isNullOrBlank() -> "Unavailable"
             else -> if (realDebridEnabled) "TorBox/Real-Debrid required" else "TorBox only"
         }

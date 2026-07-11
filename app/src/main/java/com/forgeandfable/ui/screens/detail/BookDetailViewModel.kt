@@ -80,6 +80,8 @@ data class BookDetailUiState(
     val downloadProgress: Float? = null,
     val sourceActionMessage: String? = null,
     val sourceActionError: String? = null,
+    val torBoxEnabled: Boolean = true,
+    val realDebridEnabled: Boolean = false,
     /** Persisted chapter count for the loaded audiobook; 0 if none detected. */
     val chapterCount: Int = 0,
     val pendingDownloadConfirmation: LibraryItemEntity? = null,
@@ -137,7 +139,16 @@ class BookDetailViewModel @Inject constructor(
      */
     fun loadItem(itemId: Long) {
         viewModelScope.launch {
-            _uiState.value = BookDetailUiState(isLoading = true)
+            val settings = userSettingsDao.get()
+            val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.normalize(
+                torBoxEnabled = settings?.torBoxEnabled == true,
+                realDebridEnabled = settings?.realDebridEnabled == true,
+            )
+            _uiState.value = BookDetailUiState(
+                isLoading = true,
+                torBoxEnabled = torBoxEnabled,
+                realDebridEnabled = realDebridEnabled,
+            )
 
             // 1. Try loading from library (it's a saved item)
             val item = libraryRepository.getById(itemId)
@@ -176,7 +187,7 @@ class BookDetailViewModel @Inject constructor(
             }
 
             // 3. Nothing found
-            _uiState.value = BookDetailUiState(isLoading = false)
+            _uiState.value = _uiState.value.copy(isLoading = false)
         }
     }
 
