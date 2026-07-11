@@ -36,6 +36,8 @@ import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.domain.epub.EpubLibParser
 import com.forgeandfable.domain.epub.EpubParser
+import com.forgeandfable.domain.mobi.Mobi6Parser
+import com.forgeandfable.domain.mobi.MobiParser
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.domain.scraper.PublicOnlyDns
 import dagger.Module
@@ -271,6 +273,10 @@ object AppModule {
     @Provides
     @Singleton
     fun provideEpubParser(parser: EpubLibParser): EpubParser = parser
+
+    @Provides
+    @Singleton
+    fun provideMobiParser(parser: Mobi6Parser): MobiParser = parser
 
     // ── Audible API ───────────────────────────────────────────────
 

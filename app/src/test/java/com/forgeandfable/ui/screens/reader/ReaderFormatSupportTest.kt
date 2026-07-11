@@ -6,13 +6,6 @@ import org.junit.Test
 
 class ReaderFormatSupportTest {
 
-    @Test
-    fun mobiReturnsActionableUnsupportedMessage() {
-        val message = unsupportedReaderFormatMessage(MediaFormat.MOBI)
-
-        assertTrue(message.contains("MOBI"))
-        assertTrue(message.contains("EPUB or PDF"))
-    }
 
     @Test
     fun azw3ReturnsActionableUnsupportedMessage() {
