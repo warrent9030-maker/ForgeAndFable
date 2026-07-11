@@ -76,6 +76,7 @@ import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.Warning
+import java.io.File
 import java.util.Locale
 
 @Composable
@@ -1241,16 +1242,16 @@ private fun LibraryItemEntity.primaryPanelAction(progress: Float?): DetailPrimar
         )
 
         else -> DetailPrimaryActionState(
-            label = "Read",
-            icon = Icons.Filled.PlayArrow,
-            contentDescription = "Read book",
-            enabled = true,
+            label = "Choose Source\nBelow",
+            icon = Icons.Filled.Download,
+            contentDescription = "Choose a download source below",
+            enabled = false,
         )
     }
 }
 
-private fun LibraryItemEntity.canOpenLocalMedia(): Boolean =
-    !localFilePath.isNullOrBlank() || downloadStatus == DownloadStatus.DOWNLOADED
+internal fun LibraryItemEntity.canOpenLocalMedia(): Boolean =
+    localFilePath?.takeIf { it.isNotBlank() }?.let { File(it).isFile } == true
 
 private fun LibraryItemEntity.canStartDownloadFromPanel(): Boolean =
     downloadStatus == DownloadStatus.READY && (
