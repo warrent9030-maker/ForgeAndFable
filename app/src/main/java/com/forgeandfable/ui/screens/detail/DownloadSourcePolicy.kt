@@ -53,7 +53,6 @@ object DownloadSourcePolicy {
         val remote = item.remoteUrl?.trim().orEmpty()
         if (remote.isBlank()) return null
         if (isMagnetUrl(remote)) return TorBoxSourceType.TORRENT
-        if (!isClearlyTorBoxRoutable(item)) return null
         if (isTorBoxUsenetSource(item)) return TorBoxSourceType.USENET
         return if (isHttpUrl(remote) && !TorBoxSourceIdentity.isTorBoxDirectUrl(remote)) {
             TorBoxSourceType.WEBDL
