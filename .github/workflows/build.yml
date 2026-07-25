@@ -92,7 +92,7 @@ jobs:
           echo "release_name=Forge & Fable v0.1.0-alpha.$DATE_TAG.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: ${{ steps.tag.outputs.release_name }}
