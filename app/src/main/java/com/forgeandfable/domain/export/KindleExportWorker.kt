@@ -13,6 +13,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.forgeandfable.data.local.AppDatabase
+import com.forgeandfable.data.local.entity.BulkExportJobEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
@@ -44,15 +45,11 @@ class KindleExportWorker @AssistedInject constructor(
     companion object {
         const val KEY_ITEM_IDS = "kindle_export_item_ids"
         const val KEY_KINDLE_EMAIL = "kindle_export_email"
+        const val KEY_JOB_ID = "kindle_export_job_id"
 
         private const val PROGRESS_TOTAL = "progress_total"
         private const val PROGRESS_PROCESSED = "progress_processed"
         private const val PROGRESS_FAILURES = "progress_failures"
-        // Audit fix B2: ASCII control chars as field/record separators.
-        // US (0x1F) and RS (0x1E) cannot appear in user-supplied titles
-        // or developer-supplied reasons, so they survive any punctuation.
-        private const val FIELD_SEP = "\u001F"
-        private const val RECORD_SEP = "\u001E"
         private const val PROGRESS_WHITELIST_WARNING = "progress_whitelist_warning"
         private const val PROGRESS_STATE = "progress_state"
 
@@ -61,15 +58,20 @@ class KindleExportWorker @AssistedInject constructor(
 
         /** Build a [KindleExportStatus] from a [WorkInfo] observation. */
         fun parseStatus(info: WorkInfo): KindleExportStatus? {
-            val data = info.progress
+            val data = if (info.outputData.getInt(PROGRESS_TOTAL, -1) >= 0) {
+                info.outputData
+            } else {
+                info.progress
+            }
             val total = data.getInt(PROGRESS_TOTAL, -1)
             if (total < 0) return null
             val processed = data.getInt(PROGRESS_PROCESSED, 0)
-            val failuresJson = data.getString(PROGRESS_FAILURES) ?: "[]"
-            val failures = parseFailures(failuresJson)
-            val state = KindleExportStatus.State.valueOf(
-                data.getString(PROGRESS_STATE) ?: KindleExportStatus.State.QUEUED.name
-            )
+            val failures = KindleFailureLogCodec.decode(data.getString(PROGRESS_FAILURES))
+            val state = runCatching {
+                KindleExportStatus.State.valueOf(
+                    data.getString(PROGRESS_STATE) ?: KindleExportStatus.State.QUEUED.name,
+                )
+            }.getOrDefault(KindleExportStatus.State.QUEUED)
             return KindleExportStatus(
                 jobId = info.id.toString(),
                 totalBooks = total,
@@ -80,69 +82,64 @@ class KindleExportWorker @AssistedInject constructor(
             )
         }
 
-        private fun parseFailures(encoded: String): List<KindleExportStatus.BookFailure> {
-            if (encoded == "[]" || encoded.isEmpty()) return emptyList()
-            // Audit fix B2: was splitting on ',' which corrupted any failure
-            // reason that contained a comma (e.g. "Conversion failed, retry
-            // needed"). New format uses ASCII RS (0x1E) between records and
-            // US (0x1F) between fields — control chars that don't appear in
-            // user-supplied titles or developer-supplied reasons.
-            return encoded.split(RECORD_SEP).mapNotNull { segment ->
-                if (segment.isEmpty()) return@mapNotNull null
-                val parts = segment.split(FIELD_SEP, limit = 3)
-                if (parts.size == 3) {
-                    KindleExportStatus.BookFailure(
-                        bookId = parts[0].toLongOrNull() ?: 0L,
-                        title = parts[1],
-                        reason = parts[2],
-                    )
-                } else null
-            }
-        }
     }
 
     private val notificationManager = NotificationManagerCompat.from(applicationContext)
 
     override suspend fun doWork(): Result {
+        val jobId = inputData.getString(KEY_JOB_ID)
         val itemIds = inputData.getLongArray(KEY_ITEM_IDS)?.toList() ?: emptyList()
-        val kindleEmail = inputData.getString(KEY_KINDLE_EMAIL) ?: return Result.failure()
+        val kindleEmail = inputData.getString(KEY_KINDLE_EMAIL)
 
-        if (itemIds.isEmpty()) return Result.failure()
+        if (itemIds.isEmpty() || kindleEmail.isNullOrBlank()) {
+            val reason = if (itemIds.isEmpty()) "No books selected" else "Kindle email missing"
+            val failures = listOf(KindleExportStatus.BookFailure(0L, "Export", reason))
+            persistJobState(jobId, KindleExportStatus.State.FAILED, failures, terminal = true)
+            return Result.failure(
+                progressData(0, itemIds.size, failures, KindleExportStatus.State.FAILED),
+            )
+        }
 
         setProgress(progressData(0, itemIds.size, emptyList(), KindleExportStatus.State.QUEUED))
+        persistJobState(jobId, KindleExportStatus.State.PREPARING, emptyList())
 
         val dao = db.libraryItemDao()
-        val items = itemIds.mapNotNull { dao.getById(it) }
-
         val failures = mutableListOf<KindleExportStatus.BookFailure>()
         val fileUris = mutableListOf<Uri>()
+        val itemsToSend = mutableListOf<LibraryItemEntity>()
 
         setProgress(progressData(0, itemIds.size, emptyList(), KindleExportStatus.State.PREPARING))
 
-        items.forEachIndexed { index, item ->
-            when (val validation = validateItem(item)) {
-                is Validation.Ok -> {
-                    val uri = fileToShareUri(item.localFilePath)
-                    if (uri != null) {
-                        fileUris.add(uri)
-                    } else {
-                        failures.add(
-                            KindleExportStatus.BookFailure(
+        itemIds.forEachIndexed { index, itemId ->
+            val item = dao.getById(itemId)
+            if (item == null) {
+                failures += KindleExportStatus.BookFailure(
+                    bookId = itemId,
+                    title = "Book $itemId",
+                    reason = "Book was removed before export",
+                )
+            } else {
+                when (val validation = validateItem(item)) {
+                    is Validation.Ok -> {
+                        val uri = fileToShareUri(item.localFilePath)
+                        if (uri != null) {
+                            fileUris += uri
+                            itemsToSend += item
+                        } else {
+                            failures += KindleExportStatus.BookFailure(
                                 bookId = item.id,
                                 title = item.title,
                                 reason = "File not found",
                             )
-                        )
+                        }
                     }
-                }
-                is Validation.Fail -> {
-                    failures.add(
-                        KindleExportStatus.BookFailure(
+                    is Validation.Fail -> {
+                        failures += KindleExportStatus.BookFailure(
                             bookId = item.id,
                             title = item.title,
                             reason = validation.reason,
                         )
-                    )
+                    }
                 }
             }
             setProgress(
@@ -151,70 +148,96 @@ class KindleExportWorker @AssistedInject constructor(
                     total = itemIds.size,
                     failures = failures,
                     state = KindleExportStatus.State.PREPARING,
-                )
+                ),
             )
         }
 
         if (fileUris.isEmpty()) {
             setProgress(
                 progressData(
-                    processed = items.size,
+                    processed = itemIds.size,
                     total = itemIds.size,
                     failures = failures,
                     state = KindleExportStatus.State.FAILED,
-                )
+                ),
             )
+            persistJobState(jobId, KindleExportStatus.State.FAILED, failures, terminal = true)
             return Result.failure(
-                workDataOf("error" to "No valid files to export")
+                progressData(itemIds.size, itemIds.size, failures, KindleExportStatus.State.FAILED),
             )
         }
 
+        persistJobState(jobId, KindleExportStatus.State.SENDING, failures)
         setProgress(
             progressData(
-                processed = items.size,
+                processed = itemIds.size,
                 total = itemIds.size,
                 failures = failures,
                 state = KindleExportStatus.State.SENDING,
-            )
+            ),
         )
 
-        // Build the email intent and post a notification with a send action.
-        val intent = buildEmailIntent(kindleEmail, fileUris, items)
-        postSendNotification(items.size, failures.size, intent)
-
-        val failureLog = failures.takeIf { it.isNotEmpty() }?.joinToString(",") {
-            "${it.bookId}|${it.title}|${it.reason}"
-        }
-        val jobId = inputData.getString("job_id")
-        if (failureLog != null && !jobId.isNullOrBlank()) {
-            db.bulkExportJobDao().getById(jobId)?.let { existing ->
-                db.bulkExportJobDao().update(
-                    existing.copy(
-                        failureLog = failureLog,
-                        completedAt = System.currentTimeMillis(),
-                    )
+        val intent = buildEmailIntent(kindleEmail, fileUris, itemsToSend)
+        if (!postSendNotification(itemIds.size, failures.size, intent)) {
+            itemsToSend.forEach { item ->
+                failures += KindleExportStatus.BookFailure(
+                    item.id,
+                    item.title,
+                    "Enable notifications to open the prepared Kindle email",
                 )
             }
+            persistJobState(jobId, KindleExportStatus.State.FAILED, failures, terminal = true)
+            setProgress(progressData(itemIds.size, itemIds.size, failures, KindleExportStatus.State.FAILED))
+            return Result.failure(
+                progressData(itemIds.size, itemIds.size, failures, KindleExportStatus.State.FAILED),
+            )
         }
 
+        val terminalState = if (failures.isEmpty()) {
+            KindleExportStatus.State.DONE
+        } else {
+            KindleExportStatus.State.FAILED
+        }
+        persistJobState(jobId, terminalState, failures, terminal = true)
         setProgress(
             progressData(
-                processed = items.size,
+                processed = itemIds.size,
                 total = itemIds.size,
                 failures = failures,
-                // Audit fix B1: previous code returned DONE on both branches
-                // so partially-failed exports silently reported success.
-                state = if (failures.isEmpty()) KindleExportStatus.State.DONE
-                        else KindleExportStatus.State.FAILED,
+                state = terminalState,
                 whitelistWarning = true,
-            )
+            ),
         )
 
         return Result.success(
-            workDataOf(
-                "exported_count" to fileUris.size,
-                "failure_count" to failures.size,
-            )
+            progressData(
+                itemIds.size,
+                itemIds.size,
+                failures,
+                terminalState,
+                whitelistWarning = true,
+            ),
+        )
+    }
+
+    private suspend fun persistJobState(
+        jobId: String?,
+        state: KindleExportStatus.State,
+        failures: List<KindleExportStatus.BookFailure>,
+        terminal: Boolean = false,
+    ) {
+        if (jobId.isNullOrBlank()) return
+        val jobDao = db.bulkExportJobDao()
+        val existing = jobDao.getById(jobId) ?: return
+        val now = System.currentTimeMillis()
+        jobDao.update(
+            existing.copy(
+                status = BulkExportJobEntity.Status.valueOf(state.name).name,
+                updatedAt = now,
+                completedAt = if (terminal) now else existing.completedAt,
+                failureLog = failures.takeIf { it.isNotEmpty() }
+                    ?.let(KindleFailureLogCodec::encode),
+            ),
         )
     }
 
@@ -236,7 +259,8 @@ class KindleExportWorker @AssistedInject constructor(
     }
 
     private fun fileToShareUri(path: String?): Uri? {
-        val file = File(path)
+        val safePath = path?.takeIf { it.isNotBlank() } ?: return null
+        val file = File(safePath)
         if (!file.exists()) return null
         return try {
             FileProvider.getUriForFile(
@@ -276,7 +300,8 @@ class KindleExportWorker @AssistedInject constructor(
         total: Int,
         failureCount: Int,
         sendIntent: Intent,
-    ) {
+    ): Boolean {
+        if (!notificationManager.areNotificationsEnabled()) return false
         val pendingIntent = android.app.PendingIntent.getActivity(
             applicationContext,
             0,
@@ -298,20 +323,18 @@ class KindleExportWorker @AssistedInject constructor(
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
 
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            val channel = android.app.NotificationChannel(
-                NOTIFICATION_CHANNEL,
-                "Kindle Export",
-                android.app.NotificationManager.IMPORTANCE_HIGH,
-            )
-            notificationManager.createNotificationChannel(channel)
-        }
+        val channel = android.app.NotificationChannel(
+            NOTIFICATION_CHANNEL,
+            "Kindle Export",
+            android.app.NotificationManager.IMPORTANCE_HIGH,
+        )
+        notificationManager.createNotificationChannel(channel)
 
-        try {
+        return try {
             notificationManager.notify(NOTIFICATION_ID, builder.build())
+            true
         } catch (_: SecurityException) {
-            // POST_NOTIFICATIONS permission not granted on Android 13+;
-            // the intent is still prepared and the job reports success.
+            false
         }
     }
 
@@ -324,9 +347,7 @@ class KindleExportWorker @AssistedInject constructor(
     ): Data = workDataOf(
         PROGRESS_TOTAL to total,
         PROGRESS_PROCESSED to processed,
-        PROGRESS_FAILURES to failures.joinToString(RECORD_SEP) {
-            "${it.bookId}$FIELD_SEP${it.title}$FIELD_SEP${it.reason}"
-        },
+        PROGRESS_FAILURES to KindleFailureLogCodec.encode(failures),
         PROGRESS_STATE to state.name,
         PROGRESS_WHITELIST_WARNING to whitelistWarning,
     )

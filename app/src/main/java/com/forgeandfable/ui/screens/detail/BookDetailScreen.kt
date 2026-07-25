@@ -76,6 +76,7 @@ import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.Warning
+import java.io.File
 import java.util.Locale
 
 @Composable
@@ -294,6 +295,8 @@ fun BookDetailScreen(
                             target = uiState.item,
                             source = source,
                             addingSourceId = uiState.sourceAddingId,
+                            torBoxEnabled = uiState.torBoxEnabled,
+                            realDebridEnabled = uiState.realDebridEnabled,
                             onAdd = viewModel::addSource,
                         )
                         Spacer(Modifier.height(8.dp))
@@ -714,6 +717,8 @@ private fun SourceResultCard(
     target: LibraryItemEntity?,
     source: SourceResult,
     addingSourceId: String?,
+    torBoxEnabled: Boolean,
+    realDebridEnabled: Boolean,
     onAdd: (LibraryItemEntity) -> Unit,
 ) {
     // Dedupe upstream results before any display logic. Custom scraper providers
@@ -747,11 +752,18 @@ private fun SourceResultCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = OnSurface,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
             )
             Text(
                 text = if (source.error != null) "Error" else "${dedupedItems.size} results",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (source.error != null) Error else Primary,
+                maxLines = 1,
+                textAlign = TextAlign.End,
             )
         }
 
@@ -772,6 +784,8 @@ private fun SourceResultCard(
                 source = source,
                 item = item,
                 isAdding = addingSourceId == item.sourceId,
+                torBoxEnabled = torBoxEnabled,
+                realDebridEnabled = realDebridEnabled,
                 onAdd = onAdd,
             )
         }
@@ -790,6 +804,8 @@ private fun SourceResultCard(
                     source = source,
                     item = item,
                     isAdding = addingSourceId == item.sourceId,
+                    torBoxEnabled = torBoxEnabled,
+                    realDebridEnabled = realDebridEnabled,
                     onAdd = onAdd,
                 )
             }
@@ -803,6 +819,8 @@ private fun SourceItemRow(
     source: SourceResult,
     item: LibraryItemEntity,
     isAdding: Boolean,
+    torBoxEnabled: Boolean,
+    realDebridEnabled: Boolean,
     onAdd: (LibraryItemEntity) -> Unit,
 ) {
     val trustScore = target?.let { SourceTrustMapper.score(it, item) }
@@ -863,9 +881,15 @@ private fun SourceItemRow(
             label = DownloadSourcePolicy.actionLabel(
                 item = item,
                 isAdding = isAdding,
+                torBoxEnabled = torBoxEnabled,
+                realDebridEnabled = realDebridEnabled,
             ),
             enabled = !isAdding &&
-                DownloadSourcePolicy.canStartDownload(item) &&
+                DownloadSourcePolicy.canStartDownload(
+                    item = item,
+                    torBoxEnabled = torBoxEnabled,
+                    realDebridEnabled = realDebridEnabled,
+                ) &&
                 item.downloadStatus !in inactiveDownloadStatuses &&
                 item.downloadStatus != DownloadStatus.DOWNLOADED,
             onClick = { onAdd(item) },
@@ -1218,16 +1242,16 @@ private fun LibraryItemEntity.primaryPanelAction(progress: Float?): DetailPrimar
         )
 
         else -> DetailPrimaryActionState(
-            label = "Read",
-            icon = Icons.Filled.PlayArrow,
-            contentDescription = "Read book",
-            enabled = true,
+            label = "Choose Source\nBelow",
+            icon = Icons.Filled.Download,
+            contentDescription = "Choose a download source below",
+            enabled = false,
         )
     }
 }
 
-private fun LibraryItemEntity.canOpenLocalMedia(): Boolean =
-    !localFilePath.isNullOrBlank() || downloadStatus == DownloadStatus.DOWNLOADED
+internal fun LibraryItemEntity.canOpenLocalMedia(): Boolean =
+    localFilePath?.takeIf { it.isNotBlank() }?.let { File(it).isFile } == true
 
 private fun LibraryItemEntity.canStartDownloadFromPanel(): Boolean =
     downloadStatus == DownloadStatus.READY && (

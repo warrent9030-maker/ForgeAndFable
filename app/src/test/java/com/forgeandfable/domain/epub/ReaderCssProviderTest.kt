@@ -21,5 +21,7 @@ class ReaderCssProviderTest {
         assertTrue(css.contains("background: #111111"))
         assertTrue(css.contains("color: #EEEEEE"))
         assertTrue(css.contains("#CAFE00"))
+        assertTrue(css.contains("https://appassets.androidplatform.net/assets/fonts/literata_regular.ttf"))
+        assertTrue(!css.contains("file:///android_asset"))
     }
 }

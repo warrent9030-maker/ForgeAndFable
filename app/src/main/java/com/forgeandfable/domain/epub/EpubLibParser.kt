@@ -2,23 +2,30 @@ package com.forgeandfable.domain.epub
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import java.io.File
+import java.io.InputStream
+import java.io.StringReader
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.zip.ZipFile
+import java.util.zip.ZipException
 import javax.inject.Inject
 import javax.inject.Singleton
+import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.ParserConfigurationException
 
 @Singleton
 class EpubLibParser @Inject constructor() : EpubParser {
     override suspend fun parse(filePath: String): EpubParseResult = withContext(Dispatchers.IO) {
         runCatching { parseBlocking(File(filePath)) }
             .getOrElse { error ->
-                EpubParseResult.Error(error.message ?: "EPUB could not be read")
+                EpubParseResult.Error(userFacingParseError(error))
             }
     }
 
@@ -63,7 +70,12 @@ class EpubLibParser @Inject constructor() : EpubParser {
                 deleteRecursively()
                 mkdirs()
             }
-            extractResources(zip, resourceDir)
+            try {
+                extractResources(zip, resourceDir)
+            } catch (error: Exception) {
+                resourceDir.deleteRecursively()
+                throw error
+            }
             val resourceBase = File(resourceDir, opfDir).apply { mkdirs() }.toURI().toString()
 
             val chapters = opfDoc.allElements("itemref")
@@ -73,7 +85,8 @@ class EpubLibParser @Inject constructor() : EpubParser {
                     val entryPath = resolveZipPath(opfDir, href)
                     val entry = zip.getEntry(entryPath) ?: return@mapIndexedNotNull null
                     val html = zip.getInputStream(entry).use { input ->
-                        input.readBytes().toString(StandardCharsets.UTF_8)
+                        input.readBytesLimited(MAX_CHAPTER_BYTES, "EPUB chapter")
+                            .toString(StandardCharsets.UTF_8)
                     }
                     EpubChapter(
                         index = index,
@@ -96,25 +109,64 @@ class EpubLibParser @Inject constructor() : EpubParser {
         }
     }
 
-    private fun parseXml(input: java.io.InputStream): Document {
-        val factory = DocumentBuilderFactory.newInstance().apply {
-            isNamespaceAware = true
-            // Audit fix M1: previously `false` here enabled DOCTYPE declarations,
-// which allowed user-imported EPUBs to mount a billion-laughs / quadratic
-// blowup DoS attack via internal entity expansion. External entities are
-// already blocked via the other two setFeature calls; flipping DOCTYPE
-// off closes the internal-entity loophole. EPUBs that legitimately need
-// an internal DTD subset are vanishingly rare; reject them.
-setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            setFeature("http://xml.org/sax/features/external-general-entities", false)
-            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-        }
-        val xml = input.readBytes()
+    private fun parseXml(input: InputStream): Document {
+        val xmlText = input.readBytesLimited(MAX_XML_BYTES, "EPUB XML")
             .toString(StandardCharsets.UTF_8)
             .removePrefix("\uFEFF")
             .trimStart()
-            .byteInputStream(StandardCharsets.UTF_8)
-        return factory.newDocumentBuilder().parse(xml)
+        require(!ENTITY_DECLARATION.containsMatchIn(xmlText)) {
+            "EPUB XML contains unsafe entity declarations."
+        }
+
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            isValidating = false
+            isExpandEntityReferences = false
+            runCatching { isXIncludeAware = false }
+            setFeatureIfSupported(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+            setFeatureIfSupported(EXTERNAL_GENERAL_ENTITIES, false)
+            setFeatureIfSupported(EXTERNAL_PARAMETER_ENTITIES, false)
+            setFeatureIfSupported(LOAD_EXTERNAL_DTD, false)
+            setAttributeIfSupported(ACCESS_EXTERNAL_DTD, "")
+            setAttributeIfSupported(ACCESS_EXTERNAL_SCHEMA, "")
+        }
+        val builder = factory.newDocumentBuilder().apply {
+            // The resolver is the hard boundary: even XML providers that ignore or
+            // reject one of the optional feature flags cannot read files or network DTDs.
+            setEntityResolver { _, _ -> InputSource(StringReader("")) }
+        }
+        return builder.parse(xmlText.byteInputStream(StandardCharsets.UTF_8))
+    }
+
+    private fun DocumentBuilderFactory.setFeatureIfSupported(name: String, enabled: Boolean) {
+        try {
+            setFeature(name, enabled)
+        } catch (_: ParserConfigurationException) {
+            // Android XML providers differ. Entity declarations are pre-rejected and
+            // the DocumentBuilder resolver below still blocks all external access.
+        } catch (_: AbstractMethodError) {
+            // Older provider implementation; keep the provider-independent controls.
+        }
+    }
+
+    private fun DocumentBuilderFactory.setAttributeIfSupported(name: String, value: String) {
+        try {
+            setAttribute(name, value)
+        } catch (_: IllegalArgumentException) {
+            // Not every Android XML provider implements the JAXP 1.5 access controls.
+        }
+    }
+
+    private fun userFacingParseError(error: Throwable): String = when (error) {
+        is ZipException -> "This file is not a valid EPUB."
+        is ParserConfigurationException, is SAXException ->
+            "This EPUB contains invalid or unsupported package metadata."
+        is IllegalArgumentException -> error.message
+            ?.takeIf { it.startsWith("EPUB", ignoreCase = true) }
+            ?: "This EPUB could not be opened."
+        else -> error.message
+            ?.takeIf { it.startsWith("EPUB", ignoreCase = true) }
+            ?: "This EPUB could not be opened."
     }
 
     private fun Document.allElements(localName: String): List<Element> {
@@ -159,16 +211,64 @@ setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
 
     private fun extractResources(zip: ZipFile, targetDir: File) {
         val root = targetDir.canonicalFile
+        val rootPath = root.toPath()
+        var entryCount = 0
+        var totalBytes = 0L
         zip.entries().asSequence()
             .filterNot { it.isDirectory }
             .forEach { entry ->
+                entryCount += 1
+                require(entryCount <= MAX_ARCHIVE_ENTRIES) { "EPUB contains too many files" }
+                if (entry.size > MAX_ENTRY_BYTES) {
+                    error("EPUB entry is too large: ${entry.name}")
+                }
+                if (
+                    entry.size > 0L &&
+                    entry.compressedSize > 0L &&
+                    entry.size / entry.compressedSize > MAX_COMPRESSION_RATIO
+                ) {
+                    error("EPUB entry has an unsafe compression ratio: ${entry.name}")
+                }
+
                 val target = File(targetDir, entry.name).canonicalFile
-                if (!target.path.startsWith(root.path)) return@forEach
+                if (!isPathInside(rootPath, target.toPath())) {
+                    error("EPUB entry escapes its extraction directory: ${entry.name}")
+                }
                 target.parentFile?.mkdirs()
                 zip.getInputStream(entry).use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var entryBytes = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            entryBytes += read
+                            totalBytes += read
+                            require(entryBytes <= MAX_ENTRY_BYTES) {
+                                "EPUB entry is too large: ${entry.name}"
+                            }
+                            require(totalBytes <= MAX_EXPANDED_BYTES) {
+                                "EPUB expands beyond the allowed size"
+                            }
+                            output.write(buffer, 0, read)
+                        }
+                    }
                 }
             }
+    }
+
+    private fun InputStream.readBytesLimited(limit: Long, label: String): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val read = read(buffer)
+            if (read < 0) break
+            total += read
+            require(total <= limit) { "$label exceeds the allowed size" }
+            output.write(buffer, 0, read)
+        }
+        return output.toByteArray()
     }
 
     private fun resourceDirectoryFor(file: File): File {
@@ -178,4 +278,22 @@ setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
         val fallbackDir = File(System.getProperty("java.io.tmpdir") ?: ".")
         return File(file.parentFile ?: fallbackDir, ".epub_resources/$key")
     }
+
+    private companion object {
+        val ENTITY_DECLARATION = Regex("""(?is)<!\s*ENTITY\b""")
+        const val EXTERNAL_GENERAL_ENTITIES = "http://xml.org/sax/features/external-general-entities"
+        const val EXTERNAL_PARAMETER_ENTITIES = "http://xml.org/sax/features/external-parameter-entities"
+        const val LOAD_EXTERNAL_DTD = "http://apache.org/xml/features/nonvalidating/load-external-dtd"
+        const val ACCESS_EXTERNAL_DTD = "http://javax.xml.XMLConstants/property/accessExternalDTD"
+        const val ACCESS_EXTERNAL_SCHEMA = "http://javax.xml.XMLConstants/property/accessExternalSchema"
+        const val MAX_ARCHIVE_ENTRIES = 10_000
+        const val MAX_XML_BYTES = 2L * 1024L * 1024L
+        const val MAX_CHAPTER_BYTES = 10L * 1024L * 1024L
+        const val MAX_ENTRY_BYTES = 50L * 1024L * 1024L
+        const val MAX_EXPANDED_BYTES = 250L * 1024L * 1024L
+        const val MAX_COMPRESSION_RATIO = 200L
+    }
 }
+
+internal fun isPathInside(root: java.nio.file.Path, target: java.nio.file.Path): Boolean =
+    target.normalize().startsWith(root.normalize())

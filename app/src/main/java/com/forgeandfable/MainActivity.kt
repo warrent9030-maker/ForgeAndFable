@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
                         snackbarHost = { SnackbarHost(snackbarHostState) },
                         bottomBar = {
-                            if (showBottomNav && selectedDestination != null) {
+                            selectedDestination?.let { destination ->
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     if (showMiniPlayer) {
                                         val playbackProgress = PlaybackUx.progressMetrics(playerState)
@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
                                     }
 
                                     ForgeBottomNavBar(
-                                        selected = selectedDestination,
+                                        selected = destination,
                                         onSelect = { dest ->
                                             when (dest) {
                                                 BottomNavDestination.LIBRARY ->

@@ -1,8 +1,11 @@
 package com.forgeandfable.domain.player
 
-import android.net.Uri
+import android.content.Context
+import androidx.core.net.toUri
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -11,6 +14,7 @@ import com.forgeandfable.domain.model.MediaType
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +31,7 @@ import javax.inject.Inject
  * Android Auto will show these in the "Browse" tab of the media browser.
  */
 class CarMediaSessionCallback @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val libraryRepository: LibraryRepository,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
 
@@ -38,6 +43,18 @@ class CarMediaSessionCallback @Inject constructor(
 
     fun cancel() {
         scope.cancel()
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onConnect(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo,
+    ): MediaSession.ConnectionResult {
+        val isOwnApp = controller.packageName == context.packageName
+        if (!isOwnApp && !controller.isTrusted) {
+            return MediaSession.ConnectionResult.reject()
+        }
+        return super.onConnect(session, controller)
     }
 
     override fun onGetChildren(
@@ -119,7 +136,7 @@ class CarMediaSessionCallback @Inject constructor(
             MediaMetadata.Builder()
                 .setTitle(title)
                 .setArtist(artist)
-                .setArtworkUri(coverUrl?.let { Uri.parse(it) })
+                .setArtworkUri(coverUrl?.toUri())
                 .setMediaType(mediaType)
                 .build(),
         )

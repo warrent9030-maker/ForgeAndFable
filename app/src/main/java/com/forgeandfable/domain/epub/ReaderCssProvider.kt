@@ -58,28 +58,28 @@ class ReaderCssProvider @Inject constructor() {
     }
 
     private companion object {
-        // WebView can reach bundled assets via file:///android_asset/.
+        // WebViewAssetLoader exposes bundled assets through the same HTTPS origin as EPUB resources.
         // Faces here mirror the static instances copied into assets/fonts.
         val FONT_FACES = """
             @font-face {
               font-family: 'Literata';
               font-weight: 400;
-              src: url('file:///android_asset/fonts/literata_regular.ttf');
+              src: url('https://appassets.androidplatform.net/assets/fonts/literata_regular.ttf');
             }
             @font-face {
               font-family: 'Literata';
               font-weight: 600 700;
-              src: url('file:///android_asset/fonts/literata_semibold.ttf');
+              src: url('https://appassets.androidplatform.net/assets/fonts/literata_semibold.ttf');
             }
             @font-face {
               font-family: 'Inter';
               font-weight: 400 500;
-              src: url('file:///android_asset/fonts/inter_regular.ttf');
+              src: url('https://appassets.androidplatform.net/assets/fonts/inter_regular.ttf');
             }
             @font-face {
               font-family: 'Inter';
               font-weight: 600 700;
-              src: url('file:///android_asset/fonts/inter_semibold.ttf');
+              src: url('https://appassets.androidplatform.net/assets/fonts/inter_semibold.ttf');
             }
         """.trimIndent()
     }

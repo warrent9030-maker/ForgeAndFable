@@ -80,6 +80,8 @@ data class BookDetailUiState(
     val downloadProgress: Float? = null,
     val sourceActionMessage: String? = null,
     val sourceActionError: String? = null,
+    val torBoxEnabled: Boolean = true,
+    val realDebridEnabled: Boolean = false,
     /** Persisted chapter count for the loaded audiobook; 0 if none detected. */
     val chapterCount: Int = 0,
     val pendingDownloadConfirmation: LibraryItemEntity? = null,
@@ -137,7 +139,16 @@ class BookDetailViewModel @Inject constructor(
      */
     fun loadItem(itemId: Long) {
         viewModelScope.launch {
-            _uiState.value = BookDetailUiState(isLoading = true)
+            val settings = userSettingsDao.get()
+            val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.normalize(
+                torBoxEnabled = settings?.torBoxEnabled == true,
+                realDebridEnabled = settings?.realDebridEnabled == true,
+            )
+            _uiState.value = BookDetailUiState(
+                isLoading = true,
+                torBoxEnabled = torBoxEnabled,
+                realDebridEnabled = realDebridEnabled,
+            )
 
             // 1. Try loading from library (it's a saved item)
             val item = libraryRepository.getById(itemId)
@@ -176,7 +187,7 @@ class BookDetailViewModel @Inject constructor(
             }
 
             // 3. Nothing found
-            _uiState.value = BookDetailUiState(isLoading = false)
+            _uiState.value = _uiState.value.copy(isLoading = false)
         }
     }
 
@@ -885,11 +896,16 @@ class BookDetailViewModel @Inject constructor(
             val torrent = torrentResult.getOrNull()
 
             if (torrentResult.isFailure) {
-                markDownloadFailed(currentItem, torrentResult.exceptionOrNull()?.message ?: "Failed to check TorBox")
-                return
-            }
-
-            if (torrent == null) {
+                // A newly-created WebDL/Usenet item can briefly be absent from `mylist`, and
+                // TorBox status endpoints occasionally return a transient error while their
+                // caches converge. The create request already succeeded, so a failed status
+                // check is not evidence that the download itself failed. Persist WAITING and
+                // keep polling; WorkManager also picks this item up if the screen/app closes.
+                currentItem = updateWaiting(
+                    currentItem,
+                    "TorBox status is temporarily unavailable. Retrying automatically.",
+                )
+            } else if (torrent == null) {
                 val queued = torBoxRepository.isQueued(sourceType, torrentId, hash).getOrDefault(false)
                 currentItem = updateWaiting(
                     currentItem,
@@ -2232,7 +2248,10 @@ class BookDetailViewModel @Inject constructor(
             .replace(Regex("""\s+"""), " ")
 
     private companion object {
-        const val TORBOX_POLL_ATTEMPTS = 12
+        // TorBox WebDL host resolution is asynchronous and commonly takes longer than a
+        // minute. Keep the foreground flow alive for two minutes before relying solely on
+        // WorkManager's durable exponential-backoff retry loop.
+        const val TORBOX_POLL_ATTEMPTS = 24
         const val TORBOX_POLL_DELAY_MS = 5_000L
         const val REAL_DEBRID_POLL_ATTEMPTS = 12
         const val REAL_DEBRID_POLL_DELAY_MS = 5_000L

@@ -2,6 +2,7 @@ package com.forgeandfable.ui.screens.settings
 
 import android.net.Uri
 import android.content.Context
+import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.backup.BackupExportUseCase
@@ -758,9 +759,7 @@ class SettingsViewModel @Inject constructor(
 
     private fun setLastBackupTimestamp(timestamp: Long) {
         appContext.getSharedPreferences(BACKUP_PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putLong(KEY_LAST_BACKUP_AT, timestamp)
-            .apply()
+            .edit { putLong(KEY_LAST_BACKUP_AT, timestamp) }
     }
 
     companion object {

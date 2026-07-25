@@ -1,0 +1,38 @@
+name: Semgrep
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: semgrep-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Static security analysis
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Scan Kotlin and Java
+        run: >-
+          semgrep scan
+          --config p/kotlin
+          --config p/java
+          --config p/security-audit
+          --error
+          --metrics off
+          app/src/main/java

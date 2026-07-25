@@ -45,8 +45,8 @@ fun SelectableItemOverlay(
     isSelectionActive: Boolean,
     contentDescriptionLabel: String,
     onToggleSelection: () -> Unit,
-    onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onLongPress: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val bgColor = when {

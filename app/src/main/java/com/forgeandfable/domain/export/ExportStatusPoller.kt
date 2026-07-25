@@ -82,9 +82,7 @@ class ExportStatusPoller @Inject constructor(
         intervalMillis = intervalMillis,
         maxAttempts = maxAttempts,
         fetch = { id ->
-            val domainJob = bulkExportRepository.getRecentJobs(limit = 1)
-                .find { it.id == id }
-            domainJob?.toKindleExportStatus()
+            bulkExportRepository.getJob(id)?.toKindleExportStatus()
         },
     )
 }
@@ -97,9 +95,7 @@ class ExportStatusPoller @Inject constructor(
  * progress snapshot the UI expects.
  */
 internal fun BulkExportJob.toKindleExportStatus(): KindleExportStatus {
-    // Parse failureLog if present. Expected format (from KindleExportWorker):
-    // "id|title|reason,id2|title2|reason2" or JSON "[]"
-    val failures = parseFailureLog(failureLog)
+    val failures = KindleFailureLogCodec.decode(failureLog)
 
     val processed = when (status) {
         BulkExportJob.Status.DONE, BulkExportJob.Status.FAILED -> bookIds.size
@@ -120,18 +116,4 @@ internal fun BulkExportJob.toKindleExportStatus(): KindleExportStatus {
         failures = failures,
         whitelistWarning = failures.any { it.reason.contains("whitelist", ignoreCase = true) },
     )
-}
-
-private fun parseFailureLog(log: String?): List<KindleExportStatus.BookFailure> {
-    if (log.isNullOrBlank() || log == "[]") return emptyList()
-    return log.split(",").mapNotNull { segment ->
-        val parts = segment.split("|", limit = 3)
-        if (parts.size >= 3) {
-            KindleExportStatus.BookFailure(
-                bookId = parts[0].toLongOrNull() ?: 0L,
-                title = parts[1],
-                reason = parts[2],
-            )
-        } else null
-    }
 }

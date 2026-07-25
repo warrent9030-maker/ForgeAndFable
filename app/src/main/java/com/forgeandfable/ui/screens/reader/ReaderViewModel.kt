@@ -16,6 +16,7 @@ import com.forgeandfable.domain.epub.EpubParser
 import com.forgeandfable.domain.epub.ReaderCssProvider
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.mobi.MobiParser
 import com.forgeandfable.domain.pdf.PdfPageRenderer
 import com.forgeandfable.domain.pdf.PdfPaging
 import com.forgeandfable.domain.reader.ReaderNavigation
@@ -23,7 +24,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import javax.inject.Inject
 
@@ -37,7 +43,9 @@ data class ReaderUiState(
     val epubCss: String = "",
     val epubBaseUrl: String = "",
     val epubResourceDirectory: String? = null,
+    val epubChapterHref: String = "",
     val epubScrollFraction: Double = 0.0,
+    val epubScrollRequestId: Long = 0L,
     val epubIsRtl: Boolean = false,
     val fontSize: Int = 16,
     val currentPage: Int = 0,
@@ -56,6 +64,7 @@ class ReaderViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val userSettingsDao: UserSettingsDao,
     private val epubParser: EpubParser,
+    private val mobiParser: MobiParser,
     private val readerCssProvider: ReaderCssProvider,
     private val pdfPageRenderer: PdfPageRenderer,
 ) : ViewModel() {
@@ -64,6 +73,8 @@ class ReaderViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
+    private var epubSession: EpubParseResult.Success? = null
+    private var progressSaveJob: Job? = null
 
     init {
         loadItem()
@@ -105,11 +116,17 @@ class ReaderViewModel @Inject constructor(
             when {
                 // EPUB — parse and load first chapter
                 item.format == MediaFormat.EPUB -> loadEpub(item, progress)
+                item.format == MediaFormat.MOBI -> loadMobi(item, progress)
                 // PDF — prepare page count
                 item.format == MediaFormat.PDF -> loadPdf(item, progress)
                 // Audio — no reader, just metadata
                 item.mediaType == MediaType.AUDIOBOOK -> _uiState.value =
                     _uiState.value.copy(isLoading = false)
+                // Unsupported ebook formats must not fall through with isLoading=true.
+                else -> _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = unsupportedReaderFormatMessage(item.format),
+                )
             }
         }
     }
@@ -123,42 +140,103 @@ class ReaderViewModel @Inject constructor(
             )
             return
         }
-        when (val parsed = epubParser.parse(path)) {
+        val file = File(path)
+        if (!file.isFile || !file.canRead()) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                error = "The downloaded EPUB file is missing or unreadable.",
+            )
+            return
+        }
+        val parsed = withTimeoutOrNull(EPUB_PARSE_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                epubParser.parse(path)
+            }
+        }
+        if (parsed == null) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                error = "This EPUB is taking too long to open. The file may be damaged or unusually large.",
+            )
+            return
+        }
+        when (parsed) {
             is EpubParseResult.Error -> {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     error = parsed.message,
                 )
             }
-            is EpubParseResult.Success -> {
-                val settings = userSettingsDao.get() ?: UserSettingsEntity()
-                val chapterIndex = ReaderNavigation.clampChapter(
-                    progress?.chapterIndex ?: 0,
-                    parsed.chapters.size,
-                )
-                val chapter = parsed.chapters[chapterIndex]
-                _uiState.value = _uiState.value.copy(
-                    chapterIndex = chapterIndex,
-                    totalChapters = parsed.chapters.size,
-                    chapterTitle = chapter.title,
-                    chapterContent = chapter.html,
-                    epubCss = readerCssProvider.generateCss(
-                        settings = settings,
-                        direction = if (parsed.isRightToLeft) "rtl" else "ltr",
-                    ),
-                    epubBaseUrl = parsed.resourceBaseUrl,
-                    epubResourceDirectory = parsed.resourceDirectory,
-                    epubIsRtl = parsed.isRightToLeft,
-                    fontSize = settings.fontSize,
-                    currentPage = 0,
-                    totalPages = 0,
-                    pdfBitmap = null,
-                    isLoading = false,
-                    error = null,
-                )
-                saveProgress()
-            }
+            is EpubParseResult.Success -> applyReflowableBook(parsed, progress)
         }
+    }
+
+    private suspend fun loadMobi(item: LibraryItemEntity, progress: ProgressEntity?) {
+        val path = item.localFilePath
+        if (path.isNullOrBlank()) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                error = "MOBI file is not downloaded yet.",
+            )
+            return
+        }
+        val parsed = withTimeoutOrNull(MOBI_PARSE_TIMEOUT_MS) {
+            mobiParser.parse(path)
+        }
+        if (parsed == null) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                error = "This MOBI is taking too long to open. The file may be damaged or use unsupported compression.",
+            )
+            return
+        }
+        when (parsed) {
+            is EpubParseResult.Error -> _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                error = parsed.message,
+            )
+            is EpubParseResult.Success -> applyReflowableBook(parsed, progress)
+        }
+    }
+
+    private suspend fun applyReflowableBook(
+        parsed: EpubParseResult.Success,
+        progress: ProgressEntity?,
+    ) {
+        epubSession = parsed
+        val settings = userSettingsDao.get() ?: UserSettingsEntity()
+        val chapterIndex = ReaderNavigation.clampChapter(
+            progress?.chapterIndex ?: 0,
+            parsed.chapters.size,
+        )
+        val chapter = parsed.chapters[chapterIndex]
+        _uiState.value = _uiState.value.copy(
+            chapterIndex = chapterIndex,
+            totalChapters = parsed.chapters.size,
+            chapterTitle = chapter.title,
+            chapterContent = chapter.html,
+            epubCss = readerCssProvider.generateCss(
+                settings = settings,
+                direction = if (parsed.isRightToLeft) "rtl" else "ltr",
+            ),
+            epubBaseUrl = parsed.resourceBaseUrl,
+            epubResourceDirectory = parsed.resourceDirectory,
+            epubChapterHref = chapter.href,
+            epubIsRtl = parsed.isRightToLeft,
+            epubScrollFraction = ReaderNavigation.scrollFractionForProgress(
+                progress = progress?.progress ?: 0.0,
+                chapterIndex = chapterIndex,
+                totalChapters = parsed.chapters.size,
+            ),
+            epubScrollRequestId = _uiState.value.epubScrollRequestId + 1L,
+            fontSize = settings.fontSize,
+            currentPage = 0,
+            totalPages = 0,
+            pdfBitmap = null,
+            isLoading = false,
+            error = null,
+        )
+        saveProgress()
     }
 
     private suspend fun loadPdf(item: LibraryItemEntity, progress: ProgressEntity?) {
@@ -241,6 +319,17 @@ class ReaderViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             epubScrollFraction = fraction.coerceIn(0.0, 1.0),
         )
+        progressSaveJob?.cancel()
+        progressSaveJob = viewModelScope.launch {
+            delay(PROGRESS_SAVE_DEBOUNCE_MS)
+            saveProgressNow()
+        }
+    }
+
+    fun retry() {
+        epubSession = null
+        _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+        loadItem()
     }
 
     /**
@@ -300,7 +389,10 @@ class ReaderViewModel @Inject constructor(
 
     fun jumpToBookmark(bookmark: BookmarkEntity) {
         when {
-            _uiState.value.totalChapters > 0 -> goToChapter(bookmark.chapterIndex)
+            _uiState.value.totalChapters > 0 -> goToChapter(
+                requestedIndex = bookmark.chapterIndex,
+                scrollFraction = bookmark.scrollFraction,
+            )
             _uiState.value.totalPages > 0 -> goToPdfPage(bookmark.pageNumber)
         }
     }
@@ -340,25 +432,30 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    private fun goToChapter(requestedIndex: Int) {
+    private fun goToChapter(requestedIndex: Int, scrollFraction: Double = 0.0) {
         val state = _uiState.value
-        val itemPath = state.item?.localFilePath ?: return
-        viewModelScope.launch {
-            val parsed = epubParser.parse(itemPath)
-            if (parsed !is EpubParseResult.Success) return@launch
-            val chapterIndex = ReaderNavigation.clampChapter(requestedIndex, parsed.chapters.size)
-            val chapter = parsed.chapters[chapterIndex]
-            _uiState.value = _uiState.value.copy(
-                chapterIndex = chapterIndex,
-                totalChapters = parsed.chapters.size,
-                chapterTitle = chapter.title,
-                chapterContent = chapter.html,
-                epubBaseUrl = parsed.resourceBaseUrl,
-                epubResourceDirectory = parsed.resourceDirectory,
-                epubScrollFraction = 0.0,
+        val parsed = epubSession ?: return
+        val chapterIndex = ReaderNavigation.clampChapter(requestedIndex, parsed.chapters.size)
+        if (chapterIndex == state.chapterIndex) {
+            _uiState.value = state.copy(
+                epubScrollFraction = scrollFraction.coerceIn(0.0, 1.0),
+                epubScrollRequestId = state.epubScrollRequestId + 1L,
             )
-            saveProgress()
+            return
         }
+        val chapter = parsed.chapters[chapterIndex]
+        _uiState.value = _uiState.value.copy(
+            chapterIndex = chapterIndex,
+            totalChapters = parsed.chapters.size,
+            chapterTitle = chapter.title,
+            chapterContent = chapter.html,
+            epubBaseUrl = parsed.resourceBaseUrl,
+            epubResourceDirectory = parsed.resourceDirectory,
+            epubChapterHref = chapter.href,
+            epubScrollFraction = scrollFraction.coerceIn(0.0, 1.0),
+            epubScrollRequestId = state.epubScrollRequestId + 1L,
+        )
+        saveProgress()
     }
 
     private fun goToPdfPage(requestedPage: Int) {
@@ -372,26 +469,30 @@ class ReaderViewModel @Inject constructor(
 
     private fun saveProgress() {
         viewModelScope.launch {
-            val state = _uiState.value
-            state.item ?: return@launch
-            if (state.totalChapters > 0) {
-                libraryRepository.saveProgress(
-                    itemId = itemId,
-                    progress = ReaderNavigation.progressForChapter(
-                        chapterIndex = state.chapterIndex,
-                        totalChapters = state.totalChapters,
-                        scrollFraction = state.epubScrollFraction,
-                    ),
+            saveProgressNow()
+        }
+    }
+
+    private suspend fun saveProgressNow() {
+        val state = _uiState.value
+        state.item ?: return
+        if (state.totalChapters > 0) {
+            libraryRepository.saveProgress(
+                itemId = itemId,
+                progress = ReaderNavigation.progressForChapter(
                     chapterIndex = state.chapterIndex,
-                    currentChapter = state.chapterTitle,
-                )
-            } else if (state.totalPages > 0) {
-                libraryRepository.saveProgress(
-                    itemId = itemId,
-                    progress = PdfPaging.normalizedProgress(state.currentPage, state.totalPages),
-                    currentPage = state.currentPage,
-                )
-            }
+                    totalChapters = state.totalChapters,
+                    scrollFraction = state.epubScrollFraction,
+                ),
+                chapterIndex = state.chapterIndex,
+                currentChapter = state.chapterTitle,
+            )
+        } else if (state.totalPages > 0) {
+            libraryRepository.saveProgress(
+                itemId = itemId,
+                progress = PdfPaging.normalizedProgress(state.currentPage, state.totalPages),
+                currentPage = state.currentPage,
+            )
         }
     }
 
@@ -403,6 +504,7 @@ class ReaderViewModel @Inject constructor(
         }
 
     fun close() {
+        progressSaveJob?.cancel()
         saveProgress()
         cleanupEpubResources()
     }
@@ -413,6 +515,7 @@ class ReaderViewModel @Inject constructor(
     }
 
     private fun cleanupEpubResources() {
+        epubSession = null
         _uiState.value.epubResourceDirectory?.let { directory ->
             runCatching { File(directory).deleteRecursively() }
         }
@@ -421,5 +524,15 @@ class ReaderViewModel @Inject constructor(
     private companion object {
         const val MIN_FONT_SIZE = 12
         const val MAX_FONT_SIZE = 28
+        const val EPUB_PARSE_TIMEOUT_MS = 30_000L
+        const val MOBI_PARSE_TIMEOUT_MS = 30_000L
+        const val PROGRESS_SAVE_DEBOUNCE_MS = 750L
     }
 }
+
+internal fun unsupportedReaderFormatMessage(format: MediaFormat): String =
+    when (format) {
+        MediaFormat.AZW3 ->
+            "AZW3 books are downloaded, but the reader does not support AZW3 yet. Choose an EPUB or PDF source."
+        else -> "The reader does not support ${format.name} files yet. Choose an EPUB or PDF source."
+    }

@@ -419,7 +419,8 @@ fun SettingsScreen(
                 ToggleSetting(
                     label = "Shake to reset sleep timer",
                     subtitle = if (uiState.shakeResetEnabled)
-                        "Active ${String.format("%02d:00", uiState.shakeResetWindowStart)} – ${String.format("%02d:00", uiState.shakeResetWindowEnd)}"
+                        "Active ${String.format(Locale.US, "%02d:00", uiState.shakeResetWindowStart)} – " +
+                            String.format(Locale.US, "%02d:00", uiState.shakeResetWindowEnd)
                     else
                         "Shake your device to restart the sleep timer",
                     checked = uiState.shakeResetEnabled,
@@ -1302,7 +1303,7 @@ private fun HourPicker(
     var expanded by remember { mutableStateOf(false) }
     Box {
         Text(
-            text = String.format("%02d:00", selectedHour),
+            text = String.format(Locale.US, "%02d:00", selectedHour),
             style = MaterialTheme.typography.bodyMedium,
             color = Primary,
             modifier = Modifier
@@ -1319,7 +1320,7 @@ private fun HourPicker(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            String.format("%02d:00", hour),
+                            String.format(Locale.US, "%02d:00", hour),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     },

@@ -7,6 +7,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -34,26 +35,39 @@ class EpubLibParserTest {
     }
 
     @Test
-    // Audit fix M1: EPUBs that include a DOCTYPE declaration are now
-    // rejected because internal-entity expansion can mount a
-    // billion-laughs DoS attack. External entities were already blocked;
-    // this test guards the additional DOCTYPE hardening.
-    fun parseRejectsEpubWithDocType() = runBlocking {
+    fun parseAllowsHarmlessExternalDocTypeWithoutLoadingIt() = runBlocking {
         val file = createEpub(
             "doctype.epub",
             chapters = listOf(
                 "chapters/one.xhtml" to "<!DOCTYPE html><html><body><h1>One</h1></body></html>",
             ),
-            containerDoctype = "<!DOCTYPE container>",
+            containerDoctype = "<!DOCTYPE container SYSTEM \"https://example.invalid/container.dtd\">",
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Success)
+        assertEquals(
+            listOf("One"),
+            (result as EpubParseResult.Success).chapters.map { it.title },
+        )
+    }
+
+    @Test
+    fun parseRejectsEntityDeclarations() = runBlocking {
+        val file = createEpub(
+            "entity.epub",
+            chapters = listOf(
+                "chapters/one.xhtml" to "<html><body><h1>One</h1></body></html>",
+            ),
+            containerDoctype = "<!DOCTYPE container [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]>",
         )
 
         val result = EpubLibParser().parse(file.absolutePath)
 
         assertTrue(result is EpubParseResult.Error)
-        val error = result as EpubParseResult.Error
         assertTrue(
-            error.message.contains("DOCTYPE", ignoreCase = true) ||
-                error.message.contains("doctype", ignoreCase = true),
+            (result as EpubParseResult.Error).message.contains("unsafe", ignoreCase = true),
         )
     }
 
@@ -69,6 +83,32 @@ class EpubLibParserTest {
 
         assertTrue(result is EpubParseResult.Error)
         assertTrue((result as EpubParseResult.Error).message.contains("DRM", ignoreCase = true))
+    }
+
+    @Test
+    fun pathContainmentRejectsSiblingWithMatchingStringPrefix() {
+        val root = Path.of("/tmp/epub/book-123")
+        val sibling = Path.of("/tmp/epub/book-123-evil/payload")
+
+        assertTrue(!isPathInside(root, sibling))
+    }
+
+    @Test
+    fun parseRejectsOversizedChapter() = runBlocking {
+        val oversizedHtml = "<html><body>" + "x".repeat(10 * 1024 * 1024) + "</body></html>"
+        val file = createEpub(
+            "oversized.epub",
+            chapters = listOf("chapter.xhtml" to oversizedHtml),
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Error)
+        val message = (result as EpubParseResult.Error).message
+        assertTrue(
+            message.contains("size", ignoreCase = true) ||
+                message.contains("compression", ignoreCase = true),
+        )
     }
 
     private fun createEpub(

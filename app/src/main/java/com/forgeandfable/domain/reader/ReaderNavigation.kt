@@ -14,4 +14,15 @@ object ReaderNavigation {
         val clampedScroll = scrollFraction.coerceIn(0.0, 0.999)
         return ((clampedChapter + clampedScroll) / totalChapters).coerceIn(0.0, 1.0)
     }
+
+    fun scrollFractionForProgress(
+        progress: Double,
+        chapterIndex: Int,
+        totalChapters: Int,
+    ): Double {
+        if (totalChapters <= 0) return 0.0
+        val clampedChapter = clampChapter(chapterIndex, totalChapters)
+        return (progress.coerceIn(0.0, 1.0) * totalChapters - clampedChapter)
+            .coerceIn(0.0, 0.999)
+    }
 }

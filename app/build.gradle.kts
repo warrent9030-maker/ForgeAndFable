@@ -9,7 +9,7 @@ plugins {
 
 android {
     namespace = "com.forgeandfable"
-    compileSdk = 35
+    compileSdk = 36
 
     val ciVersionCode = providers.gradleProperty("versionCode")
         .map(String::toInt)
@@ -18,7 +18,7 @@ android {
     defaultConfig {
         applicationId = "com.forgeandfable"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = ciVersionCode
         versionName = "0.1.0-alpha"
 
@@ -46,17 +46,7 @@ android {
             keyAlias = "forgeandfable-debug"
             keyPassword = "forgeandfable"
         }
-        // Audit fix L5: real release keystore. Generated locally and
-        // checked into the repo so reproducible builds are possible.
-        // Passwords are read from env vars in CI (FORGE_RELEASE_PASSWORD)
-        // and fall back to a placeholder for local debug-style builds.
-        // Distribution path: GitHub Actions secrets, see workflow file.
-        create("release") {
-            storeFile = file("keystores/forgeandfable-release.jks")
-            storePassword = System.getenv("FORGE_RELEASE_STORE_PASSWORD") ?: "REDACTED"
-            keyAlias = "forgeandfable-release"
-            keyPassword = System.getenv("FORGE_RELEASE_KEY_PASSWORD") ?: "REDACTED"
-        }
+
     }
 
     buildTypes {
@@ -67,9 +57,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Audit fix L5: sign release APKs with the real release
-            // keystore instead of the debug one.
-            signingConfig = signingConfigs.getByName("release")
+            // Production signing is intentionally not configured in source.
+            // CI assembles an unsigned release artifact; distribution signing
+            // must inject a new, uncompromised key from a protected secret store.
         }
         debug {
             isMinifyEnabled = false

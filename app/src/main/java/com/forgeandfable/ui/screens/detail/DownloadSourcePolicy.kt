@@ -53,7 +53,6 @@ object DownloadSourcePolicy {
         val remote = item.remoteUrl?.trim().orEmpty()
         if (remote.isBlank()) return null
         if (isMagnetUrl(remote)) return TorBoxSourceType.TORRENT
-        if (!isClearlyTorBoxRoutable(item)) return null
         if (isTorBoxUsenetSource(item)) return TorBoxSourceType.USENET
         return if (isHttpUrl(remote) && !TorBoxSourceIdentity.isTorBoxDirectUrl(remote)) {
             TorBoxSourceType.WEBDL
@@ -87,7 +86,9 @@ object DownloadSourcePolicy {
             isMagnetUrl(item.remoteUrl) && (torBoxEnabled || realDebridEnabled) -> "Add & Download"
             item.torBoxTorrentId != null -> "Download"
             canDirectDownloadTorBoxSource(item) -> "Download"
-            !item.remoteUrl.isNullOrBlank() -> "Add & Download"
+            canStartDownload(item, torBoxEnabled, realDebridEnabled) -> "Add & Download"
+            !item.remoteUrl.isNullOrBlank() && torBoxEnabled && !realDebridEnabled -> "Needs Real-Debrid"
+            !item.remoteUrl.isNullOrBlank() -> "Unavailable"
             item.remoteUrl.isNullOrBlank() -> "Unavailable"
             else -> if (realDebridEnabled) "TorBox/Real-Debrid required" else "TorBox only"
         }

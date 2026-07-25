@@ -104,7 +104,7 @@ class DownloadSourcePolicyTest {
     }
 
     @Test
-    fun externalDirectHttpUrlDefaultsToRealDebridDownload() {
+    fun externalDirectHttpUrlRoutesThroughTorBoxWebDl() {
         val item = LibraryItemEntity(
             title = "Book",
             author = "Author",
@@ -115,9 +115,24 @@ class DownloadSourcePolicyTest {
         )
 
         assertFalse(DownloadSourcePolicy.canDirectDownloadTorBoxSource(item))
-        assertFalse(DownloadSourcePolicy.canStartTorBoxDownload(item))
-        assertTrue(DownloadSourcePolicy.canStartDownload(item))
-        assertEquals("Add & Download", DownloadSourcePolicy.actionLabel(item, isAdding = false))
+        assertTrue(DownloadSourcePolicy.canStartTorBoxDownload(item))
+        assertEquals(TorBoxSourceType.WEBDL, DownloadSourcePolicy.torBoxAddSourceType(item))
+        assertTrue(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = true,
+                realDebridEnabled = false,
+            ),
+        )
+        assertEquals(
+            "Add & Download",
+            DownloadSourcePolicy.actionLabel(
+                item = item,
+                isAdding = false,
+                torBoxEnabled = true,
+                realDebridEnabled = false,
+            ),
+        )
     }
 
     @Test
@@ -131,8 +146,22 @@ class DownloadSourcePolicyTest {
             remoteUrl = "https://example.com/book.epub",
         )
 
-        assertTrue(DownloadSourcePolicy.canStartDownload(item))
-        assertEquals("Add & Download", DownloadSourcePolicy.actionLabel(item, isAdding = false))
+        assertTrue(
+            DownloadSourcePolicy.canStartDownload(
+                item = item,
+                torBoxEnabled = false,
+                realDebridEnabled = true,
+            ),
+        )
+        assertEquals(
+            "Add & Download",
+            DownloadSourcePolicy.actionLabel(
+                item = item,
+                isAdding = false,
+                torBoxEnabled = false,
+                realDebridEnabled = true,
+            ),
+        )
     }
 
     @Test
@@ -234,7 +263,7 @@ class DownloadSourcePolicyTest {
     }
 
     @Test
-    fun genericHttpSourceDoesNotRouteToTorBoxWebDl() {
+    fun genericHttpSourceRoutesToTorBoxWebDl() {
         val item = LibraryItemEntity(
             title = "Book.m4b",
             author = "Author",
@@ -245,8 +274,8 @@ class DownloadSourcePolicyTest {
             remoteUrl = "https://example.com/book.m4b",
         )
 
-        assertEquals(null, DownloadSourcePolicy.torBoxAddSourceType(item))
-        assertFalse(
+        assertEquals(TorBoxSourceType.WEBDL, DownloadSourcePolicy.torBoxAddSourceType(item))
+        assertTrue(
             DownloadSourcePolicy.canStartDownload(
                 item = item,
                 torBoxEnabled = true,
