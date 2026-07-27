@@ -13,9 +13,25 @@ Project URL until a custom domain is live:
 
 `https://warrent9030-maker.github.io/ForgeAndFable/`
 
-## Local preview
+## Local preview (easiest — no Jekyll)
 
-The site is static Jekyll (GitHub Pages). Without Jekyll installed, use the Python preview helper from the repo root after rendering, or:
+From the **repository root** on your computer:
+
+```bash
+git fetch origin
+git checkout feature/forge-fable-website-improvements
+python3 docs/preview.py
+```
+
+Then open this in your browser:
+
+[http://127.0.0.1:4000/ForgeAndFable/](http://127.0.0.1:4000/ForgeAndFable/)
+
+Stop the preview with `Ctrl+C`.
+
+You only need Python 3 (already on macOS/Linux; on Windows use Python from python.org or `py docs/preview.py`).
+
+## Local preview with Jekyll (optional)
 
 ```bash
 cd docs
