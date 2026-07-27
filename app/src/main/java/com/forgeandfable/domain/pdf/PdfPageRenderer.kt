@@ -39,7 +39,19 @@ class PdfPageRenderer @Inject constructor() {
                 val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                PdfPageBitmap(clampedPage, pageCount, bitmap)
+                val pixels = IntArray(width * height)
+                bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+                val contentBounds = PdfContentCropPolicy.findBounds(width, height, pixels)
+                val displayBitmap = contentBounds?.let { bounds ->
+                    Bitmap.createBitmap(
+                        bitmap,
+                        bounds.left,
+                        bounds.top,
+                        bounds.width,
+                        bounds.height,
+                    ).also { bitmap.recycle() }
+                } ?: bitmap
+                PdfPageBitmap(clampedPage, pageCount, displayBitmap)
             }
         }
     }

@@ -1,19 +1,33 @@
 package com.forgeandfable.data.download
 
 import android.content.Context
-import com.forgeandfable.domain.model.MediaFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.net.URI
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class AppStorageDownloader(
-    private val context: Context,
+    private val downloadsDir: File,
     private val httpClient: OkHttpClient,
 ) {
+    /** App-owned directory used for completed and temporary download files. */
+    val managedDownloadsDirectory: File get() = downloadsDir
+    private val activeTemporaryFiles = ConcurrentHashMap.newKeySet<String>()
+
+    constructor(context: Context, httpClient: OkHttpClient) : this(
+        downloadsDir = File(context.filesDir, "downloads"),
+        httpClient = httpClient,
+    )
 
     suspend fun downloadToAppStorage(
         url: String,
@@ -21,25 +35,58 @@ class AppStorageDownloader(
         bearerToken: String? = null,
         onProgress: (Float) -> Unit = {},
     ): Result<String> = withContext(Dispatchers.IO) {
-        val targetFile = createTargetFile(fileNameHint)
+        val baseFileName = DownloadFilePolicy.sanitizeFileName(fileNameHint)
+        downloadsDir.mkdirs()
+        val temporaryFile = File(
+            downloadsDir,
+            ".$baseFileName.${UUID.randomUUID()}.part",
+        )
         // Retry transient failures (a flaky debrid CDN, a connection reset, a slow first
         // byte) so the user rarely has to tap Retry for a momentary blip. Non-transient
-        // failures (4xx that aren't rate-limits) surface immediately. Each attempt starts a
-        // fresh file, so a partial write from a failed attempt is fully overwritten.
+        // failures (4xx that aren't rate-limits) surface immediately. Every attempt writes to
+        // the same private temporary file; the final destination is touched only after a
+        // non-empty response has completed and is atomically committed.
         var lastError: Throwable? = null
-        for (attempt in 0 until MAX_HTTP_ATTEMPTS) {
-            if (attempt > 0) delay(DownloadAttemptPolicy.backoffMillis(attempt))
-            val result = runCatching { performDownload(url, targetFile, bearerToken, onProgress) }
-            if (result.isSuccess) {
-                return@withContext Result.success(targetFile.absolutePath)
+        activeTemporaryFiles += temporaryFile.absolutePath
+        try {
+            for (attempt in 0 until MAX_HTTP_ATTEMPTS) {
+                if (attempt > 0) delay(DownloadAttemptPolicy.backoffMillis(attempt))
+                temporaryFile.delete()
+                val result = try {
+                    performDownload(url, temporaryFile, bearerToken, onProgress)
+                    Result.success(Unit)
+                } catch (cancelled: CancellationException) {
+                    // A progress callback also uses CancellationException to report the
+                    // notification's per-item Cancel action. Preserve true structured
+                    // coroutine cancellation, but return user-requested item cancellation
+                    // to the caller so it can persist the CANCELLED/NONE download state.
+                    currentCoroutineContext().ensureActive()
+                    Result.failure(cancelled)
+                } catch (error: Throwable) {
+                    Result.failure(error)
+                }
+                if (result.isSuccess) {
+                    try {
+                        val committedFile = commitCompletedFile(temporaryFile, baseFileName)
+                        return@withContext Result.success(committedFile.absolutePath)
+                    } catch (error: Throwable) {
+                        lastError = error
+                        break
+                    }
+                }
+                val error = result.exceptionOrNull().also { lastError = it }
+                // Stop early on permanent failures so we don't waste attempts on a broken URL.
+                if (error != null && !DownloadAttemptPolicy.isTransientDownloadError(error)) {
+                    break
+                }
             }
-            val error = result.exceptionOrNull().also { lastError = it }
-            // Stop early on permanent failures so we don't waste attempts on a broken URL.
-            if (error != null && !DownloadAttemptPolicy.isTransientDownloadError(error)) {
-                break
-            }
+            Result.failure(lastError ?: IllegalStateException("Download failed for ${url.redactedForDisplay()}"))
+        } finally {
+            // A cancelled process, permanent error, or failed rename must never leave a file
+            // that looks playable to the library scanner.
+            temporaryFile.delete()
+            activeTemporaryFiles -= temporaryFile.absolutePath
         }
-        Result.failure(lastError ?: IllegalStateException("Download failed for $url"))
     }
 
     private fun performDownload(
@@ -85,21 +132,65 @@ class AppStorageDownloader(
                         downloaded += read
                         if (contentLength != null) {
                             onProgress((downloaded.toFloat() / contentLength).coerceIn(0f, 1f))
+                        } else {
+                            // Unknown/chunked responses still need a cooperative callback so
+                            // notification cancellation can stop the transfer before EOF.
+                            onProgress(0f)
                         }
                     }
                 }
+            }
+            if (!DownloadFilePolicy.isValidCompletedFile(targetFile)) {
+                throw IllegalStateException("Download returned an empty file")
             }
             onProgress(1f)
         }
     }
 
-    private fun createTargetFile(fileNameHint: String): File {
-        val safeName = fileNameHint
-            .replace(Regex("""[^\w\-.]+"""), "_")
-            .trim('_')
-            .ifBlank { "download" }
-        val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
-        return File(downloadsDir, safeName)
+    /** Removes remnants left when Android killed the process mid-transfer. */
+    fun cleanUpIncompleteDownloads(): Int {
+        if (!downloadsDir.isDirectory) return 0
+        return downloadsDir.listFiles()
+            .orEmpty()
+            .filter {
+                it.isFile &&
+                    it.name.startsWith(".") &&
+                    it.name.endsWith(".part") &&
+                    it.absolutePath !in activeTemporaryFiles
+            }
+            .count { it.delete() }
+    }
+
+    /** Rolls back files committed by an incomplete multipart transfer. */
+    fun cleanUpCompletedDownloads(paths: Iterable<String>): Int =
+        ManagedDownloadCleanup.deleteManagedPaths(paths, downloadsDir)
+
+    private fun commitCompletedFile(
+        temporaryFile: File,
+        baseFileName: String,
+    ): File {
+        if (!DownloadFilePolicy.isValidCompletedFile(temporaryFile)) {
+            throw IllegalStateException("Download returned an empty file")
+        }
+        synchronized(commitLock) {
+            // Two items can legitimately have the same title and reach this point together.
+            // Choose and commit under one lock so each transfer receives a unique suffix.
+            // The move intentionally uses no REPLACE_EXISTING option: preserving a completed
+            // file is more important than atomicity on an OEM filesystem that lacks it.
+            while (true) {
+                val targetFile = DownloadFilePolicy.nextAvailableTargetForSafeName(
+                    downloadsDir,
+                    baseFileName,
+                )
+                try {
+                    Files.move(temporaryFile.toPath(), targetFile.toPath())
+                    return targetFile
+                } catch (_: FileAlreadyExistsException) {
+                    // An external scanner or another process won the name between the check
+                    // and move. Recompute the suffix while still holding the commit lock.
+                }
+            }
+        }
     }
 
     private fun String.redactedForDisplay(): String {
@@ -116,6 +207,6 @@ class AppStorageDownloader(
 
     private companion object {
         const val MAX_HTTP_ATTEMPTS = 3
+        val commitLock = Any()
     }
 }
-

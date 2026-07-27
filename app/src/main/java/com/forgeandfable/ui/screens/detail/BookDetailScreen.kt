@@ -39,6 +39,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -290,16 +292,53 @@ fun BookDetailScreen(
                         onClick = onNavigateToSources,
                     )
                 } else {
-                    uiState.sources.forEach { source ->
-                        SourceResultCard(
+                    val recommendation = SourceRecommendationPolicy.recommend(
+                        target = uiState.item,
+                        sources = uiState.sources,
+                        torBoxEnabled = uiState.torBoxEnabled,
+                        realDebridEnabled = uiState.realDebridEnabled,
+                    )
+                    val showAlternativeSources = remember(
+                        item.id,
+                        recommendation?.candidate?.sourceId,
+                    ) { mutableStateOf(recommendation == null) }
+                    recommendation?.let { recommended ->
+                        RecommendedSourceCard(
                             target = uiState.item,
-                            source = source,
-                            addingSourceId = uiState.sourceAddingId,
+                            recommendation = recommended,
+                            isAdding = uiState.sourceAddingId == recommended.candidate.sourceId,
                             torBoxEnabled = uiState.torBoxEnabled,
                             realDebridEnabled = uiState.realDebridEnabled,
                             onAdd = viewModel::addSource,
                         )
                         Spacer(Modifier.height(8.dp))
+                        if (!showAlternativeSources.value) {
+                            val alternativeCount = uiState.sources.sumOf { source ->
+                                SourceResultDeduper.dedupe(source.items).count { candidate ->
+                                    !candidate.matchesSource(recommended.candidate)
+                                }
+                            }
+                            if (alternativeCount > 0) {
+                                TextButton(onClick = { showAlternativeSources.value = true }) {
+                                    Text("Choose another version ($alternativeCount)")
+                                }
+                                Spacer(Modifier.height(4.dp))
+                            }
+                        }
+                    }
+                    if (showAlternativeSources.value) {
+                        uiState.sources.forEach { source ->
+                            SourceResultCard(
+                                target = uiState.item,
+                                source = source,
+                                excludedCandidate = recommendation?.candidate,
+                                addingSourceId = uiState.sourceAddingId,
+                                torBoxEnabled = uiState.torBoxEnabled,
+                                realDebridEnabled = uiState.realDebridEnabled,
+                                onAdd = viewModel::addSource,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
                     }
                     if (failedSourceCount > 0) {
                         SourceFailureSummary(
@@ -716,6 +755,7 @@ private fun MetadataEditDialog(
 private fun SourceResultCard(
     target: LibraryItemEntity?,
     source: SourceResult,
+    excludedCandidate: LibraryItemEntity?,
     addingSourceId: String?,
     torBoxEnabled: Boolean,
     realDebridEnabled: Boolean,
@@ -726,13 +766,18 @@ private fun SourceResultCard(
     // query, often with the same book indexed under several slightly-different
     // titles, casings, or source labels. Without deduplication users see 5+
     // near-identical rows.
-    val dedupedItems = SourceResultDeduper.dedupe(source.items)
+    val dedupedItems = SourceResultDeduper.dedupe(source.items).filterNot { item ->
+        excludedCandidate?.let { item.matchesSource(it) } == true
+    }
+    if (dedupedItems.isEmpty() && source.error == null) return
     val lowConfidenceItems = if (target == null) {
         emptyList()
     } else {
         dedupedItems.filter { SourceTrustMapper.score(target, it) < SOURCE_MEDIUM_CONFIDENCE_SCORE }
     }
     val primaryItems = dedupedItems - lowConfidenceItems.toSet()
+    val showAlternatives = remember(source.scraperName, dedupedItems.size) { mutableStateOf(false) }
+    val visiblePrimaryItems = if (showAlternatives.value) primaryItems else primaryItems.take(1)
 
     Column(
         modifier = Modifier
@@ -778,7 +823,7 @@ private fun SourceResultCard(
             )
         }
 
-        primaryItems.forEach { item ->
+        visiblePrimaryItems.forEach { item ->
             SourceItemRow(
                 target = target,
                 source = source,
@@ -788,6 +833,12 @@ private fun SourceResultCard(
                 realDebridEnabled = realDebridEnabled,
                 onAdd = onAdd,
             )
+        }
+
+        if (primaryItems.size > visiblePrimaryItems.size) {
+            TextButton(onClick = { showAlternatives.value = true }) {
+                Text("Choose another version (${primaryItems.size - visiblePrimaryItems.size} more)")
+            }
         }
 
         if (lowConfidenceItems.isNotEmpty()) {
@@ -810,6 +861,53 @@ private fun SourceResultCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RecommendedSourceCard(
+    target: LibraryItemEntity?,
+    recommendation: SourceRecommendation,
+    isAdding: Boolean,
+    torBoxEnabled: Boolean,
+    realDebridEnabled: Boolean,
+    onAdd: (LibraryItemEntity) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Primary.copy(alpha = 0.12f))
+            .padding(16.dp),
+    ) {
+        Text(
+            text = "Recommended version",
+            style = MaterialTheme.typography.labelLarge,
+            color = Primary,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "${recommendation.confidence} • ${recommendation.source.scraperName}",
+            style = MaterialTheme.typography.labelSmall,
+            color = OnSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Why this version: ${recommendation.summary}",
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        SourceItemRow(
+            target = target,
+            source = recommendation.source,
+            item = recommendation.candidate,
+            isAdding = isAdding,
+            torBoxEnabled = torBoxEnabled,
+            realDebridEnabled = realDebridEnabled,
+            onAdd = onAdd,
+        )
     }
 }
 
@@ -896,6 +994,10 @@ private fun SourceItemRow(
         )
     }
 }
+
+private fun LibraryItemEntity.matchesSource(other: LibraryItemEntity): Boolean =
+    (sourceId.isNotBlank() && sourceId == other.sourceId) ||
+        (remoteUrl.isNullOrBlank().not() && remoteUrl == other.remoteUrl)
 
 @Composable
 private fun SourceTrustLabels(

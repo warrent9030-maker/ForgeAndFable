@@ -43,6 +43,10 @@ object DownloadAttemptPolicy {
             // strings (see AppStorageDownloader): "HTTP 408", "HTTP 425", etc.
             transientHttpStatusPattern.containsMatchIn(message) -> true
             message.contains("connection reset") ||
+                message.contains("source could not be reached") ||
+                message.contains("network") ||
+                message.contains("unable to resolve host") ||
+                message.contains("failed to connect") ||
                 message.contains("broken pipe") ||
                 message.contains("unexpected end of stream") ||
                 message.contains("eof") -> true

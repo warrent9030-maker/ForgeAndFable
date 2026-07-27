@@ -22,6 +22,15 @@ class DownloadNetworkPolicy @Inject constructor(
         val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
         val network = connectivityManager.activeNetwork ?: return false
         val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return DownloadNetworkCapabilityPolicy.hasValidatedInternet(
+            hasInternetCapability = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+            isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+        )
     }
+}
+
+/** Keeps automatic downloads off captive portals and merely-connected transports. */
+object DownloadNetworkCapabilityPolicy {
+    fun hasValidatedInternet(hasInternetCapability: Boolean, isValidated: Boolean): Boolean =
+        hasInternetCapability && isValidated
 }

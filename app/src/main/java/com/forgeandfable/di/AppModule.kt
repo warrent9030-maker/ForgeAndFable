@@ -17,6 +17,7 @@ import com.forgeandfable.data.remote.AudibleApi
 import com.forgeandfable.data.remote.GoogleBooksApi
 import com.forgeandfable.data.remote.OpenLibraryApi
 import com.forgeandfable.data.remote.RealDebridApi
+import com.forgeandfable.data.remote.SafeHttpLogger
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.auth.DebridProviderKey
@@ -134,7 +135,7 @@ object AppModule {
     @Singleton
     @TorBoxApiClient
     fun provideOkHttpClient(tokenProvider: TokenProvider): OkHttpClient {
-        val logging = HttpLoggingInterceptor().apply {
+        val logging = HttpLoggingInterceptor(SafeHttpLogger(HttpLoggingInterceptor.Logger.DEFAULT::log)).apply {
             level = if (BuildConfig.DEBUG) {
                 redactHeader("Authorization")
                 HttpLoggingInterceptor.Level.BASIC
@@ -154,7 +155,7 @@ object AppModule {
     @Singleton
     @RealDebridApiClient
     fun provideRealDebridOkHttpClient(debridTokenProvider: DebridTokenProvider): OkHttpClient {
-        val logging = HttpLoggingInterceptor().apply {
+        val logging = HttpLoggingInterceptor(SafeHttpLogger(HttpLoggingInterceptor.Logger.DEFAULT::log)).apply {
             level = if (BuildConfig.DEBUG) {
                 redactHeader("Authorization")
                 HttpLoggingInterceptor.Level.BASIC
@@ -174,7 +175,7 @@ object AppModule {
     @Singleton
     @PublicApiClient
     fun providePublicOkHttpClient(): OkHttpClient {
-        val logging = HttpLoggingInterceptor().apply {
+        val logging = HttpLoggingInterceptor(SafeHttpLogger(HttpLoggingInterceptor.Logger.DEFAULT::log)).apply {
             level = if (BuildConfig.DEBUG) {
                 HttpLoggingInterceptor.Level.BASIC
             } else {
