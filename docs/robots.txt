@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://warrent9030-maker.github.io/ForgeAndFable/sitemap.xml

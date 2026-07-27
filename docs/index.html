@@ -1,176 +1,425 @@
 ---
 layout: landing
 title: Forge & Fable
-description: Bring your debrid library home. TorBox or Real-Debrid into a local Android app for audiobooks and ebooks you own.
+description: Your debrid audiobooks, beautifully organised. Connect TorBox or Real-Debrid, download to your Android device, and listen in a polished local library.
 ---
 
-<section class="hero" aria-label="Introduction">
+<section class="hero" aria-labelledby="hero-title">
   <div class="hero-copy">
-    <div class="hero-brand">
-      <img src="{{ '/assets/img/logo.png' | relative_url }}" width="96" height="96" alt="Forge &amp; Fable seal">
-      <div class="hero-brand-text">Forge &amp; Fable</div>
-    </div>
-    <h1>Bring your debrid library home.</h1>
+    <p class="hero-kicker">Android public alpha</p>
+    <h1 id="hero-title">Your debrid audiobooks, beautifully organised.</h1>
     <p class="hero-support">
-      TorBox or Real-Debrid into a local Android library — listen, read, and keep the files on your device.
+      Search your TorBox or Real-Debrid sources, download books to your Android device, and enjoy them in one polished local library.
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/warrent9030-maker/ForgeAndFable/releases/latest">Download alpha APK</a>
-      <a class="btn btn-ghost" href="#debrid">See how it works</a>
+      <a class="btn btn-primary" href="{{ site.product.apk_direct }}" rel="noopener noreferrer" data-download-cta>Download Android alpha</a>
+      <a class="btn btn-ghost" href="#how-it-works">See how it works</a>
     </div>
-    <p class="hero-meta">Android 8+ · Sideload via GitHub Releases · Public alpha</p>
-  </div>
-  <div class="hero-visual" aria-hidden="true">
-    <div class="phone-frame">
-      <img src="{{ '/assets/img/screen-sources.jpg' | relative_url }}" alt="" width="570" height="1180">
-    </div>
-  </div>
-</section>
-
-<section id="debrid" class="section band">
-  <div class="reveal">
-    <p class="section-label">Debrid pipeline</p>
-    <h2>From magnet to mini-player.</h2>
-    <p class="section-lead">
-      Pick TorBox or Real-Debrid as your active provider. Resolve sources, land them in the Debrid Inbox, then keep listening and reading offline.
+    <p class="hero-meta">
+      <span>{{ site.product.min_android }}</span>
+      <span>TorBox &amp; Real-Debrid</span>
+      <span>Sideload via GitHub Releases</span>
+      <span data-release-meta>{{ site.product.latest_tag }}</span>
     </p>
   </div>
-  <div class="feature-grid">
-    <div class="pipeline reveal">
-      <div class="pipeline-step">
-        <div class="pipeline-index" aria-hidden="true">01</div>
-        <div>
-          <h3>Connect one provider</h3>
-          <p>TorBox <em>or</em> Real-Debrid — mutually exclusive for downloads, so your queue stays clean and predictable.</p>
-        </div>
+  <div class="hero-visual">
+    <figure>
+      <div class="phone-frame">
+        <picture>
+          <source srcset="{{ '/assets/img/screen-sources.webp' | relative_url }}" type="image/webp">
+          <img
+            src="{{ '/assets/img/screen-sources.jpg' | relative_url }}"
+            alt="Forge &amp; Fable showing audiobook source results with Add actions for TorBox or Real-Debrid downloads"
+            width="570"
+            height="1013"
+            decoding="async"
+            fetchpriority="high"
+          >
+        </picture>
       </div>
-      <div class="pipeline-step">
-        <div class="pipeline-index" aria-hidden="true">02</div>
-        <div>
-          <h3>Find and resolve sources</h3>
-          <p>Discover titles, hit Add on a source, and let debrid do the heavy lifting into your inbox.</p>
-        </div>
-      </div>
-      <div class="pipeline-step">
-        <div class="pipeline-index" aria-hidden="true">03</div>
-        <div>
-          <h3>Own the files locally</h3>
-          <p>Downloads land in app storage. Progress, shelves, and stats stay on-device — no cloud library account required.</p>
-        </div>
-      </div>
+      <figcaption class="phone-caption">Choose a release, then download it to your device</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="demo" class="section band" aria-labelledby="demo-title">
+  <div class="reveal">
+    <p class="section-label">Product walkthrough</p>
+    <h2 id="demo-title">From search to listening.</h2>
+    <p class="section-lead">The core journey takes five steps. Use the list to move through each stage — keyboard, mouse and touch all work.</p>
+  </div>
+
+  <div class="demo reveal" data-demo>
+    <div class="demo-tabs" role="tablist" aria-label="Product journey steps" aria-orientation="vertical">
+      <button class="demo-tab" role="tab" id="demo-tab-1" aria-controls="demo-panel-1" aria-selected="true" tabindex="0">
+        <span class="demo-tab__step">Step 1</span>
+        <span class="demo-tab__title">Find a book</span>
+        <span class="demo-tab__body">Search Discover or your configured sources for the title you want.</span>
+      </button>
+      <button class="demo-tab" role="tab" id="demo-tab-2" aria-controls="demo-panel-2" aria-selected="false" tabindex="-1">
+        <span class="demo-tab__step">Step 2</span>
+        <span class="demo-tab__title">Select a release</span>
+        <span class="demo-tab__body">Compare formats and sources, then Add the release that suits you.</span>
+      </button>
+      <button class="demo-tab" role="tab" id="demo-tab-3" aria-controls="demo-panel-3" aria-selected="false" tabindex="-1">
+        <span class="demo-tab__step">Step 3</span>
+        <span class="demo-tab__title">Download</span>
+        <span class="demo-tab__body">Your active TorBox or Real-Debrid provider resolves the file into app storage.</span>
+      </button>
+      <button class="demo-tab" role="tab" id="demo-tab-4" aria-controls="demo-panel-4" aria-selected="false" tabindex="-1">
+        <span class="demo-tab__step">Step 4</span>
+        <span class="demo-tab__title">Organise in your library</span>
+        <span class="demo-tab__body">Books land in a local library with shelves, progress and cover metadata.</span>
+      </button>
+      <button class="demo-tab" role="tab" id="demo-tab-5" aria-controls="demo-panel-5" aria-selected="false" tabindex="-1">
+        <span class="demo-tab__step">Step 5</span>
+        <span class="demo-tab__title">Listen</span>
+        <span class="demo-tab__body">Play with chapter navigation, speed controls, sleep timer and resume.</span>
+      </button>
     </div>
-    <div class="feature-media reveal">
-      <img src="{{ '/assets/img/screen-detail.jpg' | relative_url }}" alt="Forge &amp; Fable sources list with Add actions" width="570" height="1120">
+
+    <div class="demo-stage">
+      <div class="demo-panel is-active" role="tabpanel" id="demo-panel-1" aria-labelledby="demo-tab-1">
+        <div class="demo-fallback">
+          <div>
+            <strong>Find a book</strong>
+            <p>Use Discover metadata search or your own sources to locate the audiobook you want to add.</p>
+          </div>
+        </div>
+      </div>
+      <div class="demo-panel" role="tabpanel" id="demo-panel-2" aria-labelledby="demo-tab-2" hidden>
+        <picture>
+          <source srcset="{{ '/assets/img/screen-detail.webp' | relative_url }}" type="image/webp">
+          <img
+            src="{{ '/assets/img/screen-detail.jpg' | relative_url }}"
+            alt="Source list for an audiobook with MP3 and M4B releases and Add buttons"
+            width="570"
+            height="1120"
+            loading="lazy"
+            decoding="async"
+          >
+        </picture>
+      </div>
+      <div class="demo-panel" role="tabpanel" id="demo-panel-3" aria-labelledby="demo-tab-3" hidden>
+        <div class="demo-fallback">
+          <div>
+            <strong>Download to the device</strong>
+            <p>Files are stored under the app’s private downloads folder on your phone — not on a Forge &amp; Fable server.</p>
+          </div>
+        </div>
+      </div>
+      <div class="demo-panel" role="tabpanel" id="demo-panel-4" aria-labelledby="demo-tab-4" hidden>
+        <div class="demo-fallback">
+          <div>
+            <strong>Local library</strong>
+            <p>Library, Reading, Shelves and Inbox keep your collection organised with progress and artwork.</p>
+          </div>
+        </div>
+      </div>
+      <div class="demo-panel" role="tabpanel" id="demo-panel-5" aria-labelledby="demo-tab-5" hidden>
+        <div class="demo-fallback">
+          <div>
+            <strong>Built-in player</strong>
+            <p>Chapter-aware playback, speed, sleep timer, loudness options and resume — including Android Auto browse and play.</p>
+          </div>
+        </div>
+      </div>
+      <p class="demo-note">Real app screenshots are used where available. Additional library and player captures will replace the text panels as they are published.</p>
     </div>
   </div>
 </section>
 
-<section id="library" class="section band">
+<section id="how-it-works" class="section band" aria-labelledby="how-title">
   <div class="reveal">
-    <p class="section-label">Hybrid library</p>
-    <h2>Listen and read in one shelf.</h2>
-    <p class="section-lead">
-      Audiobooks and ebooks share the same library — import local files, pull debrid downloads, or browse metadata from public catalogs.
-    </p>
+    <p class="section-label">How it works</p>
+    <h2 id="how-title">Connect. Find. Listen.</h2>
+    <p class="section-lead">Three steps from a debrid account to an audiobook on your phone.</p>
   </div>
-  <div class="split-note reveal">
-    <article>
-      <h3>Formats that matter</h3>
-      <p>Audio: M4B, MP3, M4A, AAC, OGG, FLAC. Books: EPUB, PDF, MOBI. Save to device or send to Kindle when you need an export path.</p>
+  <div class="steps reveal">
+    <article class="step">
+      <p class="step__index" aria-hidden="true">01</p>
+      <h3>Connect</h3>
+      <p>Add a TorBox or Real-Debrid API token in Settings. Tokens are stored encrypted on your device. Only one provider is active for downloads at a time.</p>
     </article>
-    <article>
-      <h3>Built for power users</h3>
-      <p>Custom scrapers, Debrid Inbox, bulk library actions, Android Auto browse/play, streaks and listening goals — without a subscription storefront.</p>
+    <article class="step">
+      <p class="step__index" aria-hidden="true">02</p>
+      <h3>Find</h3>
+      <p>Search available audiobook sources and metadata, then choose the release format that suits you.</p>
+    </article>
+    <article class="step">
+      <p class="step__index" aria-hidden="true">03</p>
+      <h3>Listen</h3>
+      <p>Download into app storage, organise the title in your local library, and play with chapter-aware controls — offline once the file is on the device.</p>
     </article>
   </div>
 </section>
 
-<section id="power" class="section band">
+<section id="features" class="section band" aria-labelledby="features-title">
   <div class="reveal">
-    <p class="section-label">Playback &amp; reading</p>
-    <h2>Controls for long sessions.</h2>
-    <p class="section-lead">Player polish and reader tools tuned for people who actually finish books.</p>
+    <p class="section-label">Features</p>
+    <h2 id="features-title">Built for people who already use debrid.</h2>
+    <p class="section-lead">Capabilities verified in the current Android alpha. Labels show what ships today versus what is still evolving.</p>
   </div>
-  <ul class="power-list reveal">
+  <div class="feature-grid reveal">
+    <article class="feature">
+      <span class="badge badge-now">Available now</span>
+      <h3>Local audiobook library</h3>
+      <p>Library, Reading, Shelves and Inbox keep titles, progress and artwork on your device.</p>
+    </article>
+    <article class="feature">
+      <span class="badge badge-now">Available now</span>
+      <h3>TorBox &amp; Real-Debrid</h3>
+      <p>Connect either service, resolve sources, and download through a Debrid Inbox workflow.</p>
+    </article>
+    <article class="feature">
+      <span class="badge badge-now">Available now</span>
+      <h3>Metadata &amp; covers</h3>
+      <p>Enrich titles from public catalogs such as Open Library, Google Books and Audible listings.</p>
+    </article>
+    <article class="feature">
+      <span class="badge badge-now">Available now</span>
+      <h3>Chapter-aware player</h3>
+      <p>Playback speed, resume, sleep timer, fade-out, loudness options and chapter navigation.</p>
+    </article>
+    <article class="feature">
+      <span class="badge badge-now">Available now</span>
+      <h3>Your files, on your phone</h3>
+      <p>Downloads land in app storage. Export with Save to Device or Send to Kindle when you need a copy elsewhere.</p>
+    </article>
+    <article class="feature">
+      <span class="badge badge-now">Available now</span>
+      <h3>Import existing files</h3>
+      <p>Bring local audiobooks and ebooks (including EPUB, PDF and MOBI) without a debrid account.</p>
+    </article>
+    <article class="feature">
+      <span class="badge badge-now">Available now</span>
+      <h3>Offline listening</h3>
+      <p>Once downloaded, listen without a network connection. Progress and settings stay local.</p>
+    </article>
+    <article class="feature">
+      <span class="badge badge-now">Available now</span>
+      <h3>Android Auto</h3>
+      <p>Browse and play your library from the car with Media3 / Android Auto support.</p>
+    </article>
+  </div>
+</section>
+
+<section id="trust" class="section band" aria-labelledby="trust-title">
+  <div class="reveal">
+    <p class="section-label">Privacy &amp; trust</p>
+    <h2 id="trust-title">Local-first by design.</h2>
+    <p class="section-lead">You are connecting a debrid account and sideloading an APK. Here is what the current implementation actually does.</p>
+  </div>
+  <div class="trust-grid reveal">
+    <article class="trust-item">
+      <h3>API credentials</h3>
+      <p>TorBox and Real-Debrid tokens are stored in encrypted preferences on your device. They are sent only to those providers’ APIs — Forge &amp; Fable does not operate a backend that receives your tokens.</p>
+    </article>
+    <article class="trust-item">
+      <h3>No Forge &amp; Fable account cloud</h3>
+      <p>There is no Forge &amp; Fable login and no cloud library hosted by us. Library data lives in a local Room database on the phone.</p>
+    </article>
+    <article class="trust-item">
+      <h3>Downloaded files</h3>
+      <p>Audiobook files are stored under the app’s private downloads directory. Uninstalling removes app-private storage. Files you export yourself remain where you saved them.</p>
+    </article>
+    <article class="trust-item">
+      <h3>Permissions</h3>
+      <p>Internet and network state for debrid and metadata; notifications for playback and downloads; foreground services for media playback and download work; wake lock for reliable listening. File access uses the system picker.</p>
+    </article>
+    <article class="trust-item">
+      <h3>Telemetry</h3>
+      <p>The app does not ship third-party analytics or crash-reporting SDKs. Listening statistics shown in the app are stored on-device.</p>
+    </article>
+    <article class="trust-item">
+      <h3>Content &amp; affiliation</h3>
+      <p>Forge &amp; Fable does not host or supply audiobook files. It is not affiliated with TorBox, Real-Debrid, Audible or Amazon. You are responsible for using sources you are entitled to use.</p>
+    </article>
+  </div>
+  <p class="demo-note reveal">Full detail: <a href="{{ '/privacy-policy/' | relative_url }}">Privacy policy</a>.</p>
+</section>
+
+<section id="install" class="section band" aria-labelledby="install-title">
+  <div class="reveal">
+    <p class="section-label">Install</p>
+    <h2 id="install-title">Sideload the Android alpha.</h2>
+    <p class="section-lead">Forge &amp; Fable is not on Google Play yet. Install the official APK from GitHub Releases.</p>
+  </div>
+  <div class="install-layout reveal">
+    <div>
+      <ol class="install-steps">
+        <li>Open the <a href="{{ site.product.github_latest }}" rel="noopener noreferrer">latest GitHub Release</a> on your Android device (or transfer the APK from another computer).</li>
+        <li>Download <code>{{ site.product.apk_name }}</code>. Allow installation from your browser or file manager if Android asks.</li>
+        <li>Install the package (<code>{{ site.product.package_debug }}</code> for current debug builds).</li>
+        <li>Open Settings in the app and add a TorBox <em>or</em> Real-Debrid API token.</li>
+        <li>Search for a title, choose a release, download it, then play from your library.</li>
+      </ol>
+      <div class="cta-row" style="margin-top: 1.5rem;">
+        <a class="btn btn-primary" href="{{ site.product.apk_direct }}" rel="noopener noreferrer" data-download-cta>Download {{ site.product.apk_name }}</a>
+        <a class="btn btn-ghost" href="{{ site.product.github_latest }}" rel="noopener noreferrer">View release notes</a>
+      </div>
+      <p class="warning">
+        <strong>Download only from the official GitHub Releases page.</strong>
+        Current published asset for {{ site.product.latest_tag }}:
+        SHA-256 <code>{{ site.product.apk_sha256 }}</code>.
+      </p>
+    </div>
+    <aside class="side-panel" aria-label="Install details">
+      <h3>Requirements</h3>
+      <dl>
+        <dt>Android</dt>
+        <dd>{{ site.product.min_android }}</dd>
+        <dt>Distribution</dt>
+        <dd>GitHub Releases (manual updates)</dd>
+        <dt>Signing</dt>
+        <dd>Current public builds are debug-signed APKs while the project is in alpha</dd>
+        <dt>Debrid</dt>
+        <dd>Optional — TorBox or Real-Debrid for remote downloads; local imports work without either</dd>
+        <dt>Network</dt>
+        <dd>Required for search, metadata and debrid downloads; not required for offline playback of downloaded files</dd>
+      </dl>
+    </aside>
+  </div>
+</section>
+
+<section id="alpha" class="section band" aria-labelledby="alpha-title">
+  <div class="reveal">
+    <p class="section-label">Public alpha</p>
+    <h2 id="alpha-title">Expect sharp edges.</h2>
+    <p class="section-lead">{{ site.product.version_name }} is an early public build. Useful today — not finished.</p>
+  </div>
+  <ul class="status-list reveal">
     <li>
-      <strong>Audiobook player</strong>
-      <span>Speeds, resume rewind, loudness normalization, sleep timer with end-of-chapter, fade-out, and shake-to-reset.</span>
+      <span class="badge badge-now">Works</span>
+      <div>
+        <strong>Core listen &amp; download loop</strong>
+        Debrid connection, source selection, downloads, local library, player controls, local imports and on-device stats.
+      </div>
     </li>
     <li>
-      <strong>Ebook reader</strong>
-      <span>EPUB, PDF, and MOBI in the same app — bookmarks and highlights that stay with your local library.</span>
+      <span class="badge badge-dev">Limitations</span>
+      <div>
+        <strong>Alpha packaging</strong>
+        Builds ship as debug APKs from CI. Version codes rise with each release — update manually from GitHub. If install fails after a signing change, uninstall the previous build first.
+      </div>
     </li>
     <li>
-      <strong>Library chrome</strong>
-      <span>Segmented tabs for Library, Reading, Shelves, and Inbox, with cover badges for source, format, series, and download state.</span>
+      <span class="badge badge-dev">Limitations</span>
+      <div>
+        <strong>Data expectations</strong>
+        Treat the alpha as evolving. Backup exists for library state (tokens excluded). Do not assume every future migration will be seamless. Uninstalling removes app-private downloads.
+      </div>
+    </li>
+    <li>
+      <span class="badge badge-planned">Feedback</span>
+      <div>
+        <strong>Report bugs on GitHub</strong>
+        Prefer <a href="{{ site.product.github_issues }}" rel="noopener noreferrer">GitHub Issues</a>. Breaking changes are possible while the product is in alpha.
+      </div>
     </li>
   </ul>
 </section>
 
-<section id="local" class="section band">
+<section id="roadmap" class="section band" aria-labelledby="roadmap-title">
   <div class="reveal">
-    <p class="section-label">Local-first</p>
-    <h2>Your library lives on the phone.</h2>
-    <p class="section-lead">
-      Room database on device. Encrypted API tokens. Backup and restore for library state — without shipping your files to our servers. We don’t run an account cloud.
-    </p>
+    <p class="section-label">Roadmap</p>
+    <h2 id="roadmap-title">Where things stand.</h2>
+    <p class="section-lead">High-level status drawn from the current codebase and open work — not a dated delivery plan.</p>
   </div>
-</section>
-
-<section id="install" class="section band">
-  <div class="reveal">
-    <p class="section-label">Install</p>
-    <h2>Sideload the alpha.</h2>
-    <p class="section-lead">Distributed as a signed debug APK from GitHub Releases while we iterate in public alpha.</p>
-  </div>
-  <div class="install-panel reveal">
-    <div>
-      <ol class="install-steps">
-        <li>Open the latest GitHub Release on your Android device or transfer the APK.</li>
-        <li>Allow install from that source if prompted.</li>
-        <li>Install <code>app-debug.apk</code> (package <code>com.forgeandfable.debug</code>).</li>
-        <li>Optional: add a TorBox or Real-Debrid API token in Settings to unlock downloads.</li>
-      </ol>
-      <div class="cta-row" style="margin-top: 1.75rem;">
-        <a class="btn btn-primary" href="https://github.com/warrent9030-maker/ForgeAndFable/releases/latest">Get latest release</a>
-        <a class="btn btn-ghost" href="{{ '/privacy-policy/' | relative_url }}">Privacy policy</a>
+  <ul class="roadmap-list reveal">
+    <li>
+      <span class="badge badge-now">Available</span>
+      <div>
+        <strong>Debrid downloads, library, player, imports, Android Auto</strong>
+        The primary audiobook workflow ships in the alpha builds.
       </div>
-    </div>
-    <p class="alpha-note">
-      <strong>Alpha software.</strong> Expect rough edges. Version codes climb with each CI run — update from Releases to keep progress. If install fails after a signing change, uninstall the old build first.
-    </p>
-  </div>
+    </li>
+    <li>
+      <span class="badge badge-dev">In progress</span>
+      <div>
+        <strong>Polish &amp; reliability</strong>
+        Ongoing work includes download resilience, Discover UX, Settings connectivity checks and broader automated coverage.
+      </div>
+    </li>
+    <li>
+      <span class="badge badge-planned">Planned</span>
+      <div>
+        <strong>Store packaging &amp; wider format polish</strong>
+        Play Store distribution and further reader/format refinements (such as fuller AZW3 reading support) are not ready yet.
+      </div>
+    </li>
+  </ul>
+  <p class="demo-note reveal">Track issues and discussion on <a href="{{ site.product.github_repo }}" rel="noopener noreferrer">GitHub</a>.</p>
 </section>
 
-<section id="faq" class="section band">
+<section id="faq" class="section band" aria-labelledby="faq-title">
   <div class="reveal">
     <p class="section-label">FAQ</p>
-    <h2>Straight answers.</h2>
+    <h2 id="faq-title">Straight answers.</h2>
   </div>
   <div class="faq reveal">
     <details>
-      <summary>Do I need TorBox or Real-Debrid?</summary>
-      <p>No. You can import local audiobook and ebook files without any debrid account. Debrid is optional for resolving and downloading remote sources into the app.</p>
+      <summary>What is Forge &amp; Fable?</summary>
+      <p>An Android app for organising and listening to audiobooks you obtain yourself — including through TorBox or Real-Debrid — with a local library and built-in player. It also supports importing and reading common ebook formats.</p>
     </details>
     <details>
-      <summary>Can I use TorBox and Real-Debrid together?</summary>
-      <p>Not for downloads at the same time. Choose one active provider so inbox and download behavior stay consistent.</p>
+      <summary>Which debrid services are supported?</summary>
+      <p>TorBox and Real-Debrid. Choose one active download provider at a time. Tokens for both can remain stored on the device.</p>
     </details>
     <details>
-      <summary>Is this a storefront or subscription service?</summary>
-      <p>No. Forge &amp; Fable is a local library client for content you bring — imports, your debrid sources, and metadata from public catalogs. You are responsible for having rights to the files you download and store.</p>
+      <summary>Does Forge &amp; Fable provide audiobook files?</summary>
+      <p>No. The app does not host or supply audiobook content. You connect your own debrid account or import files you already have.</p>
     </details>
     <details>
-      <summary>What about scrapers?</summary>
-      <p>The app includes a JSON-configured scraper engine for power users who define their own sources. Treat scrapers as advanced tooling; only point them at sources you are allowed to use.</p>
+      <summary>Where are my downloads stored?</summary>
+      <p>In the app’s private downloads folder on your device. You can export copies with Save to Device. Uninstalling removes app-private files.</p>
     </details>
     <details>
-      <summary>Where is my data stored?</summary>
-      <p>Library metadata, progress, bookmarks, and settings live in a local database on your device. Debrid and metadata API tokens are stored encrypted on-device. See the privacy policy for how optional network features work.</p>
+      <summary>Are credentials sent to a Forge &amp; Fable server?</summary>
+      <p>No. There is no Forge &amp; Fable account backend. API tokens stay on your device (encrypted) and are used only to call TorBox or Real-Debrid.</p>
     </details>
     <details>
-      <summary>Will there be a Play Store build?</summary>
-      <p>Not yet. Alpha builds ship from GitHub Releases. A custom domain for this site is planned; store distribution comes later.</p>
+      <summary>Is the app available on Google Play?</summary>
+      <p>Not yet. The public alpha is distributed as an APK through GitHub Releases and must be sideloaded.</p>
     </details>
+    <details>
+      <summary>Why does it require sideloading?</summary>
+      <p>The project is still in public alpha and ships CI-built debug APKs from GitHub while the product hardens. Play Store packaging comes later.</p>
+    </details>
+    <details>
+      <summary>Which Android versions are supported?</summary>
+      <p>{{ site.product.min_android }}.</p>
+    </details>
+    <details>
+      <summary>Does it work offline?</summary>
+      <p>Yes for playback of files already on the device. Search, metadata refresh and debrid downloads need a network connection.</p>
+    </details>
+    <details>
+      <summary>Can I import existing audiobook files?</summary>
+      <p>Yes. Local imports work without a debrid account. Supported audio formats include M4B, MP3, M4A, AAC, OGG and FLAC.</p>
+    </details>
+    <details>
+      <summary>How are updates installed?</summary>
+      <p>Manually from GitHub Releases. Download the newer APK and install over the existing build when the version code allows; otherwise uninstall first.</p>
+    </details>
+    <details>
+      <summary>Is the app open source?</summary>
+      <p>The project is developed in a private GitHub repository and is not currently published under an open-source licence.</p>
+    </details>
+    <details>
+      <summary>Where can I report a bug?</summary>
+      <p>Open an issue on <a href="{{ site.product.github_issues }}" rel="noopener noreferrer">GitHub Issues</a>, or email <a href="mailto:{{ site.product.contact_email }}">{{ site.product.contact_email }}</a>.</p>
+    </details>
+  </div>
+</section>
+
+<section class="final-cta" aria-labelledby="final-cta-title">
+  <h2 id="final-cta-title">Download the Android alpha</h2>
+  <p>
+    TorBox and Real-Debrid ready. Local library. Official builds only from GitHub Releases.
+  </p>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="{{ site.product.apk_direct }}" rel="noopener noreferrer" data-download-cta>Download Android alpha</a>
+    <a class="btn btn-ghost" href="{{ site.product.github_latest }}" rel="noopener noreferrer">All releases</a>
   </div>
 </section>
