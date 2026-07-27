@@ -113,6 +113,27 @@ class RealDebridRepository(
         }
     }
 
+    /** Resolve a fresh provider/CDN URL for one missing part of a grouped audiobook. */
+    suspend fun resolveGroupedAudioDownloadUrl(
+        torrentId: String,
+        file: RealDebridDownloadableFile,
+    ): Result<RealDebridDownloadUrlResolution> = runCatching {
+        val torrent = realDebridApi.torrentInfo(torrentId).bodyOrThrow("Fetch torrent")
+        val refreshedFile = listDownloadableFiles(torrent).firstOrNull { it.id == file.id }
+            ?: file
+        val existingLink = refreshedFile.linkIndex?.let { torrent.links.getOrNull(it) }
+        val link = existingLink ?: run {
+            selectFiles(torrentId, file.id.toString()).getOrThrow()
+            val refreshed = realDebridApi.torrentInfo(torrentId).bodyOrThrow("Fetch torrent")
+            val selected = listDownloadableFiles(refreshed).firstOrNull { it.id == file.id }
+                ?: refreshedFile
+            selected.linkIndex?.let { refreshed.links.getOrNull(it) }
+                ?: refreshed.links.firstOrNull()
+                ?: throw Exception("Real-Debrid did not return a link for ${file.name}")
+        }
+        unrestrict(link).getOrThrow().copy(file = refreshedFile)
+    }
+
     suspend fun unrestrict(link: String): Result<RealDebridDownloadUrlResolution> = runCatching {
         val response = realDebridApi.unrestrictLink(link).bodyOrThrow("Unrestrict link")
         val download = response.download?.takeIf { it.isNotBlank() }

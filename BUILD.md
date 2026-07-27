@@ -4,7 +4,7 @@
 
 - **JDK 17** or later — [Download](https://adoptium.net/temurin/releases/?version=17)
 - **Android Studio** Hedgehog (2023.1.1) or later — [Download](https://developer.android.com/studio)
-- **Android SDK** — API 34 (installed via Android Studio SDK Manager)
+- **Android SDK** — API 36 (installed via Android Studio SDK Manager)
 - **Git**
 
 ## Quick Start (Terminal)
@@ -37,7 +37,7 @@ gradle wrapper --gradle-version=8.7
 | Variant | Command | APK Location |
 |---------|---------|--------------|
 | Debug   | `./gradlew assembleDebug` | `app/build/outputs/apk/debug/app-debug.apk` |
-| Release | `./gradlew assembleRelease` | `app/build/outputs/apk/release/app-release.apk` |
+| Release | `./gradlew assembleRelease` | `app/build/outputs/apk/release/app-release-unsigned.apk` |
 
 The debug APK is ready to install on any device or emulator.
 
@@ -75,13 +75,13 @@ are declared in `app/build.gradle.kts`. Key libraries:
 
 | Library | Version | Purpose |
 |---------|---------|---------|
-| Compose BOM | 2024.06.00 | UI framework |
+| Compose BOM | 2025.09.00 | UI framework |
 | Room | 2.6.1 | Local database |
 | Hilt | 2.52 | Dependency injection |
 | Retrofit | 2.11.0 | TorBox API client |
 | OkHttp | 4.12.0 | HTTP + auth interceptor |
 | Coil | 2.6.0 | Image loading |
 | Media3 (ExoPlayer) | 1.3.1 | Audiobook playback |
-| WorkManager | 2.9.0 | Background scraper sync |
+| WorkManager | 2.10.0 | Background scraper sync and durable download recovery |
 | Security Crypto | 1.1.0 | Encrypted token storage |
-| Kotlinx Serialization | 1.7.0 | JSON parsing |
+| Kotlinx Serialization | 1.6.3 | JSON parsing |

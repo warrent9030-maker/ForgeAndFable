@@ -1,3 +1,39 @@
+# Unreleased — audiobook stability and acquisition UX
+
+## Added
+
+- Recommendation-first source selection on book details, including confidence and match reasons.
+- An explicit **Choose another version** path that preserves advanced access to provider results.
+- Startup recovery for interrupted debrid downloads and stale hidden temporary files.
+- Ownership-scoped cleanup of app-managed single and multi-part files when a book is removed; imported files outside app storage remain untouched.
+- Resumable multi-file audiobooks: every completed part is persisted and reused after a failure, retry, or app restart.
+- Credential-safe debug HTTP logging for provider tokens in query strings and authorization headers.
+- Media-type-safe provider selection so audiobook requests cannot silently become PDF/ebook downloads.
+- Focused tests for recommendation ranking, low-confidence behavior, validated connectivity, safe filenames, collision handling, transfer commit, empty responses, and failure cleanup.
+
+## Changed
+
+- Downloads now stream into a unique hidden `.part` file and commit only after a non-empty transfer completes.
+- Existing completed filenames are preserved; a subsequent file receives a numeric suffix.
+- Multipart retries validate and skip already completed app-managed parts, then resolve fresh provider URLs only for missing parts.
+- Automatic downloads require Android-validated internet connectivity, avoiding captive portals and unverified networks.
+
+## Fixed
+
+- Interrupted or cancelled transfers no longer leave a partial file that can be mistaken for a playable download.
+- Empty HTTP responses can no longer be marked `DOWNLOADED`.
+- Cold-start cleanup no longer risks deleting an active transfer in the new process.
+- Removing a downloaded book no longer leaves its app-managed audio files orphaned.
+- Book details no longer lead with every raw scraper result when a sufficiently confident recommendation exists.
+- A late failure in a multi-file audiobook no longer discards all chapters downloaded earlier in the transfer.
+- The generic “source could not be reached” condition is treated as transient and handed to automatic background retry.
+- Mixed downloads can keep supplemental PDFs available while selecting only playable audio parts for an audiobook.
+- Illustrated/image-heavy PDFs now trim only provable white scan margins, preserve full-bleed pages, bound zoom/pan, and offer double-tap zoom plus a visible **Fit page** reset.
+
+No database migration or user setup change is required.
+
+---
+
 # Change notes — `feature/ui-ux-batch-1`
 
 Merged into `main` on 2026-07-08 as a fast-forward of 18 commits.

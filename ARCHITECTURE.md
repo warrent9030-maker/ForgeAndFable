@@ -53,7 +53,7 @@ ForgeAndFable/
 │       │
 │       ├── data/
 │       │   ├── local/
-│       │   │   ├── AppDatabase.kt           # Room database (4 tables, version 1)
+│       │   │   ├── AppDatabase.kt           # Room database (schema version 20)
 │       │   │   ├── dao/
 │       │   │   │   ├── LibraryItemDao.kt    # CRUD + progress-joined reactive flows
 │       │   │   │   ├── ScraperConfigDao.kt  # Provider configuration CRUD
@@ -69,7 +69,7 @@ ForgeAndFable/
 │       │   │   ├── TorBoxApi.kt             # Retrofit service interface
 │       │   │   ├── auth/
 │       │   │   │   ├── TokenInterceptor.kt  # OkHttp Interceptor for Bearer injection
-│       │   │   │   └── RoomTokenProvider.kt # Token persistence in Room
+│       │   │   │   └── EncryptedTokenProvider.kt # Provider tokens in encrypted prefs
 │       │   │   └── model/
 │       │   │       └── TorBoxModels.kt      # @Serializable request/response DTOs
 │       │   │
@@ -356,11 +356,11 @@ interface TorBoxApi {
   └────────┬─────────────┘
            │
   ┌────────▼─────────────┐
-  │   RoomTokenProvider  │  reads torBoxApiKey from UserSettingsEntity
+  │ EncryptedTokenProvider │  reads provider tokens from encrypted prefs
   └──────────────────────┘
 ```
 
-The `TokenProvider` interface allows swapping to `EncryptedSharedPreferences` in production without changing the interceptor.
+The `TokenProvider` interface keeps auth transport-independent; production uses `EncryptedSharedPreferences`, while a Room-backed provider remains available for local/test wiring without changing the interceptor.
 
 ### 4.3 DTO Models
 

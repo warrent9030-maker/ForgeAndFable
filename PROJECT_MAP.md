@@ -85,8 +85,8 @@ Use this as the quick orientation file for future Codex/chat sessions. It is int
 - Database:
   - `data/local/AppDatabase.kt`
   - Name: `forge_and_fable.db`
-  - Version: `10`
-  - Registered migrations: `2_3` through `9_10`; DI also uses `fallbackToDestructiveMigration()`.
+- Version: `20`
+  - Registered migrations: `1_2` through `19_20`; the current DI builder registers every migration explicitly.
 - Main entities:
   - `LibraryItemEntity`: books/audiobooks, source identity, local/download metadata, TorBox IDs, Real-Debrid IDs, audio parts.
   - `ProgressEntity`: reader/playback progress.

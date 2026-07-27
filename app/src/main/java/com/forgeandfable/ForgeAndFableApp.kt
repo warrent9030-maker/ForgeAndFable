@@ -5,10 +5,17 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import com.forgeandfable.data.download.AppStorageDownloader
+import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.download.DownloadNotificationManager
 import com.forgeandfable.domain.sync.SyncWorker
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFactory {
@@ -18,10 +25,26 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     @Inject
     lateinit var downloadNotificationManager: DownloadNotificationManager
 
+    @Inject
+    lateinit var appStorageDownloader: AppStorageDownloader
+
+    @Inject
+    lateinit var userSettingsDao: UserSettingsDao
+
+    private val recoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         downloadNotificationManager.createChannels()
         SyncWorker.schedule(this)
+        // A foreground transfer can be interrupted without running coroutine cleanup when
+        // Android kills the process. On every cold start, remove hidden partial files and
+        // enqueue the durable worker so QUEUED/WAITING/READY/DOWNLOADING rows resume.
+        recoveryScope.launch {
+            appStorageDownloader.cleanUpIncompleteDownloads()
+            val allowMobileData = userSettingsDao.get()?.allowMobileDataDownloads == true
+            DebridDownloadRetryWorker.enqueue(this@ForgeAndFableApp, allowMobileData)
+        }
     }
 
     // Audit fix L2: global Coil ImageLoader that rejects cleartext
