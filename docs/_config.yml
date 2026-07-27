@@ -1,7 +1,7 @@
 title: Forge & Fable
 description: >-
-  Local-first Android library for the audiobooks and ebooks you own.
-  TorBox or Real-Debrid into one listen-and-read app.
+  Your debrid audiobooks, beautifully organised. Connect TorBox or Real-Debrid,
+  download to your Android device, and listen in a polished local library.
 url: https://warrent9030-maker.github.io
 # Project Pages path. When forgeandfable.com is live, set:
 #   url: https://forgeandfable.com
@@ -18,3 +18,24 @@ defaults:
       path: ""
     values:
       layout: default
+
+# Product metadata used across the site
+product:
+  name: Forge & Fable
+  tagline: Your debrid audiobooks, beautifully organised.
+  version_name: 0.1.0-alpha
+  latest_tag: v0.1.0-alpha.20260708.224
+  min_android: "Android 8.0 (API 26)+"
+  package_debug: com.forgeandfable.debug
+  package_release: com.forgeandfable
+  apk_name: app-debug.apk
+  apk_sha256: da5323cc197368364e2ffe40f8872615f0573162d20e60aebbe7d52bf92a5552
+  github_repo: https://github.com/warrent9030-maker/ForgeAndFable
+  github_releases: https://github.com/warrent9030-maker/ForgeAndFable/releases
+  github_latest: https://github.com/warrent9030-maker/ForgeAndFable/releases/latest
+  github_issues: https://github.com/warrent9030-maker/ForgeAndFable/issues
+  apk_direct: https://github.com/warrent9030-maker/ForgeAndFable/releases/download/v0.1.0-alpha.20260708.224/app-debug.apk
+  contact_email: warrent9030@gmail.com
+  debrid_services:
+    - TorBox
+    - Real-Debrid

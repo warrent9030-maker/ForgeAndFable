@@ -1,0 +1,30 @@
+<header class="site-header" data-site-header>
+  <div class="site-header__inner">
+    <a class="brand-mark" href="{{ '/' | relative_url }}">
+      <img src="{{ '/assets/img/logo-192.png' | relative_url }}" width="36" height="36" alt="">
+      <span>Forge &amp; Fable</span>
+    </a>
+
+    <button
+      class="nav-toggle"
+      type="button"
+      data-nav-toggle
+      aria-controls="site-nav"
+      aria-expanded="false"
+    >
+      <span class="nav-toggle__bars" aria-hidden="true"></span>
+      <span class="visually-hidden">Menu</span>
+    </button>
+
+    <nav id="site-nav" class="site-nav" data-site-nav aria-label="Primary">
+      <a href="{{ '/#features' | relative_url }}">Features</a>
+      <a href="{{ '/#how-it-works' | relative_url }}">How it works</a>
+      <a href="{{ '/#install' | relative_url }}">Install</a>
+      <a href="{{ '/#roadmap' | relative_url }}">Roadmap</a>
+      <a href="{{ '/#faq' | relative_url }}">FAQ</a>
+      <a href="{{ site.product.github_repo }}" rel="noopener noreferrer" target="_blank">GitHub</a>
+      <a class="nav-cta" href="{{ site.product.github_latest }}" rel="noopener noreferrer" data-download-cta>Download</a>
+    </nav>
+  </div>
+</header>
+<div class="nav-backdrop" data-nav-backdrop hidden></div>

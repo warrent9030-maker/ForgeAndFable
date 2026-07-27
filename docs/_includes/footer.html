@@ -1,0 +1,52 @@
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-top">
+      <a class="footer-brand" href="{{ '/' | relative_url }}">
+        <img src="{{ '/assets/img/logo-192.png' | relative_url }}" width="28" height="28" alt="">
+        Forge &amp; Fable
+      </a>
+      <p class="footer-blurb">
+        Android public alpha. Connect TorBox or Real-Debrid, download audiobooks to your device, and listen offline in a local library.
+      </p>
+    </div>
+
+    <div class="footer-columns">
+      <div>
+        <h2 class="footer-heading">Product</h2>
+        <ul class="footer-list">
+          <li><a href="{{ '/#features' | relative_url }}">Features</a></li>
+          <li><a href="{{ '/#how-it-works' | relative_url }}">How it works</a></li>
+          <li><a href="{{ '/#demo' | relative_url }}">Walkthrough</a></li>
+          <li><a href="{{ '/#roadmap' | relative_url }}">Roadmap</a></li>
+          <li><a href="{{ '/#faq' | relative_url }}">FAQ</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Get the app</h2>
+        <ul class="footer-list">
+          <li><a href="{{ site.product.github_latest }}" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="{{ '/#install' | relative_url }}">Install guide</a></li>
+          <li><a href="{{ '/#alpha' | relative_url }}">Alpha status</a></li>
+          <li><a href="{{ site.product.github_issues }}" rel="noopener noreferrer">Report a bug</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Trust</h2>
+        <ul class="footer-list">
+          <li><a href="{{ '/#trust' | relative_url }}">Privacy &amp; trust</a></li>
+          <li><a href="{{ '/privacy-policy/' | relative_url }}">Privacy policy</a></li>
+          <li><a href="{{ site.product.github_repo }}" rel="noopener noreferrer">GitHub</a></li>
+          <li><a href="mailto:{{ site.product.contact_email }}">Contact</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="footer-disclaimer">
+      Forge &amp; Fable is an independent project and is not affiliated with, endorsed by, or sponsored by TorBox, Real-Debrid, Audible, Amazon, or any other third-party service named on this site. Those names are trademarks of their respective owners. Forge &amp; Fable does not host or supply audiobook files — you connect your own account and use sources you are entitled to use.
+    </p>
+
+    <p class="footer-copy">
+      © {{ 'now' | date: '%Y' }} Forge &amp; Fable · Android {{ site.product.version_name }} · Sideload via GitHub Releases
+    </p>
+  </div>
+</footer>
