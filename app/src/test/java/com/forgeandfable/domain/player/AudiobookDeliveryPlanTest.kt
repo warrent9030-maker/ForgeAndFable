@@ -68,6 +68,51 @@ class AudiobookDeliveryPlanTest {
     }
 
     @Test
+    fun `empty local urls cannot produce local playback`() {
+        val local = AudiobookLocalMedia(emptyList(), emptyList())
+
+        assertSame(
+            Unavailable,
+            AudiobookDeliveryPlanner.plan(audiobook(), STREAM_FIRST, local, unavailableRemote),
+        )
+        assertEquals(
+            DownloadRequired(audiobook()),
+            AudiobookDeliveryPlanner.plan(audiobook(), DOWNLOAD_FIRST, local, unavailableRemote),
+        )
+    }
+
+    @Test
+    fun `blank local urls cannot produce local playback`() {
+        val local = AudiobookLocalMedia(listOf("  ", ""), listOf(10_000L, 20_000L))
+
+        assertSame(
+            Unavailable,
+            AudiobookDeliveryPlanner.plan(audiobook(), STREAM_FIRST, local, unavailableRemote),
+        )
+        assertEquals(
+            DownloadRequired(audiobook()),
+            AudiobookDeliveryPlanner.plan(audiobook(), DOWNLOAD_FIRST, local, unavailableRemote),
+        )
+    }
+
+    @Test
+    fun `mismatched multipart durations cannot produce local playback`() {
+        val local = AudiobookLocalMedia(
+            urls = listOf("/books/part-1.mp3", "/books/part-2.mp3"),
+            partDurationsMs = listOf(10_000L),
+        )
+
+        assertSame(
+            Unavailable,
+            AudiobookDeliveryPlanner.plan(audiobook(), STREAM_FIRST, local, unavailableRemote),
+        )
+        assertEquals(
+            DownloadRequired(audiobook()),
+            AudiobookDeliveryPlanner.plan(audiobook(), DOWNLOAD_FIRST, local, unavailableRemote),
+        )
+    }
+
+    @Test
     fun `adapter supplied multipart local urls retain order and aligned durations`() {
         val local = AudiobookLocalMedia(
             urls = listOf("/books/part-1.mp3", "/books/part-2.mp3", "/books/part-10.mp3"),

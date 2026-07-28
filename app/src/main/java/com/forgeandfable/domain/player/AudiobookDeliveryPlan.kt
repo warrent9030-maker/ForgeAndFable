@@ -43,6 +43,10 @@ object AudiobookDeliveryPlanner {
             localMedia?.toPlan() ?: AudiobookDeliveryPlan.DownloadRequired(source)
     }
 
-    private fun AudiobookLocalMedia.toPlan(): AudiobookDeliveryPlan.PlayLocal =
-        AudiobookDeliveryPlan.PlayLocal(urls, partDurationsMs)
+    private fun AudiobookLocalMedia.toPlan(): AudiobookDeliveryPlan.PlayLocal? {
+        if (urls.isEmpty() || urls.any(String::isBlank)) return null
+        if (partDurationsMs.isNotEmpty() && partDurationsMs.size != urls.size) return null
+
+        return AudiobookDeliveryPlan.PlayLocal(urls, partDurationsMs)
+    }
 }
