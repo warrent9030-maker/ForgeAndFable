@@ -79,6 +79,31 @@ class SourceRecommendationPolicyTest {
     }
 
     @Test
+    fun streamRankingKeepsDirectStreamableCandidateThatCannotDownload() {
+        val target = item("Dune", "Frank Herbert")
+        val direct = item(
+            "Dune",
+            "Frank Herbert",
+            remote = "https://audio.example/dune.m4b",
+        )
+
+        val ranked = AudiobookSourceActionPolicy.recommendedPlaybackCandidates(
+            target,
+            listOf(SourceResult("Direct", listOf(direct))),
+        )
+
+        assertEquals(listOf(direct), ranked)
+        assertNull(
+            SourceRecommendationPolicy.recommend(
+                target,
+                listOf(SourceResult("Direct", listOf(direct))),
+                torBoxEnabled = false,
+                realDebridEnabled = false,
+            ),
+        )
+    }
+
+    @Test
     fun returnsTheExactCandidateInstanceSelectedByRanking() {
         val target = item("Dune", "Frank Herbert")
         val rankedWinner = item("Dune", "Frank Herbert", remote = "magnet:?xt=urn:btih:winner")

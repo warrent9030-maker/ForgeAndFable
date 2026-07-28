@@ -21,6 +21,7 @@ internal data class PlaybackCall(
     val coverUrl: String?,
     val seekToMs: Long,
     val libraryItemId: Long,
+    val chapterTitles: List<PlayerChapter>,
     val partDurationsMs: List<Long>,
     val refreshDescriptor: StreamRefreshDescriptor? = null,
 )
@@ -50,6 +51,7 @@ class AudiobookPlaybackCoordinator internal constructor(
                 coverUrl = call.coverUrl,
                 seekToMs = call.seekToMs,
                 libraryItemId = call.libraryItemId,
+                chapterTitles = call.chapterTitles,
                 partDurationsMs = call.partDurationsMs,
                 refreshDescriptor = call.refreshDescriptor,
             )
@@ -65,6 +67,7 @@ class AudiobookPlaybackCoordinator internal constructor(
     suspend fun playDefault(
         item: LibraryItemEntity,
         rankedCandidates: List<LibraryItemEntity> = emptyList(),
+        chapterTitles: List<PlayerChapter> = emptyList(),
     ): AudiobookPlaybackResult {
         val preference = AudiobookDeliveryPreferenceResolver.resolve(
             global = AudiobookDeliveryPreference.fromStorage(settingsReader()?.audiobookDeliveryPreference),
@@ -73,31 +76,45 @@ class AudiobookPlaybackCoordinator internal constructor(
             },
         )
         return when (preference) {
-            AudiobookDeliveryPreference.DOWNLOAD_FIRST -> playDownloadFirst(item)
+            AudiobookDeliveryPreference.DOWNLOAD_FIRST -> playDownloadFirst(item, chapterTitles)
             AudiobookDeliveryPreference.STREAM_FIRST -> playStreamFirst(
                 playbackItem = item,
                 candidates = rankedCandidates.ifEmpty { listOf(item) },
+                chapterTitles = chapterTitles,
             )
         }
     }
 
-    suspend fun playExact(source: LibraryItemEntity): AudiobookPlaybackResult =
-        playResolved(playbackItem = source, source = source)
+    suspend fun playExact(
+        source: LibraryItemEntity,
+        chapterTitles: List<PlayerChapter> = emptyList(),
+    ): AudiobookPlaybackResult =
+        playResolved(playbackItem = source, source = source, chapterTitles = chapterTitles)
 
-    private suspend fun playDownloadFirst(item: LibraryItemEntity): AudiobookPlaybackResult {
+    private suspend fun playDownloadFirst(
+        item: LibraryItemEntity,
+        chapterTitles: List<PlayerChapter>,
+    ): AudiobookPlaybackResult {
         val local = localMedia(item) ?: return AudiobookPlaybackResult.DownloadRequired(item)
-        startPlayback(item, local.urls, local.partDurationsMs)
+        startPlayback(item, local.urls, local.partDurationsMs, chapterTitles = chapterTitles)
         return AudiobookPlaybackResult.Started
     }
 
     private suspend fun playStreamFirst(
         playbackItem: LibraryItemEntity,
         candidates: List<LibraryItemEntity>,
+        chapterTitles: List<PlayerChapter>,
     ): AudiobookPlaybackResult {
         candidates.forEach { candidate ->
             when (val resolved = streamResolver.resolve(candidate)) {
                 is AudiobookStreamResult.Playable -> {
-                    startPlayback(playbackItem, resolved.urls, resolved.partDurationsMs, resolved.refreshDescriptor)
+                    startPlayback(
+                        playbackItem,
+                        resolved.urls,
+                        resolved.partDurationsMs,
+                        resolved.refreshDescriptor,
+                        chapterTitles,
+                    )
                     return AudiobookPlaybackResult.Started
                 }
                 AudiobookStreamResult.UnsupportedSource,
@@ -110,7 +127,7 @@ class AudiobookPlaybackCoordinator internal constructor(
         }
 
         localMedia(playbackItem)?.let { local ->
-            startPlayback(playbackItem, local.urls, local.partDurationsMs)
+            startPlayback(playbackItem, local.urls, local.partDurationsMs, chapterTitles = chapterTitles)
             return AudiobookPlaybackResult.Started
         }
         return AudiobookPlaybackResult.Failed(AudiobookStreamResult.NoPlayableAudio)
@@ -119,9 +136,16 @@ class AudiobookPlaybackCoordinator internal constructor(
     private suspend fun playResolved(
         playbackItem: LibraryItemEntity,
         source: LibraryItemEntity,
+        chapterTitles: List<PlayerChapter>,
     ): AudiobookPlaybackResult = when (val resolved = streamResolver.resolve(source)) {
         is AudiobookStreamResult.Playable -> {
-            startPlayback(playbackItem, resolved.urls, resolved.partDurationsMs, resolved.refreshDescriptor)
+            startPlayback(
+                playbackItem,
+                resolved.urls,
+                resolved.partDurationsMs,
+                resolved.refreshDescriptor,
+                chapterTitles,
+            )
             AudiobookPlaybackResult.Started
         }
         else -> AudiobookPlaybackResult.Failed(resolved)
@@ -132,6 +156,7 @@ class AudiobookPlaybackCoordinator internal constructor(
         urls: List<String>,
         partDurationsMs: List<Long>,
         refreshDescriptor: StreamRefreshDescriptor? = null,
+        chapterTitles: List<PlayerChapter> = emptyList(),
     ) {
         playbackStarter(
             PlaybackCall(
@@ -141,6 +166,7 @@ class AudiobookPlaybackCoordinator internal constructor(
                 coverUrl = item.coverUrl,
                 seekToMs = progressReader(item.id)?.positionMs?.coerceAtLeast(0L) ?: 0L,
                 libraryItemId = item.id,
+                chapterTitles = chapterTitles,
                 partDurationsMs = partDurationsMs,
                 refreshDescriptor = refreshDescriptor,
             ),

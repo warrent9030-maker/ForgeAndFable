@@ -49,11 +49,15 @@ import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.AudiobookStreamResult
 import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.domain.player.PlayerChapter
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -65,6 +69,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.URI
 import java.util.Locale
 import javax.inject.Inject
 
@@ -82,6 +87,43 @@ data class AudiobookSourceActions(
     val streamEnabled: Boolean,
     val downloadEnabled: Boolean,
 )
+
+object AudiobookSourceOperationIdentity {
+    fun key(source: LibraryItemEntity): String {
+        val durableId = when (source.source) {
+            ContentSource.TORBOX -> source.torBoxTorrentId?.let { torrentId ->
+                "torbox:$torrentId:${source.torBoxFileId ?: "all"}"
+            }
+            ContentSource.REAL_DEBRID -> source.realDebridTorrentId
+                ?.trim()
+                ?.takeIf(String::isNotEmpty)
+                ?.let { torrentId -> "real_debrid:$torrentId:${source.realDebridFileId ?: "all"}" }
+            else -> source.sourceId.trim().takeIf(String::isNotEmpty)?.let { "${source.source.name.lowercase()}:$it" }
+        }
+        return durableId ?: source.remoteUrl.normalizedOperationUrl()?.let { "url:$it" }
+            ?: "item:${source.source.name.lowercase()}:${source.id}:${source.title.trim().lowercase()}"
+    }
+
+    private fun String?.normalizedOperationUrl(): String? = this
+        ?.trim()
+        ?.takeIf(String::isNotEmpty)
+        ?.substringBefore('#')
+        ?.let { raw ->
+            runCatching {
+                URI(raw).normalize().let { uri ->
+                    URI(
+                        uri.scheme?.lowercase(Locale.US),
+                        uri.userInfo,
+                        uri.host?.lowercase(Locale.US),
+                        uri.port,
+                        uri.path,
+                        uri.query,
+                        null,
+                    ).toString()
+                }
+            }.getOrElse { raw.lowercase(Locale.US) }
+        }
+}
 
 object AudiobookSourceActionPolicy {
     val failureActions = listOf(
@@ -102,14 +144,91 @@ object AudiobookSourceActionPolicy {
         } else {
             AudiobookPrimarySourceAction.DOWNLOAD
         },
-        streamEnabled = resolvingSourceId != source.sourceId,
+        streamEnabled = isStreamEligible(source) && resolvingSourceId != AudiobookSourceOperationIdentity.key(source),
         downloadEnabled = DownloadSourcePolicy.canStartDownload(source, torBoxEnabled, realDebridEnabled),
     )
 
-    fun recommendedPlaybackCandidates(recommendation: SourceRecommendation?): List<LibraryItemEntity> =
-        listOfNotNull(recommendation?.candidate)
+    fun isStreamEligible(source: LibraryItemEntity): Boolean {
+        if (source.mediaType != MediaType.AUDIOBOOK) return false
+        return when (source.source) {
+            ContentSource.TORBOX -> source.torBoxTorrentId != null && source.torBoxFileId != null
+            ContentSource.REAL_DEBRID -> !source.realDebridTorrentId.isNullOrBlank() && source.realDebridFileId != null
+            else -> source.remoteUrl?.substringBefore('?')?.substringBefore('#')?.lowercase()?.let { url ->
+                url.startsWith("http://") || url.startsWith("https://")
+            } == true && source.format in streamableAudioFormats
+        }
+    }
+
+    fun recommendedPlaybackCandidates(
+        target: LibraryItemEntity?,
+        sources: List<SourceResult>,
+    ): List<LibraryItemEntity> = SourceRecommendationPolicy.rankedCandidates(target, sources)
+        .map { it.second }
+        .filter(::isStreamEligible)
 
     fun exactPlaybackSource(source: LibraryItemEntity): LibraryItemEntity = source
+
+    private val streamableAudioFormats = setOf(
+        MediaFormat.MP3,
+        MediaFormat.M4B,
+        MediaFormat.M4A,
+        MediaFormat.OGG,
+        MediaFormat.AAC,
+        MediaFormat.FLAC,
+    )
+}
+
+internal class LatestOwnedOperation<K, R>(
+    private val scope: CoroutineScope,
+    private val onStarted: (K) -> Unit,
+    private val onSucceeded: (K, R) -> Unit,
+    private val onFailed: (K, Throwable) -> Unit,
+    private val onFinished: (K) -> Unit,
+) {
+    private var generation = 0L
+    private var job: Job? = null
+
+    fun launch(key: K, block: suspend () -> R) {
+        val ownedGeneration = ++generation
+        job?.cancel()
+        job = scope.launch {
+            onStarted(key)
+            try {
+                val result = block()
+                if (ownedGeneration == generation) onSucceeded(key, result)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                if (ownedGeneration == generation) onFailed(key, error)
+            } finally {
+                if (ownedGeneration == generation) onFinished(key)
+            }
+        }
+    }
+}
+
+internal class AudiobookSourceActionController(
+    private val playDefault: suspend (LibraryItemEntity, List<LibraryItemEntity>, List<PlayerChapter>) -> AudiobookPlaybackResult,
+    private val playExact: suspend (LibraryItemEntity, List<PlayerChapter>) -> AudiobookPlaybackResult,
+    private val addSource: (LibraryItemEntity) -> Unit,
+) {
+    suspend fun playRecommended(
+        item: LibraryItemEntity,
+        rankedCandidates: List<LibraryItemEntity>,
+        chapterTitles: List<PlayerChapter> = emptyList(),
+    ) = playDefault(item, rankedCandidates, chapterTitles)
+
+    suspend fun playAlternate(
+        source: LibraryItemEntity,
+        chapterTitles: List<PlayerChapter> = emptyList(),
+    ) = playExact(source, chapterTitles)
+
+    suspend fun retry(
+        failedSource: LibraryItemEntity,
+        chapterTitles: List<PlayerChapter> = emptyList(),
+    ) = playExact(failedSource, chapterTitles)
+
+    fun download(source: LibraryItemEntity) = addSource(source)
 }
 
 data class BookDetailUiState(
@@ -183,6 +302,10 @@ class BookDetailViewModel @Inject constructor(
     val uiState: StateFlow<BookDetailUiState> = _uiState.asStateFlow()
     val playbackState = playerManager.playbackState
     private val autoResumingItemIds = mutableSetOf<Long>()
+    private var streamJob: Job? = null
+    private var streamGeneration = 0L
+    private var overrideWriteJob: Job? = null
+    private var overrideWriteGeneration = 0L
 
     init {
         audiobookPlaybackCoordinator.initialize()
@@ -349,24 +472,21 @@ class BookDetailViewModel @Inject constructor(
         val state = _uiState.value
         val item = state.item ?: return
         if (item.mediaType != MediaType.AUDIOBOOK) return
-        val recommendation = SourceRecommendationPolicy.recommend(
-            target = item,
-            sources = state.sources,
-            torBoxEnabled = state.torBoxEnabled,
-            realDebridEnabled = state.realDebridEnabled,
-        )
-        val candidates = AudiobookSourceActionPolicy.recommendedPlaybackCandidates(recommendation)
-        val resolvingSourceId = recommendation?.candidate?.sourceId ?: item.sourceId
-        runStream(resolvingSourceId) {
-            audiobookPlaybackCoordinator.playDefault(item, candidates)
+        val candidates = AudiobookSourceActionPolicy.recommendedPlaybackCandidates(item, state.sources)
+        val resolvingKey = candidates.firstOrNull()?.let(AudiobookSourceOperationIdentity::key)
+            ?: AudiobookSourceOperationIdentity.key(item)
+        runStream(resolvingKey) {
+            val chapterTitles = audibleRepository.fetchChaptersForItem(item)
+            audiobookPlaybackCoordinator.playDefault(item, candidates, chapterTitles)
         }
     }
 
     fun streamSource(source: LibraryItemEntity) {
         if (source.mediaType != MediaType.AUDIOBOOK) return
         val exact = AudiobookSourceActionPolicy.exactPlaybackSource(source)
-        runStream(exact.sourceId) {
-            audiobookPlaybackCoordinator.playExact(exact)
+        runStream(AudiobookSourceOperationIdentity.key(exact)) {
+            val chapterTitles = audibleRepository.fetchChaptersForItem(_uiState.value.item ?: exact)
+            audiobookPlaybackCoordinator.playExact(exact, chapterTitles)
         }
     }
 
@@ -380,56 +500,83 @@ class BookDetailViewModel @Inject constructor(
 
     fun setDeliveryOverride(value: AudiobookDeliveryPreference?) {
         val item = _uiState.value.item ?: return
-        if (item.id <= 0L) {
-            _uiState.value = _uiState.value.copy(
-                item = item.copy(audiobookDeliveryOverride = value?.storageValue),
-                deliveryOverride = value,
-            )
-            return
-        }
-        viewModelScope.launch {
-            libraryRepository.updateAudiobookDeliveryOverride(item.id, value?.storageValue)
-            _uiState.value = _uiState.value.copy(
-                item = item.copy(audiobookDeliveryOverride = value?.storageValue),
-                deliveryOverride = value,
-            )
+        val previousValue = _uiState.value.deliveryOverride
+        val updatedItem = item.copy(audiobookDeliveryOverride = value?.storageValue)
+        _uiState.value = _uiState.value.copy(
+            item = updatedItem,
+            deliveryOverride = value,
+            sourceActionError = null,
+        )
+        if (item.id <= 0L) return
+
+        val generation = ++overrideWriteGeneration
+        overrideWriteJob?.cancel()
+        overrideWriteJob = viewModelScope.launch {
+            try {
+                libraryRepository.updateAudiobookDeliveryOverride(item.id, value?.storageValue)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                if (generation == overrideWriteGeneration) {
+                    _uiState.value = _uiState.value.copy(
+                        item = item.copy(audiobookDeliveryOverride = previousValue?.storageValue),
+                        deliveryOverride = previousValue,
+                        sourceActionError = "Unable to save audiobook delivery preference. Try again.",
+                    )
+                }
+            }
         }
     }
 
     private fun runStream(
-        sourceId: String,
+        operationKey: String,
         play: suspend () -> AudiobookPlaybackResult,
     ) {
-        if (_uiState.value.streamResolvingSourceId == sourceId) return
-        viewModelScope.launch {
+        val generation = ++streamGeneration
+        streamJob?.cancel()
+        streamJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
-                streamResolvingSourceId = sourceId,
+                streamResolvingSourceId = operationKey,
                 failedStreamSource = null,
                 sourceActionError = null,
             )
-            when (val result = play()) {
-                AudiobookPlaybackResult.Started -> Unit
-                is AudiobookPlaybackResult.DownloadRequired -> {
+            try {
+                when (val result = play()) {
+                    AudiobookPlaybackResult.Started -> Unit
+                    is AudiobookPlaybackResult.DownloadRequired -> if (generation == streamGeneration) {
+                        _uiState.value = _uiState.value.copy(
+                            failedStreamSource = result.source,
+                            sourceActionError = "This audiobook is set to download/local first. Download it or choose Stream first.",
+                        )
+                    }
+                    is AudiobookPlaybackResult.Failed -> if (generation == streamGeneration) {
+                        val failedSource = findSourceByOperationKey(operationKey) ?: _uiState.value.item
+                        _uiState.value = _uiState.value.copy(
+                            failedStreamSource = failedSource,
+                            sourceActionError = streamErrorMessage(result.reason),
+                        )
+                    }
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                if (generation == streamGeneration) {
                     _uiState.value = _uiState.value.copy(
-                        failedStreamSource = result.source,
-                        sourceActionError = "This audiobook is set to download/local first. Download it or choose Stream first.",
+                        failedStreamSource = findSourceByOperationKey(operationKey) ?: _uiState.value.item,
+                        sourceActionError = "Unable to start audiobook playback. Try again.",
                     )
                 }
-                is AudiobookPlaybackResult.Failed -> {
-                    val failedSource = findSourceById(sourceId) ?: _uiState.value.item
-                    _uiState.value = _uiState.value.copy(
-                        failedStreamSource = failedSource,
-                        sourceActionError = streamErrorMessage(result.reason),
-                    )
+            } finally {
+                if (generation == streamGeneration && _uiState.value.streamResolvingSourceId == operationKey) {
+                    _uiState.value = _uiState.value.copy(streamResolvingSourceId = null)
                 }
             }
-            _uiState.value = _uiState.value.copy(streamResolvingSourceId = null)
         }
     }
 
-    private fun findSourceById(sourceId: String): LibraryItemEntity? =
+    private fun findSourceByOperationKey(operationKey: String): LibraryItemEntity? =
         _uiState.value.sources.asSequence().flatMap { it.items.asSequence() }
-            .firstOrNull { it.sourceId == sourceId }
+            .firstOrNull { AudiobookSourceOperationIdentity.key(it) == operationKey }
 
     private fun streamErrorMessage(reason: AudiobookStreamResult): String = when (reason) {
         is AudiobookStreamResult.ProviderUnavailable -> "${reason.provider} is unavailable. Check its settings and try again."

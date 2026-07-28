@@ -239,6 +239,44 @@ class AudiobookPlaybackCoordinatorTest {
     }
 
     @Test
+    fun `remote playback preserves named chapter metadata`() = runTest {
+        val target = item(id = 55, sourceId = "target")
+        val candidate = item(id = 56, sourceId = "remote")
+        val player = RecordingPlayer()
+        val coordinator = coordinator(
+            resolver = RecordingResolver(mapOf("remote" to playable("https://audio/book.m4b"))),
+            player = player,
+        )
+
+        val chapters = listOf(
+            PlayerChapter("Opening", 0L, 10_000L),
+            PlayerChapter("Finale", 10_000L),
+        )
+        assertEquals(
+            AudiobookPlaybackResult.Started,
+            coordinator.playDefault(target, listOf(candidate), chapterTitles = chapters),
+        )
+        assertEquals(chapters, player.calls.single().chapterTitles)
+    }
+
+    @Test
+    fun `exact playback preserves named chapter metadata`() = runTest {
+        val source = item(id = 57, sourceId = "exact")
+        val player = RecordingPlayer()
+        val coordinator = coordinator(
+            resolver = RecordingResolver(mapOf("exact" to playable("https://audio/exact.m4b"))),
+            player = player,
+        )
+
+        val chapters = listOf(PlayerChapter("Named chapter", 0L, 12_000L))
+        assertEquals(
+            AudiobookPlaybackResult.Started,
+            coordinator.playExact(source, chapterTitles = chapters),
+        )
+        assertEquals(chapters, player.calls.single().chapterTitles)
+    }
+
+    @Test
     fun `unsupported source continues to next ranked candidate`() = runTest {
         assertRankedContinuation(AudiobookStreamResult.UnsupportedSource)
     }

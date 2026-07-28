@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -334,8 +336,8 @@ fun BookDetailScreen(
                         global = uiState.globalDeliveryPreference,
                         override = uiState.deliveryOverride,
                     )
-                    if (recommendation == null && !showAlternativeSources.value) {
-                        showAlternativeSources.value = true
+                    LaunchedEffect(recommendation) {
+                        if (recommendation == null) showAlternativeSources.value = true
                     }
                     recommendation?.let { recommended ->
                         RecommendedSourceCard(
@@ -417,7 +419,10 @@ fun BookDetailScreen(
                     Spacer(Modifier.height(8.dp))
                     uiState.failedStreamSource?.let { failedSource ->
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             RetryActionButton(
                                 label = "Retry Stream",
                                 enabled = uiState.streamResolvingSourceId == null,
@@ -566,7 +571,7 @@ private fun RowScope.ControlPanelButton(
         modifier = Modifier
             .weight(1f)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(vertical = 10.dp),
     ) {
         Icon(
@@ -1147,7 +1152,7 @@ private fun SourceItemRow(
             orderedActions.forEach { action ->
                 when (action) {
                     AudiobookPrimarySourceAction.STREAM -> ActionButton(
-                        label = if (resolvingSourceId == item.sourceId) "Resolving" else "Stream",
+                        label = if (resolvingSourceId == AudiobookSourceOperationIdentity.key(item)) "Resolving" else "Stream",
                         enabled = actions.streamEnabled,
                         onClick = streamClick,
                     )
@@ -1408,7 +1413,7 @@ private fun ActionButton(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(if (enabled) Primary else SurfaceContainerHighest)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Text(
@@ -1429,7 +1434,7 @@ private fun RetryActionButton(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(if (enabled) Error.copy(alpha = 0.8f) else SurfaceContainerHighest)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Text(
