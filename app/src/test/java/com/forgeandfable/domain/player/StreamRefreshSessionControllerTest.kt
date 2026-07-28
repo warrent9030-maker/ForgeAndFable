@@ -2,6 +2,8 @@ package com.forgeandfable.domain.player
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,6 +88,32 @@ class StreamRefreshSessionControllerTest {
         assertNotNull(controller.claimRefresh(100L))
         assertNull(controller.claimRefresh(100L))
     }
+    @Test fun `explicit cancellation reaches registered refresh job without reload`() = runTest {
+        val owner = StreamRefreshJobOwner()
+        val entered = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        var reloads = 0
+        owner.beginRefreshRegistration()
+        val job = launch {
+            try {
+                entered.complete(Unit)
+                awaitCancellation()
+                reloads += 1
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
+        owner.replace(job)
+        entered.await()
+
+        owner.cancelForExplicitLoad()
+
+        cancelled.await()
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(0, reloads)
+    }
+
     @Test fun `timeline seam captures and resolves single file position`() {
         val captured = RefreshPlaybackTimeline.captureBookPosition(0, 12_345L, emptyList())
         assertEquals(12_345L, captured)

@@ -334,8 +334,10 @@ class ForgePlayerManager @Inject constructor(
         playWhenReady: Boolean = true,
         refreshDescriptor: StreamRefreshDescriptor? = null,
     ) {
-        streamRefreshJobs.cancelForExplicitLoad()
-        val generation = streamRefreshSession.beginExplicitLoad(refreshDescriptor)
+        val generation = withContext(Dispatchers.Main.immediate) {
+            streamRefreshJobs.cancelForExplicitLoad()
+            streamRefreshSession.beginExplicitLoad(refreshDescriptor)
+        }
         loadAndPlayResolved(
             urls, title, author, chapter, coverUrl, seekToMs, libraryItemId,
             chapterTitles, partDurationsMs, playWhenReady, refreshDescriptor, generation,
@@ -358,7 +360,6 @@ class ForgePlayerManager @Inject constructor(
     ) {
         currentCoroutineContext().ensureActive()
         if (!streamRefreshSession.ownsGeneration(expectedGeneration)) return
-        flushListeningSession()
         val playableUrls = urls.filter { it.isNotBlank() }
         if (playableUrls.isEmpty()) return
         val resolvedSpeed = resolvePlaybackSpeed(libraryItemId)
@@ -383,6 +384,7 @@ class ForgePlayerManager @Inject constructor(
             currentCoroutineContext().ensureActive()
             if (!streamRefreshSession.ownsGeneration(pending.generation)) return@withContext
             // All manager shared playback fields are published only after ownership is validated.
+            flushListeningSession()
             currentMediaUrl = pending.urls.first()
             currentMediaUrls = pending.urls
             currentMediaTitle = pending.title
@@ -420,46 +422,45 @@ class ForgePlayerManager @Inject constructor(
                 if (pending.playWhenReady) play()
                 if (pending.seekToMs > 0L) seekToBookPosition(pending.seekToMs)
             }
-        }
-        currentCoroutineContext().ensureActive()
-        if (!streamRefreshSession.ownsGeneration(pending.generation)) return
-        ensurePlaybackService()
-
-        _playbackState.value = PlaybackState(
-            isPlaying = pending.playWhenReady,
-            currentTitle = pending.title,
-            currentAuthor = pending.author,
-            currentChapter = chapters.firstOrNull()?.title ?: pending.chapter,
-            coverUrl = pending.coverUrl,
-            libraryItemId = pending.libraryItemId,
-            chapters = chapters.sortedBy { it.startMs },
-            currentChapterIndex = chapters.indexOfFirst { it.startMs == chapters.minOfOrNull(PlayerChapter::startMs) },
-            hasChapters = chapters.isNotEmpty(),
-            playbackSpeed = playbackSpeed,
-            sleepTimerEndsAtMs = _playbackState.value.sleepTimerEndsAtMs,
-            sleepTimerRemainingMs = _playbackState.value.sleepTimerRemainingMs,
-            sleepTimerDurationMinutes = _playbackState.value.sleepTimerDurationMinutes,
-            sleepTimerIsEndOfChapter = _playbackState.value.sleepTimerIsEndOfChapter,
-            sleepTimerChapterTargetIndex = _playbackState.value.sleepTimerChapterTargetIndex,
-            rewindSeconds = playbackControlPreferences.rewindSeconds(),
-            forwardSeconds = playbackControlPreferences.forwardSeconds(),
-        )
-        pending.libraryItemId?.let { itemId ->
-            playbackDescriptorStore.write(
-                PlaybackDescriptor(
-                    libraryItemId = itemId,
-                    urls = pending.urls.takeIf { values -> values.all { !it.startsWith("http://", ignoreCase = true) && !it.startsWith("https://", ignoreCase = true) } }.orEmpty(),
-                    partDurationsMs = pending.partDurationsMs,
-                    title = pending.title,
-                    author = pending.author,
-                    coverUrl = pending.coverUrl?.takeUnless { '?' in it || '#' in it },
-                    positionMs = pending.seekToMs.coerceAtLeast(0L),
-                    updatedAt = System.currentTimeMillis(),
-                    refreshIdentity = pending.refreshDescriptor?.let(PlaybackRefreshIdentity::from),
-                ),
+            currentCoroutineContext().ensureActive()
+            if (!streamRefreshSession.ownsGeneration(pending.generation)) return@withContext
+            ensurePlaybackService()
+            _playbackState.value = PlaybackState(
+                isPlaying = pending.playWhenReady,
+                currentTitle = pending.title,
+                currentAuthor = pending.author,
+                currentChapter = chapters.firstOrNull()?.title ?: pending.chapter,
+                coverUrl = pending.coverUrl,
+                libraryItemId = pending.libraryItemId,
+                chapters = chapters.sortedBy { it.startMs },
+                currentChapterIndex = chapters.indexOfFirst { it.startMs == chapters.minOfOrNull(PlayerChapter::startMs) },
+                hasChapters = chapters.isNotEmpty(),
+                playbackSpeed = playbackSpeed,
+                sleepTimerEndsAtMs = _playbackState.value.sleepTimerEndsAtMs,
+                sleepTimerRemainingMs = _playbackState.value.sleepTimerRemainingMs,
+                sleepTimerDurationMinutes = _playbackState.value.sleepTimerDurationMinutes,
+                sleepTimerIsEndOfChapter = _playbackState.value.sleepTimerIsEndOfChapter,
+                sleepTimerChapterTargetIndex = _playbackState.value.sleepTimerChapterTargetIndex,
+                rewindSeconds = playbackControlPreferences.rewindSeconds(),
+                forwardSeconds = playbackControlPreferences.forwardSeconds(),
             )
+            pending.libraryItemId?.let { itemId ->
+                playbackDescriptorStore.write(
+                    PlaybackDescriptor(
+                        libraryItemId = itemId,
+                        urls = pending.urls.takeIf { values -> values.all { !it.startsWith("http://", ignoreCase = true) && !it.startsWith("https://", ignoreCase = true) } }.orEmpty(),
+                        partDurationsMs = pending.partDurationsMs,
+                        title = pending.title,
+                        author = pending.author,
+                        coverUrl = pending.coverUrl?.takeUnless { '?' in it || '#' in it },
+                        positionMs = pending.seekToMs.coerceAtLeast(0L),
+                        updatedAt = System.currentTimeMillis(),
+                        refreshIdentity = pending.refreshDescriptor?.let(PlaybackRefreshIdentity::from),
+                    ),
+                )
+            }
+            startProgressTicker()
         }
-        startProgressTicker()
     }
 
 
@@ -483,7 +484,10 @@ class ForgePlayerManager @Inject constructor(
                 return@launch
             }
             pendingRemoteRestore = false
-            val generation = streamRefreshSession.beginExplicitLoad(identity)
+            val generation = withContext(Dispatchers.Main.immediate) {
+                streamRefreshJobs.cancelForExplicitLoad()
+                streamRefreshSession.beginExplicitLoad(identity)
+            }
             val restored = identity?.let { durableIdentity ->
                 streamRefreshHandler?.let { handler ->
                     RemotePlaybackRestoreResolver.resolve(durableIdentity, handler)
@@ -537,6 +541,7 @@ class ForgePlayerManager @Inject constructor(
         val attempt = streamRefreshSession.claimRefresh(currentBookPositionMs()) ?: return
         val state = _playbackState.value
         val shouldResume = exoPlayer.playWhenReady
+        streamRefreshJobs.beginRefreshRegistration()
         val refreshJob = scope.launch(Dispatchers.IO) {
             val refreshed = handler(attempt.descriptor) as? AudiobookStreamResult.Playable ?: return@launch
             currentCoroutineContext().ensureActive()
