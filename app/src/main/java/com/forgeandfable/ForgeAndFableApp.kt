@@ -43,6 +43,9 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     @Inject
     lateinit var playerManager: ForgePlayerManager
 
+    @Inject
+    lateinit var audiobookPlaybackCoordinator: com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
+
     private val recoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {

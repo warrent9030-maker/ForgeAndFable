@@ -180,11 +180,16 @@ class AudiobookPlaybackCoordinatorTest {
     fun `remote multipart playback preserves resolver alignment and target progress`() = runTest {
         val target = item(id = 50, sourceId = "target")
         val candidate = item(id = 51, sourceId = "multipart")
+        val refreshDescriptor = StreamRefreshDescriptor(
+            sourceType = StreamRefreshDescriptor.SourceType.REAL_DEBRID,
+            itemId = "torrent-50",
+            fileIds = listOf("file-1", "file-2"),
+        )
         val resolved = AudiobookStreamResult.Playable(
             urls = listOf("https://audio/1.mp3", "https://audio/2.mp3"),
             stablePartIds = listOf("file-1", "file-2"),
             partDurationsMs = listOf(10_000L, 20_000L),
-            refreshDescriptor = null,
+            refreshDescriptor = refreshDescriptor,
         )
         val player = RecordingPlayer()
         val coordinator = coordinator(
@@ -197,6 +202,7 @@ class AudiobookPlaybackCoordinatorTest {
         assertEquals(resolved.urls, player.calls.single().urls)
         assertEquals(resolved.partDurationsMs, player.calls.single().partDurationsMs)
         assertEquals(12_000L, player.calls.single().seekToMs)
+        assertEquals(refreshDescriptor, player.calls.single().refreshDescriptor)
     }
 
     @Test

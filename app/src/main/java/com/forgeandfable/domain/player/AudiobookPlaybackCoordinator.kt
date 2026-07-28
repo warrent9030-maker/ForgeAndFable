@@ -22,6 +22,7 @@ internal data class PlaybackCall(
     val seekToMs: Long,
     val libraryItemId: Long,
     val partDurationsMs: List<Long>,
+    val refreshDescriptor: StreamRefreshDescriptor? = null,
 )
 
 class AudiobookPlaybackCoordinator internal constructor(
@@ -49,10 +50,13 @@ class AudiobookPlaybackCoordinator internal constructor(
                 seekToMs = call.seekToMs,
                 libraryItemId = call.libraryItemId,
                 partDurationsMs = call.partDurationsMs,
+                refreshDescriptor = call.refreshDescriptor,
             )
         },
         localPathExists = { File(it).isFile },
-    )
+    ) {
+        playerManager.setStreamRefreshHandler { descriptor -> streamResolver.refresh(descriptor) }
+    }
 
     suspend fun playDefault(
         item: LibraryItemEntity,
@@ -89,7 +93,7 @@ class AudiobookPlaybackCoordinator internal constructor(
         candidates.forEach { candidate ->
             when (val resolved = streamResolver.resolve(candidate)) {
                 is AudiobookStreamResult.Playable -> {
-                    startPlayback(playbackItem, resolved.urls, resolved.partDurationsMs)
+                    startPlayback(playbackItem, resolved.urls, resolved.partDurationsMs, resolved.refreshDescriptor)
                     return AudiobookPlaybackResult.Started
                 }
                 AudiobookStreamResult.UnsupportedSource,
@@ -123,6 +127,7 @@ class AudiobookPlaybackCoordinator internal constructor(
         item: LibraryItemEntity,
         urls: List<String>,
         partDurationsMs: List<Long>,
+        refreshDescriptor: StreamRefreshDescriptor? = null,
     ) {
         playbackStarter(
             PlaybackCall(
@@ -133,6 +138,7 @@ class AudiobookPlaybackCoordinator internal constructor(
                 seekToMs = progressReader(item.id)?.positionMs?.coerceAtLeast(0L) ?: 0L,
                 libraryItemId = item.id,
                 partDurationsMs = partDurationsMs,
+                refreshDescriptor = refreshDescriptor,
             ),
         )
     }

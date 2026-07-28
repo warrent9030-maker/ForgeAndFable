@@ -10,6 +10,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
@@ -121,6 +122,11 @@ class ForgePlayerManager @Inject constructor(
     private var currentMediaAuthor: String = ""
     private var currentArtworkUri: Uri? = null
     private var lastPublishedChapterIndex: Int = -1
+    private var streamRefreshDescriptor: StreamRefreshDescriptor? = null
+    private var streamRefreshHandler: (suspend (StreamRefreshDescriptor) -> AudiobookStreamResult)? = null
+    private var streamRefreshRetried = false
+    private var streamRefreshJob: Job? = null
+    private var pendingRemoteRestore = false
 
     private val _shakeResetEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
     val shakeResetEvent = _shakeResetEvent.asSharedFlow()
@@ -252,6 +258,10 @@ class ForgePlayerManager @Inject constructor(
                 updateProgressIfReady()
             }
 
+            override fun onPlayerError(error: PlaybackException) {
+                handleStreamPlaybackError(error)
+            }
+
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 initLoudnessEnhancer()
             }
@@ -305,6 +315,28 @@ class ForgePlayerManager @Inject constructor(
         chapterTitles: List<PlayerChapter> = emptyList(),
         partDurationsMs: List<Long> = emptyList(),
         playWhenReady: Boolean = true,
+        refreshDescriptor: StreamRefreshDescriptor? = null,
+    ) {
+        streamRefreshJob?.cancel()
+        streamRefreshRetried = false
+        loadAndPlayResolved(
+            urls, title, author, chapter, coverUrl, seekToMs, libraryItemId,
+            chapterTitles, partDurationsMs, playWhenReady, refreshDescriptor,
+        )
+    }
+
+    private suspend fun loadAndPlayResolved(
+        urls: List<String>,
+        title: String,
+        author: String = "",
+        chapter: String = "",
+        coverUrl: String? = null,
+        seekToMs: Long = 0L,
+        libraryItemId: Long? = null,
+        chapterTitles: List<PlayerChapter> = emptyList(),
+        partDurationsMs: List<Long> = emptyList(),
+        playWhenReady: Boolean = true,
+        refreshDescriptor: StreamRefreshDescriptor? = null,
     ) {
         flushListeningSession()
         val playableUrls = urls.filter { it.isNotBlank() }
@@ -316,6 +348,7 @@ class ForgePlayerManager @Inject constructor(
         currentMediaTitle = title
         currentMediaAuthor = author
         currentArtworkUri = coverUrl?.toUri()
+        streamRefreshDescriptor = refreshDescriptor
         lastPublishedChapterIndex = -1
         shouldApplyResumeRewind = false
         // Single-file => no per-part offsets; treat as a one-item playlist.
@@ -392,13 +425,16 @@ class ForgePlayerManager @Inject constructor(
             playbackDescriptorStore.write(
                 PlaybackDescriptor(
                     libraryItemId = itemId,
-                    urls = playableUrls,
+                    urls = playableUrls.takeIf { urls ->
+                        urls.all { !it.startsWith("http://", ignoreCase = true) && !it.startsWith("https://", ignoreCase = true) }
+                    }.orEmpty(),
                     partDurationsMs = partDurationsMs,
                     title = title,
                     author = author,
-                    coverUrl = coverUrl,
+                    coverUrl = coverUrl?.takeUnless { '?' in it || '#' in it },
                     positionMs = seekToMs.coerceAtLeast(0L),
                     updatedAt = System.currentTimeMillis(),
+                    refreshIdentity = refreshDescriptor?.let(PlaybackRefreshIdentity::from),
                 ),
             )
         }
@@ -409,9 +445,25 @@ class ForgePlayerManager @Inject constructor(
         scope.launch(Dispatchers.IO) {
             val descriptor = playbackDescriptorStore.read() ?: return@launch
             val item = libraryRepository.getById(descriptor.libraryItemId)
-            val urls = PlaybackDescriptorRestorePolicy.playableUrls(descriptor.urls)
-            if (item == null || item.mediaType != com.forgeandfable.domain.model.MediaType.AUDIOBOOK || urls == null) {
+            if (item == null || item.mediaType != com.forgeandfable.domain.model.MediaType.AUDIOBOOK) {
                 playbackDescriptorStore.clear()
+                return@launch
+            }
+            val identity = descriptor.refreshIdentity?.toDescriptor()
+            if (identity != null && streamRefreshHandler == null) {
+                pendingRemoteRestore = true
+                return@launch
+            }
+            pendingRemoteRestore = false
+            val restored = identity?.let { durableIdentity ->
+                when (val result = streamRefreshHandler?.invoke(durableIdentity)) {
+                    is AudiobookStreamResult.Playable -> result
+                    else -> null
+                }
+            }
+            val urls = restored?.urls ?: PlaybackDescriptorRestorePolicy.durableLocalUrls(descriptor.urls)
+            if (urls == null) {
+                if (descriptor.refreshIdentity == null) playbackDescriptorStore.clear()
                 return@launch
             }
             val recoveryPosition = libraryRepository.getListeningPositionHistory(descriptor.libraryItemId, 1)
@@ -424,15 +476,49 @@ class ForgePlayerManager @Inject constructor(
                 currentProgress,
                 recoveryPosition,
             ).maxOrNull()?.coerceAtLeast(0L) ?: 0L
-            loadAndPlay(
+            loadAndPlayResolved(
                 urls = urls,
                 title = descriptor.title,
                 author = descriptor.author,
                 coverUrl = descriptor.coverUrl,
                 seekToMs = restorePosition,
                 libraryItemId = descriptor.libraryItemId,
-                partDurationsMs = descriptor.partDurationsMs,
+                partDurationsMs = restored?.partDurationsMs ?: descriptor.partDurationsMs,
                 playWhenReady = false,
+                refreshDescriptor = restored?.refreshDescriptor ?: descriptor.refreshIdentity?.toDescriptor(),
+            )
+        }
+    }
+
+    fun setStreamRefreshHandler(handler: suspend (StreamRefreshDescriptor) -> AudiobookStreamResult) {
+        streamRefreshHandler = handler
+        if (pendingRemoteRestore) restorePersistedPlayback()
+    }
+
+    private fun handleStreamPlaybackError(error: PlaybackException) {
+        val descriptor = streamRefreshDescriptor
+        val handler = streamRefreshHandler
+        if (!StreamPlaybackErrorPolicy.shouldRefresh(error, descriptor != null && handler != null, streamRefreshRetried)) return
+        descriptor ?: return
+        handler ?: return
+        streamRefreshRetried = true
+        val positionMs = currentBookPositionMs()
+        val state = _playbackState.value
+        val shouldResume = exoPlayer.playWhenReady
+        streamRefreshJob = scope.launch(Dispatchers.IO) {
+            val refreshed = handler(descriptor) as? AudiobookStreamResult.Playable ?: return@launch
+            if (refreshed.urls.isEmpty() || refreshed.urls.any { it.isBlank() }) return@launch
+            loadAndPlayResolved(
+                urls = refreshed.urls,
+                title = state.currentTitle,
+                author = state.currentAuthor,
+                coverUrl = state.coverUrl,
+                seekToMs = positionMs,
+                libraryItemId = state.libraryItemId,
+                chapterTitles = state.chapters,
+                partDurationsMs = refreshed.partDurationsMs,
+                playWhenReady = shouldResume,
+                refreshDescriptor = refreshed.refreshDescriptor ?: descriptor,
             )
         }
     }
