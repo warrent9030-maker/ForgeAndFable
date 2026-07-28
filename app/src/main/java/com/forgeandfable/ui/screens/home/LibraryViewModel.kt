@@ -312,8 +312,13 @@ class LibraryViewModel @Inject constructor(
     /** Start playback immediately. */
     fun playItem(item: LibraryItemEntity) {
         viewModelScope.launch {
-            val audibleChapters = audibleRepository.fetchChaptersForItem(item)
-            when (val result = audiobookPlaybackCoordinator.playDefault(item, chapterTitles = audibleChapters)) {
+            val result = runCatching {
+                val audibleChapters = audibleRepository.fetchChaptersForItem(item)
+                audiobookPlaybackCoordinator.playDefault(item, chapterTitles = audibleChapters)
+            }.getOrElse {
+                AudiobookPlaybackResult.Failed(com.forgeandfable.domain.player.AudiobookStreamResult.ResolutionFailed("Unable to prepare audiobook"))
+            }
+            when (result) {
                 AudiobookPlaybackResult.Started -> _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id)
                 is AudiobookPlaybackResult.DownloadRequired -> snackbarController.show("Download this audiobook before playing it")
                 is AudiobookPlaybackResult.Failed -> snackbarController.show("Unable to play audiobook")

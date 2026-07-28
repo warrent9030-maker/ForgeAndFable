@@ -154,66 +154,6 @@ class AudiobookPlaybackCoordinator internal constructor(
         is AudiobookPreparationResult.DownloadRequired -> AudiobookPlaybackResult.DownloadRequired(prepared.source)
     }
 
-    private suspend fun playDownloadFirst(
-        item: LibraryItemEntity,
-        chapterTitles: List<PlayerChapter>,
-    ): AudiobookPlaybackResult {
-        val local = localMedia(item) ?: return AudiobookPlaybackResult.DownloadRequired(item)
-        startPlayback(item, local.urls, local.partDurationsMs, chapterTitles = chapterTitles)
-        return AudiobookPlaybackResult.Started
-    }
-
-    private suspend fun playStreamFirst(
-        playbackItem: LibraryItemEntity,
-        candidates: List<LibraryItemEntity>,
-        chapterTitles: List<PlayerChapter>,
-    ): AudiobookPlaybackResult {
-        candidates.forEach { candidate ->
-            when (val resolved = streamResolver.resolve(candidate)) {
-                is AudiobookStreamResult.Playable -> {
-                    startPlayback(
-                        playbackItem,
-                        resolved.urls,
-                        resolved.partDurationsMs,
-                        resolved.refreshDescriptor,
-                        chapterTitles,
-                    )
-                    return AudiobookPlaybackResult.Started
-                }
-                AudiobookStreamResult.UnsupportedSource,
-                AudiobookStreamResult.NoPlayableAudio,
-                -> Unit
-                is AudiobookStreamResult.ProviderUnavailable,
-                is AudiobookStreamResult.ResolutionFailed,
-                -> return AudiobookPlaybackResult.Failed(resolved)
-            }
-        }
-
-        localMedia(playbackItem)?.let { local ->
-            startPlayback(playbackItem, local.urls, local.partDurationsMs, chapterTitles = chapterTitles)
-            return AudiobookPlaybackResult.Started
-        }
-        return AudiobookPlaybackResult.Failed(AudiobookStreamResult.NoPlayableAudio)
-    }
-
-    private suspend fun playResolved(
-        playbackItem: LibraryItemEntity,
-        source: LibraryItemEntity,
-        chapterTitles: List<PlayerChapter>,
-    ): AudiobookPlaybackResult = when (val resolved = streamResolver.resolve(source)) {
-        is AudiobookStreamResult.Playable -> {
-            startPlayback(
-                playbackItem,
-                resolved.urls,
-                resolved.partDurationsMs,
-                resolved.refreshDescriptor,
-                chapterTitles,
-            )
-            AudiobookPlaybackResult.Started
-        }
-        else -> AudiobookPlaybackResult.Failed(resolved)
-    }
-
     private suspend fun startPlayback(
         item: LibraryItemEntity,
         urls: List<String>,

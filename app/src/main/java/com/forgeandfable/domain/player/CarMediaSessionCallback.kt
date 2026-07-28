@@ -102,7 +102,7 @@ class CarMediaSessionCallback @Inject constructor(
                     .filter { it.item.mediaType == MediaType.AUDIOBOOK }
                     .mapNotNull { withProgress ->
                     val item = withProgress.item
-                    buildPlayableMediaItem(item)
+                    buildBrowseMediaItem(item)
                 }
                 LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
             } catch (e: Exception) {
@@ -128,9 +128,7 @@ class CarMediaSessionCallback @Inject constructor(
                 if (entity.mediaType != MediaType.AUDIOBOOK) {
                     return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
                 }
-                val mediaItem = buildPlayableMediaItem(
-                    entity,
-                ) ?: return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                val mediaItem = buildBrowseMediaItem(entity) ?: return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
                 LibraryResult.ofItem(mediaItem, null)
             } catch (e: Exception) {
                 LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
@@ -194,10 +192,8 @@ class CarMediaSessionCallback @Inject constructor(
         }
     }.asListenableFuture()
 
-    private suspend fun buildPlayableMediaItem(item: LibraryItemEntity): MediaItem? {
-        val preparation = audiobookPlaybackCoordinator.prepareDefault(item)
-        val urls = (preparation as? AudiobookPreparationResult.Ready)?.preparation?.urls ?: return null
-        return buildPlayableMediaItems(item, urls).firstOrNull()
+    private fun buildBrowseMediaItem(item: LibraryItemEntity): MediaItem {
+        return CarBrowseMediaPolicy.build(item)
     }
 
     private fun buildPlayableMediaItems(item: LibraryItemEntity, urls: List<String>): List<MediaItem> {
@@ -240,4 +236,28 @@ class CarMediaSessionCallback @Inject constructor(
                 .build(),
         )
         .build()
+}
+
+internal object CarBrowseMediaPolicy {
+    fun build(item: LibraryItemEntity): MediaItem {
+        val localUri = com.forgeandfable.data.repository.DebridAudioParts.decodeLocalPaths(item.localPartPaths).firstOrNull()
+            ?: com.forgeandfable.data.repository.DebridAudioParts.decode(item.torBoxAudioParts).firstNotNullOfOrNull { it.localPath }
+            ?: item.localFilePath
+        val builder = MediaItem.Builder()
+            .setMediaId(item.id.toString())
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(item.title)
+                    .setArtist(item.author)
+                    .setArtworkUri(item.coverUrl?.toUri())
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
+                    .setIsPlayable(true)
+                    .build(),
+            )
+        if (!localUri.isNullOrBlank()) {
+            val uri = if (localUri.startsWith("/")) android.net.Uri.fromFile(java.io.File(localUri)) else localUri.toUri()
+            builder.setUri(uri)
+        }
+        return builder.build()
+    }
 }

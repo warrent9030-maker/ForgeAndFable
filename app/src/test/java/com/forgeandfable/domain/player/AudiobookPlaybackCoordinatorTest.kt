@@ -392,6 +392,54 @@ class AudiobookPlaybackCoordinatorTest {
         assertEquals(emptyList<Long>(), player.calls.single().partDurationsMs)
     }
 
+    @Test
+    fun `prepare default stream first returns remote playable result`() = runTest {
+        val source = item(id = 101, sourceId = "remote")
+        val resolver = RecordingResolver(mapOf("remote" to playable("https://audio/remote.m4b")))
+        val coordinator = coordinator(resolver = resolver)
+
+        val result = coordinator.prepareDefault(source)
+
+        assertEquals("https://audio/remote.m4b", (result as AudiobookPreparationResult.Ready).preparation.urls.single())
+        assertEquals(listOf("remote"), resolver.resolvedIds)
+    }
+
+    @Test
+    fun `prepare default stream first falls back to available local media`() = runTest {
+        val local = "/books/local.m4b"
+        val source = item(id = 102, sourceId = "unsupported").copy(localFilePath = local)
+        val resolver = RecordingResolver(mapOf("unsupported" to AudiobookStreamResult.UnsupportedSource))
+        val coordinator = coordinator(resolver = resolver, localPathExists = { it == local })
+
+        val result = coordinator.prepareDefault(source)
+
+        assertEquals(listOf(local), (result as AudiobookPreparationResult.Ready).preparation.urls)
+        assertEquals(listOf("unsupported"), resolver.resolvedIds)
+    }
+
+    @Test
+    fun `prepare default provider unavailable returns typed failure`() = runTest {
+        val failure = AudiobookStreamResult.ProviderUnavailable("TorBox")
+        val source = item(id = 103, sourceId = "unavailable")
+        val resolver = RecordingResolver(mapOf("unavailable" to failure))
+
+        val result = coordinator(resolver = resolver).prepareDefault(source)
+
+        assertEquals(AudiobookPreparationResult.Failed(failure), result)
+    }
+
+    @Test
+    fun `car browse policy preserves metadata without requiring a playable uri`() {
+        val source = item(id = 104, sourceId = "remote")
+
+        val mediaItem = CarBrowseMediaPolicy.build(source)
+
+        assertEquals("104", mediaItem.mediaId)
+        assertEquals(source.title, mediaItem.mediaMetadata.title)
+        assertEquals(source.author, mediaItem.mediaMetadata.artist)
+        assertEquals(null, mediaItem.localConfiguration)
+    }
+
     private suspend fun assertRankedContinuation(firstResult: AudiobookStreamResult) {
         val resolver = RecordingResolver(
             mapOf(
