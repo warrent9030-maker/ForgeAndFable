@@ -70,6 +70,6 @@ data class UserSettingsEntity(
     @ColumnInfo(name = "kindle_email")
     val kindleEmail: String = "",
 
-    @ColumnInfo(name = "audiobookDeliveryPreference")
+    @ColumnInfo(name = "audiobookDeliveryPreference", defaultValue = "'STREAM_FIRST'")
     val audiobookDeliveryPreference: String = AudiobookDeliveryPreference.STREAM_FIRST.storageValue,
 )
