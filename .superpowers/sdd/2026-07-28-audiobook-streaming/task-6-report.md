@@ -75,3 +75,10 @@ BUILD SUCCESSFUL in 48s
 ```
 
 `git diff --check` also passed. Unrelated `AutoPlaybackResolverTest.kt` remained untouched and unstaged.
+
+## Concurrency Repair (2026-07-28)
+
+- Added immutable `PendingPlaybackLoad`; resolver output and all manager shared playback fields are now published together inside one Main-confined transaction after an owner-generation check. Stale explicit-load coroutines cannot mutate descriptor, timeline, metadata, state, or playlist.
+- Replaced split refresh eligibility/claim with synchronized atomic `claimRefresh`, preserving one retry per explicit load and generation/descriptor ownership checks.
+- Remote restore catches ordinary resolver exceptions, clears unusable persisted descriptors, and rethrows coroutine cancellation.
+- Focused controller/coordinator/descriptor/policy tests plus `compileDebugKotlin` passed with JDK 17; `git diff --check` passed.

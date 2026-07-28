@@ -22,26 +22,26 @@ class StreamRefreshSessionControllerTest {
         val controller = StreamRefreshSessionController()
         controller.beginExplicitLoad(first)
 
-        assertNotNull(controller.beginRefresh(positionMs = 12_345L))
-        assertNull(controller.beginRefresh(positionMs = 12_346L))
+        assertNotNull(controller.claimRefresh(positionMs = 12_345L))
+        assertNull(controller.claimRefresh(positionMs = 12_346L))
     }
 
     @Test fun `only explicit load resets retry gate while refresh reload retains it`() {
         val controller = StreamRefreshSessionController()
         controller.beginExplicitLoad(first)
-        val attempt = controller.beginRefresh(10L)!!
+        val attempt = controller.claimRefresh(10L)!!
 
         assertTrue(controller.acceptRefreshReload(attempt, first.copy(partDurationsMs = listOf(100L, 200L))))
-        assertNull(controller.beginRefresh(20L))
+        assertNull(controller.claimRefresh(20L))
 
         controller.beginExplicitLoad(first)
-        assertNotNull(controller.beginRefresh(30L))
+        assertNotNull(controller.claimRefresh(30L))
     }
 
     @Test fun `new explicit load invalidates an in flight refresh completion`() = runTest {
         val controller = StreamRefreshSessionController()
         controller.beginExplicitLoad(first)
-        val attempt = controller.beginRefresh(7_000L)!!
+        val attempt = controller.claimRefresh(7_000L)!!
         val release = CompletableDeferred<Unit>()
         val completion = async {
             release.await()
@@ -57,7 +57,7 @@ class StreamRefreshSessionControllerTest {
     @Test fun `ownership includes descriptor identity not generation alone`() {
         val controller = StreamRefreshSessionController()
         controller.beginExplicitLoad(first)
-        val attempt = controller.beginRefresh(1L)!!
+        val attempt = controller.claimRefresh(1L)!!
 
         assertFalse(controller.owns(attempt.copy(descriptor = second)))
     }
@@ -66,7 +66,7 @@ class StreamRefreshSessionControllerTest {
         val controller = StreamRefreshSessionController()
         controller.beginExplicitLoad(first.copy(fileIds = listOf("only-part")))
 
-        assertEquals(54_321L, controller.beginRefresh(54_321L)!!.positionMs)
+        assertEquals(54_321L, controller.claimRefresh(54_321L)!!.positionMs)
     }
 
     @Test fun `multipart refresh preserves established book wide position input`() {
@@ -77,14 +77,37 @@ class StreamRefreshSessionControllerTest {
         val controller = StreamRefreshSessionController()
         controller.beginExplicitLoad(first.copy(partDurationsMs = partDurations))
 
-        assertEquals(75_000L, controller.beginRefresh(bookWidePosition)!!.positionMs)
+        assertEquals(75_000L, controller.claimRefresh(bookWidePosition)!!.positionMs)
     }
 
     @Test fun `failed refresh consumes retry and cannot recurse`() {
         val controller = StreamRefreshSessionController()
         controller.beginExplicitLoad(first)
-
-        assertNotNull(controller.beginRefresh(100L))
-        assertNull(controller.beginRefresh(100L))
+        assertNotNull(controller.claimRefresh(100L))
+        assertNull(controller.claimRefresh(100L))
     }
+    @Test fun `timeline seam captures and resolves single file position`() {
+        val captured = RefreshPlaybackTimeline.captureBookPosition(0, 12_345L, emptyList())
+        assertEquals(12_345L, captured)
+        assertEquals(12_345L, RefreshPlaybackTimeline.resolveSeek(captured, emptyList()).second)
+    }
+
+    @Test fun `timeline seam captures and resolves multipart position`() {
+        val durations = listOf(60_000L, 90_000L)
+        val captured = RefreshPlaybackTimeline.captureBookPosition(1, 15_000L, durations)
+        assertEquals(75_000L, captured)
+        assertEquals(1 to 15_000L, RefreshPlaybackTimeline.resolveSeek(captured, durations))
+    }
+
+    @Test fun `remote restore resolver clears ordinary failures but preserves cancellation`() = runTest {
+        val ordinary = RemotePlaybackRestoreResolver.resolve(first, { _: StreamRefreshDescriptor -> throw IllegalStateException("resolver failed") })
+        assertNull(ordinary)
+        try {
+            RemotePlaybackRestoreResolver.resolve(first, { _: StreamRefreshDescriptor -> throw kotlinx.coroutines.CancellationException("cancel") })
+            throw AssertionError("cancellation was swallowed")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            assertTrue(true)
+        }
+    }
+
 }
