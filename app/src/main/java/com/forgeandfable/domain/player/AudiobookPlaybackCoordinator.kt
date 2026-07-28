@@ -1,0 +1,147 @@
+package com.forgeandfable.domain.player
+
+import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.ProgressEntity
+import com.forgeandfable.data.local.entity.UserSettingsEntity
+import com.forgeandfable.data.repository.DebridAudioParts
+import com.forgeandfable.data.repository.LibraryRepository
+import java.io.File
+
+sealed interface AudiobookPlaybackResult {
+    data object Started : AudiobookPlaybackResult
+    data class DownloadRequired(val source: LibraryItemEntity) : AudiobookPlaybackResult
+    data class Failed(val reason: AudiobookStreamResult) : AudiobookPlaybackResult
+}
+
+internal data class PlaybackCall(
+    val urls: List<String>,
+    val title: String,
+    val author: String,
+    val coverUrl: String?,
+    val seekToMs: Long,
+    val libraryItemId: Long,
+    val partDurationsMs: List<Long>,
+)
+
+class AudiobookPlaybackCoordinator internal constructor(
+    private val streamResolver: AudiobookStreamResolver,
+    private val settingsReader: suspend () -> UserSettingsEntity?,
+    private val progressReader: suspend (Long) -> ProgressEntity?,
+    private val playbackStarter: suspend (PlaybackCall) -> Unit,
+    private val localPathExists: (String) -> Boolean,
+) {
+    constructor(
+        streamResolver: AudiobookStreamResolver,
+        userSettingsDao: UserSettingsDao,
+        libraryRepository: LibraryRepository,
+        playerManager: ForgePlayerManager,
+    ) : this(
+        streamResolver = streamResolver,
+        settingsReader = userSettingsDao::get,
+        progressReader = libraryRepository::getProgress,
+        playbackStarter = { call ->
+            playerManager.loadAndPlay(
+                urls = call.urls,
+                title = call.title,
+                author = call.author,
+                coverUrl = call.coverUrl,
+                seekToMs = call.seekToMs,
+                libraryItemId = call.libraryItemId,
+                partDurationsMs = call.partDurationsMs,
+            )
+        },
+        localPathExists = { File(it).isFile },
+    )
+
+    suspend fun playDefault(
+        item: LibraryItemEntity,
+        rankedCandidates: List<LibraryItemEntity> = emptyList(),
+    ): AudiobookPlaybackResult {
+        val preference = AudiobookDeliveryPreferenceResolver.resolve(
+            global = AudiobookDeliveryPreference.fromStorage(settingsReader()?.audiobookDeliveryPreference),
+            override = item.audiobookDeliveryOverride?.let { stored ->
+                AudiobookDeliveryPreference.entries.firstOrNull { it.storageValue == stored }
+            },
+        )
+        return when (preference) {
+            AudiobookDeliveryPreference.DOWNLOAD_FIRST -> playDownloadFirst(item)
+            AudiobookDeliveryPreference.STREAM_FIRST -> playStreamFirst(
+                playbackItem = item,
+                candidates = rankedCandidates.ifEmpty { listOf(item) },
+            )
+        }
+    }
+
+    suspend fun playExact(source: LibraryItemEntity): AudiobookPlaybackResult =
+        playResolved(playbackItem = source, source = source)
+
+    private suspend fun playDownloadFirst(item: LibraryItemEntity): AudiobookPlaybackResult {
+        val local = localMedia(item) ?: return AudiobookPlaybackResult.DownloadRequired(item)
+        startPlayback(item, local.urls, local.partDurationsMs)
+        return AudiobookPlaybackResult.Started
+    }
+
+    private suspend fun playStreamFirst(
+        playbackItem: LibraryItemEntity,
+        candidates: List<LibraryItemEntity>,
+    ): AudiobookPlaybackResult {
+        var failure: AudiobookStreamResult = AudiobookStreamResult.NoPlayableAudio
+        candidates.forEach { candidate ->
+            when (val resolved = streamResolver.resolve(candidate)) {
+                is AudiobookStreamResult.Playable -> {
+                    startPlayback(playbackItem, resolved.urls, resolved.partDurationsMs)
+                    return AudiobookPlaybackResult.Started
+                }
+                else -> failure = resolved
+            }
+        }
+
+        localMedia(playbackItem)?.let { local ->
+            startPlayback(playbackItem, local.urls, local.partDurationsMs)
+            return AudiobookPlaybackResult.Started
+        }
+        return AudiobookPlaybackResult.Failed(failure)
+    }
+
+    private suspend fun playResolved(
+        playbackItem: LibraryItemEntity,
+        source: LibraryItemEntity,
+    ): AudiobookPlaybackResult = when (val resolved = streamResolver.resolve(source)) {
+        is AudiobookStreamResult.Playable -> {
+            startPlayback(playbackItem, resolved.urls, resolved.partDurationsMs)
+            AudiobookPlaybackResult.Started
+        }
+        else -> AudiobookPlaybackResult.Failed(resolved)
+    }
+
+    private suspend fun startPlayback(
+        item: LibraryItemEntity,
+        urls: List<String>,
+        partDurationsMs: List<Long>,
+    ) {
+        playbackStarter(
+            PlaybackCall(
+                urls = urls,
+                title = item.title,
+                author = item.author,
+                coverUrl = item.coverUrl,
+                seekToMs = progressReader(item.id)?.positionMs?.coerceAtLeast(0L) ?: 0L,
+                libraryItemId = item.id,
+                partDurationsMs = partDurationsMs,
+            ),
+        )
+    }
+
+    private fun localMedia(item: LibraryItemEntity): AudiobookLocalMedia? {
+        val partPaths = DebridAudioParts.decodeLocalPaths(item.localPartPaths)
+            .ifEmpty { DebridAudioParts.decode(item.torBoxAudioParts).mapNotNull { it.localPath } }
+        if (partPaths.isNotEmpty() && partPaths.all(localPathExists)) {
+            val durations = DebridAudioParts.decodeLocalDurations(item.localPartDurationsMs)
+            if (durations.isNotEmpty() && durations.size != partPaths.size) return null
+            return AudiobookLocalMedia(partPaths, durations)
+        }
+        val path = item.localFilePath?.takeIf { it.isNotBlank() && localPathExists(it) } ?: return null
+        return AudiobookLocalMedia(listOf(path), emptyList())
+    }
+}

@@ -365,6 +365,21 @@ object AppModule {
             realDebridGateway,
         )
 
+    @Provides
+    @Singleton
+    fun provideAudiobookPlaybackCoordinator(
+        streamResolver: com.forgeandfable.domain.player.AudiobookStreamResolver,
+        userSettingsDao: UserSettingsDao,
+        libraryRepository: LibraryRepository,
+        playerManager: com.forgeandfable.domain.player.ForgePlayerManager,
+    ): com.forgeandfable.domain.player.AudiobookPlaybackCoordinator =
+        com.forgeandfable.domain.player.AudiobookPlaybackCoordinator(
+            streamResolver,
+            userSettingsDao,
+            libraryRepository,
+            playerManager,
+        )
+
     // ── Shared state ─────────────────────────────────────────────
 
     @Provides

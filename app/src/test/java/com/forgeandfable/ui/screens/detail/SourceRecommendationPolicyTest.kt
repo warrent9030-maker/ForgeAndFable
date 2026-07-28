@@ -6,6 +6,7 @@ import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,6 +76,21 @@ class SourceRecommendationPolicyTest {
                 realDebridEnabled = false,
             ),
         )
+    }
+
+    @Test
+    fun returnsTheExactCandidateInstanceSelectedByRanking() {
+        val target = item("Dune", "Frank Herbert")
+        val rankedWinner = item("Dune", "Frank Herbert", remote = "magnet:?xt=urn:btih:winner")
+
+        val recommendation = SourceRecommendationPolicy.recommend(
+            target,
+            listOf(SourceResult("Scraper", listOf(rankedWinner))),
+            torBoxEnabled = true,
+            realDebridEnabled = false,
+        )
+
+        assertSame(rankedWinner, recommendation?.candidate)
     }
 
     private fun item(title: String, author: String, remote: String? = null): LibraryItemEntity =
