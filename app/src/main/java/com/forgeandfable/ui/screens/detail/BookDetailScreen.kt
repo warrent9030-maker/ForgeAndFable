@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +63,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.player.AudiobookDeliveryPreference
+import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.MiniPlayer
@@ -207,7 +212,10 @@ fun BookDetailScreen(
                     onPrimaryClick = {
                         when {
                             item.canOpenLocalMedia() && item.mediaType == MediaType.AUDIOBOOK ->
-                                viewModel.playDownloadedItem()
+                                viewModel.streamRecommended()
+
+                            item.mediaType == MediaType.AUDIOBOOK ->
+                                viewModel.streamRecommended()
 
                             item.canOpenLocalMedia() ->
                                 onNavigateToReader(item.id.takeIf { it > 0 } ?: itemId)
@@ -287,6 +295,7 @@ fun BookDetailScreen(
 
                 val hasSourceItems = uiState.sources.any { it.items.isNotEmpty() }
                 val failedSourceCount = uiState.sources.count { it.error != null }
+                val showAlternativeSources = remember(item.id) { mutableStateOf(false) }
 
                 if (uiState.sourcesLoading) {
                     Text(
@@ -313,18 +322,33 @@ fun BookDetailScreen(
                         torBoxEnabled = uiState.torBoxEnabled,
                         realDebridEnabled = uiState.realDebridEnabled,
                     )
-                    val showAlternativeSources = remember(
-                        item.id,
-                        recommendation?.candidate?.sourceId,
-                    ) { mutableStateOf(recommendation == null) }
+                    if (item.mediaType == MediaType.AUDIOBOOK) {
+                        DeliveryPreferenceSelector(
+                            globalPreference = uiState.globalDeliveryPreference,
+                            override = uiState.deliveryOverride,
+                            onSelect = viewModel::setDeliveryOverride,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    val effectivePreference = AudiobookDeliveryPreferenceResolver.resolve(
+                        global = uiState.globalDeliveryPreference,
+                        override = uiState.deliveryOverride,
+                    )
+                    if (recommendation == null && !showAlternativeSources.value) {
+                        showAlternativeSources.value = true
+                    }
                     recommendation?.let { recommended ->
                         RecommendedSourceCard(
                             target = uiState.item,
                             recommendation = recommended,
                             isAdding = uiState.sourceAddingId == recommended.candidate.sourceId,
+                            resolvingSourceId = uiState.streamResolvingSourceId,
+                            preference = effectivePreference,
                             torBoxEnabled = uiState.torBoxEnabled,
                             realDebridEnabled = uiState.realDebridEnabled,
-                            onAdd = viewModel::addSource,
+                            onStreamRecommended = viewModel::streamRecommended,
+                            onStreamExact = viewModel::streamSource,
+                            onDownload = viewModel::downloadSource,
                         )
                         Spacer(Modifier.height(8.dp))
                         if (!showAlternativeSources.value) {
@@ -348,9 +372,12 @@ fun BookDetailScreen(
                                 source = source,
                                 excludedCandidate = recommendation?.candidate,
                                 addingSourceId = uiState.sourceAddingId,
+                                resolvingSourceId = uiState.streamResolvingSourceId,
+                                preference = effectivePreference,
                                 torBoxEnabled = uiState.torBoxEnabled,
                                 realDebridEnabled = uiState.realDebridEnabled,
-                                onAdd = viewModel::addSource,
+                                onStream = viewModel::streamSource,
+                                onDownload = viewModel::downloadSource,
                             )
                             Spacer(Modifier.height(8.dp))
                         }
@@ -388,7 +415,28 @@ fun BookDetailScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(8.dp))
-                    RetryActionButton(
+                    uiState.failedStreamSource?.let { failedSource ->
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RetryActionButton(
+                                label = "Retry Stream",
+                                enabled = uiState.streamResolvingSourceId == null,
+                                onClick = viewModel::retryFailedStream,
+                            )
+                            ActionButton(
+                                label = "Download this source",
+                                enabled = DownloadSourcePolicy.canStartDownload(
+                                    failedSource,
+                                    uiState.torBoxEnabled,
+                                    uiState.realDebridEnabled,
+                                ),
+                                onClick = { viewModel.downloadSource(failedSource) },
+                            )
+                        }
+                        TextButton(onClick = { showAlternativeSources.value = true }) {
+                            Text("Choose another version")
+                        }
+                    } ?: RetryActionButton(
                         enabled = true,
                         onClick = viewModel::retryPendingDownload,
                     )
@@ -790,14 +838,59 @@ private fun MetadataEditDialog(
 }
 
 @Composable
+private fun DeliveryPreferenceSelector(
+    globalPreference: AudiobookDeliveryPreference,
+    override: AudiobookDeliveryPreference?,
+    onSelect: (AudiobookDeliveryPreference?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = when (override) {
+        null -> "Use app default"
+        AudiobookDeliveryPreference.STREAM_FIRST -> "Stream first"
+        AudiobookDeliveryPreference.DOWNLOAD_FIRST -> "Download/local first"
+    }
+    Column {
+        Text("Audiobook delivery", style = MaterialTheme.typography.labelMedium, color = OnSurfaceVariant)
+        Box {
+            TextButton(onClick = { expanded = true }) { Text(label) }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                listOf(
+                    "Use app default" to null,
+                    "Stream first" to AudiobookDeliveryPreference.STREAM_FIRST,
+                    "Download/local first" to AudiobookDeliveryPreference.DOWNLOAD_FIRST,
+                ).forEach { (choiceLabel, value) ->
+                    DropdownMenuItem(
+                        text = { Text(choiceLabel) },
+                        onClick = {
+                            expanded = false
+                            onSelect(value)
+                        },
+                    )
+                }
+            }
+        }
+        if (override == null) {
+            Text(
+                text = "App default: ${if (globalPreference == AudiobookDeliveryPreference.STREAM_FIRST) "Stream first" else "Download/local first"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
 private fun SourceResultCard(
     target: LibraryItemEntity?,
     source: SourceResult,
     excludedCandidate: LibraryItemEntity?,
     addingSourceId: String?,
+    resolvingSourceId: String?,
+    preference: AudiobookDeliveryPreference,
     torBoxEnabled: Boolean,
     realDebridEnabled: Boolean,
-    onAdd: (LibraryItemEntity) -> Unit,
+    onStream: (LibraryItemEntity) -> Unit,
+    onDownload: (LibraryItemEntity) -> Unit,
 ) {
     // Dedupe upstream results before any display logic. Custom scraper providers
     // (Forge & Fable Best Search in particular) return up to 500 results per
@@ -867,9 +960,12 @@ private fun SourceResultCard(
                 source = source,
                 item = item,
                 isAdding = addingSourceId == item.sourceId,
+                resolvingSourceId = resolvingSourceId,
+                preference = preference,
                 torBoxEnabled = torBoxEnabled,
                 realDebridEnabled = realDebridEnabled,
-                onAdd = onAdd,
+                onStream = onStream,
+                onDownload = onDownload,
             )
         }
 
@@ -892,10 +988,13 @@ private fun SourceResultCard(
                     target = target,
                     source = source,
                     item = item,
-                    isAdding = addingSourceId == item.sourceId,
-                    torBoxEnabled = torBoxEnabled,
-                    realDebridEnabled = realDebridEnabled,
-                    onAdd = onAdd,
+                isAdding = addingSourceId == item.sourceId,
+                resolvingSourceId = resolvingSourceId,
+                preference = preference,
+                torBoxEnabled = torBoxEnabled,
+                realDebridEnabled = realDebridEnabled,
+                onStream = onStream,
+                onDownload = onDownload,
                 )
             }
         }
@@ -907,9 +1006,13 @@ private fun RecommendedSourceCard(
     target: LibraryItemEntity?,
     recommendation: SourceRecommendation,
     isAdding: Boolean,
+    resolvingSourceId: String?,
+    preference: AudiobookDeliveryPreference,
     torBoxEnabled: Boolean,
     realDebridEnabled: Boolean,
-    onAdd: (LibraryItemEntity) -> Unit,
+    onStreamRecommended: () -> Unit,
+    onStreamExact: (LibraryItemEntity) -> Unit,
+    onDownload: (LibraryItemEntity) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -942,9 +1045,13 @@ private fun RecommendedSourceCard(
             source = recommendation.source,
             item = recommendation.candidate,
             isAdding = isAdding,
+            resolvingSourceId = resolvingSourceId,
+            preference = preference,
             torBoxEnabled = torBoxEnabled,
             realDebridEnabled = realDebridEnabled,
-            onAdd = onAdd,
+            onStream = onStreamExact,
+            onDownload = onDownload,
+            onPrimaryStream = onStreamRecommended,
         )
     }
 }
@@ -955,9 +1062,13 @@ private fun SourceItemRow(
     source: SourceResult,
     item: LibraryItemEntity,
     isAdding: Boolean,
+    resolvingSourceId: String?,
+    preference: AudiobookDeliveryPreference,
     torBoxEnabled: Boolean,
     realDebridEnabled: Boolean,
-    onAdd: (LibraryItemEntity) -> Unit,
+    onStream: (LibraryItemEntity) -> Unit,
+    onDownload: (LibraryItemEntity) -> Unit,
+    onPrimaryStream: (() -> Unit)? = null,
 ) {
     val trustScore = target?.let { SourceTrustMapper.score(it, item) }
     val trustLabel = trustScore?.let(SourceTrustMapper::confidenceLabel) ?: "Source available"
@@ -1013,23 +1124,48 @@ private fun SourceItemRow(
                 )
             }
         }
-        ActionButton(
-            label = DownloadSourcePolicy.actionLabel(
-                item = item,
-                isAdding = isAdding,
-                torBoxEnabled = torBoxEnabled,
-                realDebridEnabled = realDebridEnabled,
-            ),
-            enabled = !isAdding &&
-                DownloadSourcePolicy.canStartDownload(
-                    item = item,
-                    torBoxEnabled = torBoxEnabled,
-                    realDebridEnabled = realDebridEnabled,
-                ) &&
-                item.downloadStatus !in inactiveDownloadStatuses &&
-                item.downloadStatus != DownloadStatus.DOWNLOADED,
-            onClick = { onAdd(item) },
+        val actions = AudiobookSourceActionPolicy.resolve(
+            preference = preference,
+            source = item,
+            resolvingSourceId = resolvingSourceId,
+            torBoxEnabled = torBoxEnabled,
+            realDebridEnabled = realDebridEnabled,
         )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val streamClick = onPrimaryStream ?: { onStream(item) }
+            val orderedActions = when {
+                item.mediaType != MediaType.AUDIOBOOK -> listOf(AudiobookPrimarySourceAction.DOWNLOAD)
+                actions.primaryAction == AudiobookPrimarySourceAction.STREAM -> listOf(
+                    AudiobookPrimarySourceAction.STREAM,
+                    AudiobookPrimarySourceAction.DOWNLOAD,
+                )
+                else -> listOf(
+                    AudiobookPrimarySourceAction.DOWNLOAD,
+                    AudiobookPrimarySourceAction.STREAM,
+                )
+            }
+            orderedActions.forEach { action ->
+                when (action) {
+                    AudiobookPrimarySourceAction.STREAM -> ActionButton(
+                        label = if (resolvingSourceId == item.sourceId) "Resolving" else "Stream",
+                        enabled = actions.streamEnabled,
+                        onClick = streamClick,
+                    )
+                    AudiobookPrimarySourceAction.DOWNLOAD -> ActionButton(
+                        label = DownloadSourcePolicy.actionLabel(
+                            item = item,
+                            isAdding = isAdding,
+                            torBoxEnabled = torBoxEnabled,
+                            realDebridEnabled = realDebridEnabled,
+                        ),
+                        enabled = !isAdding && actions.downloadEnabled &&
+                            item.downloadStatus !in inactiveDownloadStatuses &&
+                            item.downloadStatus != DownloadStatus.DOWNLOADED,
+                        onClick = { onDownload(item) },
+                    )
+                }
+            }
+        }
     }
 }
 
