@@ -27,7 +27,7 @@ Status values: Not started / In progress / Implemented / Validated / Blocked.
 - Error/empty states: library load error retained; new-user overview directs to import/discover.
 - Tests: ordering, caps, null recent timestamps, active status classification.
 - Validation: focused JVM tests; compile/lint when JDK/SDK available; static diff check.
-- Status: In progress.
+- Status: Implemented; static validation passed; Gradle/device validation blocked by unaccepted Android SDK licenses.
 
 ## Feature 2 — Persistent completion filter
 
@@ -46,7 +46,7 @@ Status values: Not started / In progress / Implemented / Validated / Blocked.
 - Data-model/persistence: SharedPreferences preference; no Room migration.
 - Tests: filter behavior, series handling, invalid storage recovery.
 - Validation: focused JVM tests and static checks.
-- Status: In progress.
+- Status: Implemented; static validation passed; Gradle/device validation blocked by unaccepted Android SDK licenses.
 
 ## Feature 3 — Configurable rewind and forward intervals
 
@@ -65,7 +65,7 @@ Status values: Not started / In progress / Implemented / Validated / Blocked.
 - UI: Settings playback controls plus dynamic player transport controls.
 - Tests: allowed-value normalization, labels, positive/negative offsets, invalid storage recovery.
 - Validation: policy/unit tests and static checks.
-- Status: In progress.
+- Status: Implemented; static validation passed; Gradle/device validation blocked by unaccepted Android SDK licenses.
 
 ## Feature 4 — Extend active sleep timer
 
@@ -83,7 +83,7 @@ Status values: Not started / In progress / Implemented / Validated / Blocked.
 - Persistence: playback-session state; no false claim of surviving process death.
 - Tests: extension math, inactive/end-of-chapter no-op, overflow/bounds.
 - Validation: focused JVM tests/static checks.
-- Status: In progress.
+- Status: Implemented; static validation passed; Gradle/device validation blocked by unaccepted Android SDK licenses.
 
 ## Feature 5 — Missing-file integrity repair
 
@@ -102,7 +102,7 @@ Status values: Not started / In progress / Implemented / Validated / Blocked.
 - Persistence: corrected Room state.
 - Tests: complete, missing, partial multipart, empty paths, deterministic reset.
 - Validation: focused JVM/DAO tests where supported; static checks.
-- Status: In progress.
+- Status: Implemented; static validation passed; Gradle/device validation blocked by unaccepted Android SDK licenses.
 
 ## Feature 6 — Persistent private search history and suggestions
 
@@ -122,7 +122,7 @@ Status values: Not started / In progress / Implemented / Validated / Blocked.
 - Persistence: focused SharedPreferences store.
 - Tests: normalization, dedupe, bound, ordering, remove, clear, corrupt recovery.
 - Validation: focused JVM tests/static checks.
-- Status: In progress.
+- Status: Implemented; static validation passed; Gradle/device validation blocked by unaccepted Android SDK licenses.
 
 ## Deferred high-value work
 
