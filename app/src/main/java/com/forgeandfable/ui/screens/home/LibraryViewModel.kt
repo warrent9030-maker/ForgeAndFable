@@ -10,8 +10,9 @@ import com.forgeandfable.data.download.DebridDownloadLocks
 import com.forgeandfable.data.download.DownloadAttemptPolicy
 import com.forgeandfable.data.download.ManagedDownloadCleanup
 import com.forgeandfable.data.download.MultipartDownloadResumePolicy
-import com.forgeandfable.data.localimport.ImportLocalFilesUseCase
+import com.forgeandfable.data.localimport.LocalImportScheduler
 import com.forgeandfable.data.localimport.LocalImportSummary
+import com.forgeandfable.data.localimport.LocalImportWorker
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.CollectionEntity
@@ -65,6 +66,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -228,7 +231,7 @@ class LibraryViewModel @Inject constructor(
     private val userSettingsDao: UserSettingsDao,
     private val tokenProvider: TokenProvider,
     private val appStorageDownloader: AppStorageDownloader,
-    private val importLocalFiles: ImportLocalFilesUseCase,
+    private val localImportScheduler: LocalImportScheduler,
     private val bulkExportApi: BulkExportApi,
     val playerManager: ForgePlayerManager,
     private val audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
@@ -293,6 +296,8 @@ class LibraryViewModel @Inject constructor(
             }
         }
 
+        localImportScheduler.lastWorkId()?.let(::observeLocalImportWork)
+
         // Observe player state — start/stop periodic save when playing changes
         viewModelScope.launch {
             playerManager.playbackState.collect { state ->
@@ -309,20 +314,19 @@ class LibraryViewModel @Inject constructor(
         onNavigateToBookDetail(item.id)
     }
 
+    private val libraryPlaybackController = LibraryPlaybackController(
+        fetchChapters = audibleRepository::fetchChaptersForItem,
+        play = audiobookPlaybackCoordinator::playDefault,
+    )
+
     /** Start playback immediately. */
     fun playItem(item: LibraryItemEntity) {
         viewModelScope.launch {
-            val result = runCatching {
-                val audibleChapters = audibleRepository.fetchChaptersForItem(item)
-                audiobookPlaybackCoordinator.playDefault(item, chapterTitles = audibleChapters)
-            }.getOrElse {
-                AudiobookPlaybackResult.Failed(com.forgeandfable.domain.player.AudiobookStreamResult.ResolutionFailed("Unable to prepare audiobook"))
-            }
-            when (result) {
-                AudiobookPlaybackResult.Started -> _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id)
-                is AudiobookPlaybackResult.DownloadRequired -> snackbarController.show("Download this audiobook before playing it")
-                is AudiobookPlaybackResult.Failed -> snackbarController.show("Unable to play audiobook")
-            }
+            libraryPlaybackController.play(
+                item = item,
+                onStarted = { _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id) },
+                onMessage = snackbarController::show,
+            )
         }
     }
 
@@ -408,28 +412,38 @@ class LibraryViewModel @Inject constructor(
 
     fun importFiles(uris: List<Uri>) {
         if (uris.isEmpty() || _uiState.value.isImporting) return
+        _uiState.value = _uiState.value.copy(
+            isImporting = true,
+            importProgress = 0f,
+            importSummary = null,
+        )
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                isImporting = true,
-                importProgress = 0f,
-                importSummary = null,
+            localImportScheduler.schedule(uris).fold(
+                onSuccess = ::observeLocalImportWork,
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        isImporting = false,
+                        importProgress = 1f,
+                        importSummary = LocalImportSummary(0, 0, listOf(error.message ?: "Import failed")),
+                    )
+                },
             )
-            val summary = runCatching {
-                importLocalFiles(uris) { progress ->
-                    _uiState.value = _uiState.value.copy(importProgress = progress)
+        }
+    }
+
+    private fun observeLocalImportWork(workId: java.util.UUID) {
+        viewModelScope.launch {
+            localImportScheduler.observe(workId)
+                .onEach { info ->
+                    if (info == null) return@onEach
+                    _uiState.value = _uiState.value.copy(
+                        isImporting = !info.state.isFinished,
+                        importProgress = LocalImportWorker.progress(info),
+                        importSummary = LocalImportWorker.summary(info),
+                    )
                 }
-            }.getOrElse { error ->
-                LocalImportSummary(
-                    importedCount = 0,
-                    duplicateCount = 0,
-                    failures = listOf(error.message ?: "Import failed"),
-                )
-            }
-            _uiState.value = _uiState.value.copy(
-                isImporting = false,
-                importProgress = 1f,
-                importSummary = summary,
-            )
+                .takeWhile { info -> info?.state?.isFinished != true }
+                .collect { }
         }
     }
 
@@ -1365,6 +1379,29 @@ private fun LibraryUiState.applyFilters(allItems: List<LibraryWithProgress>): Li
         inProgressItems = inProgress,
         isLoading = false,
     ).withCollectionShelves()
+}
+
+internal class LibraryPlaybackController(
+    private val fetchChapters: suspend (LibraryItemEntity) -> List<com.forgeandfable.domain.player.PlayerChapter>,
+    private val play: suspend (LibraryItemEntity, List<LibraryItemEntity>, List<com.forgeandfable.domain.player.PlayerChapter>) -> AudiobookPlaybackResult,
+) {
+    suspend fun play(
+        item: LibraryItemEntity,
+        onStarted: () -> Unit,
+        onMessage: suspend (String) -> Unit,
+    ) {
+        val result = runCatching {
+            play(item, emptyList(), fetchChapters(item))
+        }.getOrElse {
+            onMessage("Unable to play audiobook")
+            return
+        }
+        when (result) {
+            AudiobookPlaybackResult.Started -> onStarted()
+            is AudiobookPlaybackResult.DownloadRequired -> onMessage("Download this audiobook before playing it")
+            is AudiobookPlaybackResult.Failed -> onMessage("Unable to play audiobook")
+        }
+    }
 }
 
 private fun LibraryUiState.withCollectionShelves(): LibraryUiState {

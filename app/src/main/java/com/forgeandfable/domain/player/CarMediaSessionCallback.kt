@@ -1,17 +1,15 @@
 package com.forgeandfable.domain.player
 
 import android.content.Context
-import androidx.core.net.toUri
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.C
-import com.forgeandfable.data.local.entity.LibraryItemEntity
 import androidx.media3.common.util.UnstableApi
-import com.forgeandfable.domain.player.AudiobookPreparationResult
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.domain.model.MediaType
 import com.google.common.collect.ImmutableList
@@ -21,34 +19,33 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.asListenableFuture
-import kotlinx.coroutines.async
 import javax.inject.Inject
 
-/**
- * Media browse callback for Android Auto / Android Automotive OS.
- *
- * Exposes the library as a flat list of audiobooks under [ROOT_ID].
- * Android Auto will show these in the "Browse" tab of the media browser.
- */
+/** Media browse callback for Android Auto / Android Automotive OS. */
 class CarMediaSessionCallback @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val libraryRepository: LibraryRepository,
-    private val playerManager: ForgePlayerManager,
-    private val audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
+    libraryRepository: LibraryRepository,
+    playerManager: ForgePlayerManager,
+    audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val controller = CarMediaRequestController(
+        observeItems = { libraryRepository.observeAll().first().map { it.item } },
+        getItem = libraryRepository::getById,
+        getProgressMs = { libraryRepository.getProgress(it)?.positionMs },
+        prepare = audiobookPlaybackCoordinator::prepareDefault,
+    )
 
     companion object {
         const val ROOT_ID = "__ROOT__"
     }
 
-    fun cancel() {
-        scope.cancel()
-    }
+    fun cancel() = scope.cancel()
 
     @OptIn(UnstableApi::class)
     override fun onConnect(
@@ -56,9 +53,7 @@ class CarMediaSessionCallback @Inject constructor(
         controller: MediaSession.ControllerInfo,
     ): MediaSession.ConnectionResult {
         val isOwnApp = controller.packageName == context.packageName
-        if (!isOwnApp && !controller.isTrusted) {
-            return MediaSession.ConnectionResult.reject()
-        }
+        if (!isOwnApp && !controller.isTrusted) return MediaSession.ConnectionResult.reject()
         return super.onConnect(session, controller)
     }
 
@@ -91,23 +86,13 @@ class CarMediaSessionCallback @Inject constructor(
         params: MediaLibraryService.LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
         if (parentId != ROOT_ID) {
-            return Futures.immediateFuture(
-                LibraryResult.ofItemList(ImmutableList.of(), params),
-            )
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params))
         }
-
         return scope.async(Dispatchers.IO) {
-            try {
-                val items = libraryRepository.observeAll().first()
-                    .filter { it.item.mediaType == MediaType.AUDIOBOOK }
-                    .mapNotNull { withProgress ->
-                    val item = withProgress.item
-                    buildBrowseMediaItem(item)
-                }
-                LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
-            } catch (e: Exception) {
-                LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
-            }
+            runCatching { controller.getChildren() }.fold(
+                onSuccess = { LibraryResult.ofItemList(ImmutableList.copyOf(it), params) },
+                onFailure = { LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE) },
+            )
         }.asListenableFuture()
     }
 
@@ -117,86 +102,117 @@ class CarMediaSessionCallback @Inject constructor(
         mediaId: String,
     ): ListenableFuture<LibraryResult<MediaItem>> {
         val id = mediaId.toLongOrNull()
-            ?: return Futures.immediateFuture(
-                LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
-            )
-
+            ?: return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
         return scope.async(Dispatchers.IO) {
-            try {
-                val entity = libraryRepository.getById(id)
-                    ?: return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
-                if (entity.mediaType != MediaType.AUDIOBOOK) {
-                    return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
-                }
-                val mediaItem = buildBrowseMediaItem(entity) ?: return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
-                LibraryResult.ofItem(mediaItem, null)
-            } catch (e: Exception) {
-                LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
-            }
+            runCatching { controller.getItem(id) }.fold(
+                onSuccess = { item ->
+                    item?.let { LibraryResult.ofItem(it, null) }
+                        ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                },
+                onFailure = { LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE) },
+            )
         }.asListenableFuture()
     }
 
     @OptIn(UnstableApi::class)
     override fun onSetMediaItems(
         mediaSession: MediaSession,
-        controller: MediaSession.ControllerInfo,
+        controllerInfo: MediaSession.ControllerInfo,
         mediaItems: List<MediaItem>,
         startIndex: Int,
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.async(Dispatchers.IO) {
-        val requested = mediaItems.getOrNull(startIndex.coerceAtLeast(0)) ?: mediaItems.firstOrNull()
-        val id = requested?.mediaId?.let(AutoPlaybackResolver::libraryItemId)
-        val item = id?.let { libraryRepository.getById(it) }
-            ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
-        if (item == null) {
-            MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
-        } else {
-                val persisted = libraryRepository.getProgress(item.id)?.positionMs ?: startPositionMs
-                val preparation = audiobookPlaybackCoordinator.prepareDefault(item)
-                val resolved = when (preparation) {
-                    is AudiobookPreparationResult.Ready -> buildPlayableMediaItems(item, preparation.preparation.urls)
-                    else -> emptyList()
-                }
-                val selection = when (preparation) {
-                    is AudiobookPreparationResult.Ready -> AutoPlaybackResolver.resolve(
-                        preparation.preparation.urls,
-                        preparation.preparation.partDurationsMs,
-                        persisted,
-                    )
-                    else -> null
-                }
-
-            MediaSession.MediaItemsWithStartPosition(
-                resolved,
-                selection?.startIndex ?: 0,
-                selection?.startPositionMs ?: 0L,
-            )
-        }
+        val selection = controller.setMediaItems(mediaItems, startIndex, startPositionMs)
+        MediaSession.MediaItemsWithStartPosition(
+            selection.items,
+            selection.startIndex,
+            selection.startPositionMs,
+        )
     }.asListenableFuture()
 
     override fun onAddMediaItems(
         mediaSession: MediaSession,
-        controller: MediaSession.ControllerInfo,
+        controllerInfo: MediaSession.ControllerInfo,
         mediaItems: List<MediaItem>,
     ): ListenableFuture<List<MediaItem>> = scope.async(Dispatchers.IO) {
-        mediaItems.flatMap { requested ->
-            val id = AutoPlaybackResolver.libraryItemId(requested.mediaId) ?: return@flatMap emptyList()
-            val item = libraryRepository.getById(id)
-                ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
-                ?: return@flatMap emptyList()
-            val preparation = audiobookPlaybackCoordinator.prepareDefault(item)
-            when (preparation) {
-                is AudiobookPreparationResult.Ready -> buildPlayableMediaItems(item, preparation.preparation.urls)
-                else -> emptyList()
-            }
-        }
+        controller.addMediaItems(mediaItems)
     }.asListenableFuture()
+}
 
-    private fun buildBrowseMediaItem(item: LibraryItemEntity): MediaItem {
-        return CarBrowseMediaPolicy.build(item)
+internal data class CarPlaybackSelection(
+    val items: List<MediaItem> = emptyList(),
+    val startIndex: Int = 0,
+    val startPositionMs: Long = 0L,
+)
+
+internal class CarMediaRequestController(
+    private val observeItems: suspend () -> List<LibraryItemEntity>,
+    private val getItem: suspend (Long) -> LibraryItemEntity?,
+    private val getProgressMs: suspend (Long) -> Long?,
+    private val prepare: suspend (LibraryItemEntity) -> AudiobookPreparationResult,
+) {
+    suspend fun getChildren(): List<MediaItem> = observeItems()
+        .filter { it.mediaType == MediaType.AUDIOBOOK }
+        .map(CarBrowseMediaPolicy::build)
+
+    suspend fun getItem(id: Long): MediaItem? = getItem.invoke(id)
+        ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
+        ?.let(CarBrowseMediaPolicy::build)
+
+    suspend fun setMediaItems(
+        requestedItems: List<MediaItem>,
+        requestedIndex: Int,
+        requestedPositionMs: Long,
+    ): CarPlaybackSelection {
+        val requested = requestedItems.getOrNull(requestedIndex.coerceAtLeast(0)) ?: requestedItems.firstOrNull()
+        val item = requested?.mediaId
+            ?.let(AutoPlaybackResolver::libraryItemId)
+            ?.let { getItem.invoke(it) }
+            ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
+            ?: return CarPlaybackSelection()
+        val preparation = prepare(item) as? AudiobookPreparationResult.Ready
+            ?: return CarPlaybackSelection()
+        val persisted = getProgressMs(item.id) ?: requestedPositionMs
+        val playback = AutoPlaybackResolver.resolve(
+            preparation.preparation.urls,
+            preparation.preparation.partDurationsMs,
+            persisted,
+        ) ?: return CarPlaybackSelection()
+        return CarPlaybackSelection(
+            items = CarPlayableMediaPolicy.build(item, preparation.preparation.urls),
+            startIndex = playback.startIndex,
+            startPositionMs = playback.startPositionMs,
+        )
     }
 
-    private fun buildPlayableMediaItems(item: LibraryItemEntity, urls: List<String>): List<MediaItem> {
+    suspend fun addMediaItems(requestedItems: List<MediaItem>): List<MediaItem> = requestedItems.flatMap { requested ->
+        val item = AutoPlaybackResolver.libraryItemId(requested.mediaId)
+            ?.let { getItem.invoke(it) }
+            ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
+            ?: return@flatMap emptyList()
+        val preparation = prepare(item) as? AudiobookPreparationResult.Ready
+            ?: return@flatMap emptyList()
+        CarPlayableMediaPolicy.build(item, preparation.preparation.urls)
+    }
+}
+
+internal object CarBrowseMediaPolicy {
+    fun build(item: LibraryItemEntity): MediaItem = MediaItem.Builder()
+        .setMediaId(item.id.toString())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(item.title)
+                .setArtist(item.author)
+                .setArtworkUri(item.coverUrl?.toUri())
+                .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
+                .setIsPlayable(true)
+                .build(),
+        )
+        .build()
+}
+
+private object CarPlayableMediaPolicy {
+    fun build(item: LibraryItemEntity, urls: List<String>): List<MediaItem> {
         val playable = PlaybackDescriptorRestorePolicy.playableUrls(urls) ?: return emptyList()
         return playable.mapIndexed { index, url ->
             val uri = if (url.startsWith("/")) android.net.Uri.fromFile(java.io.File(url)) else url.toUri()
@@ -217,47 +233,5 @@ class CarMediaSessionCallback @Inject constructor(
                 )
                 .build()
         }
-    }
-
-    private fun buildMediaItem(
-        mediaId: String,
-        title: String,
-        artist: String,
-        coverUrl: String?,
-        mediaType: Int,
-    ): MediaItem = MediaItem.Builder()
-        .setMediaId(mediaId)
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(artist)
-                .setArtworkUri(coverUrl?.toUri())
-                .setMediaType(mediaType)
-                .build(),
-        )
-        .build()
-}
-
-internal object CarBrowseMediaPolicy {
-    fun build(item: LibraryItemEntity): MediaItem {
-        val localUri = com.forgeandfable.data.repository.DebridAudioParts.decodeLocalPaths(item.localPartPaths).firstOrNull()
-            ?: com.forgeandfable.data.repository.DebridAudioParts.decode(item.torBoxAudioParts).firstNotNullOfOrNull { it.localPath }
-            ?: item.localFilePath
-        val builder = MediaItem.Builder()
-            .setMediaId(item.id.toString())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(item.title)
-                    .setArtist(item.author)
-                    .setArtworkUri(item.coverUrl?.toUri())
-                    .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
-                    .setIsPlayable(true)
-                    .build(),
-            )
-        if (!localUri.isNullOrBlank()) {
-            val uri = if (localUri.startsWith("/")) android.net.Uri.fromFile(java.io.File(localUri)) else localUri.toUri()
-            builder.setUri(uri)
-        }
-        return builder.build()
     }
 }
