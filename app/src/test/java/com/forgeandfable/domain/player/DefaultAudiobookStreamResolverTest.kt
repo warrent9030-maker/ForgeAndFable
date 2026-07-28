@@ -1,54 +1,111 @@
 package com.forgeandfable.domain.player
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.data.remote.RealDebridApi
-import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.auth.DebridProviderKey
 import com.forgeandfable.data.remote.auth.TokenProvider
-import com.forgeandfable.data.repository.RealDebridRepository
-import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.data.repository.DebridAudioPart
+import com.forgeandfable.data.repository.DebridAudioParts
+import com.forgeandfable.data.repository.DebridAudioProvider
+import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.lang.reflect.Proxy
 
 class DefaultAudiobookStreamResolverTest {
-    private val tokenProvider = object : TokenProvider {
-        override suspend fun getToken() = null
+    private val torCalls = mutableListOf<Triple<TorBoxSourceType, Int, Int>>()
+    private val rdCalls = mutableListOf<Pair<String, List<Int>>>()
+    private var torFailure: Exception? = null
+    private var rdFailure: Exception? = null
+    private var cancelTor = false
+    private val torGateway = TorBoxAudioGateway { _, subtype, item, file ->
+        torCalls += Triple(subtype, item, file)
+        if (cancelTor) throw CancellationException("cancel")
+        torFailure?.let { throw it }
+        "https://cdn.test/$file.m4b"
+    }
+    private val rdGateway = object : RealDebridAudioGateway {
+        override suspend fun resolveSingle(torrentId: String, fileId: Int): RealDebridAudioResolution {
+            rdCalls += torrentId to listOf(fileId)
+            rdFailure?.let { throw it }
+            return RealDebridAudioResolution(fileId, "https://cdn.test/$fileId.m4b")
+        }
+        override suspend fun resolveMultipart(torrentId: String, fileIds: List<Int>): List<RealDebridAudioResolution> {
+            rdCalls += torrentId to fileIds
+            rdFailure?.let { throw it }
+            return fileIds.map { RealDebridAudioResolution(it, "https://cdn.test/$it.m4b") }
+        }
+    }
+    private val tokens = object : TokenProvider {
+        override suspend fun getToken() = "tor-secret"
         override suspend fun saveToken(token: String) = Unit
         override suspend fun clearToken() = Unit
-        override suspend fun getToken(provider: DebridProviderKey) = null
+        override suspend fun getToken(provider: DebridProviderKey) = "rd-secret"
         override suspend fun saveToken(provider: DebridProviderKey, token: String) = Unit
         override suspend fun clearToken(provider: DebridProviderKey) = Unit
     }
-    private val resolver = DefaultAudiobookStreamResolver(
-        tokenProvider,
-        TorBoxRepository(Proxy.newProxyInstance(TorBoxApi::class.java.classLoader, arrayOf(TorBoxApi::class.java)) { _, _, _ -> null } as TorBoxApi),
-        RealDebridRepository(Proxy.newProxyInstance(RealDebridApi::class.java.classLoader, arrayOf(RealDebridApi::class.java)) { _, _, _ -> null } as RealDebridApi),
-    )
+    private fun resolver() = DefaultAudiobookStreamResolver(tokens, torGateway, rdGateway)
 
-    @Test fun acceptsAudioHttpsByExtension() = runTest {
-        val result = resolver.resolve(item("https://cdn.example/book.m4b?sig=secret"))
-        assertTrue(result is AudiobookStreamResult.Playable)
+    @Test fun directRequiresAudioExtensionAndHasNoRefreshDescriptor() = runTest {
+        val result = resolver().resolve(item("https://cdn.test/book.m4b?sig=secret")) as AudiobookStreamResult.Playable
+        assertEquals(null, result.refreshDescriptor)
+        assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("https://site.test/page", format = MediaFormat.MP3)))
+        assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("magnet:?xt=urn:btih:x", format = MediaFormat.MP3)))
     }
 
-    @Test fun rejectsMagnetAndGenericPage() = runTest {
-        assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver.resolve(item("magnet:?xt=urn:btih:abc")))
-        assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver.resolve(item("https://example.com/books/123")))
+    @Test fun torboxSingleAndRefreshPreserveSubtypeAndExactId() = runTest {
+        val source = item("", ContentSource.TORBOX, "torbox:usenet:42:9", parts = listOf(part(9, DebridAudioProvider.TORBOX)))
+        val initial = resolver().resolve(source) as AudiobookStreamResult.Playable
+        val descriptor = initial.refreshDescriptor!!
+        assertEquals(TorBoxSourceType.USENET, descriptor.torBoxSourceType)
+        assertEquals(listOf("9"), descriptor.fileIds)
+        torCalls.clear()
+        resolver().refresh(descriptor)
+        assertEquals(listOf(Triple(TorBoxSourceType.USENET, 42, 9)), torCalls)
     }
 
-    @Test fun missingProviderTokenIsTypedAndDoesNotExposeSecrets() = runTest {
-        val result = resolver.resolve(item("https://torbox.app/file", ContentSource.TORBOX))
-        assertEquals(AudiobookStreamResult.ProviderUnavailable("TorBox"), result)
+    @Test fun realDebridSingleUsesExactIdAndRefresh() = runTest {
+        val source = item("", ContentSource.REAL_DEBRID, "rd", rdTorrent = "torrent", rdFile = 77)
+        val initial = resolver().resolve(source) as AudiobookStreamResult.Playable
+        assertEquals(listOf("77"), initial.refreshDescriptor!!.fileIds)
+        rdCalls.clear(); resolver().refresh(initial.refreshDescriptor!!)
+        assertEquals(listOf("torrent" to listOf(77)), rdCalls)
     }
 
-    private fun item(url: String, source: ContentSource = ContentSource.CUSTOM_SCRAPER) = LibraryItemEntity(
-        title = "Book", author = "Author", mediaType = MediaType.AUDIOBOOK, format = MediaFormat.UNKNOWN,
-        source = source, sourceId = "durable-id", remoteUrl = url, downloadStatus = DownloadStatus.NONE,
+    @Test fun multipartPreservesRequestedOrderAndAlignedDurations() = runTest {
+        val raw = DebridAudioParts.encode(listOf(part(2, DebridAudioProvider.REAL_DEBRID), part(1, DebridAudioProvider.REAL_DEBRID)))
+        val source = item("", ContentSource.REAL_DEBRID, "rd", rdTorrent = "t", parts = DebridAudioParts.decode(raw), durations = "[20,10]")
+        val result = resolver().resolve(source) as AudiobookStreamResult.Playable
+        assertEquals(listOf(1, 2), rdCalls.single().second)
+        assertEquals(listOf("1", "2"), result.stablePartIds)
+        assertEquals(listOf(20L, 10L), result.partDurationsMs)
+    }
+
+    @Test fun malformedOrDuplicateIdsAreRejected() = runTest {
+        val descriptor = StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.REAL_DEBRID, "t", listOf("1", "x"))
+        assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().refresh(descriptor))
+        assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().refresh(descriptor.copy(fileIds = listOf("1", "1"))))
+    }
+
+    @Test fun providerExceptionsSanitizedAndCancellationPropagates() = runTest {
+        rdFailure = IllegalStateException("rd-secret")
+        val failed = resolver().refresh(StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.REAL_DEBRID, "t", listOf("1"))) as AudiobookStreamResult.ResolutionFailed
+        assertTrue(!failed.userMessage.contains("rd-secret"))
+        cancelTor = true
+        try {
+            resolver().refresh(StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.TORBOX, "1", listOf("2"), TorBoxSourceType.TORRENT))
+            throw AssertionError("expected cancellation")
+        } catch (_: CancellationException) { }
+    }
+
+    private fun part(id: Int, provider: DebridAudioProvider) = DebridAudioPart(id, "part-$id", provider = provider)
+    private fun item(url: String, source: ContentSource = ContentSource.CUSTOM_SCRAPER, sourceId: String = "id", format: MediaFormat = MediaFormat.UNKNOWN, parts: List<DebridAudioPart> = emptyList(), rdTorrent: String? = null, rdFile: Int? = null, durations: String? = null) = LibraryItemEntity(
+        title = "Book", author = "Author", mediaType = MediaType.AUDIOBOOK, format = format, source = source, sourceId = sourceId, remoteUrl = url, downloadStatus = DownloadStatus.NONE,
+        torBoxAudioParts = parts.takeIf { it.isNotEmpty() }?.let(DebridAudioParts::encode), torBoxTorrentId = sourceId.split(':').getOrNull(2)?.toIntOrNull() ?: sourceId.toIntOrNull(), realDebridTorrentId = rdTorrent, realDebridFileId = rdFile, localPartDurationsMs = durations,
     )
 }

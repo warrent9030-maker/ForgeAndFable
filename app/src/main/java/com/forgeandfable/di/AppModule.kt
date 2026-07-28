@@ -344,15 +344,25 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideTorBoxAudioGateway(torBoxRepository: TorBoxRepository): com.forgeandfable.domain.player.TorBoxAudioGateway =
+        com.forgeandfable.domain.player.RepositoryTorBoxAudioGateway(torBoxRepository)
+
+    @Provides
+    @Singleton
+    fun provideRealDebridAudioGateway(realDebridRepository: RealDebridRepository): com.forgeandfable.domain.player.RealDebridAudioGateway =
+        com.forgeandfable.domain.player.RepositoryRealDebridAudioGateway(realDebridRepository)
+
+    @Provides
+    @Singleton
     fun provideAudiobookStreamResolver(
         tokenProvider: TokenProvider,
-        torBoxRepository: TorBoxRepository,
-        realDebridRepository: RealDebridRepository,
+        torBoxGateway: com.forgeandfable.domain.player.TorBoxAudioGateway,
+        realDebridGateway: com.forgeandfable.domain.player.RealDebridAudioGateway,
     ): com.forgeandfable.domain.player.AudiobookStreamResolver =
         com.forgeandfable.domain.player.DefaultAudiobookStreamResolver(
             tokenProvider,
-            torBoxRepository,
-            realDebridRepository,
+            torBoxGateway,
+            realDebridGateway,
         )
 
     // ── Shared state ─────────────────────────────────────────────
