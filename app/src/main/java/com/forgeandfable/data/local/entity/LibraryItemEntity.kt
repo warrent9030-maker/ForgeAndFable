@@ -22,6 +22,11 @@ data class LibraryItemEntity(
 
     val title: String,
     val author: String,
+    /** Multiple narrators are stored as a normalized comma-separated display string. */
+    val narrator: String = "",
+    val language: String = "",
+    val abridged: Boolean? = null,
+    val edition: String = "",
     val description: String = "",
 
     val genres: String = "",
@@ -100,4 +105,8 @@ data class LibraryItemEntity(
     /** Number of automatic background retry attempts consumed so far for this download. */
     @ColumnInfo(name = "retry_count", defaultValue = "0")
     val retryCount: Int = 0,
+
+    /** Durable user cancellation marker consumed by the transfer worker. */
+    @ColumnInfo(name = "download_cancellation_requested", defaultValue = "0")
+    val downloadCancellationRequested: Boolean = false,
 )

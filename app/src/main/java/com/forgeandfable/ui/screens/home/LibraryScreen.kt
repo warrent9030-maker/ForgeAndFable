@@ -138,6 +138,7 @@ fun LibraryScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToDiscover: () -> Unit,
     onNavigateToSources: () -> Unit,
+    onNavigateToPeople: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -215,6 +216,9 @@ fun LibraryScreen(
                 onSettingsClick = onNavigateToSettings,
                 onSearchClick = onNavigateToSearch,
             )
+            TextButton(onClick = onNavigateToPeople, modifier = Modifier.padding(horizontal = 12.dp)) {
+                Text("Browse authors & narrators")
+            }
 
             // UI UX Batch 8: 4-tab segmented control replaces the four
             // stacked sections that used to scroll-jockey for vertical

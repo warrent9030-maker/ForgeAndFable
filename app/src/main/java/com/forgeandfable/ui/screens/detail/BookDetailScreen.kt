@@ -89,6 +89,8 @@ fun BookDetailScreen(
     onNavigateToReader: (Long) -> Unit,
     onNavigateToPlayer: () -> Unit,
     onNavigateToSources: () -> Unit,
+    onNavigateToAuthor: (String) -> Unit,
+    onNavigateToNarrator: (String) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val playerState by viewModel.playbackState.collectAsState()
@@ -176,8 +178,18 @@ fun BookDetailScreen(
                 Text(
                     text = item.author,
                     style = MaterialTheme.typography.titleMedium,
-                    color = OnSurfaceVariant,
+                    color = Primary,
+                    modifier = Modifier.clickable { onNavigateToAuthor(item.author) },
                 )
+                if (item.narrator.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Narrated by ${item.narrator}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Primary,
+                        modifier = Modifier.clickable { onNavigateToNarrator(item.narrator.split(',').first().trim()) },
+                    )
+                }
                 if (item.seriesName.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -225,6 +237,9 @@ fun BookDetailScreen(
             ) {
                 val chips = buildList {
                     add(item.format.name)
+                    item.language.takeIf(String::isNotBlank)?.let(::add)
+                    item.edition.takeIf(String::isNotBlank)?.let(::add)
+                    item.abridged?.let { add(if (it) "Abridged" else "Unabridged") }
                     if (item.mediaType == MediaType.AUDIOBOOK && item.durationMs > 0) {
                         add(formatDuration(item.durationMs))
                     }
@@ -686,6 +701,29 @@ private fun MetadataEditDialog(
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    value = form.narrator,
+                    onValueChange = { onFormChange(form.copy(narrator = it)) },
+                    label = { Text("Narrator(s)") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = form.language,
+                    onValueChange = { onFormChange(form.copy(language = it)) },
+                    label = { Text("Language") }, singleLine = true, enabled = !isSaving, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = form.edition,
+                    onValueChange = { onFormChange(form.copy(edition = it)) },
+                    label = { Text("Edition") }, singleLine = true, enabled = !isSaving, modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { onFormChange(form.copy(abridged = null)) }) { Text("Unknown") }
+                    TextButton(onClick = { onFormChange(form.copy(abridged = false)) }) { Text("Unabridged") }
+                    TextButton(onClick = { onFormChange(form.copy(abridged = true)) }) { Text("Abridged") }
+                }
                 OutlinedTextField(
                     value = form.description,
                     onValueChange = { onFormChange(form.copy(description = it)) },

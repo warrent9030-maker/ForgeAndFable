@@ -5,6 +5,10 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 data class MetadataEditForm(
     val title: String = "",
     val author: String = "",
+    val narrator: String = "",
+    val language: String = "",
+    val abridged: Boolean? = null,
+    val edition: String = "",
     val description: String = "",
     val seriesName: String = "",
     val seriesNumber: String = "",
@@ -20,6 +24,10 @@ data class MetadataEditValidationResult(
 data class EditableBookMetadata(
     val title: String,
     val author: String,
+    val narrator: String,
+    val language: String,
+    val abridged: Boolean?,
+    val edition: String,
     val description: String,
     val seriesName: String,
     val seriesNumber: Double?,
@@ -31,6 +39,10 @@ object MetadataEditMapper {
         MetadataEditForm(
             title = item.title,
             author = item.author,
+            narrator = item.narrator,
+            language = item.language,
+            abridged = item.abridged,
+            edition = item.edition,
             description = item.description,
             seriesName = item.seriesName,
             seriesNumber = item.seriesNumber?.formatSeriesNumber().orEmpty(),
@@ -64,6 +76,10 @@ object MetadataEditMapper {
             metadata = EditableBookMetadata(
                 title = title,
                 author = author,
+                narrator = normalizePeople(narrator),
+                language = language.trim(),
+                abridged = abridged,
+                edition = edition.trim(),
                 description = form.description.trim(),
                 seriesName = seriesName,
                 seriesNumber = seriesNumber,
@@ -71,6 +87,13 @@ object MetadataEditMapper {
         )
     }
 }
+
+fun normalizePeople(value: String): String = value
+    .split(',', ';', '\n')
+    .map(String::trim)
+    .filter(String::isNotBlank)
+    .distinctBy(String::lowercase)
+    .joinToString(", ")
 
 fun Double.formatSeriesNumber(): String =
     if (this % 1.0 == 0.0) {

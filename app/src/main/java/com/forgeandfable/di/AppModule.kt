@@ -9,6 +9,7 @@ import com.forgeandfable.data.local.dao.ChapterDao
 import com.forgeandfable.data.local.dao.CollectionDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.ListeningSessionDao
+import com.forgeandfable.data.local.dao.ListeningPositionHistoryDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
@@ -101,6 +102,9 @@ object AppModule {
                 AppDatabase.MIGRATION_17_18,
                 AppDatabase.MIGRATION_18_19,
                 AppDatabase.MIGRATION_19_20,
+                AppDatabase.MIGRATION_20_21,
+                AppDatabase.MIGRATION_21_22,
+                AppDatabase.MIGRATION_22_23,
             )
             .build()
     }
@@ -117,6 +121,8 @@ object AppModule {
     @Provides fun provideBulkExportJobDao(db: AppDatabase): com.forgeandfable.data.local.dao.BulkExportJobDao = db.bulkExportJobDao()
 
     @Provides fun provideListeningSessionDao(db: AppDatabase): ListeningSessionDao = db.listeningSessionDao()
+    @Provides fun provideListeningPositionHistoryDao(db: AppDatabase): ListeningPositionHistoryDao =
+        db.listeningPositionHistoryDao()
 
     // ── Auth / Token ─────────────────────────────────────────────
 
@@ -224,7 +230,14 @@ object AppModule {
         progressDao: ProgressDao,
         collectionDao: CollectionDao,
         bookmarkDao: BookmarkDao,
-    ): LibraryRepository = LibraryRepository(libraryItemDao, progressDao, collectionDao, bookmarkDao)
+        listeningPositionHistoryDao: ListeningPositionHistoryDao,
+    ): LibraryRepository = LibraryRepository(
+        libraryItemDao,
+        progressDao,
+        collectionDao,
+        bookmarkDao,
+        listeningPositionHistoryDao,
+    )
 
     @Provides
     @Singleton

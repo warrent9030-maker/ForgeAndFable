@@ -3,19 +3,35 @@ package com.forgeandfable.domain.download
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.work.WorkManager
+import com.forgeandfable.data.repository.LibraryRepository
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
-/**
- * Receives the "Cancel" action from a download notification and flags the
- * download for cancellation. A broadcast is used instead of a started service
- * so the action works from the notification shade without tripping Android's
- * background service / foreground-service start restrictions.
- */
+/** Persists notification cancellation before stopping the item's unique transfer work. */
+@AndroidEntryPoint
 class DownloadCancelReceiver : BroadcastReceiver() {
+    @Inject lateinit var libraryRepository: LibraryRepository
+
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != ACTION_CANCEL) return
         val itemId = intent.getLongExtra(EXTRA_ITEM_ID, -1L)
-        if (itemId > 0L) {
-            DownloadCancellations.cancel(itemId)
+        if (itemId <= 0L) return
+
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                // Room is the durable source of truth. Persist first so a replacement worker or
+                // process restart cannot resume the transfer after WorkManager cancellation.
+                libraryRepository.requestDownloadCancellation(itemId)
+                WorkManager.getInstance(context).cancelUniqueWork(DebridDownloadRetryWorker.workName(itemId))
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 

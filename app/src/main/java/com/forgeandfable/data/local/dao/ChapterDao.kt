@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ChapterDao {
 
+    @Query("SELECT * FROM chapters ORDER BY library_item_id, chapter_index, start_ms")
+    suspend fun getAllSync(): List<ChapterEntity>
+
     @Query("SELECT * FROM chapters WHERE library_item_id = :itemId ORDER BY chapter_index ASC")
     suspend fun getForItem(itemId: Long): List<ChapterEntity>
 

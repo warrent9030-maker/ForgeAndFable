@@ -90,6 +90,8 @@ class ForgePlayerManager @Inject constructor(
     private val listeningSessionDao: ListeningSessionDao,
     private val chapterRepository: ChapterRepository,
     private val playbackControlPreferences: PlaybackControlPreferences,
+    private val libraryRepository: com.forgeandfable.data.repository.LibraryRepository,
+    private val playbackDescriptorStore: PlaybackDescriptorStore,
 ) {
 
     private val _playbackState = MutableStateFlow(
@@ -114,6 +116,7 @@ class ForgePlayerManager @Inject constructor(
     private var partDurationsMs: List<Long> = emptyList()
     private var playbackSpeed = 1.0f
     private var currentMediaUrl: String = ""
+    private var currentMediaUrls: List<String> = emptyList()
     private var currentMediaTitle: String = ""
     private var currentMediaAuthor: String = ""
     private var currentArtworkUri: Uri? = null
@@ -269,6 +272,7 @@ class ForgePlayerManager @Inject constructor(
         libraryItemId: Long? = null,
         chapterTitles: List<PlayerChapter> = emptyList(),
         partDurationsMs: List<Long> = emptyList(),
+        playWhenReady: Boolean = true,
     ) = loadAndPlay(
         urls = listOf(url),
         title = title,
@@ -279,6 +283,7 @@ class ForgePlayerManager @Inject constructor(
         libraryItemId = libraryItemId,
         chapterTitles = chapterTitles,
         partDurationsMs = partDurationsMs,
+        playWhenReady = playWhenReady,
     )
 
     /**
@@ -299,6 +304,7 @@ class ForgePlayerManager @Inject constructor(
         libraryItemId: Long? = null,
         chapterTitles: List<PlayerChapter> = emptyList(),
         partDurationsMs: List<Long> = emptyList(),
+        playWhenReady: Boolean = true,
     ) {
         flushListeningSession()
         val playableUrls = urls.filter { it.isNotBlank() }
@@ -306,6 +312,7 @@ class ForgePlayerManager @Inject constructor(
         val resolvedSpeed = resolvePlaybackSpeed(libraryItemId)
         val firstUrl = playableUrls.first()
         currentMediaUrl = firstUrl
+        currentMediaUrls = playableUrls
         currentMediaTitle = title
         currentMediaAuthor = author
         currentArtworkUri = coverUrl?.toUri()
@@ -356,14 +363,14 @@ class ForgePlayerManager @Inject constructor(
                 setMediaItems(mediaItems)
                 applyPlaybackSpeed(resolvedSpeed)
                 prepare()
-                play()
+                if (playWhenReady) play()
                 if (seekToMs > 0L) seekToBookPosition(seekToMs)
             }
         }
         ensurePlaybackService()
 
         _playbackState.value = PlaybackState(
-            isPlaying = true,
+            isPlaying = playWhenReady,
             currentTitle = title,
             currentAuthor = author,
             currentChapter = chapters.firstOrNull()?.title ?: chapter,
@@ -381,7 +388,47 @@ class ForgePlayerManager @Inject constructor(
             rewindSeconds = playbackControlPreferences.rewindSeconds(),
             forwardSeconds = playbackControlPreferences.forwardSeconds(),
         )
+        libraryItemId?.let { itemId ->
+            playbackDescriptorStore.write(
+                PlaybackDescriptor(
+                    libraryItemId = itemId,
+                    urls = playableUrls,
+                    partDurationsMs = partDurationsMs,
+                    title = title,
+                    author = author,
+                    coverUrl = coverUrl,
+                    positionMs = seekToMs.coerceAtLeast(0L),
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
         startProgressTicker()
+    }
+
+    fun restorePersistedPlayback() {
+        scope.launch(Dispatchers.IO) {
+            val descriptor = playbackDescriptorStore.read() ?: return@launch
+            val item = libraryRepository.getById(descriptor.libraryItemId)
+            val urls = PlaybackDescriptorRestorePolicy.playableUrls(descriptor.urls)
+            if (item == null || item.mediaType != com.forgeandfable.domain.model.MediaType.AUDIOBOOK || urls == null) {
+                playbackDescriptorStore.clear()
+                return@launch
+            }
+            loadAndPlay(
+                urls = urls,
+                title = descriptor.title,
+                author = descriptor.author,
+                coverUrl = descriptor.coverUrl,
+                seekToMs = descriptor.positionMs,
+                libraryItemId = descriptor.libraryItemId,
+                partDurationsMs = descriptor.partDurationsMs,
+                playWhenReady = false,
+            )
+        }
+    }
+
+    fun updatePersistedPosition(itemId: Long, positionMs: Long, updatedAt: Long) {
+        playbackDescriptorStore.updatePosition(itemId, positionMs, updatedAt)
     }
 
     fun play() {

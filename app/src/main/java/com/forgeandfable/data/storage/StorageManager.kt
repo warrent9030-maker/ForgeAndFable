@@ -8,6 +8,15 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+object ManagedStorageRoots {
+    const val DOWNLOADS = "downloads"
+    const val IMPORTS = "imports"
+
+    fun downloads(filesDir: File): File = File(filesDir, DOWNLOADS)
+
+    fun imports(filesDir: File): File = File(filesDir, IMPORTS)
+}
+
 @Singleton
 class StorageManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -47,5 +56,5 @@ class StorageManager @Inject constructor(
         downloadsDir().walkTopDown().count { it.isFile }
     }
 
-    private fun downloadsDir(): File = File(context.filesDir, "downloads").apply { mkdirs() }
+    private fun downloadsDir(): File = ManagedStorageRoots.downloads(context.filesDir).apply { mkdirs() }
 }

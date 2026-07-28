@@ -1,0 +1,150 @@
+package com.forgeandfable.data.local
+
+import android.content.Context
+import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class AppDatabaseMigrationTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val databaseName = "migration-v20-to-latest"
+
+    @get:Rule
+    val helper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        AppDatabase::class.java.canonicalName,
+        FrameworkSQLiteOpenHelperFactory(),
+    )
+
+    @After
+    fun cleanUp() {
+        context.deleteDatabase(databaseName)
+    }
+
+    @Test
+    fun migrateV20ToLatest_preservesCoreDataAndAddsAudiobookDefaultsAndHistory() {
+        helper.createDatabase(databaseName, 20).apply {
+            execSQL(
+                """INSERT INTO library_items (
+                    id, title, author, description, genres, series_name, series_number,
+                    cover_url, media_type, format, source, source_id, file_size, duration_ms,
+                    page_count, added_at, last_opened_at, is_finished, remote_url,
+                    local_file_path, local_part_paths, local_part_durations_ms,
+                    torbox_audio_parts, torbox_torrent_id, torbox_file_id,
+                    real_debrid_torrent_id, real_debrid_file_id, download_status,
+                    download_error, retry_count
+                ) VALUES (
+                    41, 'Migration Book', 'Legacy Author', 'kept description', 'Fantasy',
+                    'Legacy Series', 2.0, NULL, 'AUDIOBOOK', 'M4B', 'LOCAL', 'legacy-41',
+                    123456, 7200000, 0, 1700000000000, 1700000010000, 0, NULL,
+                    '/books/migration.m4b', NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                    'COMPLETED', NULL, 2
+                )""".trimIndent(),
+            )
+            execSQL(
+                """INSERT INTO progress (
+                    id, library_item_id, progress, current_chapter, chapter_index,
+                    current_page, position_ms, last_updated_at, is_completed
+                ) VALUES (7, 41, 0.35, 'Chapter Four', 3, 0, 2520000, 1700000020000, 0)""".trimIndent(),
+            )
+            execSQL(
+                """INSERT INTO user_settings (
+                    id, tor_box_enabled, real_debrid_enabled, playback_speed,
+                    resume_rewind_seconds, font_size, font_family, download_quality,
+                    auto_download, allow_mobile_data_downloads,
+                    loudness_normalization_enabled, shake_reset_window_start,
+                    shake_reset_window_end, fade_out_at_chapter_end, daily_page_goal,
+                    daily_minutes_goal, weekly_page_goal, weekly_minutes_goal, kindle_email
+                ) VALUES (
+                    1, 1, 0, 1.35, 12, 20, 'SERIF', 'HIGH', 1, 0, 1,
+                    NULL, NULL, 1, 25, 45, 150, 240, 'reader@example.com'
+                )""".trimIndent(),
+            )
+            close()
+        }
+
+        val migrated = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
+            .addMigrations(
+                AppDatabase.MIGRATION_20_21,
+                AppDatabase.MIGRATION_21_22,
+                AppDatabase.MIGRATION_22_23,
+            )
+            .build()
+
+        // Opening Room performs its generated latest-schema validation, including tables,
+        // columns, foreign keys and indices. A mismatch throws before these assertions run.
+        val db = migrated.openHelper.writableDatabase
+
+        db.query(
+            "SELECT title, author, narrator, language, abridged, edition, retry_count, " +
+                "download_cancellation_requested FROM library_items WHERE id = 41",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Migration Book", cursor.getString(0))
+            assertEquals("Legacy Author", cursor.getString(1))
+            assertEquals("", cursor.getString(2))
+            assertEquals("", cursor.getString(3))
+            assertTrue(cursor.isNull(4))
+            assertEquals("", cursor.getString(5))
+            assertEquals(2, cursor.getInt(6))
+            assertEquals(0, cursor.getInt(7))
+        }
+
+        db.query(
+            "SELECT progress, chapter_index, position_ms FROM progress WHERE library_item_id = 41",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0.35f, cursor.getFloat(0), 0.0001f)
+            assertEquals(3, cursor.getInt(1))
+            assertEquals(2520000L, cursor.getLong(2))
+        }
+
+        db.query(
+            "SELECT playback_speed, resume_rewind_seconds, kindle_email " +
+                "FROM user_settings WHERE id = 1",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(1.35f, cursor.getFloat(0), 0.0001f)
+            assertEquals(12, cursor.getInt(1))
+            assertEquals("reader@example.com", cursor.getString(2))
+        }
+
+        db.query("PRAGMA table_info(listening_position_history)").use { cursor ->
+            val columns = mutableSetOf<String>()
+            while (cursor.moveToNext()) columns += cursor.getString(cursor.getColumnIndexOrThrow("name"))
+            assertEquals(
+                setOf("id", "library_item_id", "position_ms", "duration_ms", "recorded_at"),
+                columns,
+            )
+        }
+        db.query("SELECT COUNT(*) FROM listening_position_history").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(0))
+        }
+        db.query("PRAGMA foreign_key_list(listening_position_history)").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("library_items", cursor.getString(cursor.getColumnIndexOrThrow("table")))
+            assertEquals("CASCADE", cursor.getString(cursor.getColumnIndexOrThrow("on_delete")))
+        }
+        db.query("PRAGMA index_list(listening_position_history)").use { cursor ->
+            val indices = mutableSetOf<String>()
+            while (cursor.moveToNext()) indices += cursor.getString(cursor.getColumnIndexOrThrow("name"))
+            assertTrue(indices.contains("index_listening_position_history_library_item_id"))
+            assertTrue(indices.contains("index_listening_position_history_library_item_id_recorded_at"))
+            assertFalse(indices.isEmpty())
+        }
+
+        migrated.close()
+    }
+}

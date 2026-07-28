@@ -139,6 +139,22 @@ class AppDatabaseMigrationTest {
         )
     }
 
+    @Test
+    fun migration22To23AddsDurableCancellationMarker() {
+        val db = RecordingDatabase()
+
+        AppDatabase.MIGRATION_22_23.migrate(db)
+
+        assertEquals(22, AppDatabase.MIGRATION_22_23.startVersion)
+        assertEquals(23, AppDatabase.MIGRATION_22_23.endVersion)
+        assertEquals(
+            listOf(
+                "ALTER TABLE library_items ADD COLUMN download_cancellation_requested INTEGER NOT NULL DEFAULT 0",
+            ),
+            db.sql,
+        )
+    }
+
     private class RecordingDatabase : SupportSQLiteDatabase {
         val sql = mutableListOf<String>()
 

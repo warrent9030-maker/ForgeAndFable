@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.forgeandfable.data.metadata.AudioMetadataReader
+import com.forgeandfable.data.storage.ManagedStorageRoots
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -60,33 +61,51 @@ class LocalFileImporter @Inject constructor(
         )
     }
 
+    fun cleanUpIncompleteImports(): Int =
+        LocalImportFilePolicy.cleanUpStalePartials(ManagedStorageRoots.imports(context.filesDir))
+
     private fun copyUri(uri: Uri, displayName: String, format: MediaFormat): CopiedLocalFile {
-        val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
-        val target = uniqueFile(downloadsDir, LocalFileImportMetadata.safeFileName(displayName))
+        val importsDir = ManagedStorageRoots.imports(context.filesDir).apply { mkdirs() }
+        val safeName = LocalFileImportMetadata.safeFileName(displayName)
+        val partial = LocalImportFilePolicy.newPartialFile(importsDir, safeName)
+        var committed: File? = null
         val digest = MessageDigest.getInstance("SHA-256")
         var size = 0L
 
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            target.outputStream().use { output ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read == -1) break
-                    output.write(buffer, 0, read)
-                    digest.update(buffer, 0, read)
-                    size += read
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                partial.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
+                        size += read
+                    }
+                    output.flush()
                 }
-            }
-        } ?: error("Unable to open selected file")
+            } ?: error("Unable to open selected file")
 
-        return CopiedLocalFile(
-            displayName = displayName,
-            copiedPath = target.absolutePath,
-            sizeBytes = size,
-            sha256 = digest.digest().joinToString("") { "%02x".format(it) },
-            mediaType = LocalFileImportMetadata.mediaTypeFor(format),
-            format = format,
-        )
+            if (size <= 0L || !partial.isFile || partial.length() <= 0L) {
+                error("Selected file is empty")
+            }
+            val committedFile = LocalImportFilePolicy.commitAtomically(partial, importsDir, safeName)
+            committed = committedFile
+
+            return CopiedLocalFile(
+                displayName = displayName,
+                copiedPath = committedFile.absolutePath,
+                sizeBytes = size,
+                sha256 = digest.digest().joinToString("") { "%02x".format(it) },
+                mediaType = LocalFileImportMetadata.mediaTypeFor(format),
+                format = format,
+            )
+        } catch (error: Throwable) {
+            partial.delete()
+            committed?.delete()
+            throw error
+        }
     }
 
     private fun groupImportedFiles(files: List<CopiedLocalFile>): List<ImportedLibraryItem> {
@@ -172,21 +191,6 @@ class LocalFileImporter @Inject constructor(
                 }
             }
         return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "selected-file"
-    }
-
-    private fun uniqueFile(directory: File, safeName: String): File {
-        val stem = safeName.substringBeforeLast('.', safeName)
-        val extension = safeName.substringAfterLast('.', missingDelimiterValue = "")
-            .takeIf { it.isNotBlank() }
-            ?.let { ".$it" }
-            .orEmpty()
-        var candidate = File(directory, "$stem$extension")
-        var index = 1
-        while (candidate.exists()) {
-            candidate = File(directory, "$stem-$index$extension")
-            index++
-        }
-        return candidate
     }
 
     private fun naturalSortKey(value: String): String =

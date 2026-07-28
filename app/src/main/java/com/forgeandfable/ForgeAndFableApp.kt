@@ -6,10 +6,13 @@ import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.forgeandfable.data.download.AppStorageDownloader
+import com.forgeandfable.data.localimport.LocalFileImporter
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.download.DownloadNotificationManager
 import com.forgeandfable.domain.sync.SyncWorker
+import com.forgeandfable.domain.player.PlaybackProgressTracker
+import com.forgeandfable.domain.player.ForgePlayerManager
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -29,12 +32,23 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     lateinit var appStorageDownloader: AppStorageDownloader
 
     @Inject
+    lateinit var localFileImporter: LocalFileImporter
+
+    @Inject
     lateinit var userSettingsDao: UserSettingsDao
+
+    @Inject
+    lateinit var playbackProgressTracker: PlaybackProgressTracker
+
+    @Inject
+    lateinit var playerManager: ForgePlayerManager
 
     private val recoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
+        playbackProgressTracker.start()
+        playerManager.restorePersistedPlayback()
         downloadNotificationManager.createChannels()
         SyncWorker.schedule(this)
         // A foreground transfer can be interrupted without running coroutine cleanup when
@@ -42,6 +56,7 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
         // enqueue the durable worker so QUEUED/WAITING/READY/DOWNLOADING rows resume.
         recoveryScope.launch {
             appStorageDownloader.cleanUpIncompleteDownloads()
+            localFileImporter.cleanUpIncompleteImports()
             val allowMobileData = userSettingsDao.get()?.allowMobileDataDownloads == true
             DebridDownloadRetryWorker.enqueue(this@ForgeAndFableApp, allowMobileData)
         }

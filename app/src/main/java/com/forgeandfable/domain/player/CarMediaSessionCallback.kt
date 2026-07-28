@@ -5,6 +5,9 @@ import androidx.core.net.toUri
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.C
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.repository.TorBoxAudioParts
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -33,6 +36,7 @@ import javax.inject.Inject
 class CarMediaSessionCallback @Inject constructor(
     @ApplicationContext private val context: Context,
     private val libraryRepository: LibraryRepository,
+    private val playerManager: ForgePlayerManager,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -73,18 +77,11 @@ class CarMediaSessionCallback @Inject constructor(
 
         return scope.async(Dispatchers.IO) {
             try {
-                val items = libraryRepository.observeAll().first().map { withProgress ->
+                val items = libraryRepository.observeAll().first()
+                    .filter { it.item.mediaType == MediaType.AUDIOBOOK }
+                    .mapNotNull { withProgress ->
                     val item = withProgress.item
-                    buildMediaItem(
-                        mediaId = item.id.toString(),
-                        title = item.title,
-                        artist = item.author,
-                        coverUrl = item.coverUrl,
-                        mediaType = if (item.mediaType == MediaType.AUDIOBOOK)
-                            MediaMetadata.MEDIA_TYPE_AUDIO_BOOK
-                        else
-                            MediaMetadata.MEDIA_TYPE_MUSIC,
-                    )
+                    buildPlayableMediaItem(item, withProgress.progress?.positionMs)
                 }
                 LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
             } catch (e: Exception) {
@@ -107,22 +104,97 @@ class CarMediaSessionCallback @Inject constructor(
             try {
                 val entity = libraryRepository.getById(id)
                     ?: return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
-                val mediaItem = buildMediaItem(
-                    mediaId = entity.id.toString(),
-                    title = entity.title,
-                    artist = entity.author,
-                    coverUrl = entity.coverUrl,
-                    mediaType = if (entity.mediaType == MediaType.AUDIOBOOK)
-                        MediaMetadata.MEDIA_TYPE_AUDIO_BOOK
-                    else
-                        MediaMetadata.MEDIA_TYPE_MUSIC,
-                )
+                if (entity.mediaType != MediaType.AUDIOBOOK) {
+                    return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                }
+                val mediaItem = buildPlayableMediaItem(
+                    entity,
+                    libraryRepository.getProgress(id)?.positionMs,
+                ) ?: return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
                 LibraryResult.ofItem(mediaItem, null)
             } catch (e: Exception) {
                 LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
             }
         }.asListenableFuture()
     }
+
+    override fun onSetMediaItems(
+        mediaSession: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        mediaItems: MutableList<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.async(Dispatchers.IO) {
+        val requested = mediaItems.getOrNull(startIndex.coerceAtLeast(0)) ?: mediaItems.firstOrNull()
+        val id = requested?.mediaId?.let(AutoPlaybackResolver::libraryItemId)
+        val item = id?.let { libraryRepository.getById(it) }
+            ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
+        if (item == null) {
+            MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
+        } else {
+            val persisted = libraryRepository.getProgress(item.id)?.positionMs ?: startPositionMs
+            val selection = AutoPlaybackResolver.resolve(
+                playableUrls(item),
+                TorBoxAudioParts.decodeLocalDurations(item.localPartDurationsMs),
+                persisted,
+            )
+            val resolved = buildPlayableMediaItems(item)
+            MediaSession.MediaItemsWithStartPosition(
+                resolved,
+                selection?.startIndex ?: 0,
+                selection?.startPositionMs ?: 0L,
+            )
+        }
+    }.asListenableFuture()
+
+    override fun onAddMediaItems(
+        mediaSession: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        mediaItems: MutableList<MediaItem>,
+    ): ListenableFuture<MutableList<MediaItem>> = scope.async(Dispatchers.IO) {
+        mediaItems.flatMap { requested ->
+            val id = AutoPlaybackResolver.libraryItemId(requested.mediaId) ?: return@flatMap emptyList()
+            val item = libraryRepository.getById(id)
+                ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
+                ?: return@flatMap emptyList()
+            buildPlayableMediaItems(item)
+        }.toMutableList()
+    }.asListenableFuture()
+
+    private fun buildPlayableMediaItems(item: LibraryItemEntity): List<MediaItem> {
+        val urls = playableUrls(item)
+        val playable = PlaybackDescriptorRestorePolicy.playableUrls(urls) ?: return emptyList()
+        return playable.mapIndexed { index, url ->
+            val uri = if (url.startsWith("/")) android.net.Uri.fromFile(java.io.File(url)) else url.toUri()
+            MediaItem.Builder()
+                .setMediaId(AutoPlaybackResolver.partMediaId(item.id, index))
+                .setUri(uri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(item.title)
+                        .setArtist(item.author)
+                        .setAlbumTitle(if (playable.size > 1) "Part ${index + 1}" else null)
+                        .setTrackNumber(index + 1)
+                        .setTotalTrackCount(playable.size)
+                        .setArtworkUri(item.coverUrl?.toUri())
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
+                        .setIsPlayable(true)
+                        .build(),
+                )
+                .build()
+        }
+    }
+
+    private fun buildPlayableMediaItem(
+        item: LibraryItemEntity,
+        positionMs: Long?,
+    ): MediaItem? = buildPlayableMediaItems(item).firstOrNull()
+
+    private fun playableUrls(item: LibraryItemEntity): List<String> =
+        TorBoxAudioParts.decodeLocalPaths(item.localPartPaths)
+            .ifEmpty { TorBoxAudioParts.decode(item.torBoxAudioParts).mapNotNull { it.localPath } }
+            .ifEmpty { listOfNotNull(item.localFilePath ?: item.remoteUrl) }
+            .filter { it.isNotBlank() }
 
     private fun buildMediaItem(
         mediaId: String,

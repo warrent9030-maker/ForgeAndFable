@@ -51,6 +51,12 @@ interface CollectionDao {
     @Query("SELECT * FROM collection_items ORDER BY added_at DESC")
     fun observeAllItemRefs(): Flow<List<CollectionItemCrossRef>>
 
+    @Query("SELECT * FROM collections ORDER BY sort_order ASC, name COLLATE NOCASE ASC")
+    suspend fun getAllSync(): List<CollectionEntity>
+
+    @Query("SELECT * FROM collection_items ORDER BY collection_id, library_item_id")
+    suspend fun getAllItemRefsSync(): List<CollectionItemCrossRef>
+
     @Query("SELECT * FROM collections WHERE id = :id")
     suspend fun getById(id: Long): CollectionEntity?
 
