@@ -45,6 +45,7 @@ import com.forgeandfable.ui.screens.detail.DownloadSourcePolicy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -730,13 +731,14 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     }
 
     private fun throwIfCancelled(item: LibraryItemEntity) {
-        if (isStopped || item.downloadCancellationRequested) {
+        if (isCancellationRequested(item)) {
             throw CancellationException("Download cancelled")
         }
     }
 
     private fun isCancellationRequested(item: LibraryItemEntity): Boolean =
-        isStopped || item.downloadCancellationRequested
+        isStopped || item.downloadCancellationRequested ||
+            runBlocking { libraryRepository.isDownloadCancellationRequested(item.id) }
 
     private fun LibraryItemEntity.isDebridPending(): Boolean =
         downloadStatus in pendingStatuses &&

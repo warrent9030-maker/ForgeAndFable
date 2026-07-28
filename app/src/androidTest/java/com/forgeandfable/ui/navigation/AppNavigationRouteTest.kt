@@ -39,6 +39,14 @@ class AppNavigationRouteTest {
                     route = Routes.READER,
                     arguments = listOf(navArgument("itemId") { type = NavType.LongType }),
                 ) { Text("Reader") }
+                composable(
+                    route = Routes.PERSON_DETAIL,
+                    arguments = listOf(
+                        navArgument("kind") { type = NavType.StringType },
+                        navArgument("name") { type = NavType.StringType },
+                    ),
+                ) { Text("Person detail") }
+                composable(Routes.PEOPLE) { Text("People") }
                 composable(Routes.SOURCES) { Text("Sources") }
             }
         }
@@ -67,6 +75,17 @@ class AppNavigationRouteTest {
 
         navController.popBackStack()
         assertEquals(Routes.BOOK_DETAIL, navController.currentDestination?.route)
+    }
+
+    @Test
+    fun peopleBrowseOpensEncodedNarratorRoute() {
+        navController.navigate(Routes.PEOPLE)
+        navController.navigate(Routes.personDetailRoute("narrator", "Renée / Reader"))
+        composeRule.waitForIdle()
+
+        assertEquals(Routes.PERSON_DETAIL, navController.currentDestination?.route)
+        assertEquals("narrator", navController.currentBackStackEntry?.arguments?.getString("kind"))
+        assertEquals("Renée / Reader", navController.currentBackStackEntry?.arguments?.getString("name"))
     }
 
     @Test

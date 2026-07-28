@@ -19,6 +19,7 @@ class PlaybackProgressTracker @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var periodicSaveJob: Job? = null
     private var collectorJob: Job? = null
+    private var lastSavedItemId: Long? = null
     private var lastSavedPositionMs: Long = -1L
     private var lastCheckpointItemId: Long? = null
     private var lastCheckpointPositionMs: Long? = null
@@ -50,7 +51,7 @@ class PlaybackProgressTracker @Inject constructor(
     private suspend fun save(state: PlaybackState) {
         val itemId = state.libraryItemId ?: return
         if (state.durationMs <= 0L || state.positionMs < 0L) return
-        if (state.positionMs == lastSavedPositionMs) return
+        if (itemId == lastSavedItemId && state.positionMs == lastSavedPositionMs) return
         val fraction = (state.positionMs.toDouble() / state.durationMs).coerceIn(0.0, 1.0)
         val now = System.currentTimeMillis()
         libraryRepository.saveProgress(itemId, fraction, state.positionMs)
@@ -67,6 +68,7 @@ class PlaybackProgressTracker @Inject constructor(
             lastCheckpointItemId = itemId
             lastCheckpointPositionMs = state.positionMs
         }
+        lastSavedItemId = itemId
         lastSavedPositionMs = state.positionMs
     }
 }

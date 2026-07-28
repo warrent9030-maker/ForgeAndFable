@@ -61,6 +61,26 @@ class CarMediaSessionCallback @Inject constructor(
         return super.onConnect(session, controller)
     }
 
+    override fun onGetLibraryRoot(
+        session: MediaLibraryService.MediaLibrarySession,
+        browser: MediaSession.ControllerInfo,
+        params: MediaLibraryService.LibraryParams?,
+    ): ListenableFuture<LibraryResult<MediaItem>> = Futures.immediateFuture(
+        LibraryResult.ofItem(
+            MediaItem.Builder()
+                .setMediaId(ROOT_ID)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle("Audiobooks")
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .build(),
+                )
+                .build(),
+            params,
+        ),
+    )
+
     override fun onGetChildren(
         session: MediaLibraryService.MediaLibrarySession,
         browser: MediaSession.ControllerInfo,
@@ -121,7 +141,7 @@ class CarMediaSessionCallback @Inject constructor(
     override fun onSetMediaItems(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
-        mediaItems: MutableList<MediaItem>,
+        mediaItems: List<MediaItem>,
         startIndex: Int,
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.async(Dispatchers.IO) {
@@ -150,15 +170,15 @@ class CarMediaSessionCallback @Inject constructor(
     override fun onAddMediaItems(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
-        mediaItems: MutableList<MediaItem>,
-    ): ListenableFuture<MutableList<MediaItem>> = scope.async(Dispatchers.IO) {
+        mediaItems: List<MediaItem>,
+    ): ListenableFuture<List<MediaItem>> = scope.async(Dispatchers.IO) {
         mediaItems.flatMap { requested ->
             val id = AutoPlaybackResolver.libraryItemId(requested.mediaId) ?: return@flatMap emptyList()
             val item = libraryRepository.getById(id)
                 ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
                 ?: return@flatMap emptyList()
             buildPlayableMediaItems(item)
-        }.toMutableList()
+        }
     }.asListenableFuture()
 
     private fun buildPlayableMediaItems(item: LibraryItemEntity): List<MediaItem> {

@@ -414,12 +414,22 @@ class ForgePlayerManager @Inject constructor(
                 playbackDescriptorStore.clear()
                 return@launch
             }
+            val recoveryPosition = libraryRepository.getListeningPositionHistory(descriptor.libraryItemId, 1)
+                .firstOrNull()
+                ?.positionMs
+                ?.takeIf { it >= 0L }
+            val currentProgress = libraryRepository.getProgress(descriptor.libraryItemId)?.positionMs
+            val restorePosition = listOfNotNull(
+                descriptor.positionMs,
+                currentProgress,
+                recoveryPosition,
+            ).maxOrNull()?.coerceAtLeast(0L) ?: 0L
             loadAndPlay(
                 urls = urls,
                 title = descriptor.title,
                 author = descriptor.author,
                 coverUrl = descriptor.coverUrl,
-                seekToMs = descriptor.positionMs,
+                seekToMs = restorePosition,
                 libraryItemId = descriptor.libraryItemId,
                 partDurationsMs = descriptor.partDurationsMs,
                 playWhenReady = false,
