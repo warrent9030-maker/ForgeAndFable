@@ -216,9 +216,9 @@ fun PlayerScreen(
             TransportControls(
                 state = state,
                 onPreviousChapter = viewModel::previousChapter,
-                onReplay = { viewModel.seekBy(-SKIP_DURATION_MS) },
+                onReplay = { viewModel.seekBy(-state.rewindSeconds * 1_000L) },
                 onPlayPause = viewModel::togglePlayPause,
-                onForward = { viewModel.seekBy(SKIP_DURATION_MS) },
+                onForward = { viewModel.seekBy(state.forwardSeconds * 1_000L) },
                 onNextChapter = viewModel::nextChapter,
             )
 
@@ -228,6 +228,7 @@ fun PlayerScreen(
                 state = state,
                 onSelectSpeed = viewModel::selectPlaybackSpeed,
                 onSetSleepTimer = viewModel::setSleepTimer,
+                onExtendSleepTimer = viewModel::extendSleepTimer,
             )
 
             Spacer(Modifier.height(12.dp))
@@ -423,14 +424,14 @@ private fun TransportControls(
             "Previous chapter",
             enabled = state.hasChapters,
         ) { onPreviousChapter() }
-        PlayerControlButton(Icons.Filled.Replay10, "Replay 10s", subtitle = SKIP_DURATION_LABEL, onClick = onReplay)
+        PlayerControlButton(Icons.Filled.Replay10, "Replay ${state.rewindSeconds}s", subtitle = "${state.rewindSeconds}s", onClick = onReplay)
         PlayerControlButton(
             imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
             contentDescription = if (state.isPlaying) "Pause" else "Play",
             large = true,
             onClick = onPlayPause,
         )
-        PlayerControlButton(Icons.Filled.Forward10, "Forward 10s", subtitle = SKIP_DURATION_LABEL, onClick = onForward)
+        PlayerControlButton(Icons.Filled.Forward10, "Forward ${state.forwardSeconds}s", subtitle = "${state.forwardSeconds}s", onClick = onForward)
         PlayerControlButton(
             Icons.Filled.SkipNext,
             "Next chapter",
@@ -444,6 +445,7 @@ private fun PlaybackOptions(
     state: PlaybackState,
     onSelectSpeed: (Float) -> Unit,
     onSetSleepTimer: (SleepTimerPreset) -> Unit,
+    onExtendSleepTimer: () -> Unit,
 ) {
     var expandedPanel by rememberSaveable { mutableStateOf<PlayerOptionPanel?>(null) }
 
@@ -521,6 +523,14 @@ private fun PlaybackOptions(
                                     onSetSleepTimer(SleepTimerPreset.EndOfChapter)
                                     expandedPanel = null
                                 },
+                            )
+                        }
+                        if (state.sleepTimerRemainingMs != null && !state.sleepTimerIsEndOfChapter) {
+                            OptionChip(
+                                label = "+10m",
+                                selected = false,
+                                accessibilityLabel = "Extend sleep timer by 10 minutes",
+                                onClick = { onExtendSleepTimer() },
                             )
                         }
                         PlaybackUx.sleepTimerMinutes.forEach { minutes ->

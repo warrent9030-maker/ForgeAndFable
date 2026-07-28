@@ -22,6 +22,9 @@ class StorageManager @Inject constructor(
         absolutePath?.let(::File)?.takeIf { it.exists() && it.isFile }?.length() ?: 0L
     }
 
+    fun fileExists(absolutePath: String): Boolean =
+        File(absolutePath).let { it.exists() && it.isFile }
+
     suspend fun deleteFile(absolutePath: String?): Boolean = withContext(Dispatchers.IO) {
         val file = absolutePath?.let(::File) ?: return@withContext true
         if (!file.exists()) true else file.delete()

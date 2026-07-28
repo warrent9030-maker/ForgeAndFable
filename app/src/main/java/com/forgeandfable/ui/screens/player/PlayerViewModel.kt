@@ -68,6 +68,10 @@ class PlayerViewModel @Inject constructor(
         playerManager.seekBy(offsetMs)
     }
 
+    fun extendSleepTimer() {
+        playerManager.extendSleepTimer(10)
+    }
+
     fun seekTo(positionMs: Long) {
         playerManager.seekTo(positionMs)
     }

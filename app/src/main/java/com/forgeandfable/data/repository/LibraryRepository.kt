@@ -93,6 +93,9 @@ class LibraryRepository(
     suspend fun clearDownloadStateForItem(itemId: Long) =
         libraryItemDao.clearDownloadStateForItem(itemId)
 
+    suspend fun repairMissingDownloadRecord(itemId: Long) =
+        libraryItemDao.clearDownloadStateForItem(itemId)
+
     suspend fun clearAllDownloadStates() =
         libraryItemDao.clearAllDownloadStates()
 

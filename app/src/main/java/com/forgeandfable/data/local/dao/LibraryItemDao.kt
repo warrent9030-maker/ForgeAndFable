@@ -102,10 +102,10 @@ interface LibraryItemDao {
     @Query("DELETE FROM library_items WHERE id = :id")
     suspend fun deleteById(id: Long)
 
-    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, download_error = NULL WHERE id = :itemId")
+    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, torbox_audio_parts = NULL, download_error = NULL, retry_count = 0 WHERE id = :itemId")
     suspend fun clearDownloadStateForItem(itemId: Long)
 
-    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, download_error = NULL WHERE download_status = 'DOWNLOADED'")
+    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, torbox_audio_parts = NULL, download_error = NULL, retry_count = 0 WHERE download_status = 'DOWNLOADED'")
     suspend fun clearAllDownloadStates()
 
     // ── Progress (convenience, embedded in item queries) ──

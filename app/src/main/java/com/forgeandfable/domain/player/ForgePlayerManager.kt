@@ -70,6 +70,8 @@ data class PlaybackState(
     val sleepTimerChapterTargetIndex: Int = -1,
     /** True while the volume fade-out (sleep timer shutdown) is in progress. */
     val sleepTimerIsFading: Boolean = false,
+    val rewindSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
+    val forwardSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
 )
 
 data class PlayerChapter(
@@ -87,9 +89,15 @@ class ForgePlayerManager @Inject constructor(
     private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
     private val listeningSessionDao: ListeningSessionDao,
     private val chapterRepository: ChapterRepository,
+    private val playbackControlPreferences: PlaybackControlPreferences,
 ) {
 
-    private val _playbackState = MutableStateFlow(PlaybackState())
+    private val _playbackState = MutableStateFlow(
+        PlaybackState(
+            rewindSeconds = playbackControlPreferences.rewindSeconds(),
+            forwardSeconds = playbackControlPreferences.forwardSeconds(),
+        ),
+    )
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressTicker: Job? = null
@@ -370,6 +378,8 @@ class ForgePlayerManager @Inject constructor(
             sleepTimerDurationMinutes = _playbackState.value.sleepTimerDurationMinutes,
             sleepTimerIsEndOfChapter = _playbackState.value.sleepTimerIsEndOfChapter,
             sleepTimerChapterTargetIndex = _playbackState.value.sleepTimerChapterTargetIndex,
+            rewindSeconds = playbackControlPreferences.rewindSeconds(),
+            forwardSeconds = playbackControlPreferences.forwardSeconds(),
         )
         startProgressTicker()
     }
@@ -460,6 +470,57 @@ class ForgePlayerManager @Inject constructor(
         seekTo(newPos)
     }
 
+    fun rewindSeconds(): Int = playbackControlPreferences.rewindSeconds()
+
+    fun forwardSeconds(): Int = playbackControlPreferences.forwardSeconds()
+
+    fun setRewindSeconds(seconds: Int) {
+        playbackControlPreferences.setRewindSeconds(seconds)
+        _playbackState.value = _playbackState.value.copy(rewindSeconds = playbackControlPreferences.rewindSeconds())
+    }
+
+    fun setForwardSeconds(seconds: Int) {
+        playbackControlPreferences.setForwardSeconds(seconds)
+        _playbackState.value = _playbackState.value.copy(forwardSeconds = playbackControlPreferences.forwardSeconds())
+    }
+
+    /** Extends only an active fixed-duration timer; chapter and expired timers are unchanged. */
+    fun extendSleepTimer(extensionMinutes: Int): Boolean {
+        val state = _playbackState.value
+        val extensionMs = extensionMinutes * 60_000L
+        val newEnd = SleepTimerPolicy.extendedEndAt(state.sleepTimerEndsAtMs, System.currentTimeMillis(), extensionMs)
+            ?: return false
+        setSleepTimerUntil(newEnd, (state.sleepTimerDurationMinutes ?: 0) + extensionMinutes)
+        return true
+    }
+
+    private fun setSleepTimerUntil(endsAtMs: Long, durationMinutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        fadeJob?.cancel()
+        fadeJob = null
+        _playbackState.value = _playbackState.value.copy(
+            sleepTimerEndsAtMs = endsAtMs,
+            sleepTimerRemainingMs = (endsAtMs - System.currentTimeMillis()).coerceAtLeast(0L),
+            sleepTimerDurationMinutes = durationMinutes,
+            sleepTimerIsEndOfChapter = false,
+            sleepTimerChapterTargetIndex = -1,
+            sleepTimerIsFading = false,
+        )
+        sleepTimerJob = scope.launch {
+            var lastReportedRemainingMs = -1L
+            while (true) {
+                val remainingMs = PlaybackUx.remainingTimerMs(endsAtMs, System.currentTimeMillis()) ?: 0L
+                if (remainingMs != lastReportedRemainingMs) {
+                    lastReportedRemainingMs = remainingMs
+                    _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
+                }
+                if (remainingMs <= 0L) { startVolumeFade(); break }
+                delay(1_000L)
+            }
+        }
+    }
+
     fun seekToPreviousChapter() {
         val state = _playbackState.value
         if (!state.hasChapters) return
@@ -541,30 +602,8 @@ class ForgePlayerManager @Inject constructor(
 
                 val durationMs = minutes * 60_000L
                 val endsAtMs = System.currentTimeMillis() + durationMs
-                _playbackState.value = _playbackState.value.copy(
-                    sleepTimerEndsAtMs = endsAtMs,
-                    sleepTimerRemainingMs = durationMs,
-                    sleepTimerDurationMinutes = minutes,
-                    sleepTimerIsEndOfChapter = false,
-                    sleepTimerChapterTargetIndex = -1,
-                    sleepTimerIsFading = false,
-                )
+                setSleepTimerUntil(endsAtMs, minutes)
                 if (_playbackState.value.isPlaying) registerShakeListener()
-                sleepTimerJob = scope.launch {
-                    var lastReportedRemainingMs = -1L
-                    while (true) {
-                        val remainingMs = PlaybackUx.remainingTimerMs(endsAtMs, System.currentTimeMillis()) ?: 0L
-                        if (remainingMs != lastReportedRemainingMs) {
-                            lastReportedRemainingMs = remainingMs
-                            _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
-                        }
-                        if (remainingMs <= 0L) {
-                            startVolumeFade()
-                            break
-                        }
-                        delay(1_000L)
-                    }
-                }
             }
         }
     }
