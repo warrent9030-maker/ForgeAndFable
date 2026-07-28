@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.storage.StorageFormatting
 import com.forgeandfable.data.storage.DownloadRecordFileState
+import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.PlaybackControlPolicy
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.ResumeRewindResolver
@@ -570,6 +571,13 @@ fun SettingsScreen(
                     subtitle = "When off, automatic downloads wait for WiFi. Manual downloads still work.",
                     checked = uiState.allowMobileDataDownloads,
                     onCheckedChange = { viewModel.toggleAllowMobileDataDownloads(it) },
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                AudiobookDeliveryPreferenceSetting(
+                    selectedPreference = uiState.audiobookDeliveryPreference,
+                    onSelect = viewModel::updateAudiobookDeliveryPreference,
                 )
 
                 Spacer(Modifier.height(12.dp))
@@ -1247,6 +1255,47 @@ private fun ConnectionFeedback(
 }
 
 // ─── Reusable section header ─────────────────────────────────────
+
+@Composable
+private fun AudiobookDeliveryPreferenceSetting(
+    selectedPreference: AudiobookDeliveryPreference,
+    onSelect: (AudiobookDeliveryPreference) -> Unit,
+) {
+    Text(
+        text = "Audiobook default action",
+        style = MaterialTheme.typography.labelMedium,
+        color = OnSurfaceVariant,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(
+            AudiobookDeliveryPreference.STREAM_FIRST to "Stream first",
+            AudiobookDeliveryPreference.DOWNLOAD_FIRST to "Download/local first",
+        ).forEach { (preference, label) ->
+            val selected = preference == selectedPreference
+            Button(
+                onClick = { onSelect(preference) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (selected) Primary else SurfaceContainerHighest,
+                    contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                ),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = ButtonDefaults.ContentPadding,
+                modifier = Modifier.semantics {
+                    role = Role.RadioButton
+                    stateDescription = if (selected) "Selected" else "Not selected"
+                },
+            ) {
+                Text(label, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
 
 @Composable
 private fun PlaybackIntervalSetting(

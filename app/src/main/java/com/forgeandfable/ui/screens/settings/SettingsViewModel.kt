@@ -21,6 +21,7 @@ import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.storage.StorageManager
 import com.forgeandfable.data.storage.DownloadRecordFileState
 import com.forgeandfable.data.storage.classifyDownloadRecordFiles
+import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import com.forgeandfable.domain.player.ResumeRewindResolver
@@ -56,6 +57,7 @@ data class SettingsUiState(
     val weeklyPageGoalText: String = "0",
     val weeklyMinutesGoalText: String = "0",
     val allowMobileDataDownloads: Boolean = false,
+    val audiobookDeliveryPreference: AudiobookDeliveryPreference = AudiobookDeliveryPreference.STREAM_FIRST,
     val loudnessNormalizationEnabled: Boolean = true,
     val shakeResetEnabled: Boolean = false,
     val shakeResetWindowStart: Int = 22,  // default 10pm
@@ -118,6 +120,13 @@ data class StorageItemState(
 private fun StorageState.hasOperationInProgress(): Boolean =
     isScanning || isClearing || isRepairing || clearingItemId != null || repairingItemId != null
 
+object AudiobookDeliverySettingsMapping {
+    fun fromStorage(value: String?): AudiobookDeliveryPreference =
+        AudiobookDeliveryPreference.fromStorage(value)
+
+    fun toStorage(value: AudiobookDeliveryPreference): String = value.storageValue
+}
+
 object DebridDownloadProviderSelection {
     fun normalize(torBoxEnabled: Boolean, realDebridEnabled: Boolean): Pair<Boolean, Boolean> =
         if (torBoxEnabled && realDebridEnabled) {
@@ -179,6 +188,9 @@ class SettingsViewModel @Inject constructor(
                 weeklyPageGoalText = normalized.weeklyPageGoal.toString(),
                 weeklyMinutesGoalText = normalized.weeklyMinutesGoal.toString(),
                 allowMobileDataDownloads = normalized.allowMobileDataDownloads,
+                audiobookDeliveryPreference = AudiobookDeliverySettingsMapping.fromStorage(
+                    normalized.audiobookDeliveryPreference,
+                ),
                 loudnessNormalizationEnabled = normalized.loudnessNormalizationEnabled,
                 shakeResetEnabled = normalized.shakeResetWindowStart != null,
                 shakeResetWindowStart = normalized.shakeResetWindowStart ?: 22,
@@ -305,6 +317,10 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(allowMobileDataDownloads = enabled)
     }
 
+    fun updateAudiobookDeliveryPreference(preference: AudiobookDeliveryPreference) {
+        _uiState.value = _uiState.value.copy(audiobookDeliveryPreference = preference)
+    }
+
     fun toggleLoudnessNormalization(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(loudnessNormalizationEnabled = enabled)
     }
@@ -361,6 +377,9 @@ class SettingsViewModel @Inject constructor(
                     weeklyPageGoal = state.weeklyPageGoalText.toIntOrNull() ?: existing?.weeklyPageGoal ?: 0,
                     weeklyMinutesGoal = state.weeklyMinutesGoalText.toIntOrNull() ?: existing?.weeklyMinutesGoal ?: 0,
                     allowMobileDataDownloads = state.allowMobileDataDownloads,
+                    audiobookDeliveryPreference = AudiobookDeliverySettingsMapping.toStorage(
+                        state.audiobookDeliveryPreference,
+                    ),
                     loudnessNormalizationEnabled = state.loudnessNormalizationEnabled,
                     shakeResetWindowStart = if (state.shakeResetEnabled) state.shakeResetWindowStart else null,
                     shakeResetWindowEnd = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
