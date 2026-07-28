@@ -53,3 +53,25 @@ Gradle emitted the pre-existing `local.properties` `sdk.dir` warning, but used t
 - The captured position uses the existing multipart `BookTimeline` conversion.
 - Refresh failures stop without recursively reloading or retrying.
 - No UI, detail, library, car behavior, or unrelated dirty files were changed for Task 6.
+
+## Review Repair Results (2026-07-28)
+
+- Coordinator now forwards the exact `Playable.refreshDescriptor` through `PlaybackCall`; added exact-source forwarding coverage.
+- Replaced manager retry bookkeeping with `StreamRefreshSessionController`: every explicit load owns a monotonically increasing generation, cancels prior refresh work, resets the one-shot retry gate, and validates generation plus descriptor identity before accepting refresh completion. Refresh reloads preserve generation and retry state; cancellation checks use `ensureActive()`.
+- Added controller tests for repeated errors, explicit-only reset, stale in-flight completion, descriptor ownership, single/multipart position inputs, and failed-refresh non-recursion.
+- Made startup wiring explicit via `AudiobookPlaybackCoordinator.initialize()`, invoked before persisted playback restoration, with focused initialization coverage.
+- Remote restore now treats malformed/unknown durable identities and provider refresh failures as unusable and clears the persisted descriptor, avoiding repeated provider calls or local fallback. Legacy local descriptors still restore local/content URIs; legacy remote URLs are not authoritative.
+- Added an actual `PlaybackDescriptorStore` persistence test using an in-memory `SharedPreferences` implementation. Persisted descriptors exclude all HTTP(S) media/cover URLs and signed/token query material; no playback URL or token logging was added.
+- Preserved exact Media3 HTTP 401/403/404 classification and generic I/O/decoder rejection.
+
+Repair verification:
+
+```text
+JAVA_HOME=C:/Users/Warren/.forge-tools/jdk17/jdk-17.0.19+10
+ANDROID_HOME=C:/Users/Warren/.forge-tools/android-sdk
+./gradlew testDebugUnitTest --tests '*StreamRefreshSessionControllerTest' --tests '*PlaybackDescriptorStoreTest' --tests '*AudiobookPlaybackCoordinatorTest' --tests '*StreamPlaybackErrorPolicyTest' --tests '*AutoPlaybackResolverTest' compileDebugKotlin
+
+BUILD SUCCESSFUL in 48s
+```
+
+`git diff --check` also passed. Unrelated `AutoPlaybackResolverTest.kt` remained untouched and unstaged.

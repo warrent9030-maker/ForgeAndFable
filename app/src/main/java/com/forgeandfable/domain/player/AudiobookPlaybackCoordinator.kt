@@ -31,6 +31,7 @@ class AudiobookPlaybackCoordinator internal constructor(
     private val progressReader: suspend (Long) -> ProgressEntity?,
     private val playbackStarter: suspend (PlaybackCall) -> Unit,
     private val localPathExists: (String) -> Boolean,
+    private val refreshHandlerAttacher: ((suspend (StreamRefreshDescriptor) -> AudiobookStreamResult) -> Unit) = {},
 ) {
     constructor(
         streamResolver: AudiobookStreamResolver,
@@ -54,8 +55,11 @@ class AudiobookPlaybackCoordinator internal constructor(
             )
         },
         localPathExists = { File(it).isFile },
-    ) {
-        playerManager.setStreamRefreshHandler { descriptor -> streamResolver.refresh(descriptor) }
+        refreshHandlerAttacher = playerManager::setStreamRefreshHandler,
+    )
+
+    fun initialize() {
+        refreshHandlerAttacher { descriptor -> streamResolver.refresh(descriptor) }
     }
 
     suspend fun playDefault(
@@ -117,7 +121,7 @@ class AudiobookPlaybackCoordinator internal constructor(
         source: LibraryItemEntity,
     ): AudiobookPlaybackResult = when (val resolved = streamResolver.resolve(source)) {
         is AudiobookStreamResult.Playable -> {
-            startPlayback(playbackItem, resolved.urls, resolved.partDurationsMs)
+            startPlayback(playbackItem, resolved.urls, resolved.partDurationsMs, resolved.refreshDescriptor)
             AudiobookPlaybackResult.Started
         }
         else -> AudiobookPlaybackResult.Failed(resolved)

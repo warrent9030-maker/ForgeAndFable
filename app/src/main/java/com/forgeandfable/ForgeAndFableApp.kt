@@ -51,6 +51,7 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     override fun onCreate() {
         super.onCreate()
         playbackProgressTracker.start()
+        audiobookPlaybackCoordinator.initialize()
         playerManager.restorePersistedPlayback()
         downloadNotificationManager.createChannels()
         SyncWorker.schedule(this)

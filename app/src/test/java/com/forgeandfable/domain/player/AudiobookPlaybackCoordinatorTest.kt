@@ -110,13 +110,46 @@ class AudiobookPlaybackCoordinatorTest {
     }
 
     @Test
-    fun `play exact resolves exactly the supplied alternate once`() = runTest {
+    fun `play exact forwards refresh descriptor`() = runTest {
         val alternate = item(id = 22, sourceId = "exact")
-        val resolver = RecordingResolver(mapOf("exact" to playable("https://audio/exact.m4b")))
-        val coordinator = coordinator(resolver = resolver)
+        val descriptor = StreamRefreshDescriptor(
+            sourceType = StreamRefreshDescriptor.SourceType.REAL_DEBRID,
+            itemId = "torrent-22",
+            fileIds = listOf("file-22"),
+        )
+        val resolved = AudiobookStreamResult.Playable(
+            urls = listOf("https://audio/exact.m4b"),
+            stablePartIds = descriptor.fileIds,
+            partDurationsMs = listOf(22_000L),
+            refreshDescriptor = descriptor,
+        )
+        val player = RecordingPlayer()
+        val resolver = RecordingResolver(mapOf("exact" to resolved))
+        val coordinator = coordinator(resolver = resolver, player = player)
 
         assertEquals(AudiobookPlaybackResult.Started, coordinator.playExact(alternate))
         assertEquals(listOf("exact"), resolver.resolvedIds)
+        assertEquals(descriptor, player.calls.single().refreshDescriptor)
+    }
+
+    @Test
+    fun `initialize explicitly attaches resolver refresh handler`() = runTest {
+        val descriptor = StreamRefreshDescriptor(
+            sourceType = StreamRefreshDescriptor.SourceType.REAL_DEBRID,
+            itemId = "torrent-init",
+        )
+        val refreshed = playable("https://audio/refreshed.m4b")
+        val resolver = RecordingResolver(emptyMap(), refreshed)
+        var attached: (suspend (StreamRefreshDescriptor) -> AudiobookStreamResult)? = null
+        val coordinator = coordinator(
+            resolver = resolver,
+            refreshHandlerAttacher = { attached = it },
+        )
+
+        assertEquals(null, attached)
+        coordinator.initialize()
+        assertEquals(refreshed, attached!!.invoke(descriptor))
+        assertEquals(listOf(descriptor), resolver.refreshedDescriptors)
     }
 
     @Test
@@ -369,26 +402,32 @@ class AudiobookPlaybackCoordinatorTest {
         progress: ProgressEntity? = null,
         player: RecordingPlayer = RecordingPlayer(),
         localPathExists: (String) -> Boolean = { false },
+        refreshHandlerAttacher: ((suspend (StreamRefreshDescriptor) -> AudiobookStreamResult) -> Unit) = {},
     ) = AudiobookPlaybackCoordinator(
         streamResolver = resolver,
         settingsReader = { settings },
         progressReader = { progress },
         playbackStarter = player::start,
         localPathExists = localPathExists,
+        refreshHandlerAttacher = refreshHandlerAttacher,
     )
 
     private class RecordingResolver(
         private val results: Map<String, AudiobookStreamResult>,
+        private val refreshResult: AudiobookStreamResult? = null,
     ) : AudiobookStreamResolver {
         val resolvedIds = mutableListOf<String>()
+        val refreshedDescriptors = mutableListOf<StreamRefreshDescriptor>()
 
         override suspend fun resolve(source: LibraryItemEntity): AudiobookStreamResult {
             resolvedIds += source.sourceId
             return results.getValue(source.sourceId)
         }
 
-        override suspend fun refresh(descriptor: StreamRefreshDescriptor): AudiobookStreamResult =
-            error("Refresh is outside coordinator selection")
+        override suspend fun refresh(descriptor: StreamRefreshDescriptor): AudiobookStreamResult {
+            refreshedDescriptors += descriptor
+            return requireNotNull(refreshResult) { "Unexpected refresh" }
+        }
     }
 
     private class RecordingPlayer {
