@@ -86,14 +86,18 @@ class AudiobookPlaybackCoordinator internal constructor(
         playbackItem: LibraryItemEntity,
         candidates: List<LibraryItemEntity>,
     ): AudiobookPlaybackResult {
-        var failure: AudiobookStreamResult = AudiobookStreamResult.NoPlayableAudio
         candidates.forEach { candidate ->
             when (val resolved = streamResolver.resolve(candidate)) {
                 is AudiobookStreamResult.Playable -> {
                     startPlayback(playbackItem, resolved.urls, resolved.partDurationsMs)
                     return AudiobookPlaybackResult.Started
                 }
-                else -> failure = resolved
+                AudiobookStreamResult.UnsupportedSource,
+                AudiobookStreamResult.NoPlayableAudio,
+                -> Unit
+                is AudiobookStreamResult.ProviderUnavailable,
+                is AudiobookStreamResult.ResolutionFailed,
+                -> return AudiobookPlaybackResult.Failed(resolved)
             }
         }
 
@@ -101,7 +105,7 @@ class AudiobookPlaybackCoordinator internal constructor(
             startPlayback(playbackItem, local.urls, local.partDurationsMs)
             return AudiobookPlaybackResult.Started
         }
-        return AudiobookPlaybackResult.Failed(failure)
+        return AudiobookPlaybackResult.Failed(AudiobookStreamResult.NoPlayableAudio)
     }
 
     private suspend fun playResolved(
@@ -134,13 +138,33 @@ class AudiobookPlaybackCoordinator internal constructor(
     }
 
     private fun localMedia(item: LibraryItemEntity): AudiobookLocalMedia? {
-        val partPaths = DebridAudioParts.decodeLocalPaths(item.localPartPaths)
-            .ifEmpty { DebridAudioParts.decode(item.torBoxAudioParts).mapNotNull { it.localPath } }
-        if (partPaths.isNotEmpty() && partPaths.all(localPathExists)) {
-            val durations = DebridAudioParts.decodeLocalDurations(item.localPartDurationsMs)
-            if (durations.isNotEmpty() && durations.size != partPaths.size) return null
-            return AudiobookLocalMedia(partPaths, durations)
+        val explicitPaths = DebridAudioParts.decodeLocalPaths(item.localPartPaths)
+        val explicitDurations = DebridAudioParts.decodeLocalDurations(item.localPartDurationsMs)
+        localMultipart(explicitPaths, explicitDurations)?.let { return it }
+
+        val providerParts = DebridAudioParts.decode(item.torBoxAudioParts)
+        if (providerParts.isNotEmpty()) {
+            if (providerParts.any { it.localPath.isNullOrBlank() }) return singleLocalMedia(item)
+            val providerPaths = providerParts.map { it.localPath!! }
+            val providerDurations = explicitDurations
+                .takeIf { explicitPaths.isEmpty() || explicitPaths == providerPaths }
+                .orEmpty()
+            return localMultipart(providerPaths, providerDurations) ?: singleLocalMedia(item)
         }
+
+        return singleLocalMedia(item)
+    }
+
+    private fun localMultipart(
+        paths: List<String>,
+        durationsMs: List<Long>,
+    ): AudiobookLocalMedia? {
+        if (paths.isEmpty() || paths.any { !localPathExists(it) }) return null
+        if (durationsMs.isNotEmpty() && durationsMs.size != paths.size) return null
+        return AudiobookLocalMedia(paths, durationsMs)
+    }
+
+    private fun singleLocalMedia(item: LibraryItemEntity): AudiobookLocalMedia? {
         val path = item.localFilePath?.takeIf { it.isNotBlank() && localPathExists(it) } ?: return null
         return AudiobookLocalMedia(listOf(path), emptyList())
     }

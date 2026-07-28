@@ -58,6 +58,38 @@ class AudiobookPlaybackCoordinatorTest {
     }
 
     @Test
+    fun `unknown per book override inherits global download first`() = runTest {
+        val source = item(id = 4, sourceId = "remote").copy(audiobookDeliveryOverride = "FUTURE_VALUE")
+        val resolver = RecordingResolver(mapOf("remote" to playable("https://audio/book.m4b")))
+        val coordinator = coordinator(
+            settings = UserSettingsEntity(
+                audiobookDeliveryPreference = AudiobookDeliveryPreference.DOWNLOAD_FIRST.storageValue,
+            ),
+            resolver = resolver,
+        )
+
+        assertEquals(AudiobookPlaybackResult.DownloadRequired(source), coordinator.playDefault(source))
+        assertEquals(emptyList<String>(), resolver.resolvedIds)
+    }
+
+    @Test
+    fun `per book stream first override wins over global download first`() = runTest {
+        val source = item(id = 5, sourceId = "remote").copy(
+            audiobookDeliveryOverride = AudiobookDeliveryPreference.STREAM_FIRST.storageValue,
+        )
+        val resolver = RecordingResolver(mapOf("remote" to playable("https://audio/book.m4b")))
+        val coordinator = coordinator(
+            settings = UserSettingsEntity(
+                audiobookDeliveryPreference = AudiobookDeliveryPreference.DOWNLOAD_FIRST.storageValue,
+            ),
+            resolver = resolver,
+        )
+
+        assertEquals(AudiobookPlaybackResult.Started, coordinator.playDefault(source))
+        assertEquals(listOf("remote"), resolver.resolvedIds)
+    }
+
+    @Test
     fun `stream first attempts ranked candidates in supplied order until one is eligible`() = runTest {
         val target = item(id = 10, sourceId = "target")
         val first = item(id = 11, sourceId = "rank-1")
@@ -165,6 +197,164 @@ class AudiobookPlaybackCoordinatorTest {
         assertEquals(resolved.urls, player.calls.single().urls)
         assertEquals(resolved.partDurationsMs, player.calls.single().partDurationsMs)
         assertEquals(12_000L, player.calls.single().seekToMs)
+    }
+
+    @Test
+    fun `unsupported source continues to next ranked candidate`() = runTest {
+        assertRankedContinuation(AudiobookStreamResult.UnsupportedSource)
+    }
+
+    @Test
+    fun `no playable audio continues to next ranked candidate`() = runTest {
+        assertRankedContinuation(AudiobookStreamResult.NoPlayableAudio)
+    }
+
+    @Test
+    fun `provider unavailable stops ranked selection and preserves failure`() = runTest {
+        val failure = AudiobookStreamResult.ProviderUnavailable("TorBox")
+        assertRankedFailureStops(failure)
+    }
+
+    @Test
+    fun `resolution failed stops ranked selection and preserves failure`() = runTest {
+        val failure = AudiobookStreamResult.ResolutionFailed("Try again")
+        assertRankedFailureStops(failure)
+    }
+
+    @Test
+    fun `stream first falls back to target local media only after all remote candidates are structurally ineligible`() = runTest {
+        val localPaths = listOf("/target/part-01.mp3", "/target/part-02.mp3")
+        val target = item(id = 60, sourceId = "target").copy(
+            title = "Target title",
+            localPartPaths = DebridAudioParts.encodeLocalPaths(localPaths),
+            localPartDurationsMs = DebridAudioParts.encodeLocalDurations(listOf(1_000L, 2_000L)),
+        )
+        val resolver = RecordingResolver(
+            mapOf(
+                "rank-1" to AudiobookStreamResult.UnsupportedSource,
+                "rank-2" to AudiobookStreamResult.NoPlayableAudio,
+            ),
+        )
+        val player = RecordingPlayer()
+        val coordinator = coordinator(
+            resolver = resolver,
+            progress = ProgressEntity(libraryItemId = target.id, positionMs = 1_500L),
+            player = player,
+            localPathExists = { it in localPaths },
+        )
+
+        assertEquals(
+            AudiobookPlaybackResult.Started,
+            coordinator.playDefault(
+                target,
+                listOf(item(61, "rank-1"), item(62, "rank-2")),
+            ),
+        )
+        assertEquals(listOf("rank-1", "rank-2"), resolver.resolvedIds)
+        val call = player.calls.single()
+        assertEquals(localPaths, call.urls)
+        assertEquals("Target title", call.title)
+        assertEquals(target.id, call.libraryItemId)
+        assertEquals(1_500L, call.seekToMs)
+    }
+
+    @Test
+    fun `play exact failure never falls back to local media`() = runTest {
+        val localPath = "/target/book.m4b"
+        val source = item(id = 70, sourceId = "exact").copy(localFilePath = localPath)
+        val failure = AudiobookStreamResult.NoPlayableAudio
+        val player = RecordingPlayer()
+        val coordinator = coordinator(
+            resolver = RecordingResolver(mapOf("exact" to failure)),
+            player = player,
+            localPathExists = { it == localPath },
+        )
+
+        assertEquals(AudiobookPlaybackResult.Failed(failure), coordinator.playExact(source))
+        assertEquals(emptyList<PlaybackCall>(), player.calls)
+    }
+
+    @Test
+    fun `download first rejects partial provider local metadata`() = runTest {
+        val availablePath = "/books/provider-01.mp3"
+        val source = item(id = 71, sourceId = "provider-partial").copy(
+            torBoxAudioParts = DebridAudioParts.encode(
+                listOf(
+                    DebridAudioPart(1, "Part 1", path = "01.mp3", localPath = availablePath),
+                    DebridAudioPart(2, "Part 2", path = "02.mp3", localPath = null),
+                ),
+            ),
+            audiobookDeliveryOverride = AudiobookDeliveryPreference.DOWNLOAD_FIRST.storageValue,
+        )
+        val player = RecordingPlayer()
+        val coordinator = coordinator(player = player, localPathExists = { it == availablePath })
+
+        assertEquals(AudiobookPlaybackResult.DownloadRequired(source), coordinator.playDefault(source))
+        assertEquals(emptyList<PlaybackCall>(), player.calls)
+    }
+
+    @Test
+    fun `provider local metadata rejects durations from unrelated local path representation`() = runTest {
+        val providerPaths = listOf("/provider/01.mp3", "/provider/02.mp3")
+        val source = item(id = 72, sourceId = "provider-duration-mismatch").copy(
+            torBoxAudioParts = DebridAudioParts.encode(
+                listOf(
+                    DebridAudioPart(1, "Part 1", path = "01.mp3", localPath = providerPaths[0]),
+                    DebridAudioPart(2, "Part 2", path = "02.mp3", localPath = providerPaths[1]),
+                ),
+            ),
+            localPartPaths = DebridAudioParts.encodeLocalPaths(listOf("/other/only-part.mp3")),
+            localPartDurationsMs = DebridAudioParts.encodeLocalDurations(listOf(9_000L)),
+            audiobookDeliveryOverride = AudiobookDeliveryPreference.DOWNLOAD_FIRST.storageValue,
+        )
+        val player = RecordingPlayer()
+        val coordinator = coordinator(player = player, localPathExists = { it in providerPaths })
+
+        assertEquals(AudiobookPlaybackResult.Started, coordinator.playDefault(source))
+        assertEquals(providerPaths, player.calls.single().urls)
+        assertEquals(emptyList<Long>(), player.calls.single().partDurationsMs)
+    }
+
+    private suspend fun assertRankedContinuation(firstResult: AudiobookStreamResult) {
+        val resolver = RecordingResolver(
+            mapOf(
+                "rank-1" to firstResult,
+                "rank-2" to playable("https://audio/rank-2.m4b"),
+            ),
+        )
+        val player = RecordingPlayer()
+        val coordinator = coordinator(resolver = resolver, player = player)
+
+        assertEquals(
+            AudiobookPlaybackResult.Started,
+            coordinator.playDefault(item(80, "target"), listOf(item(81, "rank-1"), item(82, "rank-2"))),
+        )
+        assertEquals(listOf("rank-1", "rank-2"), resolver.resolvedIds)
+        assertEquals(listOf("https://audio/rank-2.m4b"), player.calls.single().urls)
+    }
+
+    private suspend fun assertRankedFailureStops(failure: AudiobookStreamResult) {
+        val localPath = "/target/local.m4b"
+        val target = item(90, "target").copy(localFilePath = localPath)
+        val resolver = RecordingResolver(
+            mapOf(
+                "rank-1" to failure,
+                "rank-2" to playable("https://audio/rank-2.m4b"),
+            ),
+        )
+        val player = RecordingPlayer()
+        val coordinator = coordinator(
+            resolver = resolver,
+            player = player,
+            localPathExists = { it == localPath },
+        )
+
+        assertEquals(
+            AudiobookPlaybackResult.Failed(failure),
+            coordinator.playDefault(target, listOf(item(91, "rank-1"), item(92, "rank-2"))),
+        )
+        assertEquals(listOf("rank-1"), resolver.resolvedIds)
+        assertEquals(emptyList<PlaybackCall>(), player.calls)
     }
 
     private fun coordinator(
