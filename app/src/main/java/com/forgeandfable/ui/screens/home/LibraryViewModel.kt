@@ -10,9 +10,8 @@ import com.forgeandfable.data.download.DebridDownloadLocks
 import com.forgeandfable.data.download.DownloadAttemptPolicy
 import com.forgeandfable.data.download.ManagedDownloadCleanup
 import com.forgeandfable.data.download.MultipartDownloadResumePolicy
-import com.forgeandfable.data.localimport.LocalImportScheduler
+import com.forgeandfable.data.localimport.ImportLocalFilesUseCase
 import com.forgeandfable.data.localimport.LocalImportSummary
-import com.forgeandfable.data.localimport.LocalImportWorker
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.CollectionEntity
@@ -66,8 +65,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -231,7 +228,7 @@ class LibraryViewModel @Inject constructor(
     private val userSettingsDao: UserSettingsDao,
     private val tokenProvider: TokenProvider,
     private val appStorageDownloader: AppStorageDownloader,
-    private val localImportScheduler: LocalImportScheduler,
+    private val importLocalFiles: ImportLocalFilesUseCase,
     private val bulkExportApi: BulkExportApi,
     val playerManager: ForgePlayerManager,
     private val audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
@@ -295,8 +292,6 @@ class LibraryViewModel @Inject constructor(
                 }
             }
         }
-
-        localImportScheduler.lastWorkId()?.let(::observeLocalImportWork)
 
         // Observe player state — start/stop periodic save when playing changes
         viewModelScope.launch {
@@ -412,38 +407,28 @@ class LibraryViewModel @Inject constructor(
 
     fun importFiles(uris: List<Uri>) {
         if (uris.isEmpty() || _uiState.value.isImporting) return
-        _uiState.value = _uiState.value.copy(
-            isImporting = true,
-            importProgress = 0f,
-            importSummary = null,
-        )
         viewModelScope.launch {
-            localImportScheduler.schedule(uris).fold(
-                onSuccess = ::observeLocalImportWork,
-                onFailure = { error ->
-                    _uiState.value = _uiState.value.copy(
-                        isImporting = false,
-                        importProgress = 1f,
-                        importSummary = LocalImportSummary(0, 0, listOf(error.message ?: "Import failed")),
-                    )
-                },
+            _uiState.value = _uiState.value.copy(
+                isImporting = true,
+                importProgress = 0f,
+                importSummary = null,
             )
-        }
-    }
-
-    private fun observeLocalImportWork(workId: java.util.UUID) {
-        viewModelScope.launch {
-            localImportScheduler.observe(workId)
-                .onEach { info ->
-                    if (info == null) return@onEach
-                    _uiState.value = _uiState.value.copy(
-                        isImporting = !info.state.isFinished,
-                        importProgress = LocalImportWorker.progress(info),
-                        importSummary = LocalImportWorker.summary(info),
-                    )
+            val summary = runCatching {
+                importLocalFiles(uris) { progress ->
+                    _uiState.value = _uiState.value.copy(importProgress = progress)
                 }
-                .takeWhile { info -> info?.state?.isFinished != true }
-                .collect { }
+            }.getOrElse { error ->
+                LocalImportSummary(
+                    importedCount = 0,
+                    duplicateCount = 0,
+                    failures = listOf(error.message ?: "Import failed"),
+                )
+            }
+            _uiState.value = _uiState.value.copy(
+                isImporting = false,
+                importProgress = 1f,
+                importSummary = summary,
+            )
         }
     }
 
