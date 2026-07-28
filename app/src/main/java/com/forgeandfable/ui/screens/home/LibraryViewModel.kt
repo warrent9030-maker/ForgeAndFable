@@ -76,6 +76,7 @@ data class LibraryUiState(
     val libraryEntries: List<LibraryDisplayEntry> = emptyList(),
     val inProgressItems: List<LibraryWithProgress> = emptyList(),
     val selectedCategory: MediaType? = null,
+    val finishedFilter: LibraryFinishedFilter = LibraryFinishedFilter.ALL,
     val librarySearchQuery: String = "",
     val collections: List<CollectionEntity> = emptyList(),
     val collectionItemRefs: List<CollectionItemCrossRef> = emptyList(),
@@ -232,11 +233,13 @@ class LibraryViewModel @Inject constructor(
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
+    private val filterPreferences = LibraryFilterPreferences.from(appContext)
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
     private val _searchQuery = MutableStateFlow("")
     init {
+        _uiState.value = _uiState.value.copy(finishedFilter = filterPreferences.read())
         viewModelScope.launch {
             _searchQuery
                 .debounce { query -> if (query.isEmpty()) 0L else 300L }
@@ -651,6 +654,12 @@ class LibraryViewModel @Inject constructor(
     fun clearLibrarySearch() {
         _uiState.value = _uiState.value.copy(librarySearchQuery = "")
         _searchQuery.value = ""
+    }
+
+    fun setFinishedFilter(filter: LibraryFinishedFilter) {
+        filterPreferences.write(filter)
+        _uiState.value = _uiState.value.copy(finishedFilter = filter)
+            .applyFilters(_uiState.value.allItems)
     }
 
     /** Switch inbox media type filter (null = show all). */
@@ -1639,8 +1648,11 @@ private fun List<LibraryWithProgress>.filterByCategory(category: MediaType?): Li
 }
 
 private fun LibraryUiState.applyFilters(allItems: List<LibraryWithProgress>): LibraryUiState {
-    val items = allItems.filterByCategory(selectedCategory)
-    val inProgress = items.filter { wp -> wp.progress != null && !wp.progress.isCompleted }
+    val categoryItems = allItems.filterByCategory(selectedCategory)
+    val items = categoryItems.filterForLibrary(finishedFilter)
+    val inProgress = categoryItems.filter { wp ->
+        wp.progress != null && !wp.isFinishedForLibrary()
+    }
     return copy(
         allItems = allItems,
         items = items,
