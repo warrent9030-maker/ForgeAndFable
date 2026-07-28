@@ -1,6 +1,8 @@
 package com.forgeandfable.data.storage
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.repository.DebridAudioPart
+import com.forgeandfable.data.repository.DebridAudioParts
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
@@ -40,7 +42,7 @@ class DownloadRecordIntegrityTest {
             localFilePath = "/gone/book.mp3",
             localPartPaths = "[\"/gone/part.mp3\"]",
             localPartDurationsMs = "[1000]",
-            torBoxAudioParts = "[]",
+            torBoxAudioParts = DebridAudioParts.encode(listOf(DebridAudioPart(id = 8, displayName = "part", localPath = "/gone/part.mp3"))),
             downloadStatus = DownloadStatus.DOWNLOADED,
             downloadError = "old",
             retryCount = 4,
@@ -52,7 +54,8 @@ class DownloadRecordIntegrityTest {
         assertEquals(null, repaired.localFilePath)
         assertEquals(null, repaired.localPartPaths)
         assertEquals(null, repaired.localPartDurationsMs)
-        assertEquals(null, repaired.torBoxAudioParts)
+        assertEquals(null, DebridAudioParts.decode(repaired.torBoxAudioParts).single().localPath)
+        assertEquals(8, DebridAudioParts.decode(repaired.torBoxAudioParts).single().id)
         assertEquals(DownloadStatus.NONE, repaired.downloadStatus)
         assertEquals(null, repaired.downloadError)
         assertEquals(0, repaired.retryCount)

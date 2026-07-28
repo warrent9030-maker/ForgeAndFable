@@ -115,6 +115,9 @@ data class StorageItemState(
     val missingFileCount: Int = 0,
 )
 
+private fun StorageState.hasOperationInProgress(): Boolean =
+    isScanning || isClearing || isRepairing || clearingItemId != null || repairingItemId != null
+
 object DebridDownloadProviderSelection {
     fun normalize(torBoxEnabled: Boolean, realDebridEnabled: Boolean): Pair<Boolean, Boolean> =
         if (torBoxEnabled && realDebridEnabled) {
@@ -159,7 +162,8 @@ class SettingsViewModel @Inject constructor(
             if (normalized != settings) {
                 userSettingsDao.upsert(normalized)
             }
-            _uiState.value = SettingsUiState(
+            val current = _uiState.value
+            _uiState.value = current.copy(
                 torBoxApiKey = tokenProvider.getToken().orEmpty(),
                 realDebridApiKey = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).orEmpty(),
                 torBoxEnabled = normalized.torBoxEnabled,
@@ -424,7 +428,7 @@ class SettingsViewModel @Inject constructor(
 
     fun scanStorage() {
         val storage = _uiState.value.storageState
-        if (storage.isScanning || storage.isClearing || storage.clearingItemId != null) return
+        if (storage.hasOperationInProgress()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 storageState = storage.copy(isScanning = true, error = null),
@@ -485,7 +489,7 @@ class SettingsViewModel @Inject constructor(
 
     fun repairMissingDownloadRecords() {
         val storage = _uiState.value.storageState
-        if (storage.isRepairing || storage.isScanning || storage.isClearing) return
+        if (storage.hasOperationInProgress()) return
         val ids = storage.downloadedItems.filter { it.fileState != DownloadRecordFileState.COMPLETE }.map { it.id }
         if (ids.isEmpty()) return
         viewModelScope.launch {
@@ -514,9 +518,7 @@ class SettingsViewModel @Inject constructor(
     fun repairMissingDownloadRecord(itemId: Long) {
         val storage = _uiState.value.storageState
         val item = storage.downloadedItems.firstOrNull { it.id == itemId } ?: return
-        if (item.fileState == DownloadRecordFileState.COMPLETE ||
-            storage.isRepairing || storage.isScanning || storage.isClearing || storage.repairingItemId != null
-        ) return
+        if (item.fileState == DownloadRecordFileState.COMPLETE || storage.hasOperationInProgress()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 storageState = storage.copy(repairingItemId = itemId, error = null),
@@ -554,13 +556,13 @@ class SettingsViewModel @Inject constructor(
 
     fun clearAllDownloads() {
         val storage = _uiState.value.storageState
-        if (storage.activeDownloadCount > 0 || storage.isClearing || storage.isScanning) return
+        if (storage.activeDownloadCount > 0 || storage.hasOperationInProgress()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 storageState = storage.copy(isClearing = true, showClearAllConfirmation = false, error = null),
             )
             runCatching {
-                storageManager.deleteAllDownloads()
+                check(storageManager.deleteAllDownloads()) { "Some downloaded files could not be removed" }
                 libraryRepository.clearAllDownloadStates()
             }.fold(
                 onSuccess = {
@@ -584,13 +586,13 @@ class SettingsViewModel @Inject constructor(
     fun clearSingleDownload(itemId: Long) {
         val storage = _uiState.value.storageState
         val item = storage.downloadedItems.firstOrNull { it.id == itemId } ?: return
-        if (storage.isClearing || storage.isScanning || storage.clearingItemId != null) return
+        if (storage.activeDownloadCount > 0 || storage.hasOperationInProgress()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 storageState = storage.copy(clearingItemId = itemId, error = null),
             )
             runCatching {
-                storageManager.deleteFiles(item.paths)
+                check(storageManager.deleteFiles(item.paths)) { "One or more files could not be removed" }
                 libraryRepository.clearDownloadStateForItem(itemId)
             }.fold(
                 onSuccess = {

@@ -441,7 +441,11 @@ class ForgePlayerManager @Inject constructor(
         exoPlayer.clearMediaItems()
         stopProgressTicker()
         clearSleepTimer()
-        _playbackState.value = PlaybackState(playbackSpeed = playbackSpeed)
+        _playbackState.value = PlaybackState(
+            playbackSpeed = playbackSpeed,
+            rewindSeconds = playbackControlPreferences.rewindSeconds(),
+            forwardSeconds = playbackControlPreferences.forwardSeconds(),
+        )
     }
 
     fun togglePlayPause() {

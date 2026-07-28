@@ -1,6 +1,7 @@
 package com.forgeandfable.data.storage
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.repository.DebridAudioParts
 import com.forgeandfable.domain.model.DownloadStatus
 
 enum class DownloadRecordFileState {
@@ -58,7 +59,10 @@ fun LibraryItemEntity.withDownloadMetadataReset(): LibraryItemEntity = copy(
     localFilePath = null,
     localPartPaths = null,
     localPartDurationsMs = null,
-    torBoxAudioParts = null,
+    torBoxAudioParts = DebridAudioParts.decode(torBoxAudioParts)
+        .map { it.copy(localPath = null) }
+        .takeIf { it.isNotEmpty() }
+        ?.let(DebridAudioParts::encode),
     downloadStatus = DownloadStatus.NONE,
     downloadError = null,
     retryCount = 0,

@@ -83,14 +83,6 @@ import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 
-// UI UX Batch 1: skip duration centralised. Currently a constant at 10s, matching
-// the user's "Rewind after pause" setting default. If/when skip duration becomes
-// user-configurable, swap this for a Flow read from PlayerViewModel and derive the
-// label from the configured value.
-private const val SKIP_DURATION_MS = 10_000L
-private val SKIP_DURATION_LABEL: String
-    get() = "${SKIP_DURATION_MS / 1000}s"
-
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel,
@@ -316,21 +308,19 @@ private fun ProgressBar(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // UI UX Batch 3: skip-window markers. Two faint gold zones at each
-        // end of the scrubber showing the 30s skip range. Lets users see the
-        // skip window visually instead of guessing after they tap.
+        // Faint leading/trailing zones show the configured rewind and forward windows.
         Box(
             modifier = Modifier.fillMaxWidth(),
         ) {
-            // Faint gold zones at the leading/trailing 30s of the scrubber.
             val chapterMs = progress.chapterDurationMs
             if (chapterMs > 0L) {
-                val skipFraction = (SKIP_DURATION_MS.toFloat() / chapterMs.toFloat())
+                val rewindFraction = (state.rewindSeconds * 1_000f / chapterMs.toFloat())
                     .coerceIn(0f, 0.5f)
-                // Leading 30s window (left edge).
+                val forwardFraction = (state.forwardSeconds * 1_000f / chapterMs.toFloat())
+                    .coerceIn(0f, 0.5f)
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(skipFraction)
+                        .fillMaxWidth(rewindFraction)
                         .height(4.dp)
                         .align(Alignment.CenterStart)
                         .background(Primary.copy(alpha = 0.22f)),
@@ -338,7 +328,7 @@ private fun ProgressBar(
                 // Trailing 30s window (right edge).
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(skipFraction)
+                        .fillMaxWidth(forwardFraction)
                         .height(4.dp)
                         .align(Alignment.CenterEnd)
                         .background(Primary.copy(alpha = 0.22f)),

@@ -93,8 +93,14 @@ class LibraryRepository(
     suspend fun clearDownloadStateForItem(itemId: Long) =
         libraryItemDao.clearDownloadStateForItem(itemId)
 
-    suspend fun repairMissingDownloadRecord(itemId: Long) =
-        libraryItemDao.clearDownloadStateForItem(itemId)
+    suspend fun repairMissingDownloadRecord(itemId: Long) {
+        val item = libraryItemDao.getById(itemId) ?: return
+        val remoteParts = DebridAudioParts.decode(item.torBoxAudioParts)
+            .map { it.copy(localPath = null) }
+            .takeIf { it.isNotEmpty() }
+            ?.let(DebridAudioParts::encode)
+        libraryItemDao.repairMissingDownloadState(itemId, remoteParts)
+    }
 
     suspend fun clearAllDownloadStates() =
         libraryItemDao.clearAllDownloadStates()
