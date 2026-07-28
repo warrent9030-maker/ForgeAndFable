@@ -342,6 +342,19 @@ object AppModule {
     ): com.forgeandfable.domain.export.ExportStatusPoller =
         com.forgeandfable.domain.export.ExportStatusPoller(repo)
 
+    @Provides
+    @Singleton
+    fun provideAudiobookStreamResolver(
+        tokenProvider: TokenProvider,
+        torBoxRepository: TorBoxRepository,
+        realDebridRepository: RealDebridRepository,
+    ): com.forgeandfable.domain.player.AudiobookStreamResolver =
+        com.forgeandfable.domain.player.DefaultAudiobookStreamResolver(
+            tokenProvider,
+            torBoxRepository,
+            realDebridRepository,
+        )
+
     // ── Shared state ─────────────────────────────────────────────
 
     @Provides
