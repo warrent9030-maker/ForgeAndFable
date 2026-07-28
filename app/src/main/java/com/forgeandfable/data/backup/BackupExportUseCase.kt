@@ -126,6 +126,7 @@ class BackupExportUseCase @Inject constructor(
             torBoxFileId = torBoxFileId,
             realDebridTorrentId = realDebridTorrentId,
             realDebridFileId = realDebridFileId,
+            audiobookDeliveryOverride = audiobookDeliveryOverride,
         )
 
     private fun ProgressEntity.toBackupDto(): ProgressBackupDto =
@@ -162,6 +163,7 @@ class BackupExportUseCase @Inject constructor(
             shakeResetWindowEnd = shakeResetWindowEnd,
             fadeOutAtChapterEnd = fadeOutAtChapterEnd,
             kindleEmail = kindleEmail,
+            audiobookDeliveryPreference = audiobookDeliveryPreference,
         )
 
     private fun ScraperConfigEntity.toBackupDto(): ScraperConfigBackupDto =

@@ -3,6 +3,7 @@ package com.forgeandfable.data.backup
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,15 +27,50 @@ class BackupDtoSerializationTest {
                         mediaType = "EBOOK",
                         format = "EPUB",
                         source = "LOCAL",
+                        audiobookDeliveryOverride = "STREAM_FIRST",
                     ),
                 ),
                 progress = listOf(ProgressBackupDto(id = 1, libraryItemId = 1, chapterIndex = 2)),
-                userSettings = UserSettingsBackupDto(fontSize = 20, kindleEmail = "test@kindle.com"),
+                userSettings = UserSettingsBackupDto(
+                    fontSize = 20,
+                    kindleEmail = "test@kindle.com",
+                    audiobookDeliveryPreference = "DOWNLOAD_FIRST",
+                ),
             ),
         )
 
         val json = Json.encodeToString(file)
-        assertEquals(file, Json.decodeFromString<ForgeBackupFileDto>(json))
+        val decoded = Json.decodeFromString<ForgeBackupFileDto>(json)
+
+        assertEquals(file, decoded)
+        assertEquals("DOWNLOAD_FIRST", decoded.payload.userSettings?.audiobookDeliveryPreference)
+        assertEquals("STREAM_FIRST", decoded.payload.libraryItems.single().audiobookDeliveryOverride)
+    }
+
+    @Test
+    fun oldPayloadDecodesWithStreamFirstAndNoBookOverride() {
+        val json = """
+            {
+              "manifest":{"appVersionName":"old","appVersionCode":1,"databaseVersion":11,"exportedAt":1,"checksum":"x"},
+              "payload":{
+                "libraryItems":[{"id":1,"title":"Book","author":"Author","mediaType":"AUDIOBOOK","format":"MP3","source":"LOCAL"}],
+                "userSettings":{}
+              }
+            }
+        """.trimIndent()
+
+        val decoded = Json { ignoreUnknownKeys = true }.decodeFromString<ForgeBackupFileDto>(json).payload
+
+        assertEquals("STREAM_FIRST", decoded.userSettings?.audiobookDeliveryPreference)
+        assertNull(decoded.libraryItems.single().audiobookDeliveryOverride)
+    }
+
+    @Test
+    fun unknownImportedDeliveryValuesAreNormalized() {
+        assertEquals("STREAM_FIRST", normalizeAudiobookDeliveryPreference("future-global-value"))
+        assertNull(normalizeAudiobookDeliveryOverride("future-override-value"))
+        assertEquals("STREAM_FIRST", normalizeAudiobookDeliveryOverride("STREAM_FIRST"))
+        assertEquals("DOWNLOAD_FIRST", normalizeAudiobookDeliveryOverride("DOWNLOAD_FIRST"))
     }
 
     @Test

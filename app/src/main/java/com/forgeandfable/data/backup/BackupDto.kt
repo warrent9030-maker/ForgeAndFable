@@ -100,6 +100,7 @@ data class LibraryItemBackupDto(
     val torBoxFileId: Int? = null,
     val realDebridTorrentId: String? = null,
     val realDebridFileId: Int? = null,
+    val audiobookDeliveryOverride: String? = null,
 )
 
 @Serializable
@@ -136,6 +137,7 @@ data class UserSettingsBackupDto(
     val shakeResetWindowEnd: Int? = null,
     val fadeOutAtChapterEnd: Boolean = false,
     val kindleEmail: String = "",
+    val audiobookDeliveryPreference: String = "STREAM_FIRST",
 )
 
 @Serializable

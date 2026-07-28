@@ -29,6 +29,7 @@ import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.ScraperSourceType
 import com.forgeandfable.domain.model.ScraperStatus
+import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.zip.GZIPInputStream
 import java.io.Reader
@@ -213,6 +214,7 @@ class BackupImportUseCase @Inject constructor(
             torBoxFileId = torBoxFileId,
             realDebridTorrentId = realDebridTorrentId,
             realDebridFileId = realDebridFileId,
+            audiobookDeliveryOverride = normalizeAudiobookDeliveryOverride(audiobookDeliveryOverride),
             downloadStatus = DownloadStatus.NONE,
             downloadError = null,
         )
@@ -277,6 +279,7 @@ class BackupImportUseCase @Inject constructor(
             shakeResetWindowEnd = shakeResetWindowEnd,
             fadeOutAtChapterEnd = fadeOutAtChapterEnd,
             kindleEmail = kindleEmail,
+            audiobookDeliveryPreference = normalizeAudiobookDeliveryPreference(audiobookDeliveryPreference),
         )
 
     private fun ScraperConfigBackupDto.toEntity(id: Long): ScraperConfigEntity =
@@ -314,3 +317,9 @@ class BackupImportUseCase @Inject constructor(
         const val MAX_BACKUP_CHARS = 25 * 1024 * 1024
     }
 }
+
+internal fun normalizeAudiobookDeliveryPreference(value: String?): String =
+    AudiobookDeliveryPreference.fromStorage(value).storageValue
+
+internal fun normalizeAudiobookDeliveryOverride(value: String?): String? =
+    value?.takeIf { AudiobookDeliveryPreference.fromStorage(it).storageValue == it }
