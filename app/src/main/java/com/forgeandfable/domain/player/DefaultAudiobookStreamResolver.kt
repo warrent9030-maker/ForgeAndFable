@@ -96,7 +96,7 @@ class DefaultAudiobookStreamResolver internal constructor(
 
     private fun resolveDirect(item: LibraryItemEntity): AudiobookStreamResult {
         val url = item.remoteUrl?.trim()
-        if (!hasKnownAudioExtension(url)) return AudiobookStreamResult.NoPlayableAudio
+        if (!(hasKnownAudioExtension(url) || hasTrustedAudioMetadata(item))) return AudiobookStreamResult.NoPlayableAudio
         return playable(listOf(url!!), listOf(item.sourceId.ifBlank { "direct" }), listOf(item.durationMs), null)
     }
 
@@ -215,6 +215,16 @@ class DefaultAudiobookStreamResolver internal constructor(
     private fun alignedDescriptorDurations(descriptor: StreamRefreshDescriptor, count: Int): List<Long> =
         descriptor.partDurationsMs.takeIf { it.size == count } ?: List(count) { 0L }
     private fun invalidIdentity() = AudiobookStreamResult.NoPlayableAudio
+    private fun hasTrustedAudioMetadata(item: LibraryItemEntity): Boolean {
+        val parts = DebridAudioParts.decode(item.torBoxAudioParts)
+        return parts.isNotEmpty() && parts.all { part ->
+            part.format in AUDIO_FORMATS && part.provider in setOf(
+                DebridAudioProvider.TORBOX,
+                DebridAudioProvider.REAL_DEBRID,
+            )
+        }
+    }
+
     private fun hasKnownAudioExtension(url: String?): Boolean = isHttp(url) &&
         url!!.substringBefore('?').substringBefore('#').lowercase().let { path -> AUDIO_EXTS.any(path::endsWith) }
     private fun isHttp(url: String?): Boolean =
@@ -229,6 +239,7 @@ class DefaultAudiobookStreamResolver internal constructor(
     }
 
     companion object {
+        private val AUDIO_FORMATS = setOf(MediaFormat.MP3, MediaFormat.M4B, MediaFormat.M4A, MediaFormat.OGG, MediaFormat.AAC, MediaFormat.FLAC)
         private val AUDIO_EXTS = setOf(".mp3", ".m4b", ".m4a", ".ogg", ".aac", ".flac", ".wav")
     }
 }

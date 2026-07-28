@@ -41,11 +41,13 @@ class DefaultAudiobookStreamResolverTest {
             return fileIds.map { RealDebridAudioResolution(it, "https://cdn.test/$it.m4b") }
         }
     }
+    private var torToken: String? = "tor-secret"
+    private var rdToken: String? = "rd-secret"
     private val tokens = object : TokenProvider {
-        override suspend fun getToken() = "tor-secret"
+        override suspend fun getToken() = torToken
         override suspend fun saveToken(token: String) = Unit
         override suspend fun clearToken() = Unit
-        override suspend fun getToken(provider: DebridProviderKey) = "rd-secret"
+        override suspend fun getToken(provider: DebridProviderKey) = rdToken
         override suspend fun saveToken(provider: DebridProviderKey, token: String) = Unit
         override suspend fun clearToken(provider: DebridProviderKey) = Unit
     }
@@ -56,6 +58,54 @@ class DefaultAudiobookStreamResolverTest {
         assertEquals(null, result.refreshDescriptor)
         assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("https://site.test/page", format = MediaFormat.MP3)))
         assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("magnet:?xt=urn:btih:x", format = MediaFormat.MP3)))
+    }
+
+    @Test fun directTrustedProviderMetadataAcceptsGenericUrlButOrdinaryFormatDoesNot() = runTest {
+        val torBoxTrusted = item(
+            "https://provider.test/download",
+            parts = listOf(DebridAudioPart(4, "book", format = MediaFormat.M4B, provider = DebridAudioProvider.TORBOX)),
+        )
+        val realDebridTrusted = item(
+            "https://provider.test/stream",
+            parts = listOf(DebridAudioPart(5, "book", format = MediaFormat.MP3, provider = DebridAudioProvider.REAL_DEBRID)),
+        )
+        assertTrue(resolver().resolve(torBoxTrusted) is AudiobookStreamResult.Playable)
+        assertTrue(resolver().resolve(realDebridTrusted) is AudiobookStreamResult.Playable)
+        assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("https://site.test/page", format = MediaFormat.M4B)))
+        assertEquals(
+            AudiobookStreamResult.NoPlayableAudio,
+            resolver().resolve(
+                item(
+                    "magnet:?xt=urn:btih:x",
+                    parts = listOf(DebridAudioPart(4, "book", format = MediaFormat.M4B, provider = DebridAudioProvider.TORBOX)),
+                ),
+            ),
+        )
+    }
+
+    @Test fun missingTorBoxTokenIsTypedProviderUnavailable() = runTest {
+        torToken = null
+
+        assertEquals(
+            AudiobookStreamResult.ProviderUnavailable("TorBox"),
+            resolver().resolve(
+                item(
+                    "",
+                    ContentSource.TORBOX,
+                    "torbox:torrent:42:9",
+                    parts = listOf(part(9, DebridAudioProvider.TORBOX)),
+                ),
+            ),
+        )
+    }
+
+    @Test fun missingRealDebridTokenIsTypedProviderUnavailable() = runTest {
+        rdToken = null
+
+        assertEquals(
+            AudiobookStreamResult.ProviderUnavailable("Real-Debrid"),
+            resolver().resolve(item("", ContentSource.REAL_DEBRID, "rd", rdTorrent = "torrent", rdFile = 7)),
+        )
     }
 
     @Test fun torboxSingleAndRefreshPreserveSubtypeAndExactId() = runTest {
