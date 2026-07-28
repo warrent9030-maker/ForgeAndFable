@@ -123,8 +123,13 @@ fun SearchScreen(viewModel: SearchViewModel, onNavigateBack: () -> Unit, onItemC
 
 @Composable
 private fun SearchHistory(history: List<String>, onSelect: (String) -> Unit, onRemove: (String) -> Unit, onClear: () -> Unit) {
-    if (history.isEmpty()) return Box(Modifier.fillMaxSize(), Alignment.Center) {
-        ForgeEmptyState(Icons.Filled.History, "No recent searches", "Your meaningful library searches will appear here on this device.")
+    if (history.isEmpty()) {
+        ForgeEmptyState(
+            Icons.Filled.History,
+            "No recent searches",
+            "Your meaningful library searches will appear here on this device.",
+        )
+        return
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -135,7 +140,14 @@ private fun SearchHistory(history: List<String>, onSelect: (String) -> Unit, onR
         }
         LazyColumn { items(history.size) { index ->
             val query = history[index]
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onSelect(query) }.padding(vertical = 10.dp), Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onSelect(query) }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Icon(Icons.Filled.History, "Recent search", tint = OnSurfaceVariant, modifier = Modifier.size(20.dp))
                 Text(query, color = OnSurface, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
                 IconButton(onClick = { onRemove(query) }, modifier = Modifier.semantics { contentDescription = "Remove search $query" }) {

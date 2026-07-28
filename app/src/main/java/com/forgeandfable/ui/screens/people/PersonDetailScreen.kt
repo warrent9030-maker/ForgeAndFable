@@ -95,7 +95,11 @@ fun PersonDetailScreen(viewModel: PersonDetailViewModel, onBack: () -> Unit, onI
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
                 items(state.items, key = { it.id }) { item ->
                     Row(Modifier.fillMaxWidth().clickable { onItemClick(item.id) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ForgeCoverImage(item.coverUrl, item.title, Modifier.padding(end = 12.dp).fillMaxWidth(.18f))
+                        ForgeCoverImage(
+                            url = item.coverUrl,
+                            modifier = Modifier.padding(end = 12.dp).fillMaxWidth(.18f),
+                            fallbackLabel = item.title,
+                        )
                         Column { Text(item.title, color = OnSurface, fontWeight = FontWeight.SemiBold); Text(item.author, color = OnSurfaceVariant) }
                     }
                 }
