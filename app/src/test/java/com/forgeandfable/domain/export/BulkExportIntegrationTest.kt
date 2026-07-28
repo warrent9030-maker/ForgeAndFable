@@ -518,11 +518,29 @@ class BulkExportIntegrationTest {
         override fun search(query: String) = throw NotImplementedError()
         override fun searchWithProgress(query: String) = throw NotImplementedError()
         override suspend fun update(item: LibraryItemEntity) { store[item.id] = item }
-        override suspend fun updateMetadata(id: Long, title: String, author: String, description: String, seriesName: String, seriesNumber: Double?) = Unit
+        override suspend fun updateMetadata(
+            id: Long,
+            title: String,
+            author: String,
+            description: String,
+            narrator: String,
+            language: String,
+            abridged: Boolean?,
+            edition: String,
+            seriesName: String,
+            seriesNumber: Double?,
+        ) = Unit
         override suspend fun delete(item: LibraryItemEntity) { store.remove(item.id) }
         override suspend fun deleteById(id: Long) { store.remove(id) }
+        override suspend fun requestDownloadCancellation(itemId: Long) = 0
+        override suspend fun isDownloadCancellationRequested(itemId: Long): Boolean? = false
+        override suspend fun clearDownloadCancellation(itemId: Long, status: String, error: String?) = 0
         override suspend fun clearDownloadStateForItem(itemId: Long) = Unit
+        override suspend fun repairMissingDownloadState(itemId: Long, remoteAudioParts: String?) = Unit
         override suspend fun clearAllDownloadStates() = Unit
+        override suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) {
+            store[itemId]?.let { store[itemId] = it.copy(audiobookDeliveryOverride = value) }
+        }
     }
 
     private class FakeUserSettingsDao : UserSettingsDao {
