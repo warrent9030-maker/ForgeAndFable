@@ -128,6 +128,11 @@ interface LibraryItemDao {
     @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, download_error = NULL, retry_count = 0 WHERE download_status = 'DOWNLOADED'")
     suspend fun clearAllDownloadStates()
 
+    @Query("UPDATE library_items SET audiobookDeliveryOverride = :value WHERE id = :itemId")
+    suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) {
+        throw UnsupportedOperationException("Room implements this method")
+    }
+
     // ── Progress (convenience, embedded in item queries) ──
 
     @Transaction

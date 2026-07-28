@@ -45,7 +45,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ListeningPositionHistoryEntity::class,
         BulkExportJobEntity::class,
     ],
-    version = 23,
+    version = 24,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -64,7 +64,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 23
+        const val VERSION = 24
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -442,6 +442,12 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE library_items ADD COLUMN language TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE library_items ADD COLUMN abridged INTEGER DEFAULT NULL")
                 db.execSQL("ALTER TABLE library_items ADD COLUMN edition TEXT NOT NULL DEFAULT ''")
+            }
+        }
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN audiobookDeliveryPreference TEXT NOT NULL DEFAULT 'STREAM_FIRST'")
+                db.execSQL("ALTER TABLE library_items ADD COLUMN audiobookDeliveryOverride TEXT DEFAULT NULL")
             }
         }
     }

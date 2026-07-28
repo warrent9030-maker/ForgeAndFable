@@ -109,4 +109,7 @@ data class LibraryItemEntity(
     /** Durable user cancellation marker consumed by the transfer worker. */
     @ColumnInfo(name = "download_cancellation_requested", defaultValue = "0")
     val downloadCancellationRequested: Boolean = false,
+
+    @ColumnInfo(name = "audiobookDeliveryOverride")
+    val audiobookDeliveryOverride: String? = null,
 )

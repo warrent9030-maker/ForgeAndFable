@@ -90,6 +90,9 @@ class LibraryRepository(
     suspend fun update(item: LibraryItemEntity) =
         libraryItemDao.update(item)
 
+    suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) =
+        libraryItemDao.updateAudiobookDeliveryOverride(itemId, value)
+
     suspend fun updateMetadata(
         id: Long,
         title: String,

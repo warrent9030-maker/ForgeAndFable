@@ -140,6 +140,23 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
+    fun migration23To24AddsAudiobookDeliveryPreferences() {
+        val db = RecordingDatabase()
+
+        AppDatabase.MIGRATION_23_24.migrate(db)
+
+        assertEquals(23, AppDatabase.MIGRATION_23_24.startVersion)
+        assertEquals(24, AppDatabase.MIGRATION_23_24.endVersion)
+        assertEquals(
+            listOf(
+                "ALTER TABLE user_settings ADD COLUMN audiobookDeliveryPreference TEXT NOT NULL DEFAULT 'STREAM_FIRST'",
+                "ALTER TABLE library_items ADD COLUMN audiobookDeliveryOverride TEXT DEFAULT NULL",
+            ),
+            db.sql,
+        )
+    }
+
+    @Test
     fun migration22To23AddsDurableCancellationMarker() {
         val db = RecordingDatabase()
 
