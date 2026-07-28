@@ -1,7 +1,6 @@
 package com.forgeandfable.domain.player
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.data.repository.DebridAudioParts
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
@@ -17,102 +16,102 @@ import org.junit.Test
 
 class AudiobookDeliveryPlanTest {
     @Test
-    fun `stream first plans remote playback when durable remote identity exists`() {
-        val source = audiobook(remoteUrl = "https://example.test/book.m4b")
+    fun `stream first plans remote playback when validated remote capability exists`() {
+        val source = audiobook()
 
-        assertEquals(Stream(source), AudiobookDeliveryPlanner.plan(source, STREAM_FIRST, noneExist))
+        assertEquals(
+            Stream(source),
+            AudiobookDeliveryPlanner.plan(source, STREAM_FIRST, null, AudiobookRemoteStreamCapability.Available),
+        )
     }
 
     @Test
-    fun `stream first falls back to valid local media without remote identity`() {
-        val source = audiobook(localFilePath = "/books/book.m4b")
+    fun `stream first falls back to valid local media without remote capability`() {
+        val source = audiobook()
+        val local = AudiobookLocalMedia(listOf("/books/book.m4b"), emptyList())
 
         assertEquals(
-            PlayLocal(listOf("/books/book.m4b"), emptyList()),
-            AudiobookDeliveryPlanner.plan(source, STREAM_FIRST, only("/books/book.m4b")),
+            PlayLocal(local.urls, local.partDurationsMs),
+            AudiobookDeliveryPlanner.plan(source, STREAM_FIRST, local, unavailableRemote),
         )
     }
 
     @Test
     fun `download first plays valid local media`() {
-        val source = audiobook(localFilePath = "/books/book.m4b")
+        val source = audiobook()
+        val local = AudiobookLocalMedia(listOf("/books/book.m4b"), emptyList())
 
         assertEquals(
-            PlayLocal(listOf("/books/book.m4b"), emptyList()),
-            AudiobookDeliveryPlanner.plan(source, DOWNLOAD_FIRST, only("/books/book.m4b")),
+            PlayLocal(local.urls, local.partDurationsMs),
+            AudiobookDeliveryPlanner.plan(source, DOWNLOAD_FIRST, local, unavailableRemote),
         )
     }
 
     @Test
     fun `download first without valid local media requires download`() {
-        val source = audiobook(remoteUrl = "https://example.test/book.m4b", localFilePath = "/missing.m4b")
+        val source = audiobook()
 
-        assertEquals(DownloadRequired(source), AudiobookDeliveryPlanner.plan(source, DOWNLOAD_FIRST, noneExist))
+        assertEquals(
+            DownloadRequired(source),
+            AudiobookDeliveryPlanner.plan(source, DOWNLOAD_FIRST, null, unavailableRemote),
+        )
     }
 
     @Test
     fun `stream failure never becomes download required`() {
-        val source = audiobook(localFilePath = "/missing.m4b")
+        val source = audiobook()
 
-        assertSame(Unavailable, AudiobookDeliveryPlanner.plan(source, STREAM_FIRST, noneExist))
+        assertSame(
+            Unavailable,
+            AudiobookDeliveryPlanner.plan(source, STREAM_FIRST, null, unavailableRemote),
+        )
     }
 
     @Test
-    fun `multipart local urls retain order and aligned durations`() {
-        val paths = listOf("/books/part-1.mp3", "/books/part-2.mp3", "/books/part-10.mp3")
-        val durations = listOf(10_000L, 20_000L, 30_000L)
-        val source = audiobook(
-            localPartPaths = DebridAudioParts.encodeLocalPaths(paths),
-            localPartDurationsMs = DebridAudioParts.encodeLocalDurations(durations),
+    fun `adapter supplied multipart local urls retain order and aligned durations`() {
+        val local = AudiobookLocalMedia(
+            urls = listOf("/books/part-1.mp3", "/books/part-2.mp3", "/books/part-10.mp3"),
+            partDurationsMs = listOf(10_000L, 20_000L, 30_000L),
         )
 
         assertEquals(
-            PlayLocal(paths, durations),
-            AudiobookDeliveryPlanner.plan(source, DOWNLOAD_FIRST, paths::contains),
+            PlayLocal(local.urls, local.partDurationsMs),
+            AudiobookDeliveryPlanner.plan(audiobook(), DOWNLOAD_FIRST, local, unavailableRemote),
         )
     }
 
     @Test
-    fun `provider identity is durable remote identity`() {
-        val torBox = audiobook(torBoxTorrentId = 12, torBoxFileId = 34)
-        val realDebrid = audiobook(
-            realDebridTorrentId = "torrent-id",
-            realDebridFileId = 56,
+    fun `adapter supplied downloaded multipart media is playable without provider metadata`() {
+        val local = AudiobookLocalMedia(
+            urls = listOf("/downloaded/one.mp3", "/downloaded/two.mp3"),
+            partDurationsMs = listOf(12_000L, 18_000L),
         )
 
-        assertEquals(Stream(torBox), AudiobookDeliveryPlanner.plan(torBox, STREAM_FIRST, noneExist))
-        assertEquals(Stream(realDebrid), AudiobookDeliveryPlanner.plan(realDebrid, STREAM_FIRST, noneExist))
+        assertEquals(
+            PlayLocal(local.urls, local.partDurationsMs),
+            AudiobookDeliveryPlanner.plan(audiobook(), DOWNLOAD_FIRST, local, unavailableRemote),
+        )
     }
 
-    private fun audiobook(
-        remoteUrl: String? = null,
-        localFilePath: String? = null,
-        localPartPaths: String? = null,
-        localPartDurationsMs: String? = null,
-        torBoxTorrentId: Int? = null,
-        torBoxFileId: Int? = null,
-        realDebridTorrentId: String? = null,
-        realDebridFileId: Int? = null,
-    ) = LibraryItemEntity(
+    @Test
+    fun `raw provider metadata cannot create stream capability`() {
+        val source = audiobook()
+
+        assertSame(
+            Unavailable,
+            AudiobookDeliveryPlanner.plan(source, STREAM_FIRST, null, unavailableRemote),
+        )
+    }
+
+    private fun audiobook() = LibraryItemEntity(
         title = "Book",
         author = "Author",
         mediaType = MediaType.AUDIOBOOK,
         format = MediaFormat.M4B,
         source = ContentSource.TORBOX,
-        durationMs = 60_000L,
-        remoteUrl = remoteUrl,
-        localFilePath = localFilePath,
-        localPartPaths = localPartPaths,
-        localPartDurationsMs = localPartDurationsMs,
-        torBoxTorrentId = torBoxTorrentId,
-        torBoxFileId = torBoxFileId,
-        realDebridTorrentId = realDebridTorrentId,
-        realDebridFileId = realDebridFileId,
     )
 
-    private fun only(path: String): (String) -> Boolean = { it == path }
-
     private companion object {
-        val noneExist: (String) -> Boolean = { false }
+        val unavailableRemote = AudiobookRemoteStreamCapability.Unavailable
     }
 }
