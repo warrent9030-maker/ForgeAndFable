@@ -26,6 +26,19 @@ internal data class PlaybackCall(
     val refreshDescriptor: StreamRefreshDescriptor? = null,
 )
 
+data class AudiobookPlaybackPreparation(
+    val source: LibraryItemEntity,
+    val urls: List<String>,
+    val partDurationsMs: List<Long>,
+    val refreshDescriptor: StreamRefreshDescriptor? = null,
+)
+
+sealed interface AudiobookPreparationResult {
+    data class Ready(val preparation: AudiobookPlaybackPreparation) : AudiobookPreparationResult
+    data class DownloadRequired(val source: LibraryItemEntity) : AudiobookPreparationResult
+    data class Failed(val reason: AudiobookStreamResult) : AudiobookPreparationResult
+}
+
 class AudiobookPlaybackCoordinator internal constructor(
     private val streamResolver: AudiobookStreamResolver,
     private val settingsReader: suspend () -> UserSettingsEntity?,
@@ -64,11 +77,10 @@ class AudiobookPlaybackCoordinator internal constructor(
         refreshHandlerAttacher { descriptor -> streamResolver.refresh(descriptor) }
     }
 
-    suspend fun playDefault(
+    suspend fun prepareDefault(
         item: LibraryItemEntity,
         rankedCandidates: List<LibraryItemEntity> = emptyList(),
-        chapterTitles: List<PlayerChapter> = emptyList(),
-    ): AudiobookPlaybackResult {
+    ): AudiobookPreparationResult {
         val preference = AudiobookDeliveryPreferenceResolver.resolve(
             global = AudiobookDeliveryPreference.fromStorage(settingsReader()?.audiobookDeliveryPreference),
             override = item.audiobookDeliveryOverride?.let { stored ->
@@ -76,20 +88,71 @@ class AudiobookPlaybackCoordinator internal constructor(
             },
         )
         return when (preference) {
-            AudiobookDeliveryPreference.DOWNLOAD_FIRST -> playDownloadFirst(item, chapterTitles)
-            AudiobookDeliveryPreference.STREAM_FIRST -> playStreamFirst(
-                playbackItem = item,
-                candidates = rankedCandidates.ifEmpty { listOf(item) },
-                chapterTitles = chapterTitles,
-            )
+            AudiobookDeliveryPreference.DOWNLOAD_FIRST -> localMedia(item)?.let {
+                AudiobookPreparationResult.Ready(AudiobookPlaybackPreparation(item, it.urls, it.partDurationsMs))
+            } ?: AudiobookPreparationResult.DownloadRequired(item)
+            AudiobookDeliveryPreference.STREAM_FIRST -> {
+                (rankedCandidates.ifEmpty { listOf(item) }).forEach { candidate ->
+                    when (val resolved = streamResolver.resolve(candidate)) {
+                        is AudiobookStreamResult.Playable -> return AudiobookPreparationResult.Ready(
+                            AudiobookPlaybackPreparation(item, resolved.urls, resolved.partDurationsMs, resolved.refreshDescriptor),
+                        )
+                        AudiobookStreamResult.UnsupportedSource,
+                        AudiobookStreamResult.NoPlayableAudio -> Unit
+                        is AudiobookStreamResult.ProviderUnavailable,
+                        is AudiobookStreamResult.ResolutionFailed -> return AudiobookPreparationResult.Failed(resolved)
+                    }
+                }
+                localMedia(item)?.let {
+                    AudiobookPreparationResult.Ready(AudiobookPlaybackPreparation(item, it.urls, it.partDurationsMs))
+                } ?: AudiobookPreparationResult.Failed(AudiobookStreamResult.NoPlayableAudio)
+            }
         }
+    }
+
+    suspend fun prepareExact(source: LibraryItemEntity): AudiobookPreparationResult =
+        when (val resolved = streamResolver.resolve(source)) {
+            is AudiobookStreamResult.Playable -> AudiobookPreparationResult.Ready(
+                AudiobookPlaybackPreparation(source, resolved.urls, resolved.partDurationsMs, resolved.refreshDescriptor),
+            )
+            else -> AudiobookPreparationResult.Failed(resolved)
+        }
+
+    private suspend fun startPrepared(
+        preparation: AudiobookPlaybackPreparation,
+        chapterTitles: List<PlayerChapter> = emptyList(),
+    ) = startPlayback(
+        preparation.source,
+        preparation.urls,
+        preparation.partDurationsMs,
+        preparation.refreshDescriptor,
+        chapterTitles,
+    )
+
+    suspend fun playDefault(
+        item: LibraryItemEntity,
+        rankedCandidates: List<LibraryItemEntity> = emptyList(),
+        chapterTitles: List<PlayerChapter> = emptyList(),
+    ): AudiobookPlaybackResult = when (val prepared = prepareDefault(item, rankedCandidates)) {
+        is AudiobookPreparationResult.Ready -> {
+            startPrepared(prepared.preparation, chapterTitles)
+            AudiobookPlaybackResult.Started
+        }
+        is AudiobookPreparationResult.DownloadRequired -> AudiobookPlaybackResult.DownloadRequired(prepared.source)
+        is AudiobookPreparationResult.Failed -> AudiobookPlaybackResult.Failed(prepared.reason)
     }
 
     suspend fun playExact(
         source: LibraryItemEntity,
         chapterTitles: List<PlayerChapter> = emptyList(),
-    ): AudiobookPlaybackResult =
-        playResolved(playbackItem = source, source = source, chapterTitles = chapterTitles)
+    ): AudiobookPlaybackResult = when (val prepared = prepareExact(source)) {
+        is AudiobookPreparationResult.Ready -> {
+            startPrepared(prepared.preparation, chapterTitles)
+            AudiobookPlaybackResult.Started
+        }
+        is AudiobookPreparationResult.Failed -> AudiobookPlaybackResult.Failed(prepared.reason)
+        is AudiobookPreparationResult.DownloadRequired -> AudiobookPlaybackResult.DownloadRequired(prepared.source)
+    }
 
     private suspend fun playDownloadFirst(
         item: LibraryItemEntity,

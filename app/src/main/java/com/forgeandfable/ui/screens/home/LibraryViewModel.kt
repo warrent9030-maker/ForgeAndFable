@@ -52,6 +52,8 @@ import com.forgeandfable.domain.export.KindleExportStatus
 import com.forgeandfable.domain.export.KindleExportWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
+import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -229,6 +231,7 @@ class LibraryViewModel @Inject constructor(
     private val importLocalFiles: ImportLocalFilesUseCase,
     private val bulkExportApi: BulkExportApi,
     val playerManager: ForgePlayerManager,
+    private val audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
     private val snackbarController: SnackbarController,
     @ApplicationContext
     private val appContext: Context,
@@ -308,28 +311,14 @@ class LibraryViewModel @Inject constructor(
 
     /** Start playback immediately. */
     fun playItem(item: LibraryItemEntity) {
-        val urls = playbackUrls(item)
-        if (urls.isEmpty()) return
-
         viewModelScope.launch {
-            val existingProgress = _uiState.value.items
-                .find { wp -> wp.item.id == item.id }
-                ?.progress
             val audibleChapters = audibleRepository.fetchChaptersForItem(item)
-
-            playerManager.loadAndPlay(
-                urls = urls,
-                title = item.title,
-                author = item.author,
-                coverUrl = item.coverUrl,
-                seekToMs = existingProgress?.positionMs ?: 0L,
-                libraryItemId = item.id,
-                chapterTitles = audibleChapters,
-                partDurationsMs = TorBoxAudioParts.decodeLocalDurations(item.localPartDurationsMs),
-            )
-            _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id)
+            when (val result = audiobookPlaybackCoordinator.playDefault(item, chapterTitles = audibleChapters)) {
+                AudiobookPlaybackResult.Started -> _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id)
+                is AudiobookPlaybackResult.DownloadRequired -> snackbarController.show("Download this audiobook before playing it")
+                is AudiobookPlaybackResult.Failed -> snackbarController.show("Unable to play audiobook")
+            }
         }
-
     }
 
     fun loadTorBoxInbox() {
@@ -1050,11 +1039,6 @@ class LibraryViewModel @Inject constructor(
         val partName = part.displayName.substringBeforeLast('.').ifBlank { "Part ${index + 1}" }
         return "${item.title} ${String.format(Locale.US, "%03d", index + 1)} $partName$extension"
     }
-
-    private fun playbackUrls(item: LibraryItemEntity): List<String> =
-        TorBoxAudioParts.decodeLocalPaths(item.localPartPaths)
-            .ifEmpty { TorBoxAudioParts.decode(item.torBoxAudioParts).mapNotNull { it.localPath } }
-            .ifEmpty { listOfNotNull(item.localFilePath ?: item.remoteUrl).filter { it.isNotBlank() } }
 
     fun togglePlayPause() {
         playerManager.togglePlayPause()

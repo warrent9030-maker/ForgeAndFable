@@ -7,8 +7,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.C
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.data.repository.TorBoxAudioParts
 import androidx.media3.common.util.UnstableApi
+import com.forgeandfable.domain.player.AudiobookPreparationResult
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -37,6 +37,7 @@ class CarMediaSessionCallback @Inject constructor(
     @ApplicationContext private val context: Context,
     private val libraryRepository: LibraryRepository,
     private val playerManager: ForgePlayerManager,
+    private val audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -101,7 +102,7 @@ class CarMediaSessionCallback @Inject constructor(
                     .filter { it.item.mediaType == MediaType.AUDIOBOOK }
                     .mapNotNull { withProgress ->
                     val item = withProgress.item
-                    buildPlayableMediaItem(item, withProgress.progress?.positionMs)
+                    buildPlayableMediaItem(item)
                 }
                 LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
             } catch (e: Exception) {
@@ -129,7 +130,6 @@ class CarMediaSessionCallback @Inject constructor(
                 }
                 val mediaItem = buildPlayableMediaItem(
                     entity,
-                    libraryRepository.getProgress(id)?.positionMs,
                 ) ?: return@async LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
                 LibraryResult.ofItem(mediaItem, null)
             } catch (e: Exception) {
@@ -138,6 +138,7 @@ class CarMediaSessionCallback @Inject constructor(
         }.asListenableFuture()
     }
 
+    @OptIn(UnstableApi::class)
     override fun onSetMediaItems(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
@@ -152,13 +153,21 @@ class CarMediaSessionCallback @Inject constructor(
         if (item == null) {
             MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
         } else {
-            val persisted = libraryRepository.getProgress(item.id)?.positionMs ?: startPositionMs
-            val selection = AutoPlaybackResolver.resolve(
-                playableUrls(item),
-                TorBoxAudioParts.decodeLocalDurations(item.localPartDurationsMs),
-                persisted,
-            )
-            val resolved = buildPlayableMediaItems(item)
+                val persisted = libraryRepository.getProgress(item.id)?.positionMs ?: startPositionMs
+                val preparation = audiobookPlaybackCoordinator.prepareDefault(item)
+                val resolved = when (preparation) {
+                    is AudiobookPreparationResult.Ready -> buildPlayableMediaItems(item, preparation.preparation.urls)
+                    else -> emptyList()
+                }
+                val selection = when (preparation) {
+                    is AudiobookPreparationResult.Ready -> AutoPlaybackResolver.resolve(
+                        preparation.preparation.urls,
+                        preparation.preparation.partDurationsMs,
+                        persisted,
+                    )
+                    else -> null
+                }
+
             MediaSession.MediaItemsWithStartPosition(
                 resolved,
                 selection?.startIndex ?: 0,
@@ -177,12 +186,21 @@ class CarMediaSessionCallback @Inject constructor(
             val item = libraryRepository.getById(id)
                 ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
                 ?: return@flatMap emptyList()
-            buildPlayableMediaItems(item)
+            val preparation = audiobookPlaybackCoordinator.prepareDefault(item)
+            when (preparation) {
+                is AudiobookPreparationResult.Ready -> buildPlayableMediaItems(item, preparation.preparation.urls)
+                else -> emptyList()
+            }
         }
     }.asListenableFuture()
 
-    private fun buildPlayableMediaItems(item: LibraryItemEntity): List<MediaItem> {
-        val urls = playableUrls(item)
+    private suspend fun buildPlayableMediaItem(item: LibraryItemEntity): MediaItem? {
+        val preparation = audiobookPlaybackCoordinator.prepareDefault(item)
+        val urls = (preparation as? AudiobookPreparationResult.Ready)?.preparation?.urls ?: return null
+        return buildPlayableMediaItems(item, urls).firstOrNull()
+    }
+
+    private fun buildPlayableMediaItems(item: LibraryItemEntity, urls: List<String>): List<MediaItem> {
         val playable = PlaybackDescriptorRestorePolicy.playableUrls(urls) ?: return emptyList()
         return playable.mapIndexed { index, url ->
             val uri = if (url.startsWith("/")) android.net.Uri.fromFile(java.io.File(url)) else url.toUri()
@@ -204,17 +222,6 @@ class CarMediaSessionCallback @Inject constructor(
                 .build()
         }
     }
-
-    private fun buildPlayableMediaItem(
-        item: LibraryItemEntity,
-        positionMs: Long?,
-    ): MediaItem? = buildPlayableMediaItems(item).firstOrNull()
-
-    private fun playableUrls(item: LibraryItemEntity): List<String> =
-        TorBoxAudioParts.decodeLocalPaths(item.localPartPaths)
-            .ifEmpty { TorBoxAudioParts.decode(item.torBoxAudioParts).mapNotNull { it.localPath } }
-            .ifEmpty { listOfNotNull(item.localFilePath ?: item.remoteUrl) }
-            .filter { it.isNotBlank() }
 
     private fun buildMediaItem(
         mediaId: String,
