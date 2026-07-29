@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.download.AutoDownloadPolicy
 import com.forgeandfable.data.download.DebridDownloadLocks
@@ -44,6 +45,7 @@ import com.forgeandfable.ui.screens.detail.DownloadSourcePolicy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -84,15 +86,23 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         )
         if (!canDownload) return Result.retry()
 
-        val pending = libraryRepository.getPendingDebridDownloads()
-            .filter { item -> item.localFilePath.isNullOrBlank() && item.isDebridPending() }
+        val requestedItemId = inputData.getLong(KEY_ITEM_ID, 0L)
+        val pending = if (requestedItemId > 0L) {
+            listOfNotNull(libraryRepository.getById(requestedItemId))
+        } else {
+            libraryRepository.getPendingDebridDownloads()
+        }.filter { item -> item.localFilePath.isNullOrBlank() && item.isDebridPending() }
         var shouldRetry = false
 
         // Items that previously FAILED but are still within the automatic retry budget. We
         // promote them back to WAITING (and bump retryCount) so the existing
         // processTorBox/processRealDebrid logic re-resolves the URL and re-downloads. This is
         // what stops the user from having to tap Retry over and over for a transient blip.
-        val retryable = libraryRepository.getRetryableFailedDownloads(DownloadAttemptPolicy.MAX_AUTO_RETRY_ATTEMPTS)
+        val retryable = if (requestedItemId > 0L) {
+            emptyList()
+        } else {
+            libraryRepository.getRetryableFailedDownloads(DownloadAttemptPolicy.MAX_AUTO_RETRY_ATTEMPTS)
+        }
 
         pending.forEach { item ->
             if (!DebridDownloadLocks.tryAcquire(item.id)) {
@@ -165,7 +175,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         if (!fresh.localFilePath.isNullOrBlank() || fresh.downloadStatus == DownloadStatus.DOWNLOADED) {
             return PendingResult.Skipped
         }
-        if (DownloadCancellations.isCancelled(fresh.id)) {
+        if (fresh.downloadCancellationRequested || libraryRepository.isDownloadCancellationRequested(fresh.id)) {
             markCancelled(fresh)
             return PendingResult.Completed
         }
@@ -343,7 +353,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 completeDownloadNotification(downloading.id)
             },
             onFailure = { error ->
-                if (error is CancellationException || isCancelled(downloading)) {
+                if (error is CancellationException || isCancellationRequested(downloading)) {
                     markCancelled(downloading)
                 } else {
                     markFailed(downloading, error.message ?: "Failed to download file")
@@ -416,7 +426,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         )
                     },
                     onFailure = { error ->
-                        if (error is CancellationException || isCancelled(downloading)) {
+                        if (error is CancellationException || isCancellationRequested(downloading)) {
                             rollBackDownloadedParts(downloadedParts)
                             markCancelled(downloading)
                         } else {
@@ -480,7 +490,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 completeDownloadNotification(resolvedItem.id)
             },
             onFailure = { error ->
-                if (error is CancellationException || isCancelled(resolvedItem)) {
+                if (error is CancellationException || isCancellationRequested(resolvedItem)) {
                     markCancelled(resolvedItem)
                 } else {
                     markFailed(resolvedItem, error.message ?: "Failed to download file")
@@ -550,7 +560,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         )
                     },
                     onFailure = { error ->
-                        if (error is CancellationException || isCancelled(downloading)) {
+                        if (error is CancellationException || isCancellationRequested(downloading)) {
                             rollBackDownloadedParts(downloadedParts)
                             markCancelled(downloading)
                         } else {
@@ -597,7 +607,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 completeDownloadNotification(downloading.id)
             },
             onFailure = { error ->
-                if (error is CancellationException || isCancelled(downloading)) {
+                if (error is CancellationException || isCancellationRequested(downloading)) {
                     markCancelled(downloading)
                 } else {
                     markFailed(downloading, error.message ?: "Failed to download file")
@@ -614,7 +624,10 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         item: LibraryItemEntity,
         downloadedParts: Iterable<DebridAudioPart>,
     ): Boolean {
-        if (!isCancelled(item)) return false
+        if (!item.downloadCancellationRequested &&
+            !libraryRepository.isDownloadCancellationRequested(item.id) &&
+            !isStopped
+        ) return false
         rollBackDownloadedParts(downloadedParts)
         markCancelled(item)
         return true
@@ -659,9 +672,9 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             item.copy(
                 downloadStatus = DownloadStatus.NONE,
                 downloadError = "Cancelled",
+                downloadCancellationRequested = true,
             ),
         )
-        DownloadCancellations.clear(item.id)
         clearDownloadNotification(item.id)
     }
 
@@ -718,11 +731,14 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     }
 
     private fun throwIfCancelled(item: LibraryItemEntity) {
-        if (isCancelled(item)) throw CancellationException("Download cancelled")
+        if (isCancellationRequested(item)) {
+            throw CancellationException("Download cancelled")
+        }
     }
 
-    private fun isCancelled(item: LibraryItemEntity): Boolean =
-        isStopped || DownloadCancellations.isCancelled(item.id)
+    private fun isCancellationRequested(item: LibraryItemEntity): Boolean =
+        isStopped || item.downloadCancellationRequested ||
+            runBlocking { libraryRepository.isDownloadCancellationRequested(item.id) }
 
     private fun LibraryItemEntity.isDebridPending(): Boolean =
         downloadStatus in pendingStatuses &&
@@ -812,6 +828,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
 
     companion object {
         private const val WORK_NAME = "debrid_download_retry"
+        private const val KEY_ITEM_ID = "item_id"
         private const val PROGRESS_NOTIFY_INTERVAL_MS = 500L
         private val pendingStatuses = setOf(
             DownloadStatus.QUEUED,
@@ -819,6 +836,28 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             DownloadStatus.READY,
             DownloadStatus.DOWNLOADING,
         )
+
+        fun workName(itemId: Long): String = "$WORK_NAME:$itemId"
+
+        fun enqueueItem(context: Context, itemId: Long, allowMobileDataDownloads: Boolean = false) {
+            require(itemId > 0L)
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(
+                    if (allowMobileDataDownloads) NetworkType.CONNECTED else NetworkType.UNMETERED,
+                )
+                .build()
+            val request = OneTimeWorkRequestBuilder<DebridDownloadRetryWorker>()
+                .setInputData(workDataOf(KEY_ITEM_ID to itemId))
+                .setConstraints(constraints)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                workName(itemId),
+                ExistingWorkPolicy.REPLACE,
+                request,
+            )
+        }
 
         fun enqueue(context: Context, allowMobileDataDownloads: Boolean = false) {
             val constraints = Constraints.Builder()

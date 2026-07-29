@@ -1,6 +1,8 @@
 package com.forgeandfable.data.localimport
 
 import android.net.Uri
+import androidx.room.withTransaction
+import com.forgeandfable.data.local.AppDatabase
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.ChapterRepository
 import com.forgeandfable.data.repository.LibraryRepository
@@ -22,6 +24,7 @@ data class LocalImportSummary(
 
 @Singleton
 class ImportLocalFilesUseCase @Inject constructor(
+    private val db: AppDatabase,
     private val localFileImporter: LocalFileImporter,
     private val libraryRepository: LibraryRepository,
     private val chapterRepository: ChapterRepository,
@@ -43,10 +46,22 @@ class ImportLocalFilesUseCase @Inject constructor(
 
             val entity = imported.toEntity()
             runCatching {
-                val newId = libraryRepository.insert(entity)
-                persistChapters(newId, imported)
+                db.withTransaction {
+                    val duplicate = libraryRepository.findBySource(ContentSource.LOCAL.name, imported.sourceId)
+                    if (duplicate != null) return@withTransaction false
+                    val newId = libraryRepository.insert(entity)
+                    persistChapters(newId, imported)
+                    true
+                }
             }.fold(
-                onSuccess = { importedCount++ },
+                onSuccess = { inserted ->
+                    if (inserted) {
+                        importedCount++
+                    } else {
+                        duplicateCount++
+                        imported.copiedPaths.forEach { path -> File(path).delete() }
+                    }
+                },
                 onFailure = { error ->
                     imported.copiedPaths.forEach { path -> File(path).delete() }
                     failures += "${imported.title}: ${error.message ?: "could not be added to library"}"

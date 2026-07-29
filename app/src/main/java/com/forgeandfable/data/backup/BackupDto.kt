@@ -27,6 +27,47 @@ data class BackupPayloadDto(
     val playbackSpeedOverrides: List<PlaybackSpeedOverrideBackupDto> = emptyList(),
     val bookmarks: List<BookmarkBackupDto> = emptyList(),
     val highlights: List<HighlightBackupDto> = emptyList(),
+    val collections: List<CollectionBackupDto> = emptyList(),
+    val collectionItems: List<CollectionItemBackupDto> = emptyList(),
+    val chapters: List<ChapterBackupDto> = emptyList(),
+    val listeningSessions: List<ListeningSessionBackupDto> = emptyList(),
+)
+
+@Serializable
+data class CollectionBackupDto(
+    val id: Long,
+    val name: String,
+    val description: String = "",
+    val sortOrder: Int = 0,
+    val isDefault: Boolean = false,
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class CollectionItemBackupDto(
+    val collectionId: Long,
+    val libraryItemId: Long,
+    val addedAt: Long = 0L,
+)
+
+@Serializable
+data class ChapterBackupDto(
+    val id: Long = 0L,
+    val libraryItemId: Long,
+    val chapterIndex: Int = 0,
+    val title: String,
+    val startMs: Long,
+    val endMs: Long? = null,
+    val sourcePartIndex: Int = 0,
+    val sourceOffsetMs: Long = 0L,
+)
+
+@Serializable
+data class ListeningSessionBackupDto(
+    val id: Long = 0L,
+    val libraryItemId: Long,
+    val startedAt: Long,
+    val durationMs: Long = 0L,
 )
 
 @Serializable
@@ -35,6 +76,10 @@ data class LibraryItemBackupDto(
     val title: String,
     val author: String,
     val description: String = "",
+    val narrator: String = "",
+    val language: String = "",
+    val abridged: Boolean? = null,
+    val edition: String = "",
     val seriesName: String = "",
     val seriesNumber: Double? = null,
     val coverUrl: String? = null,
@@ -55,6 +100,7 @@ data class LibraryItemBackupDto(
     val torBoxFileId: Int? = null,
     val realDebridTorrentId: String? = null,
     val realDebridFileId: Int? = null,
+    val audiobookDeliveryOverride: String? = null,
 )
 
 @Serializable
@@ -91,6 +137,7 @@ data class UserSettingsBackupDto(
     val shakeResetWindowEnd: Int? = null,
     val fadeOutAtChapterEnd: Boolean = false,
     val kindleEmail: String = "",
+    val audiobookDeliveryPreference: String = "STREAM_FIRST",
 )
 
 @Serializable
@@ -150,5 +197,6 @@ data class BackupImportSummary(
     val importedItems: Int = 0,
     val mergedItems: Int = 0,
     val needingRedownload: Int = 0,
+    val listeningSessions: Int = 0,
     val warnings: List<String> = emptyList(),
 )

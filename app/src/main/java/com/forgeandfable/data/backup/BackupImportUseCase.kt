@@ -5,14 +5,21 @@ import android.net.Uri
 import androidx.room.withTransaction
 import com.forgeandfable.data.local.AppDatabase
 import com.forgeandfable.data.local.dao.BookmarkDao
+import com.forgeandfable.data.local.dao.ChapterDao
+import com.forgeandfable.data.local.dao.CollectionDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
+import com.forgeandfable.data.local.dao.ListeningSessionDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.BookmarkEntity
+import com.forgeandfable.data.local.entity.ChapterEntity
+import com.forgeandfable.data.local.entity.CollectionEntity
+import com.forgeandfable.data.local.entity.CollectionItemCrossRef
 import com.forgeandfable.data.local.entity.HighlightEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.ListeningSessionEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.data.local.entity.UserSettingsEntity
@@ -22,6 +29,7 @@ import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.ScraperSourceType
 import com.forgeandfable.domain.model.ScraperStatus
+import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.zip.GZIPInputStream
 import java.io.Reader
@@ -33,6 +41,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 @Singleton
 class BackupImportUseCase @Inject constructor(
@@ -44,6 +53,9 @@ class BackupImportUseCase @Inject constructor(
     private val scraperConfigDao: ScraperConfigDao,
     private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
     private val bookmarkDao: BookmarkDao,
+    private val collectionDao: CollectionDao,
+    private val chapterDao: ChapterDao,
+    private val listeningSessionDao: ListeningSessionDao,
 ) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
@@ -54,8 +66,13 @@ class BackupImportUseCase @Inject constructor(
             GZIPInputStream(input).bufferedReader().use { it.readTextLimited(MAX_BACKUP_CHARS) }
         }
         val file = json.decodeFromString<ForgeBackupFileDto>(raw)
-        val checksum = BackupChecksum.sha256(json.encodeToString(file.payload))
-        require(checksum == file.manifest.checksum) { "Backup checksum did not match." }
+        val rawPayload = Json.parseToJsonElement(raw).jsonObject["payload"]
+            ?: error("Backup payload is missing.")
+        val checksumCandidates = buildSet {
+            add(BackupChecksum.sha256(json.encodeToString(file.payload)))
+            add(BackupChecksum.sha256(rawPayload.toString()))
+        }
+        require(file.manifest.checksum in checksumCandidates) { "Backup checksum did not match." }
         val validationErrors = BackupSchemaValidator.validate(file, AppDatabase.VERSION)
         require(validationErrors.isEmpty()) { validationErrors.joinToString("\n") }
 
@@ -123,10 +140,43 @@ class BackupImportUseCase @Inject constructor(
             bookmarkDao.insertHighlight(dto.toEntity(libraryItemId = newItemId))
         }
 
+        val collectionMap = mutableMapOf<Long, Long>()
+        payload.collections.forEach { dto ->
+            val existingCollection = collectionDao.getByName(dto.name)
+            val id = existingCollection?.id ?: collectionDao.insert(
+                CollectionEntity(
+                    name = dto.name,
+                    description = dto.description,
+                    sortOrder = dto.sortOrder,
+                    isDefault = dto.isDefault,
+                    createdAt = dto.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                ),
+            )
+            collectionMap[dto.id] = id
+        }
+        payload.collectionItems.forEach { ref ->
+            val collectionId = collectionMap[ref.collectionId] ?: return@forEach
+            val itemId = idMap[ref.libraryItemId] ?: return@forEach
+            collectionDao.addItem(CollectionItemCrossRef(collectionId, itemId, ref.addedAt.takeIf { it > 0L } ?: System.currentTimeMillis()))
+        }
+        payload.chapters.groupBy { it.libraryItemId }.forEach { (oldId, chapters) ->
+            val itemId = idMap[oldId] ?: return@forEach
+            chapterDao.replaceForItem(itemId, chapters.sortedWith(compareBy<ChapterBackupDto> { it.chapterIndex }.thenBy { it.startMs }).map {
+                ChapterEntity(0L, itemId, it.chapterIndex, it.title, it.startMs, it.endMs, it.sourcePartIndex, it.sourceOffsetMs)
+            })
+        }
+        payload.listeningSessions.forEach { session ->
+            val itemId = idMap[session.libraryItemId] ?: return@forEach
+            if (listeningSessionDao.countIdentical(itemId, session.startedAt, session.durationMs) == 0) {
+                listeningSessionDao.insert(ListeningSessionEntity(0L, itemId, session.startedAt, session.durationMs))
+            }
+        }
+
         return BackupImportSummary(
             importedItems = imported,
             mergedItems = merged,
             needingRedownload = imported + merged,
+            listeningSessions = payload.listeningSessions.count { idMap.containsKey(it.libraryItemId) },
         )
     }
 
@@ -136,6 +186,10 @@ class BackupImportUseCase @Inject constructor(
             title = title,
             author = author,
             description = description,
+            narrator = narrator,
+            language = language,
+            abridged = abridged,
+            edition = edition,
             seriesName = seriesName,
             seriesNumber = seriesNumber,
             coverUrl = coverUrl,
@@ -160,6 +214,7 @@ class BackupImportUseCase @Inject constructor(
             torBoxFileId = torBoxFileId,
             realDebridTorrentId = realDebridTorrentId,
             realDebridFileId = realDebridFileId,
+            audiobookDeliveryOverride = normalizeAudiobookDeliveryOverride(audiobookDeliveryOverride),
             downloadStatus = DownloadStatus.NONE,
             downloadError = null,
         )
@@ -224,6 +279,7 @@ class BackupImportUseCase @Inject constructor(
             shakeResetWindowEnd = shakeResetWindowEnd,
             fadeOutAtChapterEnd = fadeOutAtChapterEnd,
             kindleEmail = kindleEmail,
+            audiobookDeliveryPreference = normalizeAudiobookDeliveryPreference(audiobookDeliveryPreference),
         )
 
     private fun ScraperConfigBackupDto.toEntity(id: Long): ScraperConfigEntity =
@@ -261,3 +317,9 @@ class BackupImportUseCase @Inject constructor(
         const val MAX_BACKUP_CHARS = 25 * 1024 * 1024
     }
 }
+
+internal fun normalizeAudiobookDeliveryPreference(value: String?): String =
+    AudiobookDeliveryPreference.fromStorage(value).storageValue
+
+internal fun normalizeAudiobookDeliveryOverride(value: String?): String? =
+    value?.takeIf { AudiobookDeliveryPreference.fromStorage(it).storageValue == it }

@@ -9,6 +9,7 @@ import com.forgeandfable.data.local.dao.ChapterDao
 import com.forgeandfable.data.local.dao.CollectionDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.ListeningSessionDao
+import com.forgeandfable.data.local.dao.ListeningPositionHistoryDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
@@ -101,6 +102,10 @@ object AppModule {
                 AppDatabase.MIGRATION_17_18,
                 AppDatabase.MIGRATION_18_19,
                 AppDatabase.MIGRATION_19_20,
+                AppDatabase.MIGRATION_20_21,
+                AppDatabase.MIGRATION_21_22,
+                AppDatabase.MIGRATION_22_23,
+                AppDatabase.MIGRATION_23_24,
             )
             .build()
     }
@@ -117,6 +122,8 @@ object AppModule {
     @Provides fun provideBulkExportJobDao(db: AppDatabase): com.forgeandfable.data.local.dao.BulkExportJobDao = db.bulkExportJobDao()
 
     @Provides fun provideListeningSessionDao(db: AppDatabase): ListeningSessionDao = db.listeningSessionDao()
+    @Provides fun provideListeningPositionHistoryDao(db: AppDatabase): ListeningPositionHistoryDao =
+        db.listeningPositionHistoryDao()
 
     // ── Auth / Token ─────────────────────────────────────────────
 
@@ -224,7 +231,14 @@ object AppModule {
         progressDao: ProgressDao,
         collectionDao: CollectionDao,
         bookmarkDao: BookmarkDao,
-    ): LibraryRepository = LibraryRepository(libraryItemDao, progressDao, collectionDao, bookmarkDao)
+        listeningPositionHistoryDao: ListeningPositionHistoryDao,
+    ): LibraryRepository = LibraryRepository(
+        libraryItemDao,
+        progressDao,
+        collectionDao,
+        bookmarkDao,
+        listeningPositionHistoryDao,
+    )
 
     @Provides
     @Singleton
@@ -327,6 +341,44 @@ object AppModule {
         repo: com.forgeandfable.data.repository.BulkExportRepository
     ): com.forgeandfable.domain.export.ExportStatusPoller =
         com.forgeandfable.domain.export.ExportStatusPoller(repo)
+
+    @Provides
+    @Singleton
+    fun provideTorBoxAudioGateway(torBoxRepository: TorBoxRepository): com.forgeandfable.domain.player.TorBoxAudioGateway =
+        com.forgeandfable.domain.player.RepositoryTorBoxAudioGateway(torBoxRepository)
+
+    @Provides
+    @Singleton
+    fun provideRealDebridAudioGateway(realDebridRepository: RealDebridRepository): com.forgeandfable.domain.player.RealDebridAudioGateway =
+        com.forgeandfable.domain.player.RepositoryRealDebridAudioGateway(realDebridRepository)
+
+    @Provides
+    @Singleton
+    fun provideAudiobookStreamResolver(
+        tokenProvider: TokenProvider,
+        torBoxGateway: com.forgeandfable.domain.player.TorBoxAudioGateway,
+        realDebridGateway: com.forgeandfable.domain.player.RealDebridAudioGateway,
+    ): com.forgeandfable.domain.player.AudiobookStreamResolver =
+        com.forgeandfable.domain.player.DefaultAudiobookStreamResolver(
+            tokenProvider,
+            torBoxGateway,
+            realDebridGateway,
+        )
+
+    @Provides
+    @Singleton
+    fun provideAudiobookPlaybackCoordinator(
+        streamResolver: com.forgeandfable.domain.player.AudiobookStreamResolver,
+        userSettingsDao: UserSettingsDao,
+        libraryRepository: LibraryRepository,
+        playerManager: com.forgeandfable.domain.player.ForgePlayerManager,
+    ): com.forgeandfable.domain.player.AudiobookPlaybackCoordinator =
+        com.forgeandfable.domain.player.AudiobookPlaybackCoordinator(
+            streamResolver,
+            userSettingsDao,
+            libraryRepository,
+            playerManager,
+        )
 
     // ── Shared state ─────────────────────────────────────────────
 

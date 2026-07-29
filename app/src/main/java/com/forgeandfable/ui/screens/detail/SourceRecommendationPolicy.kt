@@ -19,24 +19,14 @@ object SourceRecommendationPolicy {
         realDebridEnabled: Boolean,
     ): SourceRecommendation? {
         if (target == null) return null
-        val candidates = sources
-            .flatMap { source ->
-                SourceTrustMapper.collapseDuplicates(source.items).map { source to it }
-            }
-            .filter { (_, item) -> item.mediaType == target.mediaType }
-            .filter { (_, item) ->
+        val candidates = rankedCandidates(target, sources)
+            .filter { (_, item, _) ->
                 DownloadSourcePolicy.canStartDownload(
                     item = item,
                     torBoxEnabled = torBoxEnabled,
                     realDebridEnabled = realDebridEnabled,
                 )
             }
-            .map { (source, item) -> Triple(source, item, SourceTrustMapper.score(target, item)) }
-            .sortedWith(
-                compareByDescending<Triple<SourceResult, LibraryItemEntity, Int>> { it.third }
-                    .thenBy { it.first.scraperName.lowercase() }
-                    .thenBy { it.second.title.lowercase() },
-            )
         val best = candidates.firstOrNull() ?: return null
         val score = best.third
         if (score < MEDIUM_CONFIDENCE_SCORE) return null
@@ -48,6 +38,25 @@ object SourceRecommendationPolicy {
             confidence = SourceTrustMapper.confidenceLabel(score),
             summary = summary(target, candidate),
         )
+    }
+
+    fun rankedCandidates(
+        target: LibraryItemEntity?,
+        sources: List<SourceResult>,
+    ): List<Triple<SourceResult, LibraryItemEntity, Int>> {
+        if (target == null) return emptyList()
+        return sources
+            .flatMap { source ->
+                SourceTrustMapper.collapseDuplicates(source.items).map { source to it }
+            }
+            .filter { (_, item) -> item.mediaType == target.mediaType }
+            .map { (source, item) -> Triple(source, item, SourceTrustMapper.score(target, item)) }
+            .filter { it.third >= MEDIUM_CONFIDENCE_SCORE }
+            .sortedWith(
+                compareByDescending<Triple<SourceResult, LibraryItemEntity, Int>> { it.third }
+                    .thenBy { it.first.scraperName.lowercase() }
+                    .thenBy { it.second.title.lowercase() },
+            )
     }
 
     private fun summary(target: LibraryItemEntity, candidate: LibraryItemEntity): String {

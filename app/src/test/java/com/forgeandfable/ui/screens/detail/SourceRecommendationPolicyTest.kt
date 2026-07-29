@@ -6,6 +6,7 @@ import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,6 +76,46 @@ class SourceRecommendationPolicyTest {
                 realDebridEnabled = false,
             ),
         )
+    }
+
+    @Test
+    fun streamRankingKeepsDirectStreamableCandidateThatCannotDownload() {
+        val target = item("Dune", "Frank Herbert")
+        val direct = item(
+            "Dune",
+            "Frank Herbert",
+            remote = "https://audio.example/dune.m4b",
+        )
+
+        val ranked = AudiobookSourceActionPolicy.recommendedPlaybackCandidates(
+            target,
+            listOf(SourceResult("Direct", listOf(direct))),
+        )
+
+        assertEquals(listOf(direct), ranked)
+        assertNull(
+            SourceRecommendationPolicy.recommend(
+                target,
+                listOf(SourceResult("Direct", listOf(direct))),
+                torBoxEnabled = false,
+                realDebridEnabled = false,
+            ),
+        )
+    }
+
+    @Test
+    fun returnsTheExactCandidateInstanceSelectedByRanking() {
+        val target = item("Dune", "Frank Herbert")
+        val rankedWinner = item("Dune", "Frank Herbert", remote = "magnet:?xt=urn:btih:winner")
+
+        val recommendation = SourceRecommendationPolicy.recommend(
+            target,
+            listOf(SourceResult("Scraper", listOf(rankedWinner))),
+            torBoxEnabled = true,
+            realDebridEnabled = false,
+        )
+
+        assertSame(rankedWinner, recommendation?.candidate)
     }
 
     private fun item(title: String, author: String, remote: String? = null): LibraryItemEntity =

@@ -83,14 +83,6 @@ import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 
-// UI UX Batch 1: skip duration centralised. Currently a constant at 10s, matching
-// the user's "Rewind after pause" setting default. If/when skip duration becomes
-// user-configurable, swap this for a Flow read from PlayerViewModel and derive the
-// label from the configured value.
-private const val SKIP_DURATION_MS = 10_000L
-private val SKIP_DURATION_LABEL: String
-    get() = "${SKIP_DURATION_MS / 1000}s"
-
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel,
@@ -216,9 +208,9 @@ fun PlayerScreen(
             TransportControls(
                 state = state,
                 onPreviousChapter = viewModel::previousChapter,
-                onReplay = { viewModel.seekBy(-SKIP_DURATION_MS) },
+                onReplay = { viewModel.seekBy(-state.rewindSeconds * 1_000L) },
                 onPlayPause = viewModel::togglePlayPause,
-                onForward = { viewModel.seekBy(SKIP_DURATION_MS) },
+                onForward = { viewModel.seekBy(state.forwardSeconds * 1_000L) },
                 onNextChapter = viewModel::nextChapter,
             )
 
@@ -228,6 +220,7 @@ fun PlayerScreen(
                 state = state,
                 onSelectSpeed = viewModel::selectPlaybackSpeed,
                 onSetSleepTimer = viewModel::setSleepTimer,
+                onExtendSleepTimer = viewModel::extendSleepTimer,
             )
 
             Spacer(Modifier.height(12.dp))
@@ -315,21 +308,19 @@ private fun ProgressBar(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // UI UX Batch 3: skip-window markers. Two faint gold zones at each
-        // end of the scrubber showing the 30s skip range. Lets users see the
-        // skip window visually instead of guessing after they tap.
+        // Faint leading/trailing zones show the configured rewind and forward windows.
         Box(
             modifier = Modifier.fillMaxWidth(),
         ) {
-            // Faint gold zones at the leading/trailing 30s of the scrubber.
             val chapterMs = progress.chapterDurationMs
             if (chapterMs > 0L) {
-                val skipFraction = (SKIP_DURATION_MS.toFloat() / chapterMs.toFloat())
+                val rewindFraction = (state.rewindSeconds * 1_000f / chapterMs.toFloat())
                     .coerceIn(0f, 0.5f)
-                // Leading 30s window (left edge).
+                val forwardFraction = (state.forwardSeconds * 1_000f / chapterMs.toFloat())
+                    .coerceIn(0f, 0.5f)
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(skipFraction)
+                        .fillMaxWidth(rewindFraction)
                         .height(4.dp)
                         .align(Alignment.CenterStart)
                         .background(Primary.copy(alpha = 0.22f)),
@@ -337,7 +328,7 @@ private fun ProgressBar(
                 // Trailing 30s window (right edge).
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(skipFraction)
+                        .fillMaxWidth(forwardFraction)
                         .height(4.dp)
                         .align(Alignment.CenterEnd)
                         .background(Primary.copy(alpha = 0.22f)),
@@ -423,14 +414,14 @@ private fun TransportControls(
             "Previous chapter",
             enabled = state.hasChapters,
         ) { onPreviousChapter() }
-        PlayerControlButton(Icons.Filled.Replay10, "Replay 10s", subtitle = SKIP_DURATION_LABEL, onClick = onReplay)
+        PlayerControlButton(Icons.Filled.Replay10, "Replay ${state.rewindSeconds}s", subtitle = "${state.rewindSeconds}s", onClick = onReplay)
         PlayerControlButton(
             imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
             contentDescription = if (state.isPlaying) "Pause" else "Play",
             large = true,
             onClick = onPlayPause,
         )
-        PlayerControlButton(Icons.Filled.Forward10, "Forward 10s", subtitle = SKIP_DURATION_LABEL, onClick = onForward)
+        PlayerControlButton(Icons.Filled.Forward10, "Forward ${state.forwardSeconds}s", subtitle = "${state.forwardSeconds}s", onClick = onForward)
         PlayerControlButton(
             Icons.Filled.SkipNext,
             "Next chapter",
@@ -444,6 +435,7 @@ private fun PlaybackOptions(
     state: PlaybackState,
     onSelectSpeed: (Float) -> Unit,
     onSetSleepTimer: (SleepTimerPreset) -> Unit,
+    onExtendSleepTimer: () -> Unit,
 ) {
     var expandedPanel by rememberSaveable { mutableStateOf<PlayerOptionPanel?>(null) }
 
@@ -521,6 +513,14 @@ private fun PlaybackOptions(
                                     onSetSleepTimer(SleepTimerPreset.EndOfChapter)
                                     expandedPanel = null
                                 },
+                            )
+                        }
+                        if (state.sleepTimerRemainingMs != null && !state.sleepTimerIsEndOfChapter) {
+                            OptionChip(
+                                label = "+10m",
+                                selected = false,
+                                accessibilityLabel = "Extend sleep timer by 10 minutes",
+                                onClick = { onExtendSleepTimer() },
                             )
                         }
                         PlaybackUx.sleepTimerMinutes.forEach { minutes ->

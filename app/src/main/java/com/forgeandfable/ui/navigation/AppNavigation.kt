@@ -34,6 +34,11 @@ import com.forgeandfable.ui.screens.realdebrid.RealDebridQueueScreen
 import com.forgeandfable.ui.screens.realdebrid.RealDebridQueueViewModel
 import com.forgeandfable.ui.screens.torbox.TorBoxQueueScreen
 import com.forgeandfable.ui.screens.torbox.TorBoxQueueViewModel
+import com.forgeandfable.ui.screens.people.PersonDetailScreen
+import com.forgeandfable.ui.screens.people.PersonDetailViewModel
+import com.forgeandfable.ui.screens.people.PeopleBrowseScreen
+import com.forgeandfable.ui.screens.people.PeopleBrowseViewModel
+import android.net.Uri
 
 object Routes {
     const val HOME = "home"
@@ -47,6 +52,13 @@ object Routes {
     const val REALDEBRID_QUEUE = "realdebrid_queue"
     const val READER = "reader/{itemId}"
     const val BOOK_DETAIL = "bookdetail/{itemId}"
+    const val PERSON_DETAIL = "person/{kind}/{name}"
+    const val PEOPLE = "people"
+
+    fun readerRoute(itemId: Long): String = "reader/$itemId"
+    fun bookDetailRoute(itemId: Long): String = "bookdetail/$itemId"
+    fun personDetailRoute(kind: String, name: String): String =
+        "person/${Uri.encode(kind)}/${Uri.encode(name)}"
 }
 
 /** Navigate between bottom-nav tabs with state preservation. */
@@ -78,12 +90,13 @@ fun AppNavigation(
             LibraryScreen(
                 viewModel = libraryViewModel,
                 onNavigateToBookDetail = { itemId ->
-                    navController.navigate("bookdetail/$itemId")
+                    navController.navigate(Routes.bookDetailRoute(itemId))
                 },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                 onNavigateToDiscover = { navController.navigateToBottomTab(Routes.DISCOVER) },
                 onNavigateToSources = { navController.navigateToBottomTab(Routes.SOURCES) },
+                onNavigateToPeople = { navController.navigate(Routes.PEOPLE) },
             )
         }
 
@@ -95,7 +108,7 @@ fun AppNavigation(
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                 onNavigateToBookDetail = { itemId ->
-                    navController.navigate("bookdetail/$itemId")
+                    navController.navigate(Routes.bookDetailRoute(itemId))
                 },
             )
         }
@@ -153,7 +166,7 @@ fun AppNavigation(
                 viewModel = searchViewModel,
                 onNavigateBack = { navController.popBackStack() },
                 onItemClick = { itemId ->
-                    navController.navigate("bookdetail/$itemId")
+                    navController.navigate(Routes.bookDetailRoute(itemId))
                 },
             )
         }
@@ -182,10 +195,36 @@ fun AppNavigation(
                 itemId = itemId,
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToReader = { id ->
-                    navController.navigate("reader/$id")
+                    navController.navigate(Routes.readerRoute(id))
                 },
                 onNavigateToPlayer = { navController.navigate(Routes.PLAYER) },
                 onNavigateToSources = { navController.navigateToBottomTab(Routes.SOURCES) },
+                onNavigateToAuthor = { name -> navController.navigate(Routes.personDetailRoute("author", name)) },
+                onNavigateToNarrator = { name -> navController.navigate(Routes.personDetailRoute("narrator", name)) },
+            )
+        }
+
+        composable(Routes.PEOPLE) {
+            val viewModel: PeopleBrowseViewModel = hiltViewModel()
+            PeopleBrowseScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onPersonClick = { kind, name -> navController.navigate("person/$kind/${Uri.encode(name)}") },
+            )
+        }
+
+        composable(
+            route = Routes.PERSON_DETAIL,
+            arguments = listOf(
+                navArgument("kind") { type = NavType.StringType },
+                navArgument("name") { type = NavType.StringType },
+            ),
+        ) {
+            val viewModel: PersonDetailViewModel = hiltViewModel()
+            PersonDetailScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onItemClick = { navController.navigate(Routes.bookDetailRoute(it)) },
             )
         }
 

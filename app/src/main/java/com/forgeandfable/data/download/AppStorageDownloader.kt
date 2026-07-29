@@ -1,6 +1,7 @@
 package com.forgeandfable.data.download
 
 import android.content.Context
+import com.forgeandfable.data.storage.ManagedStorageRoots
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
@@ -25,7 +26,7 @@ class AppStorageDownloader(
     private val activeTemporaryFiles = ConcurrentHashMap.newKeySet<String>()
 
     constructor(context: Context, httpClient: OkHttpClient) : this(
-        downloadsDir = File(context.filesDir, "downloads"),
+        downloadsDir = ManagedStorageRoots.downloads(context.filesDir),
         httpClient = httpClient,
     )
 

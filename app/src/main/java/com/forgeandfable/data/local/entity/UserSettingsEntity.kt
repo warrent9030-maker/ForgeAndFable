@@ -3,6 +3,7 @@ package com.forgeandfable.data.local.entity
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 
 /**
  * Singleton row (id = 1).  Stores user preferences that survive
@@ -68,4 +69,7 @@ data class UserSettingsEntity(
 
     @ColumnInfo(name = "kindle_email")
     val kindleEmail: String = "",
+
+    @ColumnInfo(name = "audiobookDeliveryPreference", defaultValue = "'STREAM_FIRST'")
+    val audiobookDeliveryPreference: String = AudiobookDeliveryPreference.STREAM_FIRST.storageValue,
 )

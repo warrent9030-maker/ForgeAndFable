@@ -19,6 +19,9 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.storage.StorageManager
+import com.forgeandfable.data.storage.DownloadRecordFileState
+import com.forgeandfable.data.storage.classifyDownloadRecordFiles
+import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import com.forgeandfable.domain.player.ResumeRewindResolver
@@ -45,6 +48,8 @@ data class SettingsUiState(
     val realDebridEnabled: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     val resumeRewindSeconds: Int = ResumeRewindResolver.DEFAULT_SECONDS,
+    val rewindSeconds: Int = 10,
+    val forwardSeconds: Int = 10,
     val fontSize: Int = 16,
     val fontFamily: String = "Inter",
     val dailyPageGoalText: String = "0",
@@ -52,6 +57,7 @@ data class SettingsUiState(
     val weeklyPageGoalText: String = "0",
     val weeklyMinutesGoalText: String = "0",
     val allowMobileDataDownloads: Boolean = false,
+    val audiobookDeliveryPreference: AudiobookDeliveryPreference = AudiobookDeliveryPreference.STREAM_FIRST,
     val loudnessNormalizationEnabled: Boolean = true,
     val shakeResetEnabled: Boolean = false,
     val shakeResetWindowStart: Int = 22,  // default 10pm
@@ -90,9 +96,13 @@ data class StorageState(
     val downloadedItemCount: Int = 0,
     val activeDownloadCount: Int = 0,
     val downloadedItems: List<StorageItemState> = emptyList(),
+    val missingDownloadItemCount: Int = 0,
     val isScanning: Boolean = false,
     val isClearing: Boolean = false,
     val clearingItemId: Long? = null,
+    val isRepairing: Boolean = false,
+    val repairingItemId: Long? = null,
+    val showRepairAllConfirmation: Boolean = false,
     val showClearAllConfirmation: Boolean = false,
     val error: String? = null,
 )
@@ -103,7 +113,19 @@ data class StorageItemState(
     val format: String,
     val sizeBytes: Long,
     val paths: List<String>,
+    val fileState: DownloadRecordFileState = DownloadRecordFileState.COMPLETE,
+    val missingFileCount: Int = 0,
 )
+
+private fun StorageState.hasOperationInProgress(): Boolean =
+    isScanning || isClearing || isRepairing || clearingItemId != null || repairingItemId != null
+
+object AudiobookDeliverySettingsMapping {
+    fun fromStorage(value: String?): AudiobookDeliveryPreference =
+        AudiobookDeliveryPreference.fromStorage(value)
+
+    fun toStorage(value: AudiobookDeliveryPreference): String = value.storageValue
+}
 
 object DebridDownloadProviderSelection {
     fun normalize(torBoxEnabled: Boolean, realDebridEnabled: Boolean): Pair<Boolean, Boolean> =
@@ -149,13 +171,16 @@ class SettingsViewModel @Inject constructor(
             if (normalized != settings) {
                 userSettingsDao.upsert(normalized)
             }
-            _uiState.value = SettingsUiState(
+            val current = _uiState.value
+            _uiState.value = current.copy(
                 torBoxApiKey = tokenProvider.getToken().orEmpty(),
                 realDebridApiKey = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).orEmpty(),
                 torBoxEnabled = normalized.torBoxEnabled,
                 realDebridEnabled = normalized.realDebridEnabled,
                 playbackSpeed = PlaybackSpeedResolver.settingsSpeed(normalized.playbackSpeed),
                 resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(normalized.resumeRewindSeconds),
+                rewindSeconds = playerManager.rewindSeconds(),
+                forwardSeconds = playerManager.forwardSeconds(),
                 fontSize = normalized.fontSize,
                 fontFamily = normalized.fontFamily,
                 dailyPageGoalText = normalized.dailyPageGoal.toString(),
@@ -163,6 +188,9 @@ class SettingsViewModel @Inject constructor(
                 weeklyPageGoalText = normalized.weeklyPageGoal.toString(),
                 weeklyMinutesGoalText = normalized.weeklyMinutesGoal.toString(),
                 allowMobileDataDownloads = normalized.allowMobileDataDownloads,
+                audiobookDeliveryPreference = AudiobookDeliverySettingsMapping.fromStorage(
+                    normalized.audiobookDeliveryPreference,
+                ),
                 loudnessNormalizationEnabled = normalized.loudnessNormalizationEnabled,
                 shakeResetEnabled = normalized.shakeResetWindowStart != null,
                 shakeResetWindowStart = normalized.shakeResetWindowStart ?: 22,
@@ -230,6 +258,16 @@ class SettingsViewModel @Inject constructor(
         )
     }
 
+    fun updateRewindSeconds(seconds: Int) {
+        playerManager.setRewindSeconds(seconds)
+        _uiState.value = _uiState.value.copy(rewindSeconds = playerManager.rewindSeconds())
+    }
+
+    fun updateForwardSeconds(seconds: Int) {
+        playerManager.setForwardSeconds(seconds)
+        _uiState.value = _uiState.value.copy(forwardSeconds = playerManager.forwardSeconds())
+    }
+
     fun updateFontSize(size: Int) {
         _uiState.value = _uiState.value.copy(fontSize = size)
     }
@@ -277,6 +315,10 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleAllowMobileDataDownloads(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(allowMobileDataDownloads = enabled)
+    }
+
+    fun updateAudiobookDeliveryPreference(preference: AudiobookDeliveryPreference) {
+        _uiState.value = _uiState.value.copy(audiobookDeliveryPreference = preference)
     }
 
     fun toggleLoudnessNormalization(enabled: Boolean) {
@@ -335,6 +377,9 @@ class SettingsViewModel @Inject constructor(
                     weeklyPageGoal = state.weeklyPageGoalText.toIntOrNull() ?: existing?.weeklyPageGoal ?: 0,
                     weeklyMinutesGoal = state.weeklyMinutesGoalText.toIntOrNull() ?: existing?.weeklyMinutesGoal ?: 0,
                     allowMobileDataDownloads = state.allowMobileDataDownloads,
+                    audiobookDeliveryPreference = AudiobookDeliverySettingsMapping.toStorage(
+                        state.audiobookDeliveryPreference,
+                    ),
                     loudnessNormalizationEnabled = state.loudnessNormalizationEnabled,
                     shakeResetWindowStart = if (state.shakeResetEnabled) state.shakeResetWindowStart else null,
                     shakeResetWindowEnd = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
@@ -402,7 +447,7 @@ class SettingsViewModel @Inject constructor(
 
     fun scanStorage() {
         val storage = _uiState.value.storageState
-        if (storage.isScanning || storage.isClearing || storage.clearingItemId != null) return
+        if (storage.hasOperationInProgress()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 storageState = storage.copy(isScanning = true, error = null),
@@ -410,18 +455,25 @@ class SettingsViewModel @Inject constructor(
             runCatching {
                 val downloadedItems = libraryRepository.getDownloadedItems()
                 val itemStates = downloadedItems.map { item ->
-                    val paths = downloadPathsFor(item.localFilePath, item.localPartPaths)
+                    val paths = downloadPathsFor(item.localFilePath, item.localPartPaths, item.torBoxAudioParts)
+                    val check = classifyDownloadRecordFiles(
+                        localFilePath = null,
+                        localPartPaths = paths,
+                    ) { path -> storageManager.fileExists(path) }
                     StorageItemState(
                         id = item.id,
                         title = item.title,
                         format = item.format.name,
                         sizeBytes = paths.sumOf { path -> storageManager.fileSizeBytes(path) },
                         paths = paths,
+                        fileState = check.state,
+                        missingFileCount = check.missingFileCount,
                     )
                 }
                 _uiState.value.storageState.copy(
                     totalSizeBytes = storageManager.totalDownloadSizeBytes(),
                     downloadedItemCount = downloadedItems.size,
+                    missingDownloadItemCount = itemStates.count { it.fileState != DownloadRecordFileState.COMPLETE },
                     downloadedItems = itemStates,
                     isScanning = false,
                     error = null,
@@ -435,6 +487,73 @@ class SettingsViewModel @Inject constructor(
                         storageState = _uiState.value.storageState.copy(
                             isScanning = false,
                             error = error.message ?: "Storage scan failed",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun showRepairAllConfirmation() {
+        _uiState.value = _uiState.value.copy(
+            storageState = _uiState.value.storageState.copy(showRepairAllConfirmation = true),
+        )
+    }
+
+    fun dismissRepairAllConfirmation() {
+        _uiState.value = _uiState.value.copy(
+            storageState = _uiState.value.storageState.copy(showRepairAllConfirmation = false),
+        )
+    }
+
+    fun repairMissingDownloadRecords() {
+        val storage = _uiState.value.storageState
+        if (storage.hasOperationInProgress()) return
+        val ids = storage.downloadedItems.filter { it.fileState != DownloadRecordFileState.COMPLETE }.map { it.id }
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                storageState = storage.copy(isRepairing = true, showRepairAllConfirmation = false, error = null),
+            )
+            runCatching { ids.forEach { libraryRepository.repairMissingDownloadRecord(it) } }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(isRepairing = false),
+                    )
+                    scanStorage()
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(
+                            isRepairing = false,
+                            error = error.message ?: "Could not repair records",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun repairMissingDownloadRecord(itemId: Long) {
+        val storage = _uiState.value.storageState
+        val item = storage.downloadedItems.firstOrNull { it.id == itemId } ?: return
+        if (item.fileState == DownloadRecordFileState.COMPLETE || storage.hasOperationInProgress()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                storageState = storage.copy(repairingItemId = itemId, error = null),
+            )
+            runCatching { libraryRepository.repairMissingDownloadRecord(itemId) }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(repairingItemId = null),
+                    )
+                    scanStorage()
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(
+                            repairingItemId = null,
+                            error = error.message ?: "Could not repair ${item.title}",
                         ),
                     )
                 },
@@ -456,13 +575,13 @@ class SettingsViewModel @Inject constructor(
 
     fun clearAllDownloads() {
         val storage = _uiState.value.storageState
-        if (storage.activeDownloadCount > 0 || storage.isClearing || storage.isScanning) return
+        if (storage.activeDownloadCount > 0 || storage.hasOperationInProgress()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 storageState = storage.copy(isClearing = true, showClearAllConfirmation = false, error = null),
             )
             runCatching {
-                storageManager.deleteAllDownloads()
+                check(storageManager.deleteAllDownloads()) { "Some downloaded files could not be removed" }
                 libraryRepository.clearAllDownloadStates()
             }.fold(
                 onSuccess = {
@@ -486,13 +605,13 @@ class SettingsViewModel @Inject constructor(
     fun clearSingleDownload(itemId: Long) {
         val storage = _uiState.value.storageState
         val item = storage.downloadedItems.firstOrNull { it.id == itemId } ?: return
-        if (storage.isClearing || storage.isScanning || storage.clearingItemId != null) return
+        if (storage.activeDownloadCount > 0 || storage.hasOperationInProgress()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 storageState = storage.copy(clearingItemId = itemId, error = null),
             )
             runCatching {
-                storageManager.deleteFiles(item.paths)
+                check(storageManager.deleteFiles(item.paths)) { "One or more files could not be removed" }
                 libraryRepository.clearDownloadStateForItem(itemId)
             }.fold(
                 onSuccess = {
@@ -747,8 +866,9 @@ class SettingsViewModel @Inject constructor(
             )
         }
 
-    private fun downloadPathsFor(localFilePath: String?, localPartPaths: String?): List<String> =
-        (listOfNotNull(localFilePath) + DebridAudioParts.decodeLocalPaths(localPartPaths))
+    private fun downloadPathsFor(localFilePath: String?, localPartPaths: String?, torBoxAudioParts: String? = null): List<String> =
+        (listOfNotNull(localFilePath) + DebridAudioParts.decodeLocalPaths(localPartPaths) +
+            DebridAudioParts.decode(torBoxAudioParts).mapNotNull { it.localPath })
             .filter { it.isNotBlank() }
             .distinct()
 

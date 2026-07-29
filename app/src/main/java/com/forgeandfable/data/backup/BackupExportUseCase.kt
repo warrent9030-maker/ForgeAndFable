@@ -5,7 +5,10 @@ import android.net.Uri
 import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.AppDatabase
 import com.forgeandfable.data.local.dao.BookmarkDao
+import com.forgeandfable.data.local.dao.ChapterDao
+import com.forgeandfable.data.local.dao.CollectionDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
+import com.forgeandfable.data.local.dao.ListeningSessionDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
@@ -38,6 +41,9 @@ class BackupExportUseCase @Inject constructor(
     private val scraperConfigDao: ScraperConfigDao,
     private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
     private val bookmarkDao: BookmarkDao,
+    private val collectionDao: CollectionDao,
+    private val chapterDao: ChapterDao,
+    private val listeningSessionDao: ListeningSessionDao,
 ) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
@@ -51,13 +57,26 @@ class BackupExportUseCase @Inject constructor(
             playbackSpeedOverrides = playbackSpeedOverrideDao.getAllSync().map { it.toBackupDto() },
             bookmarks = bookmarkDao.getAllBookmarksSync().map { it.toBackupDto() },
             highlights = bookmarkDao.getAllHighlightsSync().map { it.toBackupDto() },
+            collections = collectionDao.getAllSync().map {
+                CollectionBackupDto(it.id, it.name, it.description, it.sortOrder, it.isDefault, it.createdAt)
+            },
+            collectionItems = collectionDao.getAllItemRefsSync().map {
+                CollectionItemBackupDto(it.collectionId, it.libraryItemId, it.addedAt)
+            },
+            chapters = chapterDao.getAllSync().map {
+                ChapterBackupDto(it.id, it.libraryItemId, it.chapterIndex, it.title, it.startMs, it.endMs, it.sourcePartIndex, it.sourceOffsetMs)
+            },
+            listeningSessions = listeningSessionDao.getAllSync().map {
+                ListeningSessionBackupDto(it.id, it.libraryItemId, it.startedAt, it.durationMs)
+            },
         )
         emit(0.5f)
         val payloadJson = json.encodeToString(payload)
         val file = ForgeBackupFileDto(
             manifest = BackupManifestDto(
-                appVersionName = BuildConfig.VERSION_NAME,
-                appVersionCode = BuildConfig.VERSION_CODE,
+                    formatVersion = 2,
+                    appVersionName = BuildConfig.VERSION_NAME,
+                    appVersionCode = BuildConfig.VERSION_CODE,
                 databaseVersion = AppDatabase.VERSION,
                 exportedAt = System.currentTimeMillis(),
                 checksum = BackupChecksum.sha256(payloadJson),
@@ -81,6 +100,10 @@ class BackupExportUseCase @Inject constructor(
             title = title,
             author = author,
             description = description,
+            narrator = narrator,
+            language = language,
+            abridged = abridged,
+            edition = edition,
             seriesName = seriesName,
             seriesNumber = seriesNumber,
             coverUrl = coverUrl,
@@ -103,6 +126,7 @@ class BackupExportUseCase @Inject constructor(
             torBoxFileId = torBoxFileId,
             realDebridTorrentId = realDebridTorrentId,
             realDebridFileId = realDebridFileId,
+            audiobookDeliveryOverride = audiobookDeliveryOverride,
         )
 
     private fun ProgressEntity.toBackupDto(): ProgressBackupDto =
@@ -139,6 +163,7 @@ class BackupExportUseCase @Inject constructor(
             shakeResetWindowEnd = shakeResetWindowEnd,
             fadeOutAtChapterEnd = fadeOutAtChapterEnd,
             kindleEmail = kindleEmail,
+            audiobookDeliveryPreference = audiobookDeliveryPreference,
         )
 
     private fun ScraperConfigEntity.toBackupDto(): ScraperConfigBackupDto =

@@ -83,6 +83,10 @@ interface LibraryItemDao {
         SET title = :title,
             author = :author,
             description = :description,
+            narrator = :narrator,
+            language = :language,
+            abridged = :abridged,
+            edition = :edition,
             series_name = :seriesName,
             series_number = :seriesNumber
         WHERE id = :id
@@ -92,6 +96,10 @@ interface LibraryItemDao {
         title: String,
         author: String,
         description: String,
+        narrator: String,
+        language: String,
+        abridged: Boolean?,
+        edition: String,
         seriesName: String,
         seriesNumber: Double?,
     )
@@ -102,11 +110,26 @@ interface LibraryItemDao {
     @Query("DELETE FROM library_items WHERE id = :id")
     suspend fun deleteById(id: Long)
 
-    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, download_error = NULL WHERE id = :itemId")
+    @Query("UPDATE library_items SET download_status = 'NONE', download_error = 'Cancelled', download_cancellation_requested = 1 WHERE id = :itemId AND download_status IN ('QUEUED','WAITING','READY','DOWNLOADING','FAILED')")
+    suspend fun requestDownloadCancellation(itemId: Long): Int
+
+    @Query("SELECT download_cancellation_requested FROM library_items WHERE id = :itemId")
+    suspend fun isDownloadCancellationRequested(itemId: Long): Boolean?
+
+    @Query("UPDATE library_items SET download_status = :status, download_error = :error, download_cancellation_requested = 0 WHERE id = :itemId")
+    suspend fun clearDownloadCancellation(itemId: Long, status: String, error: String?): Int
+
+    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, download_error = NULL, retry_count = 0, download_cancellation_requested = 0 WHERE id = :itemId")
     suspend fun clearDownloadStateForItem(itemId: Long)
 
-    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, download_error = NULL WHERE download_status = 'DOWNLOADED'")
+    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, torbox_audio_parts = :remoteAudioParts, download_error = NULL, retry_count = 0 WHERE id = :itemId")
+    suspend fun repairMissingDownloadState(itemId: Long, remoteAudioParts: String?)
+
+    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, download_error = NULL, retry_count = 0 WHERE download_status = 'DOWNLOADED'")
     suspend fun clearAllDownloadStates()
+
+    @Query("UPDATE library_items SET audiobookDeliveryOverride = :value WHERE id = :itemId")
+    suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?)
 
     // ── Progress (convenience, embedded in item queries) ──
 

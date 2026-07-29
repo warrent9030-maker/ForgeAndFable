@@ -10,6 +10,7 @@ import com.forgeandfable.data.local.dao.CollectionDao
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.ListeningSessionDao
+import com.forgeandfable.data.local.dao.ListeningPositionHistoryDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.dao.ScraperConfigDao
@@ -21,6 +22,7 @@ import com.forgeandfable.data.local.entity.CollectionItemCrossRef
 import com.forgeandfable.data.local.entity.HighlightEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ListeningSessionEntity
+import com.forgeandfable.data.local.entity.ListeningPositionHistoryEntity
 import com.forgeandfable.data.local.entity.PlaybackSpeedOverrideEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
@@ -40,9 +42,10 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         HighlightEntity::class,
         ChapterEntity::class,
         ListeningSessionEntity::class,
+        ListeningPositionHistoryEntity::class,
         BulkExportJobEntity::class,
     ],
-    version = 20,
+    version = 24,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -56,11 +59,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun chapterDao(): ChapterDao
     abstract fun listeningSessionDao(): ListeningSessionDao
+    abstract fun listeningPositionHistoryDao(): ListeningPositionHistoryDao
     abstract fun bulkExportJobDao(): BulkExportJobDao
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 20
+        const val VERSION = 24
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -402,6 +406,48 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_bulk_export_jobs_created_at ON bulk_export_jobs(created_at)",
                 )
+            }
+        }
+
+        /** v21 -> v22: Bounded listening-position recovery checkpoints. */
+        val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `listening_position_history` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `library_item_id` INTEGER NOT NULL,
+                        `position_ms` INTEGER NOT NULL,
+                        `duration_ms` INTEGER NOT NULL,
+                        `recorded_at` INTEGER NOT NULL,
+                        FOREIGN KEY(`library_item_id`) REFERENCES `library_items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )""".trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_position_history_library_item_id` ON `listening_position_history` (`library_item_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_position_history_library_item_id_recorded_at` ON `listening_position_history` (`library_item_id`, `recorded_at`)")
+            }
+        }
+
+        /** v22 -> v23: Durable cancellation marker for WorkManager-owned transfers. */
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE library_items ADD COLUMN download_cancellation_requested INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE library_items ADD COLUMN narrator TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE library_items ADD COLUMN language TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE library_items ADD COLUMN abridged INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE library_items ADD COLUMN edition TEXT NOT NULL DEFAULT ''")
+            }
+        }
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN audiobookDeliveryPreference TEXT NOT NULL DEFAULT 'STREAM_FIRST'")
+                db.execSQL("ALTER TABLE library_items ADD COLUMN audiobookDeliveryOverride TEXT DEFAULT NULL")
             }
         }
     }

@@ -10,6 +10,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
@@ -34,11 +35,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -70,12 +73,30 @@ data class PlaybackState(
     val sleepTimerChapterTargetIndex: Int = -1,
     /** True while the volume fade-out (sleep timer shutdown) is in progress. */
     val sleepTimerIsFading: Boolean = false,
+    val rewindSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
+    val forwardSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
 )
 
 data class PlayerChapter(
     val title: String,
     val startMs: Long,
     val endMs: Long? = null,
+)
+
+private data class PendingPlaybackLoad(
+    val urls: List<String>,
+    val title: String,
+    val author: String,
+    val chapter: String,
+    val coverUrl: String?,
+    val seekToMs: Long,
+    val libraryItemId: Long?,
+    val chapterTitles: List<PlayerChapter>,
+    val partDurationsMs: List<Long>,
+    val playWhenReady: Boolean,
+    val refreshDescriptor: StreamRefreshDescriptor?,
+    val generation: Long,
+    val resolvedSpeed: Float,
 )
 
 @OptIn(UnstableApi::class)
@@ -87,9 +108,17 @@ class ForgePlayerManager @Inject constructor(
     private val playbackSpeedOverrideDao: PlaybackSpeedOverrideDao,
     private val listeningSessionDao: ListeningSessionDao,
     private val chapterRepository: ChapterRepository,
+    private val playbackControlPreferences: PlaybackControlPreferences,
+    private val libraryRepository: com.forgeandfable.data.repository.LibraryRepository,
+    private val playbackDescriptorStore: PlaybackDescriptorStore,
 ) {
 
-    private val _playbackState = MutableStateFlow(PlaybackState())
+    private val _playbackState = MutableStateFlow(
+        PlaybackState(
+            rewindSeconds = playbackControlPreferences.rewindSeconds(),
+            forwardSeconds = playbackControlPreferences.forwardSeconds(),
+        ),
+    )
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressTicker: Job? = null
@@ -106,10 +135,40 @@ class ForgePlayerManager @Inject constructor(
     private var partDurationsMs: List<Long> = emptyList()
     private var playbackSpeed = 1.0f
     private var currentMediaUrl: String = ""
+    private var currentMediaUrls: List<String> = emptyList()
     private var currentMediaTitle: String = ""
     private var currentMediaAuthor: String = ""
     private var currentArtworkUri: Uri? = null
     private var lastPublishedChapterIndex: Int = -1
+    private var streamRefreshHandler: (suspend (StreamRefreshDescriptor) -> AudiobookStreamResult)? = null
+    private val streamRefreshJobs = StreamRefreshJobOwner()
+    private var pendingRemoteRestore = false
+    private val streamRefreshSession = StreamRefreshSessionController()
+    private val playerErrorRecoveryPort = object : PlayerErrorRecoveryPort {
+        override fun currentBookPositionMs(): Long = this@ForgePlayerManager.currentBookPositionMs()
+
+        override suspend fun resolve(descriptor: StreamRefreshDescriptor): AudiobookStreamResult =
+            streamRefreshHandler?.invoke(descriptor) ?: AudiobookStreamResult.NoPlayableAudio
+
+        override suspend fun load(request: PlayerRecoveryLoadRequest) {
+            val state = _playbackState.value
+            loadAndPlayResolved(
+                urls = request.playable.urls,
+                title = state.currentTitle,
+                author = state.currentAuthor,
+                coverUrl = state.coverUrl,
+                seekToMs = request.positionMs,
+                libraryItemId = state.libraryItemId,
+                chapterTitles = state.chapters,
+                partDurationsMs = request.playable.partDurationsMs,
+                playWhenReady = request.playWhenReady,
+                refreshDescriptor = request.playable.refreshDescriptor,
+                expectedGeneration = request.generation,
+            )
+        }
+    }
+    internal val playerErrorRecoveryController =
+        ForgePlayerErrorRecoveryController(streamRefreshSession, playerErrorRecoveryPort)
 
     private val _shakeResetEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
     val shakeResetEvent = _shakeResetEvent.asSharedFlow()
@@ -241,6 +300,10 @@ class ForgePlayerManager @Inject constructor(
                 updateProgressIfReady()
             }
 
+            override fun onPlayerError(error: PlaybackException) {
+                handleStreamPlaybackError(error)
+            }
+
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 initLoudnessEnhancer()
             }
@@ -261,6 +324,7 @@ class ForgePlayerManager @Inject constructor(
         libraryItemId: Long? = null,
         chapterTitles: List<PlayerChapter> = emptyList(),
         partDurationsMs: List<Long> = emptyList(),
+        playWhenReady: Boolean = true,
     ) = loadAndPlay(
         urls = listOf(url),
         title = title,
@@ -271,6 +335,7 @@ class ForgePlayerManager @Inject constructor(
         libraryItemId = libraryItemId,
         chapterTitles = chapterTitles,
         partDurationsMs = partDurationsMs,
+        playWhenReady = playWhenReady,
     )
 
     /**
@@ -291,87 +356,221 @@ class ForgePlayerManager @Inject constructor(
         libraryItemId: Long? = null,
         chapterTitles: List<PlayerChapter> = emptyList(),
         partDurationsMs: List<Long> = emptyList(),
+        playWhenReady: Boolean = true,
+        refreshDescriptor: StreamRefreshDescriptor? = null,
     ) {
-        flushListeningSession()
+        val generation = withContext(Dispatchers.Main.immediate) {
+            streamRefreshJobs.cancelForExplicitLoad()
+            streamRefreshSession.beginExplicitLoad(refreshDescriptor)
+        }
+        loadAndPlayResolved(
+            urls, title, author, chapter, coverUrl, seekToMs, libraryItemId,
+            chapterTitles, partDurationsMs, playWhenReady, refreshDescriptor, generation,
+        )
+    }
+
+    private suspend fun loadAndPlayResolved(
+        urls: List<String>,
+        title: String = "",
+        author: String = "",
+        chapter: String = "",
+        coverUrl: String? = null,
+        seekToMs: Long = 0L,
+        libraryItemId: Long? = null,
+        chapterTitles: List<PlayerChapter> = emptyList(),
+        partDurationsMs: List<Long> = emptyList(),
+        playWhenReady: Boolean = true,
+        refreshDescriptor: StreamRefreshDescriptor? = null,
+        expectedGeneration: Long,
+    ) {
+        currentCoroutineContext().ensureActive()
+        if (!streamRefreshSession.ownsGeneration(expectedGeneration)) return
         val playableUrls = urls.filter { it.isNotBlank() }
         if (playableUrls.isEmpty()) return
         val resolvedSpeed = resolvePlaybackSpeed(libraryItemId)
-        val firstUrl = playableUrls.first()
-        currentMediaUrl = firstUrl
-        currentMediaTitle = title
-        currentMediaAuthor = author
-        currentArtworkUri = coverUrl?.toUri()
-        lastPublishedChapterIndex = -1
-        shouldApplyResumeRewind = false
-        // Single-file => no per-part offsets; treat as a one-item playlist.
-        this.partDurationsMs = if (playableUrls.size == 1) emptyList() else partDurationsMs
-        
+        currentCoroutineContext().ensureActive()
+        val pending = PendingPlaybackLoad(
+            urls = playableUrls,
+            title = title,
+            author = author,
+            chapter = chapter,
+            coverUrl = coverUrl,
+            seekToMs = seekToMs,
+            libraryItemId = libraryItemId,
+            chapterTitles = chapterTitles.toList(),
+            partDurationsMs = partDurationsMs.toList(),
+            playWhenReady = playWhenReady,
+            refreshDescriptor = refreshDescriptor,
+            generation = expectedGeneration,
+            resolvedSpeed = resolvedSpeed,
+        )
+
         withContext(Dispatchers.Main.immediate) {
+            currentCoroutineContext().ensureActive()
+            if (!streamRefreshSession.ownsGeneration(pending.generation)) return@withContext
+            // All manager shared playback fields are published only after ownership is validated.
+            flushListeningSession()
+            currentMediaUrl = pending.urls.first()
+            currentMediaUrls = pending.urls
+            currentMediaTitle = pending.title
+            currentMediaAuthor = pending.author
+            currentArtworkUri = pending.coverUrl?.toUri()
+            streamRefreshSession.attachDescriptor(pending.generation, pending.refreshDescriptor)
+            lastPublishedChapterIndex = -1
+            shouldApplyResumeRewind = false
+            this@ForgePlayerManager.partDurationsMs =
+                if (pending.urls.size == 1) emptyList() else pending.partDurationsMs
             exoPlayer.apply {
                 chapters.clear()
-                // Load persisted chapters (book-wide timeline) for the library item.
-                if (libraryItemId != null) {
-                    val persisted = chapterRepository.playerChapters(libraryItemId)
-                    if (persisted.isNotEmpty()) {
-                        chapters.addAll(persisted)
-                    } else if (playableUrls.any { it.startsWith("/") }) {
-                        backfillChapters(libraryItemId, playableUrls)
-                    }
+                if (pending.libraryItemId != null) {
+                    val persisted = chapterRepository.playerChapters(pending.libraryItemId)
+                    if (persisted.isNotEmpty()) chapters.addAll(persisted)
+                    else if (pending.urls.any { it.startsWith("/") }) backfillChapters(pending.libraryItemId, pending.urls)
                 }
-                applyChapterTitles(chapterTitles)
+                applyChapterTitles(pending.chapterTitles)
                 val initialChapterLabel = PlaybackUx.displayCurrentChapterLabel(
-                    currentChapter = chapters.sortedBy { it.startMs }.firstOrNull()?.title ?: chapter,
+                    currentChapter = chapters.sortedBy { it.startMs }.firstOrNull()?.title ?: pending.chapter,
                     chapters = chapters,
-                    currentChapterIndex = chapters.indexOfFirst {
-                        it.startMs == chapters.minOfOrNull(PlayerChapter::startMs)
-                    },
+                    currentChapterIndex = chapters.indexOfFirst { it.startMs == chapters.minOfOrNull(PlayerChapter::startMs) },
                 )
-                val mediaItems = playableUrls.mapIndexed { index, playableUrl ->
-                    val mediaUri = if (playableUrl.startsWith("/")) {
-                        Uri.fromFile(File(playableUrl))
-                    } else {
-                        playableUrl.toUri()
-                    }
-                    MediaItem.Builder()
-                        .setUri(mediaUri)
-                        .setMediaId(playableUrl)
-                        .setMediaMetadata(
-                            buildMediaMetadata(
-                                title,
-                                author,
-                                if (playableUrls.size > 1) "Part ${index + 1}" else initialChapterLabel,
-                                currentArtworkUri,
-                            ),
-                        )
-                        .build()
+                val mediaItems = pending.urls.mapIndexed { index, playableUrl ->
+                    val mediaUri = if (playableUrl.startsWith("/")) Uri.fromFile(File(playableUrl)) else playableUrl.toUri()
+                    MediaItem.Builder().setUri(mediaUri).setMediaId(playableUrl).setMediaMetadata(
+                        buildMediaMetadata(pending.title, pending.author,
+                            if (pending.urls.size > 1) "Part ${index + 1}" else initialChapterLabel,
+                            currentArtworkUri),
+                    ).build()
                 }
                 setMediaItems(mediaItems)
-                applyPlaybackSpeed(resolvedSpeed)
+                applyPlaybackSpeed(pending.resolvedSpeed)
                 prepare()
-                play()
-                if (seekToMs > 0L) seekToBookPosition(seekToMs)
+                if (pending.playWhenReady) play()
+                if (pending.seekToMs > 0L) seekToBookPosition(pending.seekToMs)
             }
+            currentCoroutineContext().ensureActive()
+            if (!streamRefreshSession.ownsGeneration(pending.generation)) return@withContext
+            ensurePlaybackService()
+            _playbackState.value = PlaybackState(
+                isPlaying = pending.playWhenReady,
+                currentTitle = pending.title,
+                currentAuthor = pending.author,
+                currentChapter = chapters.firstOrNull()?.title ?: pending.chapter,
+                coverUrl = pending.coverUrl,
+                libraryItemId = pending.libraryItemId,
+                chapters = chapters.sortedBy { it.startMs },
+                currentChapterIndex = chapters.indexOfFirst { it.startMs == chapters.minOfOrNull(PlayerChapter::startMs) },
+                hasChapters = chapters.isNotEmpty(),
+                playbackSpeed = playbackSpeed,
+                sleepTimerEndsAtMs = _playbackState.value.sleepTimerEndsAtMs,
+                sleepTimerRemainingMs = _playbackState.value.sleepTimerRemainingMs,
+                sleepTimerDurationMinutes = _playbackState.value.sleepTimerDurationMinutes,
+                sleepTimerIsEndOfChapter = _playbackState.value.sleepTimerIsEndOfChapter,
+                sleepTimerChapterTargetIndex = _playbackState.value.sleepTimerChapterTargetIndex,
+                rewindSeconds = playbackControlPreferences.rewindSeconds(),
+                forwardSeconds = playbackControlPreferences.forwardSeconds(),
+            )
+            pending.libraryItemId?.let { itemId ->
+                playbackDescriptorStore.write(
+                    PlaybackDescriptor(
+                        libraryItemId = itemId,
+                        urls = pending.urls.takeIf { values -> values.all { !it.startsWith("http://", ignoreCase = true) && !it.startsWith("https://", ignoreCase = true) } }.orEmpty(),
+                        partDurationsMs = pending.partDurationsMs,
+                        title = pending.title,
+                        author = pending.author,
+                        coverUrl = pending.coverUrl?.takeUnless { '?' in it || '#' in it },
+                        positionMs = pending.seekToMs.coerceAtLeast(0L),
+                        updatedAt = System.currentTimeMillis(),
+                        refreshIdentity = pending.refreshDescriptor?.let(PlaybackRefreshIdentity::from),
+                    ),
+                )
+            }
+            startProgressTicker()
         }
-        ensurePlaybackService()
+    }
 
-        _playbackState.value = PlaybackState(
-            isPlaying = true,
-            currentTitle = title,
-            currentAuthor = author,
-            currentChapter = chapters.firstOrNull()?.title ?: chapter,
-            coverUrl = coverUrl,
-            libraryItemId = libraryItemId,
-            chapters = chapters.sortedBy { it.startMs },
-            currentChapterIndex = chapters.indexOfFirst { it.startMs == chapters.minOfOrNull(PlayerChapter::startMs) },
-            hasChapters = chapters.isNotEmpty(),
-            playbackSpeed = playbackSpeed,
-            sleepTimerEndsAtMs = _playbackState.value.sleepTimerEndsAtMs,
-            sleepTimerRemainingMs = _playbackState.value.sleepTimerRemainingMs,
-            sleepTimerDurationMinutes = _playbackState.value.sleepTimerDurationMinutes,
-            sleepTimerIsEndOfChapter = _playbackState.value.sleepTimerIsEndOfChapter,
-            sleepTimerChapterTargetIndex = _playbackState.value.sleepTimerChapterTargetIndex,
-        )
-        startProgressTicker()
+
+    fun restorePersistedPlayback() {
+        scope.launch(Dispatchers.IO) {
+            val descriptor = playbackDescriptorStore.read() ?: return@launch
+            val item = libraryRepository.getById(descriptor.libraryItemId)
+            if (item == null || item.mediaType != com.forgeandfable.domain.model.MediaType.AUDIOBOOK) {
+                playbackDescriptorStore.clear()
+                return@launch
+            }
+            val storedIdentity = descriptor.refreshIdentity
+            val identity = storedIdentity?.toDescriptor()
+            if (storedIdentity != null && identity == null) {
+                playbackDescriptorStore.clear()
+                pendingRemoteRestore = false
+                return@launch
+            }
+            if (identity != null && streamRefreshHandler == null) {
+                pendingRemoteRestore = true
+                return@launch
+            }
+            pendingRemoteRestore = false
+            val generation = withContext(Dispatchers.Main.immediate) {
+                streamRefreshJobs.cancelForExplicitLoad()
+                streamRefreshSession.beginExplicitLoad(identity)
+            }
+            val restored = identity?.let { durableIdentity ->
+                streamRefreshHandler?.let { handler ->
+                    RemotePlaybackRestoreResolver.resolve(durableIdentity, handler)
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            if (!streamRefreshSession.ownsGeneration(generation)) return@launch
+            if (identity != null && restored == null) {
+                playbackDescriptorStore.clear()
+                return@launch
+            }
+            val urls = restored?.urls ?: PlaybackDescriptorRestorePolicy.durableLocalUrls(descriptor.urls)
+            if (urls == null) {
+                playbackDescriptorStore.clear()
+                return@launch
+            }
+            val recoveryPosition = libraryRepository.getListeningPositionHistory(descriptor.libraryItemId, 1)
+                .firstOrNull()
+                ?.positionMs
+                ?.takeIf { it >= 0L }
+            val currentProgress = libraryRepository.getProgress(descriptor.libraryItemId)?.positionMs
+            val restorePosition = listOfNotNull(
+                descriptor.positionMs,
+                currentProgress,
+                recoveryPosition,
+            ).maxOrNull()?.coerceAtLeast(0L) ?: 0L
+            loadAndPlayResolved(
+                urls = urls,
+                title = descriptor.title,
+                author = descriptor.author,
+                coverUrl = descriptor.coverUrl,
+                seekToMs = restorePosition,
+                libraryItemId = descriptor.libraryItemId,
+                partDurationsMs = restored?.partDurationsMs ?: descriptor.partDurationsMs,
+                playWhenReady = false,
+                refreshDescriptor = restored?.refreshDescriptor ?: identity,
+                expectedGeneration = generation,
+            )
+        }
+    }
+
+    fun setStreamRefreshHandler(handler: suspend (StreamRefreshDescriptor) -> AudiobookStreamResult) {
+        streamRefreshHandler = handler
+        if (pendingRemoteRestore) restorePersistedPlayback()
+    }
+
+    private fun handleStreamPlaybackError(error: PlaybackException) {
+        if (streamRefreshHandler == null) return
+        val shouldResume = exoPlayer.playWhenReady
+        streamRefreshJobs.beginRefreshRegistration()
+        val refreshJob = scope.launch(Dispatchers.IO) {
+            playerErrorRecoveryController.recover(error, shouldResume)
+        }
+        streamRefreshJobs.replace(refreshJob)
+    }
+
+    fun updatePersistedPosition(itemId: Long, positionMs: Long, updatedAt: Long) {
+        playbackDescriptorStore.updatePosition(itemId, positionMs, updatedAt)
     }
 
     fun play() {
@@ -431,7 +630,11 @@ class ForgePlayerManager @Inject constructor(
         exoPlayer.clearMediaItems()
         stopProgressTicker()
         clearSleepTimer()
-        _playbackState.value = PlaybackState(playbackSpeed = playbackSpeed)
+        _playbackState.value = PlaybackState(
+            playbackSpeed = playbackSpeed,
+            rewindSeconds = playbackControlPreferences.rewindSeconds(),
+            forwardSeconds = playbackControlPreferences.forwardSeconds(),
+        )
     }
 
     fun togglePlayPause() {
@@ -458,6 +661,57 @@ class ForgePlayerManager @Inject constructor(
             requested.coerceAtLeast(0L)
         }
         seekTo(newPos)
+    }
+
+    fun rewindSeconds(): Int = playbackControlPreferences.rewindSeconds()
+
+    fun forwardSeconds(): Int = playbackControlPreferences.forwardSeconds()
+
+    fun setRewindSeconds(seconds: Int) {
+        playbackControlPreferences.setRewindSeconds(seconds)
+        _playbackState.value = _playbackState.value.copy(rewindSeconds = playbackControlPreferences.rewindSeconds())
+    }
+
+    fun setForwardSeconds(seconds: Int) {
+        playbackControlPreferences.setForwardSeconds(seconds)
+        _playbackState.value = _playbackState.value.copy(forwardSeconds = playbackControlPreferences.forwardSeconds())
+    }
+
+    /** Extends only an active fixed-duration timer; chapter and expired timers are unchanged. */
+    fun extendSleepTimer(extensionMinutes: Int): Boolean {
+        val state = _playbackState.value
+        val extensionMs = extensionMinutes * 60_000L
+        val newEnd = SleepTimerPolicy.extendedEndAt(state.sleepTimerEndsAtMs, System.currentTimeMillis(), extensionMs)
+            ?: return false
+        setSleepTimerUntil(newEnd, (state.sleepTimerDurationMinutes ?: 0) + extensionMinutes)
+        return true
+    }
+
+    private fun setSleepTimerUntil(endsAtMs: Long, durationMinutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        fadeJob?.cancel()
+        fadeJob = null
+        _playbackState.value = _playbackState.value.copy(
+            sleepTimerEndsAtMs = endsAtMs,
+            sleepTimerRemainingMs = (endsAtMs - System.currentTimeMillis()).coerceAtLeast(0L),
+            sleepTimerDurationMinutes = durationMinutes,
+            sleepTimerIsEndOfChapter = false,
+            sleepTimerChapterTargetIndex = -1,
+            sleepTimerIsFading = false,
+        )
+        sleepTimerJob = scope.launch {
+            var lastReportedRemainingMs = -1L
+            while (true) {
+                val remainingMs = PlaybackUx.remainingTimerMs(endsAtMs, System.currentTimeMillis()) ?: 0L
+                if (remainingMs != lastReportedRemainingMs) {
+                    lastReportedRemainingMs = remainingMs
+                    _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
+                }
+                if (remainingMs <= 0L) { startVolumeFade(); break }
+                delay(1_000L)
+            }
+        }
     }
 
     fun seekToPreviousChapter() {
@@ -541,30 +795,8 @@ class ForgePlayerManager @Inject constructor(
 
                 val durationMs = minutes * 60_000L
                 val endsAtMs = System.currentTimeMillis() + durationMs
-                _playbackState.value = _playbackState.value.copy(
-                    sleepTimerEndsAtMs = endsAtMs,
-                    sleepTimerRemainingMs = durationMs,
-                    sleepTimerDurationMinutes = minutes,
-                    sleepTimerIsEndOfChapter = false,
-                    sleepTimerChapterTargetIndex = -1,
-                    sleepTimerIsFading = false,
-                )
+                setSleepTimerUntil(endsAtMs, minutes)
                 if (_playbackState.value.isPlaying) registerShakeListener()
-                sleepTimerJob = scope.launch {
-                    var lastReportedRemainingMs = -1L
-                    while (true) {
-                        val remainingMs = PlaybackUx.remainingTimerMs(endsAtMs, System.currentTimeMillis()) ?: 0L
-                        if (remainingMs != lastReportedRemainingMs) {
-                            lastReportedRemainingMs = remainingMs
-                            _playbackState.value = _playbackState.value.copy(sleepTimerRemainingMs = remainingMs)
-                        }
-                        if (remainingMs <= 0L) {
-                            startVolumeFade()
-                            break
-                        }
-                        delay(1_000L)
-                    }
-                }
             }
         }
     }
@@ -793,7 +1025,7 @@ class ForgePlayerManager @Inject constructor(
     private fun currentBookPositionMs(): Long {
         val windowIndex = exoPlayer.currentMediaItemIndex
         val positionInWindow = exoPlayer.currentPosition.coerceAtLeast(0L)
-        return BookTimeline.bookPositionMs(windowIndex, positionInWindow, partDurationsMs)
+        return RefreshPlaybackTimeline.captureBookPosition(windowIndex, positionInWindow, partDurationsMs)
     }
 
     /**
@@ -969,7 +1201,10 @@ class ForgePlayerManager @Inject constructor(
         ContextCompat.startForegroundService(context, intent)
     }
 
-    private companion object {
+    companion object {
+        internal fun createPlayerErrorRecoveryControllerForTest(port: PlayerErrorRecoveryPort): ForgePlayerErrorRecoveryController =
+            ForgePlayerErrorRecoveryController(StreamRefreshSessionController(), port)
+
         const val CHAPTER_RESTART_THRESHOLD_MS = 5_000L
         const val AUDIBLE_CHAPTER_MATCH_TOLERANCE_MS = 120_000L
         val GENERIC_CHAPTER_REGEX = Regex("""(?i)chapter\s*\d+""")

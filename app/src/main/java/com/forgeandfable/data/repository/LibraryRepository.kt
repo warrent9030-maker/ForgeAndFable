@@ -4,6 +4,7 @@ import com.forgeandfable.data.local.dao.CollectionDao
 import com.forgeandfable.data.local.dao.BookmarkDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
 import com.forgeandfable.data.local.dao.LibraryWithProgress
+import com.forgeandfable.data.local.dao.ListeningPositionHistoryDao
 import com.forgeandfable.data.local.dao.ProgressDao
 import com.forgeandfable.data.local.entity.BookmarkEntity
 import com.forgeandfable.data.local.entity.CollectionEntity
@@ -11,6 +12,7 @@ import com.forgeandfable.data.local.entity.CollectionItemCrossRef
 import com.forgeandfable.data.local.entity.HighlightEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
+import com.forgeandfable.data.local.entity.ListeningPositionHistoryEntity
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.LibraryItem
 import com.forgeandfable.domain.model.MediaFormat
@@ -28,6 +30,7 @@ class LibraryRepository(
     private val progressDao: ProgressDao,
     private val collectionDao: CollectionDao,
     private val bookmarkDao: BookmarkDao,
+    private val listeningPositionHistoryDao: ListeningPositionHistoryDao,
 ) {
 
     // ── Library items ────────────────────────────────────────────
@@ -53,6 +56,22 @@ class LibraryRepository(
     fun searchWithProgress(query: String): Flow<List<LibraryWithProgress>> =
         libraryItemDao.searchWithProgress(query)
 
+    fun observeAuthors(): Flow<List<String>> = observeAll().map { entries ->
+        entries.flatMap { splitPeople(it.item.author) }.distinctBy(String::lowercase).sortedBy(String::lowercase)
+    }
+
+    fun observeNarrators(): Flow<List<String>> = observeAll().map { entries ->
+        entries.flatMap { splitPeople(it.item.narrator) }.distinctBy(String::lowercase).sortedBy(String::lowercase)
+    }
+
+    fun observeItemsByAuthor(name: String): Flow<List<LibraryItemEntity>> = observeAll().map { entries ->
+        filterItemsByPerson(entries.map(LibraryWithProgress::item), name) { it.author }
+    }
+
+    fun observeItemsByNarrator(name: String): Flow<List<LibraryItemEntity>> = observeAll().map { entries ->
+        filterItemsByPerson(entries.map(LibraryWithProgress::item), name) { it.narrator }
+    }
+
     suspend fun getById(id: Long): LibraryItemEntity? =
         libraryItemDao.getById(id)
 
@@ -71,11 +90,18 @@ class LibraryRepository(
     suspend fun update(item: LibraryItemEntity) =
         libraryItemDao.update(item)
 
+    suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) =
+        libraryItemDao.updateAudiobookDeliveryOverride(itemId, value)
+
     suspend fun updateMetadata(
         id: Long,
         title: String,
         author: String,
         description: String,
+        narrator: String,
+        language: String,
+        abridged: Boolean?,
+        edition: String,
         seriesName: String,
         seriesNumber: Double?,
     ) = libraryItemDao.updateMetadata(
@@ -83,6 +109,10 @@ class LibraryRepository(
         title = title,
         author = author,
         description = description,
+        narrator = narrator,
+        language = language,
+        abridged = abridged,
+        edition = edition,
         seriesName = seriesName,
         seriesNumber = seriesNumber,
     )
@@ -90,8 +120,26 @@ class LibraryRepository(
     suspend fun delete(id: Long) =
         libraryItemDao.deleteById(id)
 
+    suspend fun requestDownloadCancellation(itemId: Long): Boolean =
+        libraryItemDao.requestDownloadCancellation(itemId) > 0
+
+    suspend fun isDownloadCancellationRequested(itemId: Long): Boolean =
+        libraryItemDao.isDownloadCancellationRequested(itemId) == true
+
+    suspend fun clearDownloadCancellation(itemId: Long, status: String, error: String?): Boolean =
+        libraryItemDao.clearDownloadCancellation(itemId, status, error) > 0
+
     suspend fun clearDownloadStateForItem(itemId: Long) =
         libraryItemDao.clearDownloadStateForItem(itemId)
+
+    suspend fun repairMissingDownloadRecord(itemId: Long) {
+        val item = libraryItemDao.getById(itemId) ?: return
+        val remoteParts = DebridAudioParts.decode(item.torBoxAudioParts)
+            .map { it.copy(localPath = null) }
+            .takeIf { it.isNotEmpty() }
+            ?.let(DebridAudioParts::encode)
+        libraryItemDao.repairMissingDownloadState(itemId, remoteParts)
+    }
 
     suspend fun clearAllDownloadStates() =
         libraryItemDao.clearAllDownloadStates()
@@ -237,6 +285,25 @@ class LibraryRepository(
         }
     }
 
+    suspend fun getListeningPositionHistory(itemId: Long, limit: Int = 20): List<ListeningPositionHistoryEntity> =
+        listeningPositionHistoryDao.getForItem(itemId, limit)
+
+    suspend fun saveListeningPositionCheckpoint(
+        itemId: Long,
+        positionMs: Long,
+        durationMs: Long,
+        recordedAt: Long = System.currentTimeMillis(),
+        retain: Int = 20,
+    ) = listeningPositionHistoryDao.insertAndTrim(
+        ListeningPositionHistoryEntity(
+            libraryItemId = itemId,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            recordedAt = recordedAt,
+        ),
+        retain,
+    )
+
     // ── Domain mapping ───────────────────────────────────────────
 
     fun LibraryItemEntity.toDomain(): LibraryItem = LibraryItem(
@@ -272,4 +339,15 @@ class LibraryRepository(
 
     fun LibraryItemEntity.toDomainWithProgress(progress: ProgressEntity?): LibraryItem =
         toDomain().copy(progress = progress?.progress ?: 0.0)
+}
+
+fun splitPeople(value: String): List<String> =
+    value.split(',', ';', '\n').map(String::trim).filter(String::isNotBlank)
+
+fun filterItemsByPerson(
+    items: List<LibraryItemEntity>,
+    name: String,
+    field: (LibraryItemEntity) -> String,
+): List<LibraryItemEntity> = items.filter { item ->
+    splitPeople(field(item)).any { it.equals(name.trim(), ignoreCase = true) }
 }

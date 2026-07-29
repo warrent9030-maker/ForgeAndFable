@@ -274,13 +274,25 @@ class BulkExportApiTest {
             title: String,
             author: String,
             description: String,
+            narrator: String,
+            language: String,
+            abridged: Boolean?,
+            edition: String,
             seriesName: String,
             seriesNumber: Double?,
         ) = throw NotImplementedError()
         override suspend fun delete(item: LibraryItemEntity) = throw NotImplementedError()
         override suspend fun deleteById(id: Long) = throw NotImplementedError()
+        override suspend fun requestDownloadCancellation(itemId: Long) = throw NotImplementedError()
+        override suspend fun isDownloadCancellationRequested(itemId: Long) = throw NotImplementedError()
+        override suspend fun clearDownloadCancellation(itemId: Long, status: String, error: String?) =
+            throw NotImplementedError()
         override suspend fun clearDownloadStateForItem(itemId: Long) = throw NotImplementedError()
+        override suspend fun repairMissingDownloadState(itemId: Long, remoteAudioParts: String?) =
+            throw NotImplementedError()
         override suspend fun clearAllDownloadStates() = throw NotImplementedError()
+        override suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) =
+            throw NotImplementedError()
         override suspend fun getWithProgress(id: Long) = throw NotImplementedError()
         override fun observeAllWithProgress() = throw NotImplementedError()
     }

@@ -8,6 +8,15 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+object ManagedStorageRoots {
+    const val DOWNLOADS = "downloads"
+    const val IMPORTS = "imports"
+
+    fun downloads(filesDir: File): File = File(filesDir, DOWNLOADS)
+
+    fun imports(filesDir: File): File = File(filesDir, IMPORTS)
+}
+
 @Singleton
 class StorageManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -21,6 +30,9 @@ class StorageManager @Inject constructor(
     suspend fun fileSizeBytes(absolutePath: String?): Long = withContext(Dispatchers.IO) {
         absolutePath?.let(::File)?.takeIf { it.exists() && it.isFile }?.length() ?: 0L
     }
+
+    fun fileExists(absolutePath: String): Boolean =
+        File(absolutePath).let { it.exists() && it.isFile }
 
     suspend fun deleteFile(absolutePath: String?): Boolean = withContext(Dispatchers.IO) {
         val file = absolutePath?.let(::File) ?: return@withContext true
@@ -44,5 +56,5 @@ class StorageManager @Inject constructor(
         downloadsDir().walkTopDown().count { it.isFile }
     }
 
-    private fun downloadsDir(): File = File(context.filesDir, "downloads").apply { mkdirs() }
+    private fun downloadsDir(): File = ManagedStorageRoots.downloads(context.filesDir).apply { mkdirs() }
 }
