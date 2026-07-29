@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.KeyboardType
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.remote.AudibleDescriptionPolicy
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
@@ -267,7 +268,7 @@ fun BookDetailScreen(
             Spacer(Modifier.height(20.dp))
 
             // ── Description ────────────────────────────────────
-            if (item.description.isNotBlank()) {
+            AudibleDescriptionPolicy.displayableSynopsis(item.description)?.let { synopsis ->
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text(
                         "Synopsis",
@@ -277,7 +278,7 @@ fun BookDetailScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = item.description,
+                        text = synopsis,
                         style = MaterialTheme.typography.bodyMedium,
                         color = OnSurfaceVariant,
                     )
@@ -1452,7 +1453,7 @@ private val inactiveDownloadStatuses = setOf(
 )
 private const val SOURCE_MEDIUM_CONFIDENCE_SCORE = 80
 
-private data class DetailPrimaryActionState(
+internal data class DetailPrimaryActionState(
     val label: String,
     val icon: ImageVector,
     val contentDescription: String,
@@ -1460,74 +1461,81 @@ private data class DetailPrimaryActionState(
     val progress: Float? = null,
 )
 
-private fun LibraryItemEntity.primaryPanelAction(progress: Float?): DetailPrimaryActionState {
-    val hasLocalFile = canOpenLocalMedia()
-    val isAudio = mediaType == MediaType.AUDIOBOOK
-    return when {
-        hasLocalFile && isAudio -> DetailPrimaryActionState(
-            label = "Play",
-            icon = Icons.Filled.PlayArrow,
-            contentDescription = "Play audiobook",
-            enabled = true,
-        )
+private fun LibraryItemEntity.primaryPanelAction(progress: Float?): DetailPrimaryActionState =
+    DetailPrimaryActionPolicy.resolve(this, progress)
 
-        hasLocalFile -> DetailPrimaryActionState(
-            label = "Read",
-            icon = Icons.Filled.PlayArrow,
-            contentDescription = "Read book",
-            enabled = true,
-        )
+internal object DetailPrimaryActionPolicy {
+    fun resolve(item: LibraryItemEntity, progress: Float?): DetailPrimaryActionState {
+        val hasLocalFile = item.canOpenLocalMedia()
+        val isAudio = item.mediaType == MediaType.AUDIOBOOK
+        return when {
+            hasLocalFile && isAudio -> DetailPrimaryActionState(
+                label = "Play",
+                icon = Icons.Filled.PlayArrow,
+                contentDescription = "Play audiobook",
+                enabled = true,
+            )
 
-        downloadStatus == DownloadStatus.DOWNLOADING -> DetailPrimaryActionState(
-            label = progress?.let { "Downloading\n${it.formatPercent()}" } ?: "Downloading",
-            icon = Icons.Filled.Download,
-            contentDescription = "Downloading",
-            enabled = false,
-            progress = progress ?: 0f,
-        )
+            hasLocalFile -> DetailPrimaryActionState(
+                label = "Read",
+                icon = Icons.Filled.PlayArrow,
+                contentDescription = "Read book",
+                enabled = true,
+            )
 
-        downloadStatus == DownloadStatus.READY -> DetailPrimaryActionState(
-            label = "Download",
-            icon = Icons.Filled.Download,
-            contentDescription = "Download",
-            enabled = true,
-        )
+            item.downloadStatus == DownloadStatus.DOWNLOADING -> DetailPrimaryActionState(
+                label = progress?.let { "Downloading\n${it.formatPercent()}" } ?: "Downloading",
+                icon = Icons.Filled.Download,
+                contentDescription = "Downloading",
+                enabled = false,
+                progress = progress ?: 0f,
+            )
 
-        downloadStatus == DownloadStatus.WAITING ||
-            downloadStatus == DownloadStatus.QUEUED -> DetailPrimaryActionState(
-            label = downloadStateLabel(progress),
-            icon = Icons.Filled.Download,
-            contentDescription = "Waiting to download",
-            enabled = false,
-        )
+            item.downloadStatus == DownloadStatus.WAITING ||
+                item.downloadStatus == DownloadStatus.QUEUED -> DetailPrimaryActionState(
+                label = item.downloadStateLabel(progress),
+                icon = Icons.Filled.Download,
+                contentDescription = "Waiting to download",
+                enabled = false,
+            )
 
-        downloadStatus == DownloadStatus.FAILED -> DetailPrimaryActionState(
-            label = "Retry",
-            icon = Icons.Filled.Download,
-            contentDescription = "Retry download",
-            enabled = true,
-        )
+            // Stream-first: idle audiobooks Play the ranked best match. Download / alternate
+            // sources remain available in the Sources list below.
+            isAudio -> DetailPrimaryActionState(
+                label = "Play",
+                icon = Icons.Filled.PlayArrow,
+                contentDescription = "Play best matching audiobook source",
+                enabled = true,
+            )
 
-        !isSavedInLibrary() -> DetailPrimaryActionState(
-            label = "Download",
-            icon = Icons.Filled.Download,
-            contentDescription = "Add to library and download",
-            enabled = true,
-        )
+            item.downloadStatus == DownloadStatus.READY -> DetailPrimaryActionState(
+                label = "Download",
+                icon = Icons.Filled.Download,
+                contentDescription = "Download",
+                enabled = true,
+            )
 
-        isAudio -> DetailPrimaryActionState(
-            label = "Find Source",
-            icon = Icons.Filled.Download,
-            contentDescription = "Find a download source",
-            enabled = false,
-        )
+            item.downloadStatus == DownloadStatus.FAILED -> DetailPrimaryActionState(
+                label = "Retry",
+                icon = Icons.Filled.Download,
+                contentDescription = "Retry download",
+                enabled = true,
+            )
 
-        else -> DetailPrimaryActionState(
-            label = "Choose Source\nBelow",
-            icon = Icons.Filled.Download,
-            contentDescription = "Choose a download source below",
-            enabled = false,
-        )
+            !item.isSavedInLibrary() -> DetailPrimaryActionState(
+                label = "Download",
+                icon = Icons.Filled.Download,
+                contentDescription = "Add to library and download",
+                enabled = true,
+            )
+
+            else -> DetailPrimaryActionState(
+                label = "Choose Source\nBelow",
+                icon = Icons.Filled.Download,
+                contentDescription = "Choose a download source below",
+                enabled = false,
+            )
+        }
     }
 }
 

@@ -297,7 +297,7 @@ class AudibleApi(
             subtitle = response.subtitle,
             author = author,
             narrator = narrator,
-            description = response.summary,
+            description = AudibleDescriptionPolicy.displayableSynopsis(response.summary.orEmpty()),
             coverUrl = response.image,
             durationMin = response.runtimeLengthMin,
             language = response.language,
@@ -329,7 +329,10 @@ class AudibleApi(
             subtitle = subtitle,
             author = author,
             narrator = narrator,
-            description = publisherSummary ?: merchandisingSummary,
+            description = AudibleDescriptionPolicy.resolveCatalogDescription(
+                publisherSummary = publisherSummary,
+                merchandisingSummary = merchandisingSummary,
+            ),
             coverUrl = productImages?.get("500")
                 ?: productImages?.get("882")
                 ?: productImages?.values?.firstOrNull(),
