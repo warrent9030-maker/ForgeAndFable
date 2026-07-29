@@ -71,6 +71,7 @@ import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.MiniPlayer
+import com.forgeandfable.ui.components.MiniPlayerVisibility
 import com.forgeandfable.ui.model.downloadStateLabel
 import com.forgeandfable.ui.model.isSavedInLibrary
 import com.forgeandfable.ui.model.libraryActionLabel
@@ -454,7 +455,7 @@ fun BookDetailScreen(
             }
         }
 
-        if (playerState.isPlaying || playerState.durationMs > 0L) {
+        if (MiniPlayerVisibility.shouldShow(playerState.isPlaying, playerState.durationMs)) {
             val playbackProgress = PlaybackUx.progressMetrics(playerState)
             val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(playerState)
             Box(
@@ -472,6 +473,7 @@ fun BookDetailScreen(
                     onPlayPauseClick = viewModel::togglePlayPause,
                     onReplay10Click = { viewModel.previousChapter() },
                     onForward10Click = { viewModel.nextChapter() },
+                    onCloseClick = viewModel::stopPlayback,
                     onClick = onNavigateToPlayer,
                 )
             }

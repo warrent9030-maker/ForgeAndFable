@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -600,6 +601,12 @@ enum class ProviderStatus { ACTIVE, TESTING, WARNING, ERROR, DISABLED }
 
 // ─── Mini Player ─────────────────────────────────────────────────
 
+/** Visibility for the floating mini player bar above bottom nav / detail chrome. */
+object MiniPlayerVisibility {
+    fun shouldShow(isPlaying: Boolean, durationMs: Long): Boolean =
+        isPlaying || durationMs > 0L
+}
+
 @Composable
 fun MiniPlayer(
     title: String,
@@ -613,6 +620,7 @@ fun MiniPlayer(
     trailingSubtitle: String? = null,
     coverUrl: String? = null,
     onClick: () -> Unit = {},
+    onCloseClick: (() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
@@ -718,6 +726,15 @@ fun MiniPlayer(
                     contentDescription = "Forward 10s",
                     onClick = onForward10Click,
                 )
+
+                if (onCloseClick != null) {
+                    Spacer(Modifier.width(4.dp))
+                    MiniPlayerIconButton(
+                        icon = Icons.Filled.Close,
+                        contentDescription = "Stop and close player",
+                        onClick = onCloseClick,
+                    )
+                }
             }
         }
     }

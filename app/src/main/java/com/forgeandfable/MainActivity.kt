@@ -33,6 +33,7 @@ import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.MiniPlayer
+import com.forgeandfable.ui.components.MiniPlayerVisibility
 import com.forgeandfable.ui.navigation.AppNavigation
 import com.forgeandfable.ui.navigation.Routes
 import com.forgeandfable.ui.navigation.navigateToBottomTab
@@ -67,7 +68,7 @@ class MainActivity : ComponentActivity() {
                     val showBottomNav = selectedDestination != null
                     val playerState by playerManager.playbackState.collectAsState()
                     val showMiniPlayer = showBottomNav &&
-                        (playerState.isPlaying || playerState.durationMs > 0L)
+                        MiniPlayerVisibility.shouldShow(playerState.isPlaying, playerState.durationMs)
 
                     val snackbarHostState = remember { SnackbarHostState() }
                     LaunchedEffect(snackbarController) {
@@ -102,6 +103,7 @@ class MainActivity : ComponentActivity() {
                                             onPlayPauseClick = playerManager::togglePlayPause,
                                             onReplay10Click = playerManager::seekToPreviousChapter,
                                             onForward10Click = playerManager::seekToNextChapter,
+                                            onCloseClick = playerManager::stop,
                                             onClick = { navController.navigate(Routes.PLAYER) },
                                             modifier = Modifier
                                                 .padding(start = 20.dp, end = 20.dp, bottom = 2.dp),
