@@ -287,15 +287,64 @@ class AudiobookPlaybackCoordinatorTest {
     }
 
     @Test
-    fun `provider unavailable stops ranked selection and preserves failure`() = runTest {
+    fun `provider unavailable continues to lower ranked playable candidate`() = runTest {
         val failure = AudiobookStreamResult.ProviderUnavailable("TorBox")
-        assertRankedFailureStops(failure)
+        val resolver = RecordingResolver(
+            mapOf("rank-1" to failure, "rank-2" to playable("https://audio/rank-2.m4b")),
+        )
+        val player = RecordingPlayer()
+        val coordinator = coordinator(resolver = resolver, player = player)
+
+        assertEquals(AudiobookPlaybackResult.Started, coordinator.playDefault(item(90, "target"), listOf(item(91, "rank-1"), item(92, "rank-2"))))
+        assertEquals(listOf("rank-1", "rank-2"), resolver.resolvedIds)
+        assertEquals(listOf("https://audio/rank-2.m4b"), player.calls.single().urls)
     }
 
     @Test
-    fun `resolution failed stops ranked selection and preserves failure`() = runTest {
+    fun `resolution failed continues to lower ranked playable candidate`() = runTest {
         val failure = AudiobookStreamResult.ResolutionFailed("Try again")
-        assertRankedFailureStops(failure)
+        val resolver = RecordingResolver(
+            mapOf("rank-1" to failure, "rank-2" to playable("https://audio/rank-2.m4b")),
+        )
+        val player = RecordingPlayer()
+        val coordinator = coordinator(resolver = resolver, player = player)
+
+        assertEquals(AudiobookPlaybackResult.Started, coordinator.playDefault(item(93, "target"), listOf(item(94, "rank-1"), item(95, "rank-2"))))
+        assertEquals(listOf("rank-1", "rank-2"), resolver.resolvedIds)
+        assertEquals(listOf("https://audio/rank-2.m4b"), player.calls.single().urls)
+    }
+
+    @Test
+    fun `all ranked failures preserve final actionable failure`() = runTest {
+        val first = AudiobookStreamResult.ProviderUnavailable("TorBox")
+        val final = AudiobookStreamResult.ResolutionFailed("Try again")
+        val resolver = RecordingResolver(mapOf("rank-1" to first, "rank-2" to final))
+        val coordinator = coordinator(resolver = resolver)
+
+        assertEquals(AudiobookPreparationResult.Failed(final), coordinator.prepareDefault(item(96, "target"), listOf(item(97, "rank-1"), item(98, "rank-2"))))
+        assertEquals(listOf("rank-1", "rank-2"), resolver.resolvedIds)
+    }
+
+    @Test
+    fun `provider unavailable no longer stops ranked selection and local fallback remains last`() = runTest {
+        val failure = AudiobookStreamResult.ProviderUnavailable("TorBox")
+        val localPath = "/target/local.m4b"
+        val target = item(99, "target").copy(localFilePath = localPath)
+        val resolver = RecordingResolver(mapOf("rank-1" to failure, "rank-2" to AudiobookStreamResult.NoPlayableAudio))
+        val player = RecordingPlayer()
+        val coordinator = coordinator(resolver = resolver, player = player, localPathExists = { it == localPath })
+
+        assertEquals(AudiobookPlaybackResult.Started, coordinator.playDefault(target, listOf(item(100, "rank-1"), item(101, "rank-2"))))
+        assertEquals(listOf("rank-1", "rank-2"), resolver.resolvedIds)
+        assertEquals(listOf(localPath), player.calls.single().urls)
+    }
+
+    @Test
+    fun `all ranked failures preserve final actionable failure when no local fallback`() = runTest {
+        val failure = AudiobookStreamResult.ResolutionFailed("Try again")
+        val resolver = RecordingResolver(mapOf("rank-1" to AudiobookStreamResult.ProviderUnavailable("TorBox"), "rank-2" to failure))
+        val coordinator = coordinator(resolver = resolver)
+        assertEquals(AudiobookPlaybackResult.Failed(failure), coordinator.playDefault(item(102, "target"), listOf(item(103, "rank-1"), item(104, "rank-2"))))
     }
 
     @Test
@@ -456,30 +505,6 @@ class AudiobookPlaybackCoordinatorTest {
         )
         assertEquals(listOf("rank-1", "rank-2"), resolver.resolvedIds)
         assertEquals(listOf("https://audio/rank-2.m4b"), player.calls.single().urls)
-    }
-
-    private suspend fun assertRankedFailureStops(failure: AudiobookStreamResult) {
-        val localPath = "/target/local.m4b"
-        val target = item(90, "target").copy(localFilePath = localPath)
-        val resolver = RecordingResolver(
-            mapOf(
-                "rank-1" to failure,
-                "rank-2" to playable("https://audio/rank-2.m4b"),
-            ),
-        )
-        val player = RecordingPlayer()
-        val coordinator = coordinator(
-            resolver = resolver,
-            player = player,
-            localPathExists = { it == localPath },
-        )
-
-        assertEquals(
-            AudiobookPlaybackResult.Failed(failure),
-            coordinator.playDefault(target, listOf(item(91, "rank-1"), item(92, "rank-2"))),
-        )
-        assertEquals(listOf("rank-1"), resolver.resolvedIds)
-        assertEquals(emptyList<PlaybackCall>(), player.calls)
     }
 
     private fun coordinator(

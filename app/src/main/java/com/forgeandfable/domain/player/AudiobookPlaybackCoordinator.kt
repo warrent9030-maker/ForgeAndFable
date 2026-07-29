@@ -92,6 +92,7 @@ class AudiobookPlaybackCoordinator internal constructor(
                 AudiobookPreparationResult.Ready(AudiobookPlaybackPreparation(item, it.urls, it.partDurationsMs))
             } ?: AudiobookPreparationResult.DownloadRequired(item)
             AudiobookDeliveryPreference.STREAM_FIRST -> {
+                var actionableFailure: AudiobookStreamResult? = null
                 (rankedCandidates.ifEmpty { listOf(item) }).forEach { candidate ->
                     when (val resolved = streamResolver.resolve(candidate)) {
                         is AudiobookStreamResult.Playable -> return AudiobookPreparationResult.Ready(
@@ -100,12 +101,12 @@ class AudiobookPlaybackCoordinator internal constructor(
                         AudiobookStreamResult.UnsupportedSource,
                         AudiobookStreamResult.NoPlayableAudio -> Unit
                         is AudiobookStreamResult.ProviderUnavailable,
-                        is AudiobookStreamResult.ResolutionFailed -> return AudiobookPreparationResult.Failed(resolved)
+                        is AudiobookStreamResult.ResolutionFailed -> actionableFailure = resolved
                     }
                 }
                 localMedia(item)?.let {
                     AudiobookPreparationResult.Ready(AudiobookPlaybackPreparation(item, it.urls, it.partDurationsMs))
-                } ?: AudiobookPreparationResult.Failed(AudiobookStreamResult.NoPlayableAudio)
+                } ?: AudiobookPreparationResult.Failed(actionableFailure ?: AudiobookStreamResult.NoPlayableAudio)
             }
         }
     }
