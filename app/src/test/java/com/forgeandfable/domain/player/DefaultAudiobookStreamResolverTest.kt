@@ -136,6 +136,21 @@ class DefaultAudiobookStreamResolverTest {
         assertEquals(listOf(20L, 10L), result.partDurationsMs)
     }
 
+    @Test fun `extensionless signed direct URL is accepted for supported audio format`() = runTest {
+        val result = resolver().resolve(item("https://cdn.test/signed-token?expires=123", format = MediaFormat.M4B))
+        assertTrue(result is AudiobookStreamResult.Playable)
+    }
+
+    @Test fun `extensionless direct URL remains rejected for unknown format`() = runTest {
+        assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("https://site.test/page?opaque=1", format = MediaFormat.UNKNOWN)))
+    }
+
+    @Test fun `multipart missing durations is typed non playable failure`() = runTest {
+        val raw = DebridAudioParts.encode(listOf(part(2, DebridAudioProvider.REAL_DEBRID), part(1, DebridAudioProvider.REAL_DEBRID)))
+        val result = resolver().resolve(item("", ContentSource.REAL_DEBRID, "rd", rdTorrent = "t", parts = DebridAudioParts.decode(raw)))
+        assertTrue(result is AudiobookStreamResult.ResolutionFailed)
+    }
+
     @Test fun malformedOrDuplicateIdsAreRejected() = runTest {
         val descriptor = StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.REAL_DEBRID, "t", listOf("1", "x"))
         assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().refresh(descriptor))

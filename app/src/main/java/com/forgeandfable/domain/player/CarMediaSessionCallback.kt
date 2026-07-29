@@ -39,6 +39,18 @@ class CarMediaSessionCallback @Inject constructor(
         getItem = libraryRepository::getById,
         getProgressMs = { libraryRepository.getProgress(it)?.positionMs },
         prepare = audiobookPlaybackCoordinator::prepareDefault,
+        startPlayback = { preparation, seekToMs ->
+            playerManager.loadAndPlay(
+                urls = preparation.urls,
+                title = preparation.source.title,
+                author = preparation.source.author,
+                coverUrl = preparation.source.coverUrl,
+                seekToMs = seekToMs,
+                libraryItemId = preparation.source.id,
+                partDurationsMs = preparation.partDurationsMs,
+                refreshDescriptor = preparation.refreshDescriptor,
+            )
+        },
     )
 
     companion object {
@@ -150,6 +162,7 @@ internal class CarMediaRequestController(
     private val getItem: suspend (Long) -> LibraryItemEntity?,
     private val getProgressMs: suspend (Long) -> Long?,
     private val prepare: suspend (LibraryItemEntity) -> AudiobookPreparationResult,
+    private val startPlayback: (suspend (AudiobookPlaybackPreparation, Long) -> Unit)? = null,
 ) {
     suspend fun getChildren(): List<MediaItem> = observeItems()
         .filter { it.mediaType == MediaType.AUDIOBOOK }
@@ -178,6 +191,7 @@ internal class CarMediaRequestController(
             preparation.preparation.partDurationsMs,
             persisted,
         ) ?: return CarPlaybackSelection()
+        startPlayback?.invoke(preparation.preparation, playback.startPositionMs)
         return CarPlaybackSelection(
             items = CarPlayableMediaPolicy.build(item, preparation.preparation.urls),
             startIndex = playback.startIndex,

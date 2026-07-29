@@ -75,14 +75,30 @@ class CarMediaRequestControllerTest {
         assertEquals(2, preparationCalls)
     }
 
+    @Test
+    fun `prepared car playback forwards refresh identity and durations to player boundary`() = runTest {
+        val book = item(41)
+        val descriptor = StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.REAL_DEBRID, "torrent", listOf("7", "8"), partDurationsMs = listOf(100L, 200L))
+        var started: Pair<AudiobookPlaybackPreparation, Long>? = null
+        val controller = controller(items = listOf(book), prepare = { AudiobookPreparationResult.Ready(AudiobookPlaybackPreparation(book, listOf("https://a/1", "https://a/2"), listOf(100L, 200L), descriptor)) }, startPlayback = { preparation, position -> started = preparation to position })
+        val result = controller.setMediaItems(listOf(CarBrowseMediaPolicy.build(book)), 0, 0L)
+        assertEquals(0L, started!!.second)
+        assertEquals(descriptor, started!!.first.refreshDescriptor)
+        assertEquals(listOf(100L, 200L), started!!.first.partDurationsMs)
+        assertEquals(0, result.startIndex)
+        assertEquals(0L, result.startPositionMs)
+    }
+
     private fun controller(
         items: List<LibraryItemEntity>,
         prepare: suspend (LibraryItemEntity) -> AudiobookPreparationResult,
+        startPlayback: (suspend (AudiobookPlaybackPreparation, Long) -> Unit)? = null,
     ) = CarMediaRequestController(
         observeItems = { items },
         getItem = { id -> items.firstOrNull { it.id == id } },
         getProgressMs = { null },
         prepare = prepare,
+        startPlayback = startPlayback,
     )
 
     private fun item(id: Long) = LibraryItemEntity(
