@@ -5,6 +5,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlaybackException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,58 +14,100 @@ import org.junit.Test
 
 class StreamPlaybackRefreshOrchestratorTest {
     @Test
-    fun `manager-owned PlayerRefreshBoundary invokes resolve load and seek once for expiry`() = runTest {
-        val session = StreamRefreshSessionController()
-        val descriptor = StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.REAL_DEBRID, "torrent", listOf("7"))
-        session.beginExplicitLoad(descriptor)
-        val playable = AudiobookStreamResult.Playable(listOf("https://controlled.test/fresh"), stablePartIds = listOf("7"), partDurationsMs = listOf(10_000L), refreshDescriptor = descriptor)
-        var resolved = 0
-        var loaded = 0
-        var seekPosition = -1L
-        val boundary = PlayerRefreshBoundary(session)
-        assertTrue(boundary.recover(httpError(401), { 42_500L }, { resolved++; playable }, { _, position, _ -> loaded++; seekPosition = position }))
-        assertEquals(1, resolved)
-        assertEquals(1, loaded)
-        assertEquals(42_500L, seekPosition)
-        assertFalse(boundary.recover(httpError(403), { 99_000L }, { resolved++; playable }, { _, _, _ -> loaded++ }))
-        assertEquals(1, resolved)
-        assertEquals(1, loaded)
+    fun `manager recovery path preserves true playWhenReady and only recovers once`() = runTest {
+        val descriptor = descriptor()
+        val playable = playable(descriptor)
+        val port = RecordingRecoveryPort(positionMs = 42_500L, result = playable)
+        val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
+        recovery.beginExplicitLoad(descriptor)
+
+        assertTrue(recovery.recover(httpError(401), playWhenReady = true))
+        assertEquals(1, port.resolveCount)
+        assertEquals(
+            PlayerRecoveryLoadRequest(playable, positionMs = 42_500L, generation = 1L, playWhenReady = true),
+            port.loads.single(),
+        )
+
+        assertFalse(recovery.recover(httpError(403), playWhenReady = false))
+        assertEquals(1, port.resolveCount)
+        assertEquals(1, port.loads.size)
     }
 
     @Test
-    fun `manager boundary covers 404 and rejects non expiry and stale generation`() = runTest {
-        val descriptor = StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.REAL_DEBRID, "torrent", listOf("7"))
-        val session = StreamRefreshSessionController().also { it.beginExplicitLoad(descriptor) }
-        val boundary = PlayerRefreshBoundary(session)
-        var loads = 0
-        val playable = AudiobookStreamResult.Playable(listOf("https://controlled.test/fresh"), stablePartIds = listOf("7"), partDurationsMs = listOf(10_000L), refreshDescriptor = descriptor)
-        assertTrue(boundary.recover(httpError(404), { 1L }, { playable }, { _, _, _ -> loads++ }))
-        assertEquals(1, loads)
-        assertFalse(boundary.recover(httpError(500), { 2L }, { playable }, { _, _, _ -> loads++ }))
-        val staleSession = StreamRefreshSessionController()
-        staleSession.beginExplicitLoad(descriptor)
-        val staleBoundary = PlayerRefreshBoundary(staleSession)
-        staleSession.beginExplicitLoad(null)
-        assertFalse(staleBoundary.recover(httpError(401), { 3L }, { playable }, { _, _, _ -> loads++ }))
+    fun `manager recovery path preserves false playWhenReady and accepts 404`() = runTest {
+        val descriptor = descriptor()
+        val playable = playable(descriptor)
+        val port = RecordingRecoveryPort(positionMs = 9_000L, result = playable)
+        val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
+        recovery.beginExplicitLoad(descriptor)
+
+        assertTrue(recovery.recover(httpError(404), playWhenReady = false))
+
+        assertFalse(port.loads.single().playWhenReady)
+        assertFalse(recovery.recover(httpError(500), playWhenReady = true))
+        assertEquals(1, port.resolveCount)
     }
 
     @Test
-    fun `boundary propagates cancellation`() = runTest {
-        val descriptor = StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.REAL_DEBRID, "torrent", listOf("7"))
-        val session = StreamRefreshSessionController().also { it.beginExplicitLoad(descriptor) }
-        val boundary = PlayerRefreshBoundary(session)
-        val cancellation = kotlinx.coroutines.CancellationException("cancel")
+    fun `manager recovery path propagates cancellation`() = runTest {
+        val descriptor = descriptor()
+        val cancellation = CancellationException("cancel")
+        val port = object : PlayerErrorRecoveryPort {
+            override fun currentBookPositionMs() = 4L
+            override suspend fun resolve(descriptor: StreamRefreshDescriptor): AudiobookStreamResult = throw cancellation
+            override suspend fun load(request: PlayerRecoveryLoadRequest) = Unit
+        }
+        val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
+        recovery.beginExplicitLoad(descriptor)
+
         var thrown = false
         try {
-            boundary.recover(httpError(401), { 4L }, { throw cancellation }, { _, _, _ -> })
-        } catch (actual: kotlinx.coroutines.CancellationException) {
+            recovery.recover(httpError(401), playWhenReady = true)
+        } catch (actual: CancellationException) {
             thrown = actual === cancellation
         }
         assertTrue(thrown)
     }
 
+    private class RecordingRecoveryPort(
+        private val positionMs: Long,
+        private val result: AudiobookStreamResult,
+    ) : PlayerErrorRecoveryPort {
+        var resolveCount = 0
+        val loads = mutableListOf<PlayerRecoveryLoadRequest>()
+
+        override fun currentBookPositionMs() = positionMs
+        override suspend fun resolve(descriptor: StreamRefreshDescriptor): AudiobookStreamResult {
+            resolveCount++
+            return result
+        }
+        override suspend fun load(request: PlayerRecoveryLoadRequest) {
+            loads += request
+        }
+    }
+
+    private fun descriptor() = StreamRefreshDescriptor(
+        StreamRefreshDescriptor.SourceType.REAL_DEBRID,
+        "torrent",
+        listOf("7"),
+    )
+
+    private fun playable(descriptor: StreamRefreshDescriptor) = AudiobookStreamResult.Playable(
+        urls = listOf("https://controlled.test/fresh"),
+        stablePartIds = listOf("7"),
+        partDurationsMs = listOf(10_000L),
+        refreshDescriptor = descriptor,
+    )
+
     private fun httpError(code: Int): PlaybackException {
-        val source = HttpDataSource.InvalidResponseCodeException(code, "status", null, emptyMap(), DataSpec(Uri.parse("https://controlled.test/audio")), byteArrayOf())
+        val source = HttpDataSource.InvalidResponseCodeException(
+            code,
+            "status",
+            null,
+            emptyMap(),
+            DataSpec(Uri.parse("https://controlled.test/audio")),
+            byteArrayOf(),
+        )
         return ExoPlaybackException.createForSource(source, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
     }
 }

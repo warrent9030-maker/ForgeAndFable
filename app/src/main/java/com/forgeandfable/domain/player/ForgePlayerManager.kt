@@ -144,8 +144,31 @@ class ForgePlayerManager @Inject constructor(
     private val streamRefreshJobs = StreamRefreshJobOwner()
     private var pendingRemoteRestore = false
     private val streamRefreshSession = StreamRefreshSessionController()
-    internal var playerRefreshBoundary: PlayerRefreshBoundary = PlayerRefreshBoundary(streamRefreshSession)
-        private set
+    private val playerErrorRecoveryPort = object : PlayerErrorRecoveryPort {
+        override fun currentBookPositionMs(): Long = this@ForgePlayerManager.currentBookPositionMs()
+
+        override suspend fun resolve(descriptor: StreamRefreshDescriptor): AudiobookStreamResult =
+            streamRefreshHandler?.invoke(descriptor) ?: AudiobookStreamResult.NoPlayableAudio
+
+        override suspend fun load(request: PlayerRecoveryLoadRequest) {
+            val state = _playbackState.value
+            loadAndPlayResolved(
+                urls = request.playable.urls,
+                title = state.currentTitle,
+                author = state.currentAuthor,
+                coverUrl = state.coverUrl,
+                seekToMs = request.positionMs,
+                libraryItemId = state.libraryItemId,
+                chapterTitles = state.chapters,
+                partDurationsMs = request.playable.partDurationsMs,
+                playWhenReady = request.playWhenReady,
+                refreshDescriptor = request.playable.refreshDescriptor,
+                expectedGeneration = request.generation,
+            )
+        }
+    }
+    internal val playerErrorRecoveryController =
+        ForgePlayerErrorRecoveryController(streamRefreshSession, playerErrorRecoveryPort)
 
     private val _shakeResetEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
     val shakeResetEvent = _shakeResetEvent.asSharedFlow()
@@ -536,36 +559,12 @@ class ForgePlayerManager @Inject constructor(
         if (pendingRemoteRestore) restorePersistedPlayback()
     }
 
-    internal fun attachPlayerRefreshBoundary(boundary: PlayerRefreshBoundary) {
-        playerRefreshBoundary = boundary
-    }
-
     private fun handleStreamPlaybackError(error: PlaybackException) {
-        val handler = streamRefreshHandler ?: return
-        val state = _playbackState.value
+        if (streamRefreshHandler == null) return
         val shouldResume = exoPlayer.playWhenReady
         streamRefreshJobs.beginRefreshRegistration()
         val refreshJob = scope.launch(Dispatchers.IO) {
-            playerRefreshBoundary.recover(
-                error = error,
-                currentPosition = ::currentBookPositionMs,
-                resolve = handler,
-                loadPlaylistAndSeek = { refreshed, positionMs, generation ->
-                    loadAndPlayResolved(
-                        urls = refreshed.urls,
-                        title = state.currentTitle,
-                        author = state.currentAuthor,
-                        coverUrl = state.coverUrl,
-                        seekToMs = positionMs,
-                        libraryItemId = state.libraryItemId,
-                        chapterTitles = state.chapters,
-                        partDurationsMs = refreshed.partDurationsMs,
-                        playWhenReady = shouldResume,
-                        refreshDescriptor = refreshed.refreshDescriptor,
-                        expectedGeneration = generation,
-                    )
-                },
-            )
+            playerErrorRecoveryController.recover(error, shouldResume)
         }
         streamRefreshJobs.replace(refreshJob)
     }
@@ -1202,7 +1201,10 @@ class ForgePlayerManager @Inject constructor(
         ContextCompat.startForegroundService(context, intent)
     }
 
-    private companion object {
+    companion object {
+        internal fun createPlayerErrorRecoveryControllerForTest(port: PlayerErrorRecoveryPort): ForgePlayerErrorRecoveryController =
+            ForgePlayerErrorRecoveryController(StreamRefreshSessionController(), port)
+
         const val CHAPTER_RESTART_THRESHOLD_MS = 5_000L
         const val AUDIBLE_CHAPTER_MATCH_TOLERANCE_MS = 120_000L
         val GENERIC_CHAPTER_REGEX = Regex("""(?i)chapter\s*\d+""")

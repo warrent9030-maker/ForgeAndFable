@@ -89,16 +89,19 @@ class AudiobookStreamingHttpIntegrationTest {
         session.beginExplicitLoad(call.refreshDescriptor)
         val loadedPlaylist = mutableListOf<String>()
         var seekPosition = -1L
-        val boundary = PlayerRefreshBoundary(session)
-        val error = httpError(401)
-        assertTrue(boundary.recover(error, { call.seekToMs }, resolver::refresh) { playable, position, _ ->
-            seekPosition = position
-            loadedPlaylist += playable.urls.map { url ->
-                client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                    response.body!!.string()
+        val port = object : PlayerErrorRecoveryPort {
+            override fun currentBookPositionMs() = call.seekToMs
+            override suspend fun resolve(descriptor: StreamRefreshDescriptor) = resolver.refresh(descriptor)
+            override suspend fun load(request: PlayerRecoveryLoadRequest) {
+                seekPosition = request.positionMs
+                loadedPlaylist += request.playable.urls.map { url ->
+                    client.newCall(Request.Builder().url(url).build()).execute().use { response -> response.body!!.string() }
                 }
             }
-        })
+        }
+        val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
+        recovery.beginExplicitLoad(call.refreshDescriptor)
+        assertTrue(recovery.recover(httpError(401), playWhenReady = true))
         assertEquals(listOf("part-one", "part-two"), loadedPlaylist)
         assertEquals(listOf("/part-1.m4b", "/part-2.m4b"), listOf(server.takeRequest().path, server.takeRequest().path))
         assertEquals(call.seekToMs, seekPosition)
@@ -134,14 +137,20 @@ class AudiobookStreamingHttpIntegrationTest {
             assertEquals(1L, generation)
         }
         val initialResponse = client.newCall(Request.Builder().url(initial.urls.single()).build()).execute().use { it.code }
-        val orchestrator = StreamPlaybackRefreshOrchestrator(session)
+        val port = object : PlayerErrorRecoveryPort {
+            override fun currentBookPositionMs() = 42_500L
+            override suspend fun resolve(descriptor: StreamRefreshDescriptor) = resolver.refresh(descriptor)
+            override suspend fun load(request: PlayerRecoveryLoadRequest) = productionLoader(request.playable, request.positionMs, request.generation)
+        }
+        val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
+        recovery.beginExplicitLoad(initial.refreshDescriptor)
         val error = httpError(initialResponse)
-        assertTrue(orchestrator.recover(error, { 42_500L }, resolver::refresh, ::productionLoader, true))
+        assertTrue(recovery.recover(error, playWhenReady = true))
         assertEquals(listOf("200:refreshed-audio"), loaded)
         assertEquals("/expired.m4b", server.takeRequest().path)
         assertEquals("/fresh.m4b", server.takeRequest().path)
         assertEquals(2, resolutions)
-        assertTrue(!orchestrator.recover(error, { 42_500L }, resolver::refresh, ::productionLoader, true))
+        assertTrue(!recovery.recover(error, playWhenReady = true))
         assertEquals(2, resolutions)
     }
 
@@ -165,13 +174,21 @@ class AudiobookStreamingHttpIntegrationTest {
         val loader: suspend (AudiobookStreamResult.Playable, Long, Long) -> Unit = { playable, _, _ ->
             loadedCodes += client.newCall(Request.Builder().url(playable.urls.single()).build()).execute().use { it.code }
         }
-        val orchestrator = StreamPlaybackRefreshOrchestrator(session)
+        val port = object : PlayerErrorRecoveryPort {
+            override fun currentBookPositionMs() = 9_000L
+            override suspend fun resolve(descriptor: StreamRefreshDescriptor) = resolver.refresh(descriptor)
+            override suspend fun load(request: PlayerRecoveryLoadRequest) {
+                loadedCodes += client.newCall(Request.Builder().url(request.playable.urls.single()).build()).execute().use { it.code }
+            }
+        }
+        val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
+        recovery.beginExplicitLoad(descriptor)
         val error = httpError(403)
-        assertTrue(orchestrator.recover(error, { 9_000L }, resolver::refresh, loader, false))
+        assertTrue(recovery.recover(error, playWhenReady = false))
         assertEquals(listOf(403), loadedCodes)
         assertEquals("/still-expired.m4b", server.takeRequest().path)
         assertEquals(1, refreshResolutions)
-        assertTrue(!orchestrator.recover(error, { 9_000L }, resolver::refresh, loader, false))
+        assertTrue(!recovery.recover(error, playWhenReady = false))
         assertEquals(listOf(403), loadedCodes)
     }
 

@@ -4,23 +4,34 @@ import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** Injectable production boundary owned by ForgePlayerManager for stream recovery. */
-internal class PlayerRefreshBoundary(
+internal data class PlayerRecoveryLoadRequest(
+    val playable: AudiobookStreamResult.Playable,
+    val positionMs: Long,
+    val generation: Long,
+    val playWhenReady: Boolean,
+)
+
+internal interface PlayerErrorRecoveryPort {
+    fun currentBookPositionMs(): Long
+    suspend fun resolve(descriptor: StreamRefreshDescriptor): AudiobookStreamResult
+    suspend fun load(request: PlayerRecoveryLoadRequest)
+}
+
+/** Exact stream-error recovery controller owned and invoked by [ForgePlayerManager]. */
+internal class ForgePlayerErrorRecoveryController(
     private val session: StreamRefreshSessionController,
+    private val port: PlayerErrorRecoveryPort,
     private val shouldRefresh: (PlaybackException) -> Boolean = {
         StreamPlaybackErrorPolicy.shouldRefresh(it, hasDescriptor = true, alreadyRetried = false)
     },
 ) {
-    suspend fun recover(
-        error: PlaybackException,
-        currentPosition: () -> Long,
-        resolve: suspend (StreamRefreshDescriptor) -> AudiobookStreamResult,
-        loadPlaylistAndSeek: suspend (AudiobookStreamResult.Playable, Long, Long) -> Unit,
-    ): Boolean {
+    fun beginExplicitLoad(descriptor: StreamRefreshDescriptor?): Long = session.beginExplicitLoad(descriptor)
+
+    suspend fun recover(error: PlaybackException, playWhenReady: Boolean): Boolean {
         if (!shouldRefresh(error)) return false
-        val attempt = session.claimRefresh(currentPosition()) ?: return false
+        val attempt = session.claimRefresh(port.currentBookPositionMs()) ?: return false
         val refreshed = try {
-            resolve(attempt.descriptor) as? AudiobookStreamResult.Playable
+            port.resolve(attempt.descriptor) as? AudiobookStreamResult.Playable
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -29,18 +40,14 @@ internal class PlayerRefreshBoundary(
         currentCoroutineContext().ensureActive()
         if (!session.owns(attempt) || refreshed.urls.isEmpty() || refreshed.urls.any(String::isBlank)) return true
         if (!session.acceptRefreshReload(attempt, refreshed.refreshDescriptor)) return true
-        loadPlaylistAndSeek(refreshed, attempt.positionMs, attempt.generation)
+        port.load(
+            PlayerRecoveryLoadRequest(
+                playable = refreshed,
+                positionMs = attempt.positionMs,
+                generation = attempt.generation,
+                playWhenReady = playWhenReady,
+            ),
+        )
         return true
     }
-
-    suspend fun recover(
-        error: PlaybackException,
-        currentBookPosition: () -> Long,
-        refresh: suspend (StreamRefreshDescriptor) -> AudiobookStreamResult,
-        loadAndSeek: suspend (AudiobookStreamResult.Playable, Long, Long) -> Unit,
-        playWhenReady: Boolean,
-    ): Boolean = recover(error, currentBookPosition, refresh, loadAndSeek)
 }
-
-/** Compatibility name for focused tests; production uses [PlayerRefreshBoundary]. */
-internal typealias StreamPlaybackRefreshOrchestrator = PlayerRefreshBoundary
