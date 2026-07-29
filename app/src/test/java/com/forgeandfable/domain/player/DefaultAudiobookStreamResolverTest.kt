@@ -53,25 +53,28 @@ class DefaultAudiobookStreamResolverTest {
     }
     private fun resolver() = DefaultAudiobookStreamResolver(tokens, torGateway, rdGateway)
 
-    @Test fun directRequiresAudioExtensionAndHasNoRefreshDescriptor() = runTest {
-        val result = resolver().resolve(item("https://cdn.test/book.m4b?sig=secret")) as AudiobookStreamResult.Playable
-        assertEquals(null, result.refreshDescriptor)
-        assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("https://site.test/page", format = MediaFormat.MP3)))
+    @Test fun directSupportedFormatAcceptsExtensionlessHttpAndHasNoRefreshDescriptor() = runTest {
+        val extensionResult = resolver().resolve(item("https://cdn.test/book.m4b?sig=secret")) as AudiobookStreamResult.Playable
+        assertEquals(null, extensionResult.refreshDescriptor)
+        val formatResult = resolver().resolve(item("https://site.test/page", format = MediaFormat.MP3)) as AudiobookStreamResult.Playable
+        assertEquals(null, formatResult.refreshDescriptor)
         assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("magnet:?xt=urn:btih:x", format = MediaFormat.MP3)))
     }
 
     @Test fun directTrustedProviderMetadataAcceptsGenericUrlButOrdinaryFormatDoesNot() = runTest {
         val torBoxTrusted = item(
             "https://provider.test/download",
+            format = MediaFormat.M4B,
             parts = listOf(DebridAudioPart(4, "book", format = MediaFormat.M4B, provider = DebridAudioProvider.TORBOX)),
         )
         val realDebridTrusted = item(
             "https://provider.test/stream",
+            format = MediaFormat.MP3,
             parts = listOf(DebridAudioPart(5, "book", format = MediaFormat.MP3, provider = DebridAudioProvider.REAL_DEBRID)),
         )
         assertTrue(resolver().resolve(torBoxTrusted) is AudiobookStreamResult.Playable)
         assertTrue(resolver().resolve(realDebridTrusted) is AudiobookStreamResult.Playable)
-        assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("https://site.test/page", format = MediaFormat.M4B)))
+        assertTrue(resolver().resolve(item("https://site.test/page", format = MediaFormat.M4B)) is AudiobookStreamResult.Playable)
         assertEquals(
             AudiobookStreamResult.NoPlayableAudio,
             resolver().resolve(

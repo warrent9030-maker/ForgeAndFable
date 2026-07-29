@@ -34,9 +34,10 @@ class AutoPlaybackResolverTest {
 
     @Test
     fun `stable part ids round trip item id`() {
-        val id = AutoPlaybackResolver.partMediaId(42, 3)
+        val id = AutoPlaybackResolver.partMediaId(42L, 3)
         assertEquals("42:part:3", id)
-        assertEquals(42, AutoPlaybackResolver.libraryItemId(id))
+        assertEquals(42L, AutoPlaybackResolver.libraryItemId(id))
         assertNull(AutoPlaybackResolver.libraryItemId("invalid"))
+        assertNull(AutoPlaybackResolver.libraryItemId("invalid:part:3"))
     }
 }
