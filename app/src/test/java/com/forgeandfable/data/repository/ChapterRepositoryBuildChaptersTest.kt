@@ -165,6 +165,7 @@ class ChapterRepositoryBuildChaptersTest {
 
     /** Stand-in DAO: buildBookChapters never touches the DAO, so no-ops suffice. */
     private object NoOpChapterDao : ChapterDao {
+        override suspend fun getAllSync(): List<ChapterEntity> = emptyList()
         override suspend fun getForItem(itemId: Long): List<ChapterEntity> = emptyList()
         override fun observeForItem(itemId: Long): Flow<List<ChapterEntity>> = flowOf(emptyList())
         override suspend fun countForItem(itemId: Long): Int = 0
