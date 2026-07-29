@@ -69,15 +69,16 @@ class AudiobookDeliveryPlanTest {
 
     @Test
     fun `empty local urls cannot produce local playback`() {
+        val source = audiobook()
         val local = AudiobookLocalMedia(emptyList(), emptyList())
 
         assertSame(
             Unavailable,
-            AudiobookDeliveryPlanner.plan(audiobook(), STREAM_FIRST, local, unavailableRemote),
+            AudiobookDeliveryPlanner.plan(source, STREAM_FIRST, local, unavailableRemote),
         )
         assertEquals(
-            DownloadRequired(audiobook()),
-            AudiobookDeliveryPlanner.plan(audiobook(), DOWNLOAD_FIRST, local, unavailableRemote),
+            DownloadRequired(source),
+            AudiobookDeliveryPlanner.plan(source, DOWNLOAD_FIRST, local, unavailableRemote),
         )
     }
 
