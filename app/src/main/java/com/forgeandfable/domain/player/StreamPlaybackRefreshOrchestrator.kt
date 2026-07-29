@@ -4,21 +4,23 @@ import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** Coordinates one expiry recovery without coupling the policy/session to ExoPlayer. */
-internal class StreamPlaybackRefreshOrchestrator(
+/** Injectable production boundary owned by ForgePlayerManager for stream recovery. */
+internal class PlayerRefreshBoundary(
     private val session: StreamRefreshSessionController,
+    private val shouldRefresh: (PlaybackException) -> Boolean = {
+        StreamPlaybackErrorPolicy.shouldRefresh(it, hasDescriptor = true, alreadyRetried = false)
+    },
 ) {
     suspend fun recover(
         error: PlaybackException,
-        currentBookPosition: () -> Long,
-        refresh: suspend (StreamRefreshDescriptor) -> AudiobookStreamResult,
-        loadAndSeek: suspend (AudiobookStreamResult.Playable, Long, Long) -> Unit,
-        playWhenReady: Boolean,
+        currentPosition: () -> Long,
+        resolve: suspend (StreamRefreshDescriptor) -> AudiobookStreamResult,
+        loadPlaylistAndSeek: suspend (AudiobookStreamResult.Playable, Long, Long) -> Unit,
     ): Boolean {
-        if (!StreamPlaybackErrorPolicy.shouldRefresh(error, true, false)) return false
-        val attempt = session.claimRefresh(currentBookPosition()) ?: return false
+        if (!shouldRefresh(error)) return false
+        val attempt = session.claimRefresh(currentPosition()) ?: return false
         val refreshed = try {
-            refresh(attempt.descriptor) as? AudiobookStreamResult.Playable
+            resolve(attempt.descriptor) as? AudiobookStreamResult.Playable
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -27,7 +29,18 @@ internal class StreamPlaybackRefreshOrchestrator(
         currentCoroutineContext().ensureActive()
         if (!session.owns(attempt) || refreshed.urls.isEmpty() || refreshed.urls.any(String::isBlank)) return true
         if (!session.acceptRefreshReload(attempt, refreshed.refreshDescriptor)) return true
-        loadAndSeek(refreshed, attempt.positionMs, attempt.generation)
+        loadPlaylistAndSeek(refreshed, attempt.positionMs, attempt.generation)
         return true
     }
+
+    suspend fun recover(
+        error: PlaybackException,
+        currentBookPosition: () -> Long,
+        refresh: suspend (StreamRefreshDescriptor) -> AudiobookStreamResult,
+        loadAndSeek: suspend (AudiobookStreamResult.Playable, Long, Long) -> Unit,
+        playWhenReady: Boolean,
+    ): Boolean = recover(error, currentBookPosition, refresh, loadAndSeek)
 }
+
+/** Compatibility name for focused tests; production uses [PlayerRefreshBoundary]. */
+internal typealias StreamPlaybackRefreshOrchestrator = PlayerRefreshBoundary

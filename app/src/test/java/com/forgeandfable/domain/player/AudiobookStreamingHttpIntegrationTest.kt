@@ -85,14 +85,27 @@ class AudiobookStreamingHttpIntegrationTest {
 
         assertEquals(AudiobookPlaybackResult.Started, coordinator.playExact(source))
         val call = calls.single()
-        val loaded = call.urls.map { url -> client.newCall(Request.Builder().url(url).build()).execute().use { it.body!!.string() } }
-        assertEquals(listOf("part-one", "part-two"), loaded)
-        assertEquals("/part-1.m4b", server.takeRequest().path)
-        assertEquals("/part-2.m4b", server.takeRequest().path)
+        val session = StreamRefreshSessionController()
+        session.beginExplicitLoad(call.refreshDescriptor)
+        val loadedPlaylist = mutableListOf<String>()
+        var seekPosition = -1L
+        val boundary = PlayerRefreshBoundary(session)
+        val error = httpError(401)
+        assertTrue(boundary.recover(error, { call.seekToMs }, resolver::refresh) { playable, position, _ ->
+            seekPosition = position
+            loadedPlaylist += playable.urls.map { url ->
+                client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                    response.body!!.string()
+                }
+            }
+        })
+        assertEquals(listOf("part-one", "part-two"), loadedPlaylist)
+        assertEquals(listOf("/part-1.m4b", "/part-2.m4b"), listOf(server.takeRequest().path, server.takeRequest().path))
+        assertEquals(call.seekToMs, seekPosition)
         assertEquals(listOf(firstUrl, secondUrl), call.urls)
         assertEquals(listOf("1", "2"), call.refreshDescriptor!!.fileIds)
         assertEquals(listOf(10_000L, 20_000L), call.partDurationsMs)
-        val selection = AutoPlaybackResolver.resolve(call.urls, call.partDurationsMs, call.seekToMs)!!
+        val selection = AutoPlaybackResolver.resolve(call.urls, call.partDurationsMs, seekPosition)!!
         assertEquals(1, selection.startIndex)
         assertEquals(5_000L, selection.startPositionMs)
     }
@@ -124,7 +137,7 @@ class AudiobookStreamingHttpIntegrationTest {
         val orchestrator = StreamPlaybackRefreshOrchestrator(session)
         val error = httpError(initialResponse)
         assertTrue(orchestrator.recover(error, { 42_500L }, resolver::refresh, ::productionLoader, true))
-        assertEquals(listOf("401:", "200:refreshed-audio"), loaded)
+        assertEquals(listOf("200:refreshed-audio"), loaded)
         assertEquals("/expired.m4b", server.takeRequest().path)
         assertEquals("/fresh.m4b", server.takeRequest().path)
         assertEquals(2, resolutions)

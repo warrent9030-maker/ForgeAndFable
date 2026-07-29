@@ -144,7 +144,8 @@ class ForgePlayerManager @Inject constructor(
     private val streamRefreshJobs = StreamRefreshJobOwner()
     private var pendingRemoteRestore = false
     private val streamRefreshSession = StreamRefreshSessionController()
-    private val streamPlaybackRefreshOrchestrator = StreamPlaybackRefreshOrchestrator(streamRefreshSession)
+    internal var playerRefreshBoundary: PlayerRefreshBoundary = PlayerRefreshBoundary(streamRefreshSession)
+        private set
 
     private val _shakeResetEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
     val shakeResetEvent = _shakeResetEvent.asSharedFlow()
@@ -535,18 +536,21 @@ class ForgePlayerManager @Inject constructor(
         if (pendingRemoteRestore) restorePersistedPlayback()
     }
 
+    internal fun attachPlayerRefreshBoundary(boundary: PlayerRefreshBoundary) {
+        playerRefreshBoundary = boundary
+    }
+
     private fun handleStreamPlaybackError(error: PlaybackException) {
         val handler = streamRefreshHandler ?: return
         val state = _playbackState.value
         val shouldResume = exoPlayer.playWhenReady
         streamRefreshJobs.beginRefreshRegistration()
         val refreshJob = scope.launch(Dispatchers.IO) {
-            streamPlaybackRefreshOrchestrator.recover(
+            playerRefreshBoundary.recover(
                 error = error,
-                currentBookPosition = ::currentBookPositionMs,
-                refresh = handler,
-                playWhenReady = shouldResume,
-                loadAndSeek = { refreshed, positionMs, generation ->
+                currentPosition = ::currentBookPositionMs,
+                resolve = handler,
+                loadPlaylistAndSeek = { refreshed, positionMs, generation ->
                     loadAndPlayResolved(
                         urls = refreshed.urls,
                         title = state.currentTitle,
