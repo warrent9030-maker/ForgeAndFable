@@ -28,14 +28,25 @@ internal object RemotePlaybackRestoreResolver {
 
 internal class StreamRefreshJobOwner {
     private var job: Job? = null
+    private var cancellationRequested = false
 
     @Synchronized fun replace(refreshJob: Job) {
+        job?.cancel()
         job = refreshJob
+        if (cancellationRequested) {
+            refreshJob.cancel()
+            job = null
+        }
     }
 
     @Synchronized fun cancelForExplicitLoad() {
+        cancellationRequested = true
         job?.cancel()
         job = null
+    }
+
+    @Synchronized fun beginRefreshRegistration() {
+        cancellationRequested = false
     }
 }
 
