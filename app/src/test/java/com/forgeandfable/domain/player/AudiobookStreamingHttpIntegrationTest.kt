@@ -1,5 +1,10 @@
 package com.forgeandfable.domain.player
 
+import android.net.Uri
+import androidx.media3.common.PlaybackException
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlaybackException
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.UserSettingsEntity
@@ -8,7 +13,6 @@ import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.data.repository.DebridAudioPart
 import com.forgeandfable.data.repository.DebridAudioParts
 import com.forgeandfable.data.repository.DebridAudioProvider
-import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
@@ -29,6 +33,7 @@ class AudiobookStreamingHttpIntegrationTest {
 
     @After
     fun tearDown() {
+        client.connectionPool.evictAll()
         client.dispatcher.executorService.shutdown()
         server.shutdown()
     }
@@ -45,13 +50,16 @@ class AudiobookStreamingHttpIntegrationTest {
         assertEquals(AudiobookPlaybackResult.Started, coordinator.playExact(source))
         val call = playerCalls.single()
         assertEquals(listOf(source.remoteUrl), call.urls)
-        assertEquals("single-file-audio", get(call.urls.single()))
+        val response = client.newCall(Request.Builder().url(call.urls.single()).build()).execute().use { it.body!!.string() }
+        assertEquals("single-file-audio", response)
+        val request = server.takeRequest()
+        assertEquals("/book.m4b", request.path)
         assertEquals(listOf(0L), call.partDurationsMs)
         assertTrue(call.urls.none { it.startsWith("file:") })
     }
 
     @Test
-    fun `multipart resolver HTTP responses preserve provider order IDs durations and book resume mapping`() = runTest {
+    fun `multipart production loader consumes ordered URLs and maps book resume position`() = runTest {
         server.start()
         val firstUrl = server.url("/part-1.m4b").toString()
         val secondUrl = server.url("/part-2.m4b").toString()
@@ -77,23 +85,24 @@ class AudiobookStreamingHttpIntegrationTest {
 
         assertEquals(AudiobookPlaybackResult.Started, coordinator.playExact(source))
         val call = calls.single()
+        val loaded = call.urls.map { url -> client.newCall(Request.Builder().url(url).build()).execute().use { it.body!!.string() } }
+        assertEquals(listOf("part-one", "part-two"), loaded)
+        assertEquals("/part-1.m4b", server.takeRequest().path)
+        assertEquals("/part-2.m4b", server.takeRequest().path)
         assertEquals(listOf(firstUrl, secondUrl), call.urls)
         assertEquals(listOf("1", "2"), call.refreshDescriptor!!.fileIds)
         assertEquals(listOf(10_000L, 20_000L), call.partDurationsMs)
         val selection = AutoPlaybackResolver.resolve(call.urls, call.partDurationsMs, call.seekToMs)!!
         assertEquals(1, selection.startIndex)
         assertEquals(5_000L, selection.startPositionMs)
-        assertEquals("part-one", get(call.urls[0]))
-        assertEquals("part-two", get(call.urls[1]))
     }
 
     @Test
-    fun `expired URL refreshes once and preserves book position, then refuses a second refresh`() = runTest {
+    fun `orchestrator refreshes expired URL once through resolver and production loader`() = runTest {
         server.enqueue(MockResponse().setResponseCode(401))
         server.enqueue(audioResponse("refreshed-audio"))
         server.start()
         var resolutions = 0
-        val descriptor = StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.REAL_DEBRID, "torrent-30", listOf("7"), partDurationsMs = listOf(60_000L))
         val gateway = object : RealDebridAudioGateway {
             override suspend fun resolveSingle(torrentId: String, fileId: Int): RealDebridAudioResolution {
                 resolutions++
@@ -103,28 +112,32 @@ class AudiobookStreamingHttpIntegrationTest {
         }
         val resolver = DefaultAudiobookStreamResolver(tokens(), noOpTorBox(), gateway)
         val initial = resolver.resolve(item(30, "https://example.test/initial.m4b").copy(source = ContentSource.REAL_DEBRID, realDebridTorrentId = "torrent-30", realDebridFileId = 7)) as AudiobookStreamResult.Playable
-        val controller = StreamRefreshSessionController()
-        controller.beginExplicitLoad(initial.refreshDescriptor ?: descriptor)
-        val attempt = controller.claimRefresh(42_500L)!!
-        assertEquals(401, getCode(initial.urls.single()))
-        val refreshed = RemotePlaybackRestoreResolver.resolve(attempt.descriptor, resolver::refresh)!!
-        assertEquals("refreshed-audio", get(refreshed.urls.single()))
+        val session = StreamRefreshSessionController()
+        session.beginExplicitLoad(initial.refreshDescriptor)
+        val loaded = mutableListOf<String>()
+        suspend fun productionLoader(playable: AudiobookStreamResult.Playable, position: Long, generation: Long) {
+            loaded += playable.urls.map { url -> client.newCall(Request.Builder().url(url).build()).execute().use { response -> response.code.toString() + ":" + (response.body?.string() ?: "") } }
+            assertEquals(42_500L, position)
+            assertEquals(1L, generation)
+        }
+        val initialResponse = client.newCall(Request.Builder().url(initial.urls.single()).build()).execute().use { it.code }
+        val orchestrator = StreamPlaybackRefreshOrchestrator(session)
+        val error = httpError(initialResponse)
+        assertTrue(orchestrator.recover(error, { 42_500L }, resolver::refresh, ::productionLoader, true))
+        assertEquals(listOf("401:", "200:refreshed-audio"), loaded)
+        assertEquals("/expired.m4b", server.takeRequest().path)
+        assertEquals("/fresh.m4b", server.takeRequest().path)
         assertEquals(2, resolutions)
-        assertEquals(42_500L, attempt.positionMs)
-        assertTrue(controller.acceptRefreshReload(attempt, refreshed.refreshDescriptor))
-        assertEquals(null, controller.claimRefresh(42_500L))
+        assertTrue(!orchestrator.recover(error, { 42_500L }, resolver::refresh, ::productionLoader, true))
+        assertEquals(2, resolutions)
     }
 
     @Test
-    fun `refreshed endpoint failure consumes the one shot gate without a loop`() = runTest {
+    fun `second endpoint failure consumes gate and does not loop`() = runTest {
         server.enqueue(MockResponse().setResponseCode(403))
         server.start()
         var refreshResolutions = 0
-        val descriptor = StreamRefreshDescriptor(
-            StreamRefreshDescriptor.SourceType.REAL_DEBRID,
-            "torrent-40",
-            listOf("8"),
-        )
+        val descriptor = StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.REAL_DEBRID, "torrent-40", listOf("8"))
         val gateway = object : RealDebridAudioGateway {
             override suspend fun resolveSingle(torrentId: String, fileId: Int): RealDebridAudioResolution {
                 refreshResolutions++
@@ -133,21 +146,28 @@ class AudiobookStreamingHttpIntegrationTest {
             override suspend fun resolveMultipart(torrentId: String, fileIds: List<Int>) = error("not used")
         }
         val resolver = DefaultAudiobookStreamResolver(tokens(), noOpTorBox(), gateway)
-        val controller = StreamRefreshSessionController()
-        controller.beginExplicitLoad(descriptor)
-        val attempt = controller.claimRefresh(9_000L)!!
-
-        val refreshed = RemotePlaybackRestoreResolver.resolve(attempt.descriptor, resolver::refresh)!!
-        assertEquals(403, getCode(refreshed.urls.single()))
+        val session = StreamRefreshSessionController()
+        session.beginExplicitLoad(descriptor)
+        val loadedCodes = mutableListOf<Int>()
+        val loader: suspend (AudiobookStreamResult.Playable, Long, Long) -> Unit = { playable, _, _ ->
+            loadedCodes += client.newCall(Request.Builder().url(playable.urls.single()).build()).execute().use { it.code }
+        }
+        val orchestrator = StreamPlaybackRefreshOrchestrator(session)
+        val error = httpError(403)
+        assertTrue(orchestrator.recover(error, { 9_000L }, resolver::refresh, loader, false))
+        assertEquals(listOf(403), loadedCodes)
+        assertEquals("/still-expired.m4b", server.takeRequest().path)
         assertEquals(1, refreshResolutions)
-        assertEquals(null, controller.claimRefresh(attempt.positionMs))
+        assertTrue(!orchestrator.recover(error, { 9_000L }, resolver::refresh, loader, false))
+        assertEquals(listOf(403), loadedCodes)
     }
 
+    private fun httpError(code: Int): PlaybackException {
+        val source = HttpDataSource.InvalidResponseCodeException(code, "status", null, emptyMap(), DataSpec(Uri.parse("https://example.test/audio")), byteArrayOf())
+        return ExoPlaybackException.createForSource(source, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+    }
     private fun coordinator(resolver: AudiobookStreamResolver, source: LibraryItemEntity, calls: MutableList<PlaybackCall>, progress: ProgressEntity? = null) =
         AudiobookPlaybackCoordinator(resolver, { UserSettingsEntity() }, { progress }, { calls += it }, { false })
-
-    private fun get(url: String): String = client.newCall(Request.Builder().url(url).build()).execute().use { it.body!!.string() }
-    private fun getCode(url: String): Int = client.newCall(Request.Builder().url(url).build()).execute().use { it.code }
     private fun audioResponse(body: String) = MockResponse().setResponseCode(200).setHeader("Content-Type", "audio/mp4").setBody(body)
     private fun tokens() = object : TokenProvider {
         override suspend fun getToken(): String = "token"

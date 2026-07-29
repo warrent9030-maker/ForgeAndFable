@@ -144,6 +144,7 @@ class ForgePlayerManager @Inject constructor(
     private val streamRefreshJobs = StreamRefreshJobOwner()
     private var pendingRemoteRestore = false
     private val streamRefreshSession = StreamRefreshSessionController()
+    private val streamPlaybackRefreshOrchestrator = StreamPlaybackRefreshOrchestrator(streamRefreshSession)
 
     private val _shakeResetEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
     val shakeResetEvent = _shakeResetEvent.asSharedFlow()
@@ -535,31 +536,31 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun handleStreamPlaybackError(error: PlaybackException) {
-        val handler = streamRefreshHandler
-        if (!StreamPlaybackErrorPolicy.shouldRefresh(error, handler != null, false)) return
-        handler ?: return
-        val attempt = streamRefreshSession.claimRefresh(currentBookPositionMs()) ?: return
+        val handler = streamRefreshHandler ?: return
         val state = _playbackState.value
         val shouldResume = exoPlayer.playWhenReady
         streamRefreshJobs.beginRefreshRegistration()
         val refreshJob = scope.launch(Dispatchers.IO) {
-            val refreshed = handler(attempt.descriptor) as? AudiobookStreamResult.Playable ?: return@launch
-            currentCoroutineContext().ensureActive()
-            if (!streamRefreshSession.owns(attempt)) return@launch
-            if (refreshed.urls.isEmpty() || refreshed.urls.any { it.isBlank() }) return@launch
-            if (!streamRefreshSession.acceptRefreshReload(attempt, refreshed.refreshDescriptor)) return@launch
-            loadAndPlayResolved(
-                urls = refreshed.urls,
-                title = state.currentTitle,
-                author = state.currentAuthor,
-                coverUrl = state.coverUrl,
-                seekToMs = attempt.positionMs,
-                libraryItemId = state.libraryItemId,
-                chapterTitles = state.chapters,
-                partDurationsMs = refreshed.partDurationsMs,
+            streamPlaybackRefreshOrchestrator.recover(
+                error = error,
+                currentBookPosition = ::currentBookPositionMs,
+                refresh = handler,
                 playWhenReady = shouldResume,
-                refreshDescriptor = refreshed.refreshDescriptor ?: attempt.descriptor,
-                expectedGeneration = attempt.generation,
+                loadAndSeek = { refreshed, positionMs, generation ->
+                    loadAndPlayResolved(
+                        urls = refreshed.urls,
+                        title = state.currentTitle,
+                        author = state.currentAuthor,
+                        coverUrl = state.coverUrl,
+                        seekToMs = positionMs,
+                        libraryItemId = state.libraryItemId,
+                        chapterTitles = state.chapters,
+                        partDurationsMs = refreshed.partDurationsMs,
+                        playWhenReady = shouldResume,
+                        refreshDescriptor = refreshed.refreshDescriptor,
+                        expectedGeneration = generation,
+                    )
+                },
             )
         }
         streamRefreshJobs.replace(refreshJob)
