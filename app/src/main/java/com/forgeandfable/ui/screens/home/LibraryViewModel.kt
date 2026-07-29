@@ -105,6 +105,7 @@ data class LibraryUiState(
     val isRefreshing: Boolean = false,
     val libraryLoadError: String? = null,
     val nowPlayingItemId: Long? = null,
+    val streamStartingItemId: Long? = null,
     val isPlaying: Boolean = false,
     val torBoxInboxItems: List<DebridInboxItem> = emptyList(),
     val torBoxInboxLoading: Boolean = false,
@@ -318,11 +319,18 @@ class LibraryViewModel @Inject constructor(
     /** Start playback immediately. */
     fun playItem(item: LibraryItemEntity) {
         viewModelScope.launch {
-            libraryPlaybackController.play(
-                item = item,
-                onStarted = { _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id) },
-                onMessage = snackbarController::show,
-            )
+            _uiState.value = _uiState.value.copy(streamStartingItemId = item.id)
+            try {
+                libraryPlaybackController.play(
+                    item = item,
+                    onStarted = { _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id) },
+                    onMessage = snackbarController::show,
+                )
+            } finally {
+                if (_uiState.value.streamStartingItemId == item.id) {
+                    _uiState.value = _uiState.value.copy(streamStartingItemId = null)
+                }
+            }
         }
     }
 

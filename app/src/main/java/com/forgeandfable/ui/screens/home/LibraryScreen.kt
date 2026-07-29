@@ -49,6 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -290,7 +291,12 @@ fun LibraryScreen(
                         ContinueReadingRow(
                             item = wp.item,
                             progress = wp.progress?.progress ?: 0.0,
-                            onClick = { viewModel.playItem(wp.item) },
+                            isStarting = uiState.streamStartingItemId == wp.item.id,
+                            onClick = {
+                                if (uiState.streamStartingItemId == null) {
+                                    viewModel.playItem(wp.item)
+                                }
+                            },
                             onRemove = { pendingDelete = wp.item },
                         )
                         Spacer(Modifier.height(8.dp))
@@ -1832,6 +1838,7 @@ private fun ConfirmDeleteDialog(
 private fun ContinueReadingRow(
     item: LibraryItemEntity,
     progress: Double,
+    isStarting: Boolean,
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -1857,7 +1864,7 @@ private fun ContinueReadingRow(
             shape = RoundedCornerShape(2.dp),
         )
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 item.title,
                 style = MaterialTheme.typography.labelLarge,
@@ -1866,14 +1873,13 @@ private fun ContinueReadingRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                item.author,
+                if (isStarting) "Starting…" else item.author,
                 style = MaterialTheme.typography.bodyMedium,
                 color = OnSurface.copy(alpha = 0.7f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(6.dp))
-            // Progress bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1896,8 +1902,17 @@ private fun ContinueReadingRow(
                 color = Primary,
             )
         }
+        if (isStarting) {
+            Spacer(Modifier.width(8.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = Primary,
+                strokeWidth = 2.dp,
+            )
+        }
     }
 }
+
 
 private fun Double.formatSeriesNumberForLibrary(): String =
     if (this % 1.0 == 0.0) {

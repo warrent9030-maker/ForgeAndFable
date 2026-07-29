@@ -33,6 +33,18 @@ class DetailPrimaryActionPolicyTest {
     }
 
     @Test
+    fun `stream resolving shows Starting with indeterminate progress`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.NONE),
+            progress = null,
+            isStreamResolving = true,
+        )
+        assertEquals("Starting", state.label)
+        assertFalse(state.enabled)
+        assertTrue(state.indeterminateProgress)
+    }
+
+    @Test
     fun `downloading audiobook keeps progress primary action`() {
         val state = DetailPrimaryActionPolicy.resolve(
             item(DownloadStatus.DOWNLOADING),

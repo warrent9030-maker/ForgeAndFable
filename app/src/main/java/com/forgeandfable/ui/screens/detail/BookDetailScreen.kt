@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -38,10 +39,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,7 +67,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.KeyboardType
 import com.forgeandfable.data.local.entity.LibraryItemEntity
@@ -212,9 +219,12 @@ fun BookDetailScreen(
                     item = item,
                     downloadProgress = uiState.downloadProgress,
                     isSavingMetadata = uiState.isSavingMetadata,
+                    isStreamResolving = uiState.streamResolvingSourceId != null,
                     onLibraryClick = viewModel::saveToLibrary,
                     onPrimaryClick = {
                         when {
+                            uiState.streamResolvingSourceId != null -> Unit
+
                             item.canOpenLocalMedia() && item.mediaType == MediaType.AUDIOBOOK ->
                                 viewModel.streamRecommended()
 
@@ -521,11 +531,12 @@ private fun BookDetailControlPanel(
     item: LibraryItemEntity,
     downloadProgress: Float?,
     isSavingMetadata: Boolean,
+    isStreamResolving: Boolean,
     onLibraryClick: () -> Unit,
     onPrimaryClick: () -> Unit,
     onEditClick: () -> Unit,
 ) {
-    val primaryState = item.primaryPanelAction(downloadProgress)
+    val primaryState = item.primaryPanelAction(downloadProgress, isStreamResolving)
 
     Box(
         modifier = Modifier
@@ -611,6 +622,7 @@ private fun RowScope.PrimaryControlPanelButton(
     ) {
         PrimaryActionProgressRing(
             progress = state.progress,
+            indeterminate = state.indeterminateProgress,
             modifier = Modifier.size(76.dp),
         )
         Column(
@@ -618,12 +630,20 @@ private fun RowScope.PrimaryControlPanelButton(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(horizontal = 10.dp),
         ) {
-            Icon(
-                imageVector = state.icon,
-                contentDescription = state.contentDescription,
-                tint = if (state.enabled) OnSurface else OnSurfaceVariant,
-                modifier = Modifier.size(28.dp),
-            )
+            if (state.indeterminateProgress) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    color = Primary,
+                    strokeWidth = 3.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = state.icon,
+                    contentDescription = state.contentDescription,
+                    tint = if (state.enabled) OnSurface else OnSurfaceVariant,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = state.label.uppercase(),
@@ -643,9 +663,21 @@ private fun RowScope.PrimaryControlPanelButton(
 @Composable
 private fun PrimaryActionProgressRing(
     progress: Float?,
+    indeterminate: Boolean = false,
     modifier: Modifier = Modifier,
     strokeWidth: Dp = 4.dp,
 ) {
+    val infiniteTransition = rememberInfiniteTransition(label = "primary-action-ring")
+    val sweep by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "primary-action-sweep",
+    )
+
     Canvas(modifier = modifier) {
         val strokePx = strokeWidth.toPx()
         val inset = strokePx / 2f + 1.dp.toPx()
@@ -666,11 +698,20 @@ private fun PrimaryActionProgressRing(
             style = Stroke(width = strokePx),
         )
 
-        progress?.let {
-            drawArc(
+        when {
+            indeterminate -> drawArc(
+                color = Primary,
+                startAngle = sweep - 90f,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+            progress != null -> drawArc(
                 color = Primary,
                 startAngle = -90f,
-                sweepAngle = it.coerceIn(0f, 1f) * 360f,
+                sweepAngle = progress.coerceIn(0f, 1f) * 360f,
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
@@ -1461,16 +1502,32 @@ internal data class DetailPrimaryActionState(
     val contentDescription: String,
     val enabled: Boolean,
     val progress: Float? = null,
+    val indeterminateProgress: Boolean = false,
 )
 
-private fun LibraryItemEntity.primaryPanelAction(progress: Float?): DetailPrimaryActionState =
-    DetailPrimaryActionPolicy.resolve(this, progress)
+private fun LibraryItemEntity.primaryPanelAction(
+    progress: Float?,
+    isStreamResolving: Boolean = false,
+): DetailPrimaryActionState =
+    DetailPrimaryActionPolicy.resolve(this, progress, isStreamResolving)
 
 internal object DetailPrimaryActionPolicy {
-    fun resolve(item: LibraryItemEntity, progress: Float?): DetailPrimaryActionState {
+    fun resolve(
+        item: LibraryItemEntity,
+        progress: Float?,
+        isStreamResolving: Boolean = false,
+    ): DetailPrimaryActionState {
         val hasLocalFile = item.canOpenLocalMedia()
         val isAudio = item.mediaType == MediaType.AUDIOBOOK
         return when {
+            isStreamResolving && isAudio -> DetailPrimaryActionState(
+                label = "Starting",
+                icon = Icons.Filled.PlayArrow,
+                contentDescription = "Starting stream",
+                enabled = false,
+                indeterminateProgress = true,
+            )
+
             hasLocalFile && isAudio -> DetailPrimaryActionState(
                 label = "Play",
                 icon = Icons.Filled.PlayArrow,
