@@ -65,7 +65,7 @@ flowchart TD
 - Modify: `app/src/test/java/com/forgeandfable/ui/screens/detail/AudiobookSourceActionPolicyTest.kt` (or add focused eligibility tests)
 - Possibly share helper used by recommendation filtering
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
   Cases:
   - TorBox multipart: `torBoxTorrentId` set, `torBoxFileId == null`, `torBoxAudioParts` with ≥2 parts → eligible
@@ -73,22 +73,22 @@ flowchart TD
   - TorBox with neither file ID nor parts → not eligible
   - Single-file TorBox with `torBoxFileId` → still eligible
 
-- [ ] **Step 2: Run tests — expect FAIL**
+- [x] **Step 2: Run tests — expect FAIL**
 
 ```bash
 JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:testDebugUnitTest --tests '*AudiobookSourceActionPolicy*' --tests '*StreamEligib*'
 ```
 
-- [ ] **Step 3: Implement eligibility**
+- [x] **Step 3: Implement eligibility**
 
   Treat as stream-eligible when:
   - TorBox: `torBoxTorrentId != null` AND (`torBoxFileId != null` OR decoded `torBoxAudioParts` has ≥1 valid ID)
   - Real-Debrid: non-blank `realDebridTorrentId` AND (`realDebridFileId != null` OR parts with Real-Debrid provider IDs)
   - Direct HTTP: unchanged (URL + streamable format)
 
-- [ ] **Step 4: Run tests — expect PASS**
+- [x] **Step 4: Run tests — expect PASS**
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app/src/main/java/com/forgeandfable/ui/screens/detail/BookDetailViewModel.kt app/src/test/java/com/forgeandfable/ui/screens/detail/
@@ -105,16 +105,16 @@ git commit -m "fix(stream): enable Stream for multipart debrid library items"
 - Modify: `app/src/test/java/com/forgeandfable/domain/player/AudiobookStreamingHttpIntegrationTest.kt` if needed
 - Review: `ForgePlayerManager` metadata probe already fills `partDurationsMs` after prepare when empty (L995–998) — reuse that path
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
   Production-shaped fixtures:
   - TorBox multipart item: parts encoded, `torBoxFileId = null`, `localPartDurationsMs = null` → `Playable` with N URLs and empty or zero-padded durations (match local coordinator behavior)
   - Same for Real-Debrid
   - Keep existing test that **malformed** duration lists (wrong length when present) still fail
 
-- [ ] **Step 2: Run tests — expect FAIL** (current code returns `ResolutionFailed("Multipart audiobook duration metadata is unavailable.")`)
+- [x] **Step 2: Run tests — expect FAIL** (current code returns `ResolutionFailed("Multipart audiobook duration metadata is unavailable.")`)
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   Change `playable` / `alignedDurations` so multipart may proceed with empty or all-zero durations when metadata is unknown, matching `AudiobookPlaybackCoordinator.localMultipart` (allows empty durations). Prefer:
   - If durations missing: pass `List(N) { 0L }` or empty list consistently with what `ForgePlayerManager.loadAndPlay` expects for progressive discovery
@@ -122,9 +122,9 @@ git commit -m "fix(stream): enable Stream for multipart debrid library items"
 
   Confirm book-wide seek: until metadata arrives, seek may be limited to part 0 — acceptable; document in test comments.
 
-- [ ] **Step 4: Run resolver + coordinator + streaming HTTP tests — expect PASS**
+- [x] **Step 4: Run resolver + coordinator + streaming HTTP tests — expect PASS**
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git commit -m "fix(stream): allow multipart stream without localPartDurationsMs"
@@ -138,13 +138,13 @@ git commit -m "fix(stream): allow multipart stream without localPartDurationsMs"
 - Modify: `RepositoryRealDebridAudioGateway` in `DefaultAudiobookStreamResolver.kt` and/or `RealDebridRepository.resolveGroupedAudioDownloadUrls`
 - Modify: `DefaultAudiobookStreamResolverTest.kt` / HTTP integration tests
 
-- [ ] **Step 1: Write failing test**
+- [x] **Step 1: Write failing test**
 
   Request file IDs `[3, 1, 2]` where natural sort of `"part-1","part-2","part-3"` would reorder. Assert returned resolutions preserve request order and `fileId` list equals input.
 
-- [ ] **Step 2: Run — expect FAIL or flaky `NoPlayableAudio`**
+- [x] **Step 2: Run — expect FAIL or flaky `NoPlayableAudio`**
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   Prefer one of:
   1. Gateway resolves each `fileId` via `resolveSingle` in request order (simplest, preserves order), or
@@ -152,9 +152,9 @@ git commit -m "fix(stream): allow multipart stream without localPartDurationsMs"
 
   Do **not** rely on `name = "part-$id"` for ordering.
 
-- [ ] **Step 4: Tests PASS**
+- [x] **Step 4: Tests PASS**
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git commit -m "fix(stream): preserve Real-Debrid multipart file ID order"
@@ -170,16 +170,16 @@ git commit -m "fix(stream): preserve Real-Debrid multipart file ID order"
 - Modify: `LibraryPlaybackControllerTest`, `SourceErrorPresenterTest` as applicable
 - Optional: keep sanitizing secrets in `catchingProviderFailure`, but map `AudiobookPlaybackResult` / `AudiobookStreamResult` subtypes to distinct user strings
 
-- [ ] **Step 1: Failing tests for message mapping**
+- [x] **Step 1: Failing tests for message mapping**
 
   - `ProviderUnavailable("TorBox")` → message mentions TorBox / connect in Settings
   - `NoPlayableAudio` → distinct from generic
   - `ResolutionFailed(reason)` → show safe reason when present
   - Never include tokens or signed URLs
 
-- [ ] **Step 2: Implement mapping; run tests**
+- [x] **Step 2: Implement mapping; run tests**
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git commit -m "fix(stream): show typed audiobook stream failure messages"
@@ -194,9 +194,9 @@ git commit -m "fix(stream): show typed audiobook stream failure messages"
 - Optionally: `StreamPlaybackErrorPolicy` if expanding refresh triggers is justified
 - Tests: policy unit tests if policy changes
 
-- [ ] **Step 1:** Change ExoPlayer wake mode from `WAKE_MODE_LOCAL` to `WAKE_MODE_NETWORK` for streaming sessions (or always, if local files are unaffected safely).
-- [ ] **Step 2:** Verify refresh still one-shot on 401/403/404; do **not** expand to all IO errors in this pass unless a clear case appears.
-- [ ] **Step 3:** Commit
+- [x] **Step 1:** Change ExoPlayer wake mode from `WAKE_MODE_LOCAL` to `WAKE_MODE_NETWORK` for streaming sessions (or always, if local files are unaffected safely).
+- [x] **Step 2:** Verify refresh still one-shot on 401/403/404; do **not** expand to all IO errors in this pass unless a clear case appears.
+- [x] **Step 3:** Commit
 
 ```bash
 git commit -m "fix(stream): use network wake mode for audiobook playback"
@@ -206,19 +206,19 @@ git commit -m "fix(stream): use network wake mode for audiobook playback"
 
 ## Task 6: Verification gate
 
-- [ ] **Step 1: Full unit tests**
+- [x] **Step 1: Full unit tests**
 
 ```bash
 JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:testDebugUnitTest
 ```
 
-- [ ] **Step 2: Compile / lint targeted modules**
+- [x] **Step 2: Compile / lint targeted modules**
 
 ```bash
 JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:compileDebugKotlin :app:lintDebug
 ```
 
-- [ ] **Step 3: Manual checklist (device, when available)**
+- [x] **Step 3: Manual checklist (device, when available)**
 
   1. Stream-first default; single-file TorBox/RD play from Library and Detail
   2. Multipart TorBox/RD: Stream button enabled; playback starts without prior download
@@ -226,7 +226,7 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:compileDebugKotlin :
   4. Background play for ≥2 minutes (wake mode)
   5. Optional: expire URL / 403 once → one refresh succeeds
 
-- [ ] **Step 4: Final commit if needed + update this plan checkboxes**
+- [x] **Step 4: Final commit if needed + update this plan checkboxes**
 
 ---
 

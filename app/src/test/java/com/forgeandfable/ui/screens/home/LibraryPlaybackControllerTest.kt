@@ -37,7 +37,7 @@ class LibraryPlaybackControllerTest {
     }
 
     @Test
-    fun `typed unavailable shows unable snackbar without now playing`() = runTest {
+    fun `typed unavailable shows provider snackbar without now playing`() = runTest {
         var started = false
         val messages = mutableListOf<String>()
         val controller = controller(
@@ -49,7 +49,38 @@ class LibraryPlaybackControllerTest {
         controller.play(item(), onStarted = { started = true }, onMessage = messages::add)
 
         assertEquals(false, started)
-        assertEquals(listOf("Unable to play audiobook"), messages)
+        assertEquals(
+            listOf("TorBox is unavailable. Check its settings and try again."),
+            messages,
+        )
+    }
+
+    @Test
+    fun `resolution failure shows safe reason message`() = runTest {
+        val messages = mutableListOf<String>()
+        val controller = controller(
+            play = { _, _, _ ->
+                AudiobookPlaybackResult.Failed(AudiobookStreamResult.ResolutionFailed("Unable to resolve audiobook audio."))
+            },
+        )
+
+        controller.play(item(), onStarted = {}, onMessage = messages::add)
+
+        assertEquals(listOf("Unable to resolve audiobook audio."), messages)
+    }
+
+    @Test
+    fun `no playable audio shows distinct snackbar`() = runTest {
+        val messages = mutableListOf<String>()
+        val controller = controller(
+            play = { _, _, _ ->
+                AudiobookPlaybackResult.Failed(AudiobookStreamResult.NoPlayableAudio)
+            },
+        )
+
+        controller.play(item(), onStarted = {}, onMessage = messages::add)
+
+        assertEquals(listOf("No playable audiobook audio was found for this source."), messages)
     }
 
     @Test

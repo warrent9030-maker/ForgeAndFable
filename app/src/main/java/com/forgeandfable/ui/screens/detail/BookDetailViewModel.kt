@@ -50,6 +50,7 @@ import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.AudiobookStreamResult
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlayerChapter
+import com.forgeandfable.domain.player.toUserMessage
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -590,13 +591,7 @@ class BookDetailViewModel @Inject constructor(
         _uiState.value.sources.asSequence().flatMap { it.items.asSequence() }
             .firstOrNull { AudiobookSourceOperationIdentity.key(it) == operationKey }
 
-    private fun streamErrorMessage(reason: AudiobookStreamResult): String = when (reason) {
-        is AudiobookStreamResult.ProviderUnavailable -> "${reason.provider} is unavailable. Check its settings and try again."
-        is AudiobookStreamResult.ResolutionFailed -> reason.userMessage
-        AudiobookStreamResult.NoPlayableAudio -> "No playable audiobook audio was found for this source."
-        AudiobookStreamResult.UnsupportedSource -> "This source cannot be streamed."
-        is AudiobookStreamResult.Playable -> "Unable to start audiobook playback."
-    }
+    private fun streamErrorMessage(reason: AudiobookStreamResult): String = reason.toUserMessage()
 
     fun togglePlayPause() {
         playerManager.togglePlayPause()

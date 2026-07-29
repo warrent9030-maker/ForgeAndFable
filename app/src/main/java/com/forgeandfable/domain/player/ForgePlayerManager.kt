@@ -190,7 +190,7 @@ class ForgePlayerManager @Inject constructor(
             /* handleAudioFocus = */ true,
         )
         .setHandleAudioBecomingNoisy(true)
-        .setWakeMode(C.WAKE_MODE_LOCAL)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
 
     private fun registerShakeListener() {

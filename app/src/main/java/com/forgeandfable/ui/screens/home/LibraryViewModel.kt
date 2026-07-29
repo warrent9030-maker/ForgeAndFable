@@ -55,6 +55,7 @@ import androidx.work.WorkManager
 import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.domain.player.toUserMessage
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -1384,7 +1385,7 @@ internal class LibraryPlaybackController(
         when (result) {
             AudiobookPlaybackResult.Started -> onStarted()
             is AudiobookPlaybackResult.DownloadRequired -> onMessage("Download this audiobook before playing it")
-            is AudiobookPlaybackResult.Failed -> onMessage("Unable to play audiobook")
+            is AudiobookPlaybackResult.Failed -> onMessage(result.reason.toUserMessage())
         }
     }
 }
