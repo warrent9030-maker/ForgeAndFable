@@ -89,22 +89,22 @@ class RealDebridRepository(
         torrentId: String,
         files: List<RealDebridDownloadableFile>,
     ): Result<List<RealDebridDownloadUrlResolution>> = runCatching {
-        val audioFiles = files.audioParts()
+        // Preserve caller order (do not re-sort by synthetic/natural names).
+        val audioFiles = files.filter { file -> file.mediaType == MediaType.AUDIOBOOK }
         if (audioFiles.size < 2) {
             throw IllegalArgumentException("Grouped Real-Debrid audio requires at least two audio files.")
         }
 
         selectFiles(torrentId, audioFiles.joinToString(",") { it.id.toString() }).getOrThrow()
         val refreshed = realDebridApi.torrentInfo(torrentId).bodyOrThrow("Fetch torrent")
-        val refreshedFiles = listDownloadableFiles(refreshed).filter { refreshedFile ->
-            audioFiles.any { it.id == refreshedFile.id }
-        }.audioParts()
+        val refreshedById = listDownloadableFiles(refreshed).associateBy { it.id }
         val links = refreshed.links
         if (links.isEmpty()) {
             throw Exception("Real-Debrid did not return download links yet.")
         }
 
-        refreshedFiles.mapIndexed { index, refreshedFile ->
+        audioFiles.mapIndexed { index, requested ->
+            val refreshedFile = refreshedById[requested.id] ?: requested
             val link = refreshedFile.linkIndex
                 ?.let { links.getOrNull(it) }
                 ?: links.getOrNull(index)

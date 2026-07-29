@@ -139,6 +139,51 @@ class RealDebridRepositoryTest {
     }
 
     @Test
+    fun resolveGroupedAudioDownloadUrlsPreservesCallerFileIdOrderDespiteSyntheticNames() {
+        val api = FakeRealDebridApi(
+            torrent = RealDebridTorrent(
+                id = "rd-order",
+                filename = "Grouped",
+                links = listOf(
+                    "https://real-debrid.example/link10",
+                    "https://real-debrid.example/link5",
+                ),
+                files = listOf(
+                    RealDebridTorrentFile(id = 5, path = "/Grouped/Chapter10.mp3", bytes = 1_000),
+                    RealDebridTorrentFile(id = 10, path = "/Grouped/Chapter02.mp3", bytes = 2_000),
+                ),
+            ),
+        )
+        val repository = RealDebridRepository(api)
+
+        // Request order matches chapter filename order (10 then 5), not ID ascending.
+        val result = runBlocking {
+            repository.resolveGroupedAudioDownloadUrls(
+                torrentId = "rd-order",
+                files = listOf(
+                    RealDebridDownloadableFile(
+                        id = 10,
+                        name = "part-10",
+                        size = 2_000,
+                        mediaType = MediaType.AUDIOBOOK,
+                        format = MediaFormat.MP3,
+                    ),
+                    RealDebridDownloadableFile(
+                        id = 5,
+                        name = "part-5",
+                        size = 1_000,
+                        mediaType = MediaType.AUDIOBOOK,
+                        format = MediaFormat.MP3,
+                    ),
+                ),
+            ).getOrThrow()
+        }
+
+        assertEquals("10,5", api.selectedFiles)
+        assertEquals(listOf(10, 5), result.mapNotNull { it.file?.id })
+    }
+
+    @Test
     fun mapsLinkIndexBySelectedFileOrderWhenUnselectedFilesAreInterleaved() {
         val repository = RealDebridRepository(FakeRealDebridApi())
         // Real-Debrid returns one link per selected file, in file order.

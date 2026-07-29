@@ -151,8 +151,20 @@ object AudiobookSourceActionPolicy {
     fun isStreamEligible(source: LibraryItemEntity): Boolean {
         if (source.mediaType != MediaType.AUDIOBOOK) return false
         return when (source.source) {
-            ContentSource.TORBOX -> source.torBoxTorrentId != null && source.torBoxFileId != null
-            ContentSource.REAL_DEBRID -> !source.realDebridTorrentId.isNullOrBlank() && source.realDebridFileId != null
+            ContentSource.TORBOX -> {
+                source.torBoxTorrentId != null && (
+                    source.torBoxFileId != null ||
+                        DebridAudioParts.decode(source.torBoxAudioParts)
+                            .any { it.provider == DebridAudioProvider.TORBOX }
+                    )
+            }
+            ContentSource.REAL_DEBRID -> {
+                !source.realDebridTorrentId.isNullOrBlank() && (
+                    source.realDebridFileId != null ||
+                        DebridAudioParts.decode(source.torBoxAudioParts)
+                            .any { it.provider == DebridAudioProvider.REAL_DEBRID }
+                    )
+            }
             else -> source.remoteUrl?.substringBefore('?')?.substringBefore('#')?.lowercase()?.let { url ->
                 url.startsWith("http://") || url.startsWith("https://")
             } == true && source.format in streamableAudioFormats
