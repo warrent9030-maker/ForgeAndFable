@@ -48,7 +48,7 @@ class CarMediaSessionCallback @Inject constructor(
                 seekToMs = seekToMs,
                 libraryItemId = preparation.source.id,
                 partDurationsMs = preparation.partDurationsMs,
-                refreshDescriptor = refreshDescriptor,
+                refreshDescriptor = preparation.refreshDescriptor,
             )
         },
     )
