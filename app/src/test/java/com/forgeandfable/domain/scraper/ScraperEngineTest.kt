@@ -308,6 +308,47 @@ class ScraperEngineTest {
         assertEquals("Test Book", item.title)
         assertTrue(item.remoteUrl.orEmpty().startsWith("magnet:"))
         assertFalse(item.description.contains("Cached"))
+        assertFalse(item.description.contains("TorBox cached"))
+    }
+
+    @Test
+    fun searchMapsObjectDebridCacheProvidersToLabels() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "title": "Hail Mary",
+                          "author": "Andy Weir",
+                          "infoHash": "abae8814f4b7af65cca58926c841deca3e5af1bd",
+                          "magnetUrl": "magnet:?xt=urn:btih:abae8814f4b7af65cca58926c841deca3e5af1bd",
+                          "format": "M4B",
+                          "debridCache": { "torbox": false, "realdebrid": true }
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val config = ScraperConfigEntity(
+            name = "AudiobookBay",
+            configJson = audiobookBayPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Hail")
+        }
+
+        assertTrue(result.isSuccess)
+        val item = result.getOrThrow().single()
+        assertTrue(item.description.contains("Real-Debrid cached"))
+        assertFalse(item.description.contains("TorBox cached"))
+        assertFalse(item.description.contains("Not cached"))
     }
 
     @Test
@@ -361,7 +402,8 @@ class ScraperEngineTest {
         assertTrue(item.description.contains("TorBox"))
         assertTrue(item.description.contains("Forge & Fable Best Search"))
         assertTrue(item.description.contains("Standard"))
-        assertTrue(item.description.contains("Cached"))
+        assertTrue(item.description.contains("TorBox cached"))
+        assertTrue(item.description.contains("Real-Debrid cached"))
         assertTrue(item.description.contains("TorBox Pro"))
         assertTrue(item.description.contains("Usenet"))
         assertTrue(item.description.contains("12 seeders"))

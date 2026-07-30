@@ -75,6 +75,7 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
+import com.forgeandfable.domain.player.CachedDebridStreamPolicy
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.MiniPlayer
@@ -436,8 +437,29 @@ fun BookDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             RetryActionButton(
-                                label = "Retry Stream",
-                                enabled = uiState.streamResolvingSourceId == null,
+                                label = when {
+                                    AudiobookSourceActionPolicy.isStreamEligible(failedSource) -> "Retry Stream"
+                                    CachedDebridStreamPolicy.canAttemptCachedStream(
+                                        source = failedSource,
+                                        torBoxEnabled = uiState.torBoxEnabled,
+                                        realDebridEnabled = uiState.realDebridEnabled,
+                                    ) -> "Stream cached"
+                                    else -> "Add & Download"
+                                },
+                                enabled = uiState.streamResolvingSourceId == null &&
+                                    (
+                                        AudiobookSourceActionPolicy.isStreamEligible(failedSource) ||
+                                            CachedDebridStreamPolicy.canAttemptCachedStream(
+                                                source = failedSource,
+                                                torBoxEnabled = uiState.torBoxEnabled,
+                                                realDebridEnabled = uiState.realDebridEnabled,
+                                            ) ||
+                                            DownloadSourcePolicy.canStartDownload(
+                                                failedSource,
+                                                uiState.torBoxEnabled,
+                                                uiState.realDebridEnabled,
+                                            )
+                                        ),
                                 onClick = viewModel::retryFailedStream,
                             )
                             ActionButton(

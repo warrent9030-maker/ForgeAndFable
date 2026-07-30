@@ -3,10 +3,16 @@ package com.forgeandfable.ui.screens.detail
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.player.DebridCacheHints
 import java.util.Locale
 
 object SourceTrustMapper {
-    fun score(target: LibraryItemEntity, candidate: LibraryItemEntity): Int {
+    fun score(
+        target: LibraryItemEntity,
+        candidate: LibraryItemEntity,
+        torBoxEnabled: Boolean = false,
+        realDebridEnabled: Boolean = false,
+    ): Int {
         val targetTitle = target.title.normalized()
         val targetAuthor = target.author.normalized()
         val candidateTitle = candidate.title.normalized()
@@ -24,6 +30,8 @@ object SourceTrustMapper {
         if (candidate.format == MediaFormat.M4B) score += 8
         if (candidate.fileSize > 0L) score += 10
         if (candidate.downloadStatus == DownloadStatus.READY || candidate.downloadStatus == DownloadStatus.DOWNLOADED) score += 20
+        score += DebridCacheHints.fromDescription(candidate.description)
+            .cacheScoreBoost(torBoxEnabled = torBoxEnabled, realDebridEnabled = realDebridEnabled)
         if (candidate.author.equals("Unknown", ignoreCase = true)) score -= 25
         if (candidate.title.contains("collection", ignoreCase = true)) score -= 20
         if (candidate.title.contains("complete", ignoreCase = true) && !target.title.contains("complete", ignoreCase = true)) score -= 10

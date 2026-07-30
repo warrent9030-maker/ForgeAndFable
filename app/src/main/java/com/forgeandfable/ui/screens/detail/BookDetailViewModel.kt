@@ -48,8 +48,11 @@ import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
 import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.AudiobookStreamResult
+import com.forgeandfable.domain.player.CachedDebridStreamPolicy
+import com.forgeandfable.domain.player.DebridCacheProvider
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlayerChapter
+import com.forgeandfable.domain.player.TORRENT_SOURCE_NEEDS_DOWNLOAD
 import com.forgeandfable.domain.player.toUserMessage
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
@@ -145,7 +148,14 @@ object AudiobookSourceActionPolicy {
         } else {
             AudiobookPrimarySourceAction.DOWNLOAD
         },
-        streamEnabled = isStreamEligible(source) && resolvingSourceId != AudiobookSourceOperationIdentity.key(source),
+        streamEnabled = (
+            isStreamEligible(source) ||
+                CachedDebridStreamPolicy.canAttemptCachedStream(
+                    source = source,
+                    torBoxEnabled = torBoxEnabled,
+                    realDebridEnabled = realDebridEnabled,
+                )
+            ) && resolvingSourceId != AudiobookSourceOperationIdentity.key(source),
         downloadEnabled = DownloadSourcePolicy.canStartDownload(source, torBoxEnabled, realDebridEnabled),
     )
 
@@ -175,7 +185,14 @@ object AudiobookSourceActionPolicy {
     fun recommendedPlaybackCandidates(
         target: LibraryItemEntity?,
         sources: List<SourceResult>,
-    ): List<LibraryItemEntity> = SourceRecommendationPolicy.rankedCandidates(target, sources)
+        torBoxEnabled: Boolean = false,
+        realDebridEnabled: Boolean = false,
+    ): List<LibraryItemEntity> = SourceRecommendationPolicy.rankedCandidates(
+        target = target,
+        sources = sources,
+        torBoxEnabled = torBoxEnabled,
+        realDebridEnabled = realDebridEnabled,
+    )
         .map { it.second }
         .filter(::isStreamEligible)
 
@@ -485,21 +502,77 @@ class BookDetailViewModel @Inject constructor(
         val state = _uiState.value
         val item = state.item ?: return
         if (item.mediaType != MediaType.AUDIOBOOK) return
-        val candidates = AudiobookSourceActionPolicy.recommendedPlaybackCandidates(item, state.sources)
-        val resolvingKey = candidates.firstOrNull()?.let(AudiobookSourceOperationIdentity::key)
-            ?: AudiobookSourceOperationIdentity.key(item)
+        val candidates = AudiobookSourceActionPolicy.recommendedPlaybackCandidates(
+            target = item,
+            sources = state.sources,
+            torBoxEnabled = state.torBoxEnabled,
+            realDebridEnabled = state.realDebridEnabled,
+        )
+        if (candidates.isNotEmpty()) {
+            val resolvingKey = AudiobookSourceOperationIdentity.key(candidates.first())
+            runStream(resolvingKey) {
+                val chapterTitles = audibleRepository.fetchChaptersForItem(item)
+                audiobookPlaybackCoordinator.playDefault(item, candidates, chapterTitles)
+            }
+            return
+        }
+
+        val downloadable = SourceRecommendationPolicy.recommend(
+            target = item,
+            sources = state.sources,
+            torBoxEnabled = state.torBoxEnabled,
+            realDebridEnabled = state.realDebridEnabled,
+        )?.candidate
+        if (downloadable == null) {
+            _uiState.value = state.copy(
+                streamResolvingSourceId = null,
+                failedStreamSource = item,
+                sourceActionError = AudiobookStreamResult.NoPlayableAudio.toUserMessage(),
+            )
+            return
+        }
+
+        val resolvingKey = AudiobookSourceOperationIdentity.key(downloadable)
         runStream(resolvingKey) {
             val chapterTitles = audibleRepository.fetchChaptersForItem(item)
-            audiobookPlaybackCoordinator.playDefault(item, candidates, chapterTitles)
+            val prepared = prepareCachedMagnetForStream(downloadable)
+            if (prepared != null) {
+                audiobookPlaybackCoordinator.playExact(prepared, chapterTitles)
+            } else {
+                AudiobookPlaybackResult.Failed(
+                    AudiobookStreamResult.ResolutionFailed(TORRENT_SOURCE_NEEDS_DOWNLOAD),
+                )
+            }
         }
     }
 
     fun streamSource(source: LibraryItemEntity) {
         if (source.mediaType != MediaType.AUDIOBOOK) return
         val exact = AudiobookSourceActionPolicy.exactPlaybackSource(source)
+        if (AudiobookSourceActionPolicy.isStreamEligible(exact)) {
+            runStream(AudiobookSourceOperationIdentity.key(exact)) {
+                val chapterTitles = audibleRepository.fetchChaptersForItem(_uiState.value.item ?: exact)
+                audiobookPlaybackCoordinator.playExact(exact, chapterTitles)
+            }
+            return
+        }
+
         runStream(AudiobookSourceOperationIdentity.key(exact)) {
             val chapterTitles = audibleRepository.fetchChaptersForItem(_uiState.value.item ?: exact)
-            audiobookPlaybackCoordinator.playExact(exact, chapterTitles)
+            val prepared = prepareCachedMagnetForStream(exact)
+            if (prepared != null) {
+                audiobookPlaybackCoordinator.playExact(prepared, chapterTitles)
+            } else {
+                AudiobookPlaybackResult.Failed(
+                    AudiobookStreamResult.ResolutionFailed(
+                        if (DownloadSourcePolicy.isMagnetUrl(exact.remoteUrl)) {
+                            TORRENT_SOURCE_NEEDS_DOWNLOAD
+                        } else {
+                            "This source cannot be streamed. Use Add & Download instead."
+                        },
+                    ),
+                )
+            }
         }
     }
 
@@ -508,7 +581,20 @@ class BookDetailViewModel @Inject constructor(
     }
 
     fun retryFailedStream() {
-        _uiState.value.failedStreamSource?.let(::streamSource)
+        val state = _uiState.value
+        val failed = state.failedStreamSource ?: return
+        if (
+            AudiobookSourceActionPolicy.isStreamEligible(failed) ||
+            CachedDebridStreamPolicy.canAttemptCachedStream(
+                source = failed,
+                torBoxEnabled = state.torBoxEnabled,
+                realDebridEnabled = state.realDebridEnabled,
+            )
+        ) {
+            streamSource(failed)
+            return
+        }
+        downloadSource(failed)
     }
 
     fun setDeliveryOverride(value: AudiobookDeliveryPreference?) {
@@ -1089,6 +1175,192 @@ class BookDetailViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    private suspend fun prepareCachedMagnetForStream(source: LibraryItemEntity): LibraryItemEntity? {
+        val state = _uiState.value
+        if (!DownloadSourcePolicy.isMagnetUrl(source.remoteUrl)) return null
+        val hash = TorBoxRepository.extractInfoHash(source.remoteUrl.orEmpty())
+        val liveTorBoxCached = if (state.torBoxEnabled && !hash.isNullOrBlank()) {
+            torBoxRepository.checkCached(hash).getOrNull()
+        } else {
+            null
+        }
+        val provider = CachedDebridStreamPolicy.resolveProvider(
+            source = source,
+            torBoxEnabled = state.torBoxEnabled,
+            realDebridEnabled = state.realDebridEnabled,
+            torBoxLiveCached = liveTorBoxCached,
+        ) ?: return null
+
+        _uiState.value = _uiState.value.copy(
+            sourceActionMessage = when (provider) {
+                DebridCacheProvider.TORBOX -> "Preparing TorBox cached stream..."
+                DebridCacheProvider.REAL_DEBRID -> "Preparing Real-Debrid cached stream..."
+            },
+            sourceActionError = null,
+        )
+
+        return when (provider) {
+            DebridCacheProvider.TORBOX -> prepareTorBoxCachedStream(source)
+            DebridCacheProvider.REAL_DEBRID -> prepareRealDebridCachedStream(source)
+        }
+    }
+
+    private suspend fun prepareTorBoxCachedStream(source: LibraryItemEntity): LibraryItemEntity? {
+        val remote = source.remoteUrl.orEmpty()
+        if (tokenProvider.getToken().isNullOrBlank()) return null
+        val preparedItem = prepareLibraryItem(source, remote)
+        val createResult = submitTorBoxTorrent(remote) ?: return null
+        val torrentId = createResult.torrentId ?: return null
+        var current = preparedItem.copy(
+            source = ContentSource.TORBOX,
+            sourceId = TorBoxSourceType.TORRENT.sourceId(torrentId),
+            torBoxTorrentId = torrentId,
+            downloadStatus = DownloadStatus.READY,
+            downloadError = null,
+        )
+        val newId = upsertLibraryItem(current)
+        current = current.copy(id = newId)
+        markMatchingSource(current)
+
+        repeat(TORBOX_POLL_ATTEMPTS) { attempt ->
+            val torrentResult = torBoxRepository.fetchRemoteItem(
+                TorBoxSourceType.TORRENT,
+                current.torBoxTorrentId,
+                createResult.hash,
+            )
+            val torrent = torrentResult.getOrNull()
+            if (torrent != null) {
+                when (val readiness = torBoxRepository.readiness(torrent)) {
+                    is TorBoxReadiness.Failed -> return null
+                    is TorBoxReadiness.Waiting -> Unit
+                    is TorBoxReadiness.Ready -> {
+                        if (readiness.files.isEmpty()) return null
+                        return when (
+                            val selection = DownloadContentSelectionPolicy.select(
+                                requestedMediaType = current.mediaType,
+                                files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
+                                selectedFileId = current.torBoxFileId,
+                            )
+                        ) {
+                            is DownloadContentSelection.Single -> {
+                                val file = readiness.files.firstOrNull { it.id == selection.fileId } ?: return null
+                                val ready = current.copy(
+                                    torBoxTorrentId = torrent.id,
+                                    torBoxFileId = file.id,
+                                    mediaType = file.mediaType,
+                                    format = file.format,
+                                    fileSize = file.size,
+                                    downloadStatus = DownloadStatus.READY,
+                                    downloadError = null,
+                                )
+                                libraryRepository.update(ready)
+                                markMatchingSource(ready)
+                                ready
+                            }
+                            is DownloadContentSelection.GroupedAudio -> {
+                                val files = readiness.files.filter { it.id in selection.fileIds }
+                                val parts = files.toTorBoxDebridAudioParts(DebridAudioProvider.TORBOX)
+                                val ready = current.copy(
+                                    torBoxTorrentId = torrent.id,
+                                    torBoxFileId = null,
+                                    mediaType = MediaType.AUDIOBOOK,
+                                    format = parts.distinctFormatOrUnknown(),
+                                    fileSize = parts.sumOf { it.size },
+                                    torBoxAudioParts = DebridAudioParts.encode(parts),
+                                    downloadStatus = DownloadStatus.READY,
+                                    downloadError = null,
+                                )
+                                libraryRepository.update(ready)
+                                markMatchingSource(ready)
+                                ready
+                            }
+                            is DownloadContentSelection.Choose,
+                            DownloadContentSelection.Incompatible -> null
+                        }
+                    }
+                }
+            }
+            if (attempt < TORBOX_POLL_ATTEMPTS - 1) delay(TORBOX_POLL_DELAY_MS)
+        }
+        return null
+    }
+
+    private suspend fun prepareRealDebridCachedStream(source: LibraryItemEntity): LibraryItemEntity? {
+        val remote = source.remoteUrl.orEmpty()
+        if (tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).isNullOrBlank()) return null
+        val preparedItem = prepareRealDebridLibraryItem(source, remote)
+        val createResult = submitRealDebridMagnet(remote) ?: return null
+        var current = preparedItem.copy(
+            source = ContentSource.REAL_DEBRID,
+            sourceId = RealDebridSourceIdentity.torrentSourceId(createResult.torrentId),
+            realDebridTorrentId = createResult.torrentId,
+            downloadStatus = DownloadStatus.READY,
+            downloadError = null,
+        )
+        val newId = upsertLibraryItem(current)
+        current = current.copy(id = newId)
+        markMatchingSource(current)
+
+        repeat(REAL_DEBRID_POLL_ATTEMPTS) { attempt ->
+            val torrentResult = realDebridRepository.fetchTorrent(createResult.torrentId)
+            val torrent = torrentResult.getOrNull() ?: run {
+                if (attempt < REAL_DEBRID_POLL_ATTEMPTS - 1) delay(REAL_DEBRID_POLL_DELAY_MS)
+                return@repeat
+            }
+            when (val readiness = realDebridRepository.readiness(torrent)) {
+                is RealDebridReadiness.Failed -> return null
+                is RealDebridReadiness.Waiting -> Unit
+                is RealDebridReadiness.Ready -> {
+                    if (readiness.files.isEmpty()) return null
+                    return when (
+                        val selection = DownloadContentSelectionPolicy.select(
+                            requestedMediaType = current.mediaType,
+                            files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
+                            selectedFileId = current.realDebridFileId,
+                        )
+                    ) {
+                        is DownloadContentSelection.Single -> {
+                            val file = readiness.files.firstOrNull { it.id == selection.fileId } ?: return null
+                            val ready = current.copy(
+                                realDebridTorrentId = torrent.id,
+                                realDebridFileId = file.id,
+                                mediaType = file.mediaType,
+                                format = file.format,
+                                fileSize = file.size,
+                                downloadStatus = DownloadStatus.READY,
+                                downloadError = null,
+                            )
+                            libraryRepository.update(ready)
+                            markMatchingSource(ready)
+                            ready
+                        }
+                        is DownloadContentSelection.GroupedAudio -> {
+                            val files = readiness.files.filter { it.id in selection.fileIds }
+                            val parts = files.toRealDebridAudioParts(DebridAudioProvider.REAL_DEBRID)
+                            val ready = current.copy(
+                                realDebridTorrentId = torrent.id,
+                                realDebridFileId = null,
+                                mediaType = MediaType.AUDIOBOOK,
+                                format = parts.distinctFormatOrUnknown(),
+                                fileSize = parts.sumOf { it.size },
+                                torBoxAudioParts = DebridAudioParts.encode(parts),
+                                downloadStatus = DownloadStatus.READY,
+                                downloadError = null,
+                            )
+                            libraryRepository.update(ready)
+                            markMatchingSource(ready)
+                            ready
+                        }
+                        is DownloadContentSelection.Choose,
+                        DownloadContentSelection.Incompatible -> null
+                    }
+                }
+            }
+            if (attempt < REAL_DEBRID_POLL_ATTEMPTS - 1) delay(REAL_DEBRID_POLL_DELAY_MS)
+        }
+        return null
     }
 
     private suspend fun submitTorBoxTorrent(remote: String): TorBoxCreateResult? {
@@ -2215,8 +2487,15 @@ class BookDetailViewModel @Inject constructor(
             .thenBy { it.format.name }
             .thenBy { it.title.lowercase() }
 
-    private fun sourceMatchScore(target: LibraryItemEntity, candidate: LibraryItemEntity): Int =
-        SourceTrustMapper.score(target, candidate)
+    private fun sourceMatchScore(target: LibraryItemEntity, candidate: LibraryItemEntity): Int {
+        val state = _uiState.value
+        return SourceTrustMapper.score(
+            target = target,
+            candidate = candidate,
+            torBoxEnabled = state.torBoxEnabled,
+            realDebridEnabled = state.realDebridEnabled,
+        )
+    }
 
     private fun String.normalizedSearchText(): String =
         lowercase()

@@ -6,6 +6,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
+import com.forgeandfable.domain.player.DebridCacheHints
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -426,8 +427,9 @@ class ScraperEngine(
             ?.let { resolveDisplayPath(obj, it) }
             ?.let { addDistinct(details, "Score $it") }
         mapping.debridCachePath
-            ?.let { resolveBooleanPath(obj, it) }
-            ?.let { addDistinct(details, if (it) "Cached" else "Not cached") }
+            ?.let { path -> DebridCacheHints.fromJsonElement(resolveJsonPath(obj, path)) }
+            ?.labels()
+            ?.forEach { addDistinct(details, it) }
         mapping.requiresTorBoxProPath
             ?.let { resolveBooleanPath(obj, it) }
             ?.takeIf { it }

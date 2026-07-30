@@ -27,6 +27,22 @@ class SourceTrustMapperTest {
         assertEquals(2, SourceTrustMapper.collapseDuplicates(listOf(first, duplicate, distinct)).size)
     }
 
+    @Test
+    fun cachedSourceRanksAboveUncachedMatchWhenProviderEnabled() {
+        val target = item("Project Hail Mary", "Andy Weir")
+        val cached = item("Project Hail Mary", "Andy Weir", size = 100).copy(
+            description = "Real-Debrid cached",
+        )
+        val uncached = item("Project Hail Mary", "Andy Weir", size = 100).copy(
+            description = "Not cached",
+        )
+
+        assertTrue(
+            SourceTrustMapper.score(target, cached, torBoxEnabled = false, realDebridEnabled = true) >
+                SourceTrustMapper.score(target, uncached, torBoxEnabled = false, realDebridEnabled = true),
+        )
+    }
+
     private fun item(
         title: String,
         author: String,
