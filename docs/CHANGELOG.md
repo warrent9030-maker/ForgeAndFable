@@ -7,9 +7,16 @@
 - **Library** focuses on Browse / Reading / Shelves / Inbox (no overlapping “Home” tab).
 - Listening **Stats** moves under Settings → Listening stats (still available via `stats` route).
 - Softened selected-tab chrome (primary hairline instead of gold pill/border).
-- Missing covers use monogram + title fallback plates.
-- Mini-player remains visible for titled/loaded sessions and is restyled above bottom nav.
+- Missing covers use monogram fallback plates; dense rows show monogram only.
+- Mini-player remains visible for titled/loaded sessions and is slimmed above bottom nav.
 - Discover spacing and section hierarchy tightened; screen titles replace brand repetition.
+
+## Fixed
+
+- `coverMonogram` no longer crashes on symbol-only titles.
+- Fallback cover plates are size-adaptive (no clipping in dense rows).
+- `LibraryTab` saved state restores safely across upgrades.
+- Recently Played / mini-player controls meet 48dp touch-target floor.
 
 ## Validation
 
