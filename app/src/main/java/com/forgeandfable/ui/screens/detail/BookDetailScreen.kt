@@ -439,17 +439,17 @@ fun BookDetailScreen(
                             RetryActionButton(
                                 label = when {
                                     AudiobookSourceActionPolicy.isStreamEligible(failedSource) -> "Retry Stream"
-                                    CachedDebridStreamPolicy.canAttemptCachedStream(
+                                    CachedDebridStreamPolicy.canAttemptDebridStream(
                                         source = failedSource,
                                         torBoxEnabled = uiState.torBoxEnabled,
                                         realDebridEnabled = uiState.realDebridEnabled,
-                                    ) -> "Stream cached"
+                                    ) -> "Retry Stream"
                                     else -> "Add & Download"
                                 },
                                 enabled = uiState.streamResolvingSourceId == null &&
                                     (
                                         AudiobookSourceActionPolicy.isStreamEligible(failedSource) ||
-                                            CachedDebridStreamPolicy.canAttemptCachedStream(
+                                            CachedDebridStreamPolicy.canAttemptDebridStream(
                                                 source = failedSource,
                                                 torBoxEnabled = uiState.torBoxEnabled,
                                                 realDebridEnabled = uiState.realDebridEnabled,

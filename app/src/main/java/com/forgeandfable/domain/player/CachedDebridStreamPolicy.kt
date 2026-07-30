@@ -3,8 +3,11 @@ package com.forgeandfable.domain.player
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 
 /**
- * Decides whether a magnet/torrent scraper result should be prepared for stream via a
- * debrid provider that already has it cached.
+ * Chooses a debrid provider for magnet/torrent stream preparation.
+ *
+ * Cached providers are preferred when known. Otherwise any enabled debrid
+ * provider can still add the magnet and stream once files are ready — without
+ * downloading the audiobook to device storage first.
  */
 object CachedDebridStreamPolicy {
     fun resolveProvider(
@@ -16,20 +19,33 @@ object CachedDebridStreamPolicy {
         if (!isMagnetUrl(source.remoteUrl)) return null
         val hints = DebridCacheHints.fromDescription(source.description)
             .withLiveTorBoxCache(torBoxLiveCached)
-        return hints.preferredProvider(torBoxEnabled, realDebridEnabled)
-            ?: when {
-                // Live TorBox hit even when scraper omitted/unknown cache metadata.
-                torBoxEnabled && torBoxLiveCached == true -> DebridCacheProvider.TORBOX
-                else -> null
-            }
+        hints.preferredProvider(torBoxEnabled, realDebridEnabled)?.let { return it }
+        if (torBoxEnabled && torBoxLiveCached == true) return DebridCacheProvider.TORBOX
+        // Uncached / unknown: still stream via an enabled provider (RD first, matching downloads).
+        return when {
+            realDebridEnabled -> DebridCacheProvider.REAL_DEBRID
+            torBoxEnabled -> DebridCacheProvider.TORBOX
+            else -> null
+        }
     }
 
-    fun canAttemptCachedStream(
+    fun canAttemptDebridStream(
         source: LibraryItemEntity,
         torBoxEnabled: Boolean,
         realDebridEnabled: Boolean,
         torBoxLiveCached: Boolean? = null,
     ): Boolean = resolveProvider(source, torBoxEnabled, realDebridEnabled, torBoxLiveCached) != null
+
+    @Deprecated(
+        message = "Use canAttemptDebridStream",
+        replaceWith = ReplaceWith("canAttemptDebridStream(source, torBoxEnabled, realDebridEnabled, torBoxLiveCached)"),
+    )
+    fun canAttemptCachedStream(
+        source: LibraryItemEntity,
+        torBoxEnabled: Boolean,
+        realDebridEnabled: Boolean,
+        torBoxLiveCached: Boolean? = null,
+    ): Boolean = canAttemptDebridStream(source, torBoxEnabled, realDebridEnabled, torBoxLiveCached)
 
     private fun isMagnetUrl(remoteUrl: String?): Boolean =
         remoteUrl?.trim()?.startsWith("magnet:", ignoreCase = true) == true

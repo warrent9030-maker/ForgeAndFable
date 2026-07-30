@@ -5,6 +5,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,13 +39,41 @@ class CachedDebridStreamPolicyTest {
     }
 
     @Test
-    fun returnsNullForUncachedMagnet() {
-        assertNull(
+    fun fallsBackToEnabledProviderForUncachedMagnet() {
+        assertEquals(
+            DebridCacheProvider.REAL_DEBRID,
             CachedDebridStreamPolicy.resolveProvider(
                 source = magnet("Not cached"),
                 torBoxEnabled = true,
                 realDebridEnabled = true,
                 torBoxLiveCached = false,
+            ),
+        )
+        assertEquals(
+            DebridCacheProvider.TORBOX,
+            CachedDebridStreamPolicy.resolveProvider(
+                source = magnet("Not cached"),
+                torBoxEnabled = true,
+                realDebridEnabled = false,
+                torBoxLiveCached = false,
+            ),
+        )
+    }
+
+    @Test
+    fun returnsNullWhenNoDebridProviderEnabled() {
+        assertNull(
+            CachedDebridStreamPolicy.resolveProvider(
+                source = magnet("Not cached"),
+                torBoxEnabled = false,
+                realDebridEnabled = false,
+            ),
+        )
+        assertFalse(
+            CachedDebridStreamPolicy.canAttemptDebridStream(
+                source = magnet("Not cached"),
+                torBoxEnabled = false,
+                realDebridEnabled = false,
             ),
         )
     }
@@ -59,7 +88,7 @@ class CachedDebridStreamPolicyTest {
                 realDebridEnabled = false,
             ),
         )
-        assertTrue(!CachedDebridStreamPolicy.canAttemptCachedStream(source, true, false))
+        assertTrue(!CachedDebridStreamPolicy.canAttemptDebridStream(source, true, false))
     }
 
     private fun magnet(description: String) = LibraryItemEntity(

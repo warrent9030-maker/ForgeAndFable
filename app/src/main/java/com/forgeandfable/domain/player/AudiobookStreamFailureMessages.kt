@@ -12,7 +12,11 @@ fun AudiobookStreamResult.toUserMessage(): String = when (this) {
         "Unable to start audiobook playback."
 }
 
-/** Shown when Play/Stream is attempted on a magnet/torrent source that still needs debrid. */
+/** Shown when Play needs a debrid provider but none is configured/available. */
 const val TORRENT_SOURCE_NEEDS_DOWNLOAD =
-    "This source is a torrent. Use Add & Download with TorBox or Real-Debrid, then play."
+    "Enable TorBox or Real-Debrid in Settings, then try Stream again."
+
+/** Shown when debrid accepted the magnet but files are not ready yet. */
+const val DEBRID_STREAM_STILL_PREPARING =
+    "Debrid is still preparing this torrent. Tap Stream again in a moment."
 

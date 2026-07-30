@@ -49,6 +49,8 @@ import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.AudiobookStreamResult
 import com.forgeandfable.domain.player.CachedDebridStreamPolicy
+import com.forgeandfable.domain.player.DEBRID_STREAM_STILL_PREPARING
+import com.forgeandfable.domain.player.DebridCacheHints
 import com.forgeandfable.domain.player.DebridCacheProvider
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlayerChapter
@@ -150,7 +152,7 @@ object AudiobookSourceActionPolicy {
         },
         streamEnabled = (
             isStreamEligible(source) ||
-                CachedDebridStreamPolicy.canAttemptCachedStream(
+                CachedDebridStreamPolicy.canAttemptDebridStream(
                     source = source,
                     torBoxEnabled = torBoxEnabled,
                     realDebridEnabled = realDebridEnabled,
@@ -535,12 +537,14 @@ class BookDetailViewModel @Inject constructor(
         val resolvingKey = AudiobookSourceOperationIdentity.key(downloadable)
         runStream(resolvingKey) {
             val chapterTitles = audibleRepository.fetchChaptersForItem(item)
-            val prepared = prepareCachedMagnetForStream(downloadable)
+            val prepared = prepareMagnetForDebridStream(downloadable)
             if (prepared != null) {
                 audiobookPlaybackCoordinator.playExact(prepared, chapterTitles)
             } else {
                 AudiobookPlaybackResult.Failed(
-                    AudiobookStreamResult.ResolutionFailed(TORRENT_SOURCE_NEEDS_DOWNLOAD),
+                    AudiobookStreamResult.ResolutionFailed(
+                        debridStreamFailureMessage(downloadable),
+                    ),
                 )
             }
         }
@@ -559,14 +563,14 @@ class BookDetailViewModel @Inject constructor(
 
         runStream(AudiobookSourceOperationIdentity.key(exact)) {
             val chapterTitles = audibleRepository.fetchChaptersForItem(_uiState.value.item ?: exact)
-            val prepared = prepareCachedMagnetForStream(exact)
+            val prepared = prepareMagnetForDebridStream(exact)
             if (prepared != null) {
                 audiobookPlaybackCoordinator.playExact(prepared, chapterTitles)
             } else {
                 AudiobookPlaybackResult.Failed(
                     AudiobookStreamResult.ResolutionFailed(
                         if (DownloadSourcePolicy.isMagnetUrl(exact.remoteUrl)) {
-                            TORRENT_SOURCE_NEEDS_DOWNLOAD
+                            debridStreamFailureMessage(exact)
                         } else {
                             "This source cannot be streamed. Use Add & Download instead."
                         },
@@ -585,7 +589,7 @@ class BookDetailViewModel @Inject constructor(
         val failed = state.failedStreamSource ?: return
         if (
             AudiobookSourceActionPolicy.isStreamEligible(failed) ||
-            CachedDebridStreamPolicy.canAttemptCachedStream(
+            CachedDebridStreamPolicy.canAttemptDebridStream(
                 source = failed,
                 torBoxEnabled = state.torBoxEnabled,
                 realDebridEnabled = state.realDebridEnabled,
@@ -1177,7 +1181,7 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
-    private suspend fun prepareCachedMagnetForStream(source: LibraryItemEntity): LibraryItemEntity? {
+    private suspend fun prepareMagnetForDebridStream(source: LibraryItemEntity): LibraryItemEntity? {
         val state = _uiState.value
         if (!DownloadSourcePolicy.isMagnetUrl(source.remoteUrl)) return null
         val hash = TorBoxRepository.extractInfoHash(source.remoteUrl.orEmpty())
@@ -1193,21 +1197,49 @@ class BookDetailViewModel @Inject constructor(
             torBoxLiveCached = liveTorBoxCached,
         ) ?: return null
 
+        val hints = DebridCacheHints.fromDescription(source.description)
+            .let { base ->
+                when (liveTorBoxCached) {
+                    true -> base.copy(torBox = true)
+                    false -> base.copy(torBox = false)
+                    null -> base
+                }
+            }
+        val knownCached = hints.preferredProvider(state.torBoxEnabled, state.realDebridEnabled) != null ||
+            liveTorBoxCached == true
+
         _uiState.value = _uiState.value.copy(
             sourceActionMessage = when (provider) {
-                DebridCacheProvider.TORBOX -> "Preparing TorBox cached stream..."
-                DebridCacheProvider.REAL_DEBRID -> "Preparing Real-Debrid cached stream..."
+                DebridCacheProvider.TORBOX ->
+                    if (knownCached) "Preparing TorBox cached stream..."
+                    else "Adding to TorBox for streaming..."
+                DebridCacheProvider.REAL_DEBRID ->
+                    if (knownCached) "Preparing Real-Debrid cached stream..."
+                    else "Adding to Real-Debrid for streaming..."
             },
             sourceActionError = null,
         )
 
         return when (provider) {
-            DebridCacheProvider.TORBOX -> prepareTorBoxCachedStream(source)
-            DebridCacheProvider.REAL_DEBRID -> prepareRealDebridCachedStream(source)
+            DebridCacheProvider.TORBOX -> prepareTorBoxStream(source, allowLongWait = !knownCached)
+            DebridCacheProvider.REAL_DEBRID -> prepareRealDebridStream(source, allowLongWait = !knownCached)
         }
     }
 
-    private suspend fun prepareTorBoxCachedStream(source: LibraryItemEntity): LibraryItemEntity? {
+    private fun debridStreamFailureMessage(source: LibraryItemEntity): String {
+        val state = _uiState.value
+        return when {
+            !state.torBoxEnabled && !state.realDebridEnabled -> TORRENT_SOURCE_NEEDS_DOWNLOAD
+            source.torBoxTorrentId != null || !source.realDebridTorrentId.isNullOrBlank() ->
+                DEBRID_STREAM_STILL_PREPARING
+            else -> DEBRID_STREAM_STILL_PREPARING
+        }
+    }
+
+    private suspend fun prepareTorBoxStream(
+        source: LibraryItemEntity,
+        allowLongWait: Boolean,
+    ): LibraryItemEntity? {
         val remote = source.remoteUrl.orEmpty()
         if (tokenProvider.getToken().isNullOrBlank()) return null
         val preparedItem = prepareLibraryItem(source, remote)
@@ -1224,7 +1256,8 @@ class BookDetailViewModel @Inject constructor(
         current = current.copy(id = newId)
         markMatchingSource(current)
 
-        repeat(TORBOX_POLL_ATTEMPTS) { attempt ->
+        val attempts = if (allowLongWait) TORBOX_STREAM_POLL_ATTEMPTS else TORBOX_POLL_ATTEMPTS
+        repeat(attempts) { attempt ->
             val torrentResult = torBoxRepository.fetchRemoteItem(
                 TorBoxSourceType.TORRENT,
                 current.torBoxTorrentId,
@@ -1234,7 +1267,13 @@ class BookDetailViewModel @Inject constructor(
             if (torrent != null) {
                 when (val readiness = torBoxRepository.readiness(torrent)) {
                     is TorBoxReadiness.Failed -> return null
-                    is TorBoxReadiness.Waiting -> Unit
+                    is TorBoxReadiness.Waiting -> {
+                        _uiState.value = _uiState.value.copy(
+                            sourceActionMessage = readiness.status.ifBlank {
+                                "Waiting for TorBox to finish preparing..."
+                            },
+                        )
+                    }
                     is TorBoxReadiness.Ready -> {
                         if (readiness.files.isEmpty()) return null
                         return when (
@@ -1281,13 +1320,20 @@ class BookDetailViewModel @Inject constructor(
                         }
                     }
                 }
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    sourceActionMessage = "Waiting for TorBox to accept the torrent...",
+                )
             }
-            if (attempt < TORBOX_POLL_ATTEMPTS - 1) delay(TORBOX_POLL_DELAY_MS)
+            if (attempt < attempts - 1) delay(TORBOX_POLL_DELAY_MS)
         }
         return null
     }
 
-    private suspend fun prepareRealDebridCachedStream(source: LibraryItemEntity): LibraryItemEntity? {
+    private suspend fun prepareRealDebridStream(
+        source: LibraryItemEntity,
+        allowLongWait: Boolean,
+    ): LibraryItemEntity? {
         val remote = source.remoteUrl.orEmpty()
         if (tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).isNullOrBlank()) return null
         val preparedItem = prepareRealDebridLibraryItem(source, remote)
@@ -1303,15 +1349,25 @@ class BookDetailViewModel @Inject constructor(
         current = current.copy(id = newId)
         markMatchingSource(current)
 
-        repeat(REAL_DEBRID_POLL_ATTEMPTS) { attempt ->
+        val attempts = if (allowLongWait) REAL_DEBRID_STREAM_POLL_ATTEMPTS else REAL_DEBRID_POLL_ATTEMPTS
+        repeat(attempts) { attempt ->
             val torrentResult = realDebridRepository.fetchTorrent(createResult.torrentId)
             val torrent = torrentResult.getOrNull() ?: run {
-                if (attempt < REAL_DEBRID_POLL_ATTEMPTS - 1) delay(REAL_DEBRID_POLL_DELAY_MS)
+                _uiState.value = _uiState.value.copy(
+                    sourceActionMessage = "Waiting for Real-Debrid to accept the torrent...",
+                )
+                if (attempt < attempts - 1) delay(REAL_DEBRID_POLL_DELAY_MS)
                 return@repeat
             }
             when (val readiness = realDebridRepository.readiness(torrent)) {
                 is RealDebridReadiness.Failed -> return null
-                is RealDebridReadiness.Waiting -> Unit
+                is RealDebridReadiness.Waiting -> {
+                    _uiState.value = _uiState.value.copy(
+                        sourceActionMessage = readiness.status.ifBlank {
+                            "Waiting for Real-Debrid to finish preparing..."
+                        },
+                    )
+                }
                 is RealDebridReadiness.Ready -> {
                     if (readiness.files.isEmpty()) return null
                     return when (
@@ -1358,7 +1414,7 @@ class BookDetailViewModel @Inject constructor(
                     }
                 }
             }
-            if (attempt < REAL_DEBRID_POLL_ATTEMPTS - 1) delay(REAL_DEBRID_POLL_DELAY_MS)
+            if (attempt < attempts - 1) delay(REAL_DEBRID_POLL_DELAY_MS)
         }
         return null
     }
@@ -2508,8 +2564,10 @@ class BookDetailViewModel @Inject constructor(
         // minute. Keep the foreground flow alive for two minutes before relying solely on
         // WorkManager's durable exponential-backoff retry loop.
         const val TORBOX_POLL_ATTEMPTS = 24
+        const val TORBOX_STREAM_POLL_ATTEMPTS = 60
         const val TORBOX_POLL_DELAY_MS = 5_000L
         const val REAL_DEBRID_POLL_ATTEMPTS = 12
+        const val REAL_DEBRID_STREAM_POLL_ATTEMPTS = 36
         const val REAL_DEBRID_POLL_DELAY_MS = 5_000L
         const val SCRAPER_SEARCH_TIMEOUT_MS = 15_000L
         val resumableDownloadStatuses = setOf(
