@@ -619,8 +619,7 @@ fun MiniPlayer(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .background(SurfaceContainer)
-            .border(1.dp, WhiteOverlay10, RoundedCornerShape(12.dp)),
+            .background(SurfaceContainer),
     ) {
         Column {
             // Progress bar
@@ -641,7 +640,7 @@ fun MiniPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Cover image (or fallback placeholder)
@@ -686,7 +685,6 @@ fun MiniPlayer(
 
                 Spacer(Modifier.width(4.dp))
 
-                // Replay 10s
                 MiniPlayerIconButton(
                     icon = Icons.Filled.Replay10,
                     contentDescription = "Replay 10s",
@@ -698,8 +696,8 @@ fun MiniPlayer(
                 // Play / Pause
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
                         .background(Primary)
                         .clickable(onClick = onPlayPauseClick),
                     contentAlignment = Alignment.Center,

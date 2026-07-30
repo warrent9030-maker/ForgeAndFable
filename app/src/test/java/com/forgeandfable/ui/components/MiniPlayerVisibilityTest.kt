@@ -48,4 +48,11 @@ class CoverMonogramTest {
         assertEquals("?", coverMonogram("   "))
         assertEquals("A", coverMonogram("Alone"))
     }
+
+    @Test
+    fun `does not crash on symbol-only titles`() {
+        assertEquals("?", coverMonogram("!!!"))
+        assertEquals("?", coverMonogram("…"))
+        assertEquals("?", coverMonogram("① ②"))
+    }
 }

@@ -20,10 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
-import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeEmptyState
 import com.forgeandfable.ui.components.ForgeTopAppBar
@@ -55,7 +52,6 @@ import com.forgeandfable.ui.theme.ForgeAndFableTheme
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
-import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 
@@ -72,8 +68,6 @@ fun HomeScreen(
     onNavigateToBookDetail: (Long) -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToSearch: () -> Unit,
-    onNavigateToLibrary: () -> Unit,
-    onNavigateToPeople: () -> Unit,
     onNavigateToDiscover: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -106,57 +100,6 @@ fun HomeScreen(
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 28.dp),
                 ) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Pick up where you left off",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = OnSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        HomeQuickLink(
-                            icon = Icons.AutoMirrored.Filled.LibraryBooks,
-                            label = "Library",
-                            onClick = onNavigateToLibrary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        HomeQuickLink(
-                            icon = Icons.Filled.Group,
-                            label = "People",
-                            onClick = onNavigateToPeople,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    HomeRecentlyPlayedSection(
-                        items = uiState.allItems.recentlyPlayed(limit = 8),
-                        onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
-                        onPlayClick = { item -> viewModel.playItem(item) },
-                        streamStartingItemId = uiState.streamStartingItemId,
-                    )
-
-                    Spacer(Modifier.height(16.dp))
-
-                    HomeRailSection(
-                        title = "Recently Added",
-                        items = uiState.allItems.recentlyAdded(limit = 8),
-                        emptyMessage = "New imports and downloads show up here.",
-                        onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
-                    )
-
-                    Spacer(Modifier.height(16.dp))
-
-                    HomeActiveDownloadsSection(
-                        items = uiState.allItems.activeDownloads(limit = 8),
-                        onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
-                    )
-
                     if (uiState.allItems.isEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         ForgeEmptyState(
@@ -166,32 +109,35 @@ fun HomeScreen(
                             actionLabel = "Browse Discover",
                             onAction = onNavigateToDiscover,
                         )
+                    } else {
+                        Spacer(Modifier.height(12.dp))
+
+                        HomeRecentlyPlayedSection(
+                            items = uiState.allItems.recentlyPlayed(limit = 8),
+                            onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
+                            onPlayClick = { item -> viewModel.playItem(item) },
+                            streamStartingItemId = uiState.streamStartingItemId,
+                        )
+
+                        Spacer(Modifier.height(24.dp))
+
+                        HomeRailSection(
+                            title = "Recently Added",
+                            items = uiState.allItems.recentlyAdded(limit = 8),
+                            emptyMessage = "New imports and downloads show up here.",
+                            onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
+                        )
+
+                        Spacer(Modifier.height(24.dp))
+
+                        HomeActiveDownloadsSection(
+                            items = uiState.allItems.activeDownloads(limit = 8),
+                            onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
+                        )
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun HomeQuickLink(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(SurfaceContainerLow)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .semantics { contentDescription = label },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = Primary, modifier = Modifier.size(18.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = OnSurface)
     }
 }
 
@@ -207,7 +153,7 @@ fun HomeRecentlyPlayedSection(
         CompactEmptyHint("Open a book or audiobook and it will appear here.")
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.forEach { entry ->
             RecentlyPlayedRow(
                 entry = entry,
@@ -271,15 +217,14 @@ fun HomeActiveDownloadsSection(
         CompactEmptyHint("Downloads in progress will appear here.")
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.forEach { entry ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(SurfaceContainerLow)
                     .clickable { onItemClick(entry.item) }
-                    .padding(10.dp),
+                    .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ForgeCoverImage(
@@ -287,7 +232,7 @@ fun HomeActiveDownloadsSection(
                     fallbackLabel = entry.item.title,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         entry.item.title,
@@ -325,9 +270,8 @@ private fun RecentlyPlayedRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceContainerLow)
             .clickable(onClick = onClick)
-            .padding(10.dp)
+            .padding(vertical = 6.dp)
             .semantics { contentDescription = "Open ${entry.item.title}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -369,17 +313,16 @@ private fun RecentlyPlayedRow(
         Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(SurfaceContainer)
+                .size(48.dp)
+                .clip(RoundedCornerShape(24.dp))
                 .clickable(enabled = !isStarting, onClick = onPlayClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Filled.PlayArrow,
                 contentDescription = if (isStarting) "Starting" else "Play ${entry.item.title}",
-                tint = Primary,
-                modifier = Modifier.size(22.dp),
+                tint = if (isStarting) OnSurfaceVariant else Primary,
+                modifier = Modifier.size(24.dp),
             )
         }
     }
@@ -402,11 +345,7 @@ private fun CompactEmptyHint(message: String) {
         message,
         style = MaterialTheme.typography.bodySmall,
         color = OnSurfaceVariant,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(SurfaceContainerLow.copy(alpha = 0.55f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier.padding(vertical = 4.dp),
     )
 }
 

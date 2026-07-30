@@ -39,9 +39,9 @@ private fun BottomNavLibraryBadgePreview() {
     }
 }
 
-@Preview(name = "Cover — missing art", showBackground = true, backgroundColor = 0xFF0B0B0A)
+@Preview(name = "Cover — dense rows", showBackground = true, backgroundColor = 0xFF0B0B0A)
 @Composable
-private fun CoverMissingPreview() {
+private fun CoverDensePreview() {
     ForgeAndFableTheme {
         Row(
             modifier = Modifier
@@ -49,21 +49,26 @@ private fun CoverMissingPreview() {
                 .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ForgeCoverImage(
-                url = null,
-                fallbackLabel = "Project Hail Mary",
-                modifier = Modifier.size(120.dp, 176.dp),
-            )
-            ForgeCoverImage(
-                url = null,
-                fallbackLabel = "Alone",
-                modifier = Modifier.size(72.dp, 72.dp),
-            )
-            ForgeCoverImage(
-                url = null,
-                fallbackLabel = "",
-                modifier = Modifier.size(56.dp, 56.dp),
-            )
+            ForgeCoverImage(url = null, fallbackLabel = "Project Hail Mary", modifier = Modifier.size(120.dp, 176.dp))
+            ForgeCoverImage(url = null, fallbackLabel = "Harry Potter", modifier = Modifier.size(72.dp, 72.dp))
+            ForgeCoverImage(url = null, fallbackLabel = "!!!", modifier = Modifier.size(56.dp, 56.dp))
+            ForgeCoverImage(url = null, fallbackLabel = "", modifier = Modifier.size(44.dp, 44.dp))
+        }
+    }
+}
+
+@Preview(name = "Cover — dense large text", showBackground = true, backgroundColor = 0xFF0B0B0A, fontScale = 1.3f)
+@Composable
+private fun CoverDenseLargeTextPreview() {
+    ForgeAndFableTheme {
+        Row(
+            modifier = Modifier
+                .background(Background)
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ForgeCoverImage(url = null, fallbackLabel = "Harry Potter", modifier = Modifier.size(56.dp, 56.dp))
+            ForgeCoverImage(url = null, fallbackLabel = "", modifier = Modifier.size(44.dp, 44.dp))
         }
     }
 }

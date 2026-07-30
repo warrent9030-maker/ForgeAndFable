@@ -96,8 +96,6 @@ fun AppNavigation(
                 },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
-                onNavigateToLibrary = { navController.navigateToBottomTab(Routes.LIBRARY) },
-                onNavigateToPeople = { navController.navigate(Routes.PEOPLE) },
                 onNavigateToDiscover = { navController.navigateToBottomTab(Routes.DISCOVER) },
             )
         }

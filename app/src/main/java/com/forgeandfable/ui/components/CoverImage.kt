@@ -1,8 +1,8 @@
 package com.forgeandfable.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -17,8 +17,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,19 +26,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
-import androidx.compose.ui.platform.LocalContext
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
-import com.forgeandfable.ui.theme.SurfaceVariant
 
 /**
  * Universal cover image composable.
  *
  * - Loads from [url] via Coil with a shimmer placeholder.
- * - Falls back to a titled archive plate (initials + truncated title) on error/missing art.
+ * - Falls back to a size-adaptive archive plate (monogram, optional title) on error/missing art.
  * - Uses [shape] for clipping (defaults to 8.dp rounded).
  */
 @Composable
@@ -102,7 +100,10 @@ fun coverMonogram(label: String): String {
             val b = words[1].first { it.isLetterOrDigit() }
             "$a$b".uppercase()
         }
-        else -> cleaned.first { it.isLetterOrDigit() }.uppercaseChar().toString()
+        else -> cleaned.firstOrNull { it.isLetterOrDigit() }
+            ?.uppercaseChar()
+            ?.toString()
+            ?: "?"
     }
 }
 
@@ -115,48 +116,57 @@ private fun FallbackPlaceholder(
     val displayTitle = label.removePrefix("Cover of ").trim()
     val monogram = coverMonogram(displayTitle)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(SurfaceVariant, SurfaceContainerLow),
-                ),
-            )
-            .border(1.dp, Primary.copy(alpha = 0.22f), shape)
-            .padding(8.dp),
+            .background(SurfaceContainerLow),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        val availableHeight = maxHeight
+        val compact = availableHeight < 72.dp
+        val padding = if (compact) 4.dp else 8.dp
+        val monogramSize = if (compact) 14.sp else 22.sp
+        val monogramLetterSpacing = if (compact) 0.5.sp else 1.sp
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(padding),
+        ) {
             Text(
                 text = monogram,
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                    letterSpacing = 1.sp,
+                    fontSize = monogramSize,
+                    letterSpacing = monogramLetterSpacing,
                 ),
                 color = Primary,
                 maxLines = 1,
             )
-            if (displayTitle.isNotBlank()) {
-                Text(
-                    text = displayTitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = OnSurface.copy(alpha = 0.85f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Outlined.AutoStories,
-                    contentDescription = null,
-                    tint = OnSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .size(22.dp),
-                )
+            when {
+                compact -> {
+                    // Dense rows: monogram only — no clipped title text.
+                }
+                displayTitle.isNotBlank() -> {
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OnSurface.copy(alpha = 0.85f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                else -> {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoStories,
+                        contentDescription = null,
+                        tint = OnSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .size(22.dp),
+                    )
+                }
             }
         }
     }
