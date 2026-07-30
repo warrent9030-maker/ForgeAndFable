@@ -645,10 +645,17 @@ class BookDetailViewModel @Inject constructor(
             )
             try {
                 when (val result = play()) {
-                    AudiobookPlaybackResult.Started -> Unit
+                    AudiobookPlaybackResult.Started -> if (generation == streamGeneration) {
+                        _uiState.value = _uiState.value.copy(
+                            sourceActionMessage = null,
+                            sourceActionError = null,
+                            failedStreamSource = null,
+                        )
+                    }
                     is AudiobookPlaybackResult.DownloadRequired -> if (generation == streamGeneration) {
                         _uiState.value = _uiState.value.copy(
                             failedStreamSource = result.source,
+                            sourceActionMessage = null,
                             sourceActionError = "This audiobook is set to download/local first. Download it or choose Stream first.",
                         )
                     }
@@ -656,6 +663,7 @@ class BookDetailViewModel @Inject constructor(
                         val failedSource = findSourceByOperationKey(operationKey) ?: _uiState.value.item
                         _uiState.value = _uiState.value.copy(
                             failedStreamSource = failedSource,
+                            sourceActionMessage = null,
                             sourceActionError = streamErrorMessage(result.reason),
                         )
                     }
