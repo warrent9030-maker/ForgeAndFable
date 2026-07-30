@@ -1,7 +1,9 @@
 package com.forgeandfable.ui.components
 
+import androidx.compose.ui.layout.ContentScale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,6 +35,14 @@ class MiniPlayerVisibilityTest {
                 hasTitle = false,
             ),
         )
+    }
+}
+
+class CoverContentScaleTest {
+    @Test
+    fun `fits full cover art instead of cropping edges`() {
+        // Non-2:3 Audible/ebook art must remain fully visible in fixed frames.
+        assertSame(ContentScale.Fit, CoverContentScale)
     }
 }
 

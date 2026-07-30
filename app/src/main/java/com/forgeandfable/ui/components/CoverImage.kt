@@ -33,11 +33,21 @@ import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 
 /**
+ * Scale used for cover artwork inside fixed frames (detail, grids, player).
+ *
+ * Fit (not Crop) so non-matching aspect ratios — common for Audible art —
+ * keep title/author text near the edges fully visible, with letterboxing
+ * against the parent background.
+ */
+val CoverContentScale: ContentScale = ContentScale.Fit
+
+/**
  * Universal cover image composable.
  *
  * - Loads from [url] via Coil with a shimmer placeholder.
  * - Falls back to a size-adaptive archive plate (monogram, optional title) on error/missing art.
  * - Uses [shape] for clipping (defaults to 8.dp rounded).
+ * - Scales with [CoverContentScale] so full cover art is visible.
  */
 @Composable
 fun ForgeCoverImage(
@@ -54,8 +64,10 @@ fun ForgeCoverImage(
                 .crossfade(300)
                 .build(),
             contentDescription = fallbackLabel.ifBlank { "Book cover" },
-            modifier = modifier.clip(shape),
-            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .clip(shape)
+                .background(SurfaceContainerHighest),
+            contentScale = CoverContentScale,
             loading = {
                 Box(
                     modifier = Modifier
@@ -74,7 +86,7 @@ fun ForgeCoverImage(
                     painter = state.painter,
                     contentDescription = fallbackLabel.ifBlank { "Book cover" },
                     modifier = Modifier.fillMaxSize().then(modifier.clip(shape)),
-                    contentScale = ContentScale.Crop,
+                    contentScale = CoverContentScale,
                 )
             },
         )
