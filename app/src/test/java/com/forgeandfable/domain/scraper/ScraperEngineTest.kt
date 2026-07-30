@@ -270,6 +270,47 @@ class ScraperEngineTest {
     }
 
     @Test
+    fun searchToleratesObjectDebridCacheField() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "title": "Test Book",
+                          "author": "Tester",
+                          "infoHash": "abae8814f4b7af65cca58926c841deca3e5af1bd",
+                          "magnetUrl": "magnet:?xt=urn:btih:abae8814f4b7af65cca58926c841deca3e5af1bd",
+                          "format": "M4B",
+                          "sizeBytes": 1084479242,
+                          "debridCache": {}
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val config = ScraperConfigEntity(
+            name = "AudiobookBay",
+            configJson = audiobookBayPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "test")
+        }
+
+        assertTrue(result.isSuccess)
+        val item = result.getOrThrow().single()
+        assertEquals("Test Book", item.title)
+        assertTrue(item.remoteUrl.orEmpty().startsWith("magnet:"))
+        assertFalse(item.description.contains("Cached"))
+    }
+
+    @Test
     fun searchMapsOptionalSourceMetadataToFileSizeAndDescription() {
         server.enqueue(
             MockResponse()
@@ -676,6 +717,37 @@ class ScraperEngineTest {
                 }
                 """.trimIndent(),
             )
+
+    private fun audiobookBayPostConfig(baseUrl: String): String =
+        """
+        {
+          "name": "AudiobookBay",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "POST",
+              "path": "/abb/api/search",
+              "headers": {
+                "Accept": "application/json",
+                "Content-Type": "application/json"
+              },
+              "body": "{\"title\":\"{query}\",\"author\":\"\",\"limit\":20}",
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.infoHash",
+                "mediaUrlPath": "$.infoHash",
+                "formatPath": "$.format",
+                "fileSizePath": "$.sizeBytes",
+                "debridCachePath": "$.debridCache",
+                "mediaTypeValue": "audiobook"
+              }
+            }
+          }
+        }
+        """.trimIndent()
 
     private fun internalPostConfig(baseUrl: String): String =
         """

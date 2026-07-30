@@ -476,7 +476,7 @@ class ScraperEngine(
         }
 
     private fun resolveBooleanPath(obj: JsonObject, path: String): Boolean? {
-        val primitive = resolveJsonPath(obj, path)?.jsonPrimitive ?: return null
+        val primitive = resolveJsonPath(obj, path)?.primitiveOrNull() ?: return null
         primitive.booleanOrNull?.let { return it }
         return when (primitive.contentOrNull?.trim()?.lowercase()) {
             "true", "yes", "y", "1", "cached" -> true
@@ -484,6 +484,8 @@ class ScraperEngine(
             else -> null
         }
     }
+
+    private fun JsonElement.primitiveOrNull(): JsonPrimitive? = this as? JsonPrimitive
 
     private fun formatBytes(bytes: Long): String {
         if (bytes <= 0L) return ""
@@ -537,7 +539,7 @@ class ScraperEngine(
 
     private fun resolveStringPath(obj: JsonObject, path: String): String? =
         resolveJsonPath(obj, path)
-            ?.jsonPrimitive
+            ?.primitiveOrNull()
             ?.content
             ?.trim()
             ?.takeIf { it.isNotBlank() }
