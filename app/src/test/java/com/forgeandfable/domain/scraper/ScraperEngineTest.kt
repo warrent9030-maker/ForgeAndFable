@@ -655,6 +655,32 @@ class ScraperEngineTest {
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Authorization"))
     }
 
+    @Test
+    fun searchFailsClearlyWhenProviderReturnsHtmlPage() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "text/html")
+                .setBody("<!DOCTYPE html><html><body><h1>AudiobookBay</h1></body></html>"),
+        )
+
+        val config = ScraperConfigEntity(
+            name = "AudiobookBay",
+            configJson = getQueryConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Dune")
+        }
+
+        assertFalse(result.isSuccess)
+        assertEquals(
+            ScraperJsonBody.HTML_INSTEAD_OF_JSON_MESSAGE,
+            result.exceptionOrNull()?.message,
+        )
+    }
+
     private fun testEngine(): ScraperEngine =
         ScraperEngine(OkHttpClient(), allowPrivateHosts = true)
 

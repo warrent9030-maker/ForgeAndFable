@@ -35,7 +35,11 @@ object SourceErrorPresenter {
                 } else {
                     "Source is rate-limited. Try again in a few minutes."
                 }
-                SourceErrorCategory.INVALID_RESPONSE -> "Source response could not be read."
+                SourceErrorCategory.INVALID_RESPONSE -> when {
+                    normalized.contains("html") || normalized.contains("web page") ->
+                        "Source returned a web page instead of JSON. Use a JSON API provider."
+                    else -> "Source response could not be read."
+                }
                 SourceErrorCategory.NO_RESULTS -> "Source returned no matching results."
                 SourceErrorCategory.UNSUPPORTED_URL -> "Source URL is not supported."
                 SourceErrorCategory.PROVIDER_UNAVAILABLE -> "Source provider is temporarily unavailable. Try again later."
@@ -77,7 +81,11 @@ object SourceErrorPresenter {
                 SourceErrorCategory.RATE_LIMITED
             normalized.contains("timeout") || normalized.contains("timed out") ->
                 SourceErrorCategory.TIMEOUT
-            normalized.contains("json") || normalized.contains("parse") || normalized.contains("offset") ->
+            normalized.contains("html") ||
+                normalized.contains("web page") ||
+                normalized.contains("json") ||
+                normalized.contains("parse") ||
+                normalized.contains("offset") ->
                 SourceErrorCategory.INVALID_RESPONSE
             normalized.contains("unsupported") || normalized.contains("invalid url") ->
                 SourceErrorCategory.UNSUPPORTED_URL
