@@ -1,3 +1,23 @@
+# Unreleased — UI / UX redesign
+
+## Changed
+
+- Bottom navigation is now **Home | Library | Discover | Sources**, with clear screen purposes.
+- **Home** shows activity only: dense Recently Played rows, Recently Added, Active Downloads.
+- **Library** focuses on Browse / Reading / Shelves / Inbox (no overlapping “Home” tab).
+- Listening **Stats** moves under Settings → Listening stats (still available via `stats` route).
+- Softened selected-tab chrome (primary hairline instead of gold pill/border).
+- Missing covers use monogram + title fallback plates.
+- Mini-player remains visible for titled/loaded sessions and is restyled above bottom nav.
+- Discover spacing and section hierarchy tightened; screen titles replace brand repetition.
+
+## Validation
+
+- Unit tests, `assembleDebug`, and `lintDebug` pass on JDK 17.
+- Native emulator screenshots unavailable in this cloud environment (no `/dev/kvm`).
+
+---
+
 # Unreleased — audiobook stability and acquisition UX
 
 ## Added

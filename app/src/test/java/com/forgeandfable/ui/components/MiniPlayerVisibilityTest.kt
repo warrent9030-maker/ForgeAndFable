@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.components
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,7 +13,39 @@ class MiniPlayerVisibilityTest {
     }
 
     @Test
-    fun `hides after stop clears playback duration`() {
+    fun `shows when a titled session remains after pause without duration`() {
+        assertTrue(
+            MiniPlayerVisibility.shouldShow(
+                isPlaying = false,
+                durationMs = 0L,
+                hasTitle = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `hides after stop clears playback duration and title`() {
         assertFalse(MiniPlayerVisibility.shouldShow(isPlaying = false, durationMs = 0L))
+        assertFalse(
+            MiniPlayerVisibility.shouldShow(
+                isPlaying = false,
+                durationMs = 0L,
+                hasTitle = false,
+            ),
+        )
+    }
+}
+
+class CoverMonogramTest {
+    @Test
+    fun `builds initials from multi-word titles`() {
+        assertEquals("PH", coverMonogram("Project Hail Mary"))
+        assertEquals("HP", coverMonogram("Cover of Harry Potter"))
+    }
+
+    @Test
+    fun `falls back for blank labels`() {
+        assertEquals("?", coverMonogram("   "))
+        assertEquals("A", coverMonogram("Alone"))
     }
 }

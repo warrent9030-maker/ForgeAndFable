@@ -465,7 +465,12 @@ fun BookDetailScreen(
             }
         }
 
-        if (MiniPlayerVisibility.shouldShow(playerState.isPlaying, playerState.durationMs)) {
+        if (MiniPlayerVisibility.shouldShow(
+                isPlaying = playerState.isPlaying,
+                durationMs = playerState.durationMs,
+                hasTitle = playerState.currentTitle.isNotBlank(),
+            )
+        ) {
             val playbackProgress = PlaybackUx.progressMetrics(playerState)
             val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(playerState)
             Box(

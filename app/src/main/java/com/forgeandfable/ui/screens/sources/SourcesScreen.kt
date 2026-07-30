@@ -98,7 +98,7 @@ fun SourcesScreen(
                 .fillMaxSize(),
         ) {
             ForgeTopAppBar(
-                title = "Forge & Fable",
+                title = "Sources",
                 onSettingsClick = onNavigateToSettings,
             )
 
