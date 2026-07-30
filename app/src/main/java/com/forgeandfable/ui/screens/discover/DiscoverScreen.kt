@@ -117,9 +117,9 @@ fun DiscoverScreen(
                 .fillMaxSize(),
         ) {
             ForgeTopAppBar(
-                title = "Forge & Fable",
+                title = "Discover",
                 onSettingsClick = onNavigateToSettings,
-                onSearchClick = onNavigateToSearch,
+                onSearchClick = null,
             )
 
             PullToRefreshBox(
@@ -147,7 +147,7 @@ fun DiscoverScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
                     trailingIcon = {
@@ -254,7 +254,7 @@ fun DiscoverScreen(
                 }
 
                 item {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
 
                 ExploreGenresSection(
                     genres = uiState.genres,
@@ -264,7 +264,7 @@ fun DiscoverScreen(
                     onGenreClick = viewModel::onGenreSelected,
                     onClear = viewModel::clearGenreSelection,
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
 
                 if (uiState.selectedGenre != null) {
                     // uiState.selectedGenre is GenreItem? — already null-checked.
@@ -279,24 +279,25 @@ fun DiscoverScreen(
                         onLoadMore = viewModel::loadMoreGenreResults,
                         onResultClick = viewModel::selectSearchResult,
                     )
-                    Spacer(Modifier.height(32.dp))
+                    Spacer(Modifier.height(20.dp))
                 } else {
 
                 // ── Recently Viewed ────────────────────────────────
                 if (uiState.recentlyViewed.isNotEmpty()) {
                     Text(
                         "Recently Viewed",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         color = OnSurface,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
                         items(uiState.recentlyViewed) { item ->
-                            Box(Modifier.width(112.dp)) {
+                            Box(Modifier.width(104.dp)) {
                                 SearchResultCard(
                                     title = item.title,
                                     author = item.author,
@@ -307,7 +308,7 @@ fun DiscoverScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
 
                 // ── Audible Popular ─────────────────────────────────
@@ -316,13 +317,14 @@ fun DiscoverScreen(
                         "Loading popular audiobooks…",
                         style = MaterialTheme.typography.bodySmall,
                         color = OnSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                     )
                 } else if (uiState.topAudiobooks.isNotEmpty()) {
                     Text(
                         "Popular Audiobooks",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         color = OnSurface,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
                     uiState.topAudiobooksError?.let { message ->
@@ -333,13 +335,13 @@ fun DiscoverScreen(
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
                         items(uiState.topAudiobooks) { item ->
-                            Box(Modifier.width(140.dp)) {
+                            Box(Modifier.width(128.dp)) {
                                 SearchResultCard(
                                     title = item.title,
                                     author = item.author,
@@ -350,7 +352,7 @@ fun DiscoverScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
 
                 // ── New Releases (from Audible) ─────────────────────
@@ -359,13 +361,14 @@ fun DiscoverScreen(
                         "Loading new releases…",
                         style = MaterialTheme.typography.bodySmall,
                         color = OnSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                     )
                 } else if (uiState.newReleases.isNotEmpty()) {
                     Text(
                         "New Arrivals",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         color = OnSurface,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
                     uiState.newReleasesError?.let { message ->
@@ -376,13 +379,13 @@ fun DiscoverScreen(
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
                         items(uiState.newReleases) { item ->
-                            Box(Modifier.width(140.dp)) {
+                            Box(Modifier.width(128.dp)) {
                                 SearchResultCard(
                                     title = item.title,
                                     author = item.author,
@@ -393,10 +396,10 @@ fun DiscoverScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
 
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(24.dp))
                 }
                 }
                 }
@@ -587,10 +590,11 @@ private fun ExploreGenresSection(
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         Text(
             text = "Explore Genres",
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleMedium,
             color = OnSurface,
+            fontWeight = FontWeight.Bold,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         error?.let { message ->
             FeedbackMessage(

@@ -30,4 +30,4 @@
 - [ ] Add per-source loading indicators in Discover search.
 - [ ] Add TorBox test-connection action in Settings.
 - [ ] Add instrumentation coverage for Room migrations and progress persistence.
-- [ ] Replace Discover's static mini-player sample with shared player state.
+- [x] Replace Discover's static mini-player sample with shared player state.
