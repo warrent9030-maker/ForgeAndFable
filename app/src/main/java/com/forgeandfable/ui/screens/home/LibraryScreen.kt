@@ -154,7 +154,11 @@ fun LibraryScreen(
     // UI UX Batch 8: 4-tab segmented control. Each tab is single-purpose
     // and gets the full viewport. No more 'All' aggregator tab — every tab
     // is specialised, so there's no cluttered combo view anywhere.
-    var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.Grid) }
+    var selectedTab by rememberSaveable {
+        mutableStateOf(LibraryTab.Grid.name)
+    }
+    val selectedLibraryTab = runCatching { LibraryTab.valueOf(selectedTab) }
+        .getOrDefault(LibraryTab.Grid)
     val selectionState = uiState.selectionState
     val selectedCount = selectionState.selectedCount(uiState.libraryEntries)
     val isSelectionActive = selectionState.isActive
@@ -222,8 +226,8 @@ fun LibraryScreen(
             // on the dedicated Home bottom-nav destination.
             if (!isSelectionActive) {
                 LibrarySegmentedTabs(
-                    selected = selectedTab,
-                    onSelect = { selectedTab = it },
+                    selected = selectedLibraryTab,
+                    onSelect = { selectedTab = it.name },
                     gridCount = uiState.items.size,
                     continueCount = uiState.inProgressItems.size,
                     shelfCount = uiState.collections.size,
@@ -261,7 +265,7 @@ fun LibraryScreen(
                 Spacer(Modifier.height(4.dp))
 
                 // ── Continue Reading (horizontal row) ──────────
-                if (selectedTab == LibraryTab.Reading &&
+                if (selectedLibraryTab == LibraryTab.Reading &&
                     uiState.inProgressItems.isNotEmpty()) {
                     // UI UX Batch 6: drop the giant 'Continue Reading' headline.
                     // Gold eyebrow + the rows themselves are sufficient —
@@ -311,7 +315,7 @@ fun LibraryScreen(
                     Spacer(Modifier.height(24.dp))
                 }
 
-                if (selectedTab == LibraryTab.Shelves) {
+                if (selectedLibraryTab == LibraryTab.Shelves) {
                     CollectionsSection(
                         shelves = uiState.collectionShelves,
                         collections = uiState.collections,
@@ -328,7 +332,7 @@ fun LibraryScreen(
                 // UI UX Batch 8: only render on Grid tab (the canonical
                 // browse view). Reading/Shelves/Inbox tabs each get
                 // their own specialised content; no aggregator view.
-                if (selectedTab == LibraryTab.Grid) {
+                if (selectedLibraryTab == LibraryTab.Grid) {
                     Text(
                     "MY LIBRARY",
                     style = MaterialTheme.typography.labelSmall,
@@ -514,7 +518,7 @@ fun LibraryScreen(
 
                 Spacer(Modifier.height(24.dp))
 
-                if (selectedTab == LibraryTab.Inbox) {
+                if (selectedLibraryTab == LibraryTab.Inbox) {
                     TorBoxInboxSection(
                         uiState = uiState,
                         onAdd = viewModel::addTorrentToLibrary,
