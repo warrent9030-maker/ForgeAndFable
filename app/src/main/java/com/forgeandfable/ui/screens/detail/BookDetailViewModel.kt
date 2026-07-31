@@ -52,12 +52,14 @@ import com.forgeandfable.domain.player.CachedDebridStreamPolicy
 import com.forgeandfable.domain.player.DEBRID_STREAM_STILL_PREPARING
 import com.forgeandfable.domain.player.DebridCacheHints
 import com.forgeandfable.domain.player.DebridCacheProvider
+import com.forgeandfable.domain.player.DebridStreamPreparePolicy
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlayerChapter
 import com.forgeandfable.domain.player.TORRENT_SOURCE_NEEDS_DOWNLOAD
 import com.forgeandfable.domain.player.toUserMessage
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
+import androidx.work.WorkManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -513,8 +515,12 @@ class BookDetailViewModel @Inject constructor(
         if (candidates.isNotEmpty()) {
             val resolvingKey = AudiobookSourceOperationIdentity.key(candidates.first())
             runStream(resolvingKey) {
-                val chapterTitles = audibleRepository.fetchChaptersForItem(item)
-                audiobookPlaybackCoordinator.playDefault(item, candidates, chapterTitles)
+                val streamItem = clearReadyStatusForStream(item)
+                val streamCandidates = candidates.map { candidate ->
+                    if (candidate.id == streamItem.id) streamItem else candidate
+                }
+                val chapterTitles = audibleRepository.fetchChaptersForItem(streamItem)
+                audiobookPlaybackCoordinator.playDefault(streamItem, streamCandidates, chapterTitles)
             }
             return
         }
@@ -539,7 +545,7 @@ class BookDetailViewModel @Inject constructor(
             val chapterTitles = audibleRepository.fetchChaptersForItem(item)
             val prepared = prepareMagnetForDebridStream(downloadable)
             if (prepared != null) {
-                audiobookPlaybackCoordinator.playExact(prepared, chapterTitles)
+                audiobookPlaybackCoordinator.playExact(clearReadyStatusForStream(prepared), chapterTitles)
             } else {
                 AudiobookPlaybackResult.Failed(
                     AudiobookStreamResult.ResolutionFailed(
@@ -555,8 +561,9 @@ class BookDetailViewModel @Inject constructor(
         val exact = AudiobookSourceActionPolicy.exactPlaybackSource(source)
         if (AudiobookSourceActionPolicy.isStreamEligible(exact)) {
             runStream(AudiobookSourceOperationIdentity.key(exact)) {
-                val chapterTitles = audibleRepository.fetchChaptersForItem(_uiState.value.item ?: exact)
-                audiobookPlaybackCoordinator.playExact(exact, chapterTitles)
+                val streamItem = clearReadyStatusForStream(exact)
+                val chapterTitles = audibleRepository.fetchChaptersForItem(_uiState.value.item ?: streamItem)
+                audiobookPlaybackCoordinator.playExact(streamItem, chapterTitles)
             }
             return
         }
@@ -565,7 +572,7 @@ class BookDetailViewModel @Inject constructor(
             val chapterTitles = audibleRepository.fetchChaptersForItem(_uiState.value.item ?: exact)
             val prepared = prepareMagnetForDebridStream(exact)
             if (prepared != null) {
-                audiobookPlaybackCoordinator.playExact(prepared, chapterTitles)
+                audiobookPlaybackCoordinator.playExact(clearReadyStatusForStream(prepared), chapterTitles)
             } else {
                 AudiobookPlaybackResult.Failed(
                     AudiobookStreamResult.ResolutionFailed(
@@ -1244,6 +1251,30 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Stream must not leave/keep READY, or detail auto-resume and the download
+     * worker will treat the title as a pending device download.
+     */
+    private suspend fun clearReadyStatusForStream(item: LibraryItemEntity): LibraryItemEntity {
+        if (!DebridStreamPreparePolicy.shouldClearReadyForStream(item.downloadStatus, item.localFilePath)) {
+            return item
+        }
+        val cleared = item.copy(
+            downloadStatus = DownloadStatus.NONE,
+            downloadError = null,
+        )
+        if (item.id > 0L) {
+            libraryRepository.update(cleared)
+            WorkManager.getInstance(appContext)
+                .cancelUniqueWork(DebridDownloadRetryWorker.workName(item.id))
+        }
+        markMatchingSource(cleared)
+        _uiState.value = _uiState.value.copy(
+            item = _uiState.value.item?.mergeDownloadState(cleared),
+        )
+        return cleared
+    }
+
     private suspend fun prepareTorBoxStream(
         source: LibraryItemEntity,
         allowLongWait: Boolean,
@@ -1257,7 +1288,7 @@ class BookDetailViewModel @Inject constructor(
             source = ContentSource.TORBOX,
             sourceId = TorBoxSourceType.TORRENT.sourceId(torrentId),
             torBoxTorrentId = torrentId,
-            downloadStatus = DownloadStatus.READY,
+            downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
             downloadError = null,
         )
         val newId = upsertLibraryItem(current)
@@ -1299,7 +1330,7 @@ class BookDetailViewModel @Inject constructor(
                                     mediaType = file.mediaType,
                                     format = file.format,
                                     fileSize = file.size,
-                                    downloadStatus = DownloadStatus.READY,
+                                    downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
                                     downloadError = null,
                                 )
                                 libraryRepository.update(ready)
@@ -1316,7 +1347,7 @@ class BookDetailViewModel @Inject constructor(
                                     format = parts.distinctFormatOrUnknown(),
                                     fileSize = parts.sumOf { it.size },
                                     torBoxAudioParts = DebridAudioParts.encode(parts),
-                                    downloadStatus = DownloadStatus.READY,
+                                    downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
                                     downloadError = null,
                                 )
                                 libraryRepository.update(ready)
@@ -1350,7 +1381,7 @@ class BookDetailViewModel @Inject constructor(
             source = ContentSource.REAL_DEBRID,
             sourceId = RealDebridSourceIdentity.torrentSourceId(createResult.torrentId),
             realDebridTorrentId = createResult.torrentId,
-            downloadStatus = DownloadStatus.READY,
+            downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
             downloadError = null,
         )
         val newId = upsertLibraryItem(current)
@@ -1385,7 +1416,7 @@ class BookDetailViewModel @Inject constructor(
                             selectedFileId = current.realDebridFileId,
                         )
                     ) {
-                        is DownloadContentSelection.Single -> {
+                            is DownloadContentSelection.Single -> {
                             val file = readiness.files.firstOrNull { it.id == selection.fileId } ?: return null
                             val ready = current.copy(
                                 realDebridTorrentId = torrent.id,
@@ -1393,7 +1424,7 @@ class BookDetailViewModel @Inject constructor(
                                 mediaType = file.mediaType,
                                 format = file.format,
                                 fileSize = file.size,
-                                downloadStatus = DownloadStatus.READY,
+                                downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
                                 downloadError = null,
                             )
                             libraryRepository.update(ready)
@@ -1410,7 +1441,7 @@ class BookDetailViewModel @Inject constructor(
                                 format = parts.distinctFormatOrUnknown(),
                                 fileSize = parts.sumOf { it.size },
                                 torBoxAudioParts = DebridAudioParts.encode(parts),
-                                downloadStatus = DownloadStatus.READY,
+                                downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
                                 downloadError = null,
                             )
                             libraryRepository.update(ready)
@@ -1760,6 +1791,16 @@ class BookDetailViewModel @Inject constructor(
     }
 
     private fun autoResumeDownload(item: LibraryItemEntity, manual: Boolean) {
+        // Stream prepare used to leave audiobooks as READY; auto-resuming that
+        // status starts a full device download the user never requested. Explicit
+        // Add & Download still resumes READY via startAddSourceDownload(manual).
+        if (
+            !manual &&
+            item.mediaType == MediaType.AUDIOBOOK &&
+            item.downloadStatus == DownloadStatus.READY
+        ) {
+            return
+        }
         if (!item.shouldResumeDownload() || item.id <= 0L || !autoResumingItemIds.add(item.id)) {
             return
         }

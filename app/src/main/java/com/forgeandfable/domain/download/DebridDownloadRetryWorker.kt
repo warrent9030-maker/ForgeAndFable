@@ -91,6 +91,12 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             listOfNotNull(libraryRepository.getById(requestedItemId))
         } else {
             libraryRepository.getPendingDebridDownloads()
+                .filter {
+                    DebridDownloadRecoveryPolicy.includeInBatchRecovery(
+                        mediaType = it.mediaType,
+                        downloadStatus = it.downloadStatus,
+                    )
+                }
         }.filter { item -> item.localFilePath.isNullOrBlank() && item.isDebridPending() }
         var shouldRetry = false
 
