@@ -44,9 +44,15 @@ class OpenLibraryRepository(
     }
 
     /** Trending ebooks via Open Library search sort=trending. */
-    suspend fun fetchTrending(limit: Int = 20): Result<List<LibraryItemEntity>> = runCatching {
+    suspend fun fetchTrending(
+        limit: Int = 20,
+        subject: String? = null,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val query = subject?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { "subject:${it.replace(' ', '_')} language:eng" }
+            ?: "language:eng"
         val results = openLibraryApi.search(
-            query = "language:eng",
+            query = query,
             sort = "trending",
             limit = limit,
         ).getOrThrow()
@@ -54,10 +60,32 @@ class OpenLibraryRepository(
     }
 
     /** Recently published ebooks via Open Library search sort=new. */
-    suspend fun fetchNew(limit: Int = 12): Result<List<LibraryItemEntity>> = runCatching {
+    suspend fun fetchNew(
+        limit: Int = 12,
+        subject: String? = null,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val query = subject?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { "subject:${it.replace(' ', '_')} language:eng" }
+            ?: "language:eng"
         val results = openLibraryApi.search(
-            query = "language:eng",
+            query = query,
             sort = "new",
+            limit = limit,
+        ).getOrThrow()
+        mapOpenLibrarySearchResultsToLibraryItems(results)
+    }
+
+    /** Highly rated ebooks via Open Library search sort=rating. */
+    suspend fun fetchHighlyRated(
+        limit: Int = 12,
+        subject: String? = null,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val query = subject?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { "subject:${it.replace(' ', '_')} language:eng" }
+            ?: "language:eng"
+        val results = openLibraryApi.search(
+            query = query,
+            sort = "rating",
             limit = limit,
         ).getOrThrow()
         mapOpenLibrarySearchResultsToLibraryItems(results)

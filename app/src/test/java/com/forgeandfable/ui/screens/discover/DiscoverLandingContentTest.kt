@@ -15,6 +15,8 @@ class DiscoverLandingContentTest {
         val ebookPopular = listOf(item("Ebook Hit", MediaType.EBOOK))
         val audioNew = listOf(item("Audio New", MediaType.AUDIOBOOK))
         val ebookNew = listOf(item("Ebook New", MediaType.EBOOK))
+        val audioRated = listOf(item("Audio Rated", MediaType.AUDIOBOOK))
+        val recommended = listOf(item("Rec", MediaType.AUDIOBOOK))
 
         val rows = resolveDiscoverLandingRows(
             filter = SearchMediaFilter.AUDIOBOOKS,
@@ -22,11 +24,20 @@ class DiscoverLandingContentTest {
             ebookPopular = ebookPopular,
             audiobookNewReleases = audioNew,
             ebookNewReleases = ebookNew,
+            audiobookHighlyRated = audioRated,
+            recommended = recommended,
+            personalization = DiscoverPersonalizationPlan(
+                recommendedGenre = "Fantasy",
+                recommendedTitle = "Because you like Fantasy",
+            ),
         )
 
         assertEquals(audioPopular, rows.popular)
         assertEquals(audioNew, rows.newReleases)
+        assertEquals(audioRated, rows.highlyRated)
+        assertEquals(recommended, rows.recommended)
         assertEquals("Popular Audiobooks", rows.popularTitle)
+        assertEquals("Because you like Fantasy", rows.recommendedTitle)
         assertEquals("Search audiobooks…", rows.searchPlaceholder)
     }
 
@@ -36,6 +47,7 @@ class DiscoverLandingContentTest {
         val ebookPopular = listOf(item("Ebook Hit", MediaType.EBOOK))
         val audioNew = listOf(item("Audio New", MediaType.AUDIOBOOK))
         val ebookNew = listOf(item("Ebook New", MediaType.EBOOK))
+        val ebookRated = listOf(item("Ebook Rated", MediaType.EBOOK))
 
         val rows = resolveDiscoverLandingRows(
             filter = SearchMediaFilter.EBOOKS,
@@ -43,10 +55,12 @@ class DiscoverLandingContentTest {
             ebookPopular = ebookPopular,
             audiobookNewReleases = audioNew,
             ebookNewReleases = ebookNew,
+            ebookHighlyRated = ebookRated,
         )
 
         assertEquals(ebookPopular, rows.popular)
         assertEquals(ebookNew, rows.newReleases)
+        assertEquals(ebookRated, rows.highlyRated)
         assertEquals("Popular Ebooks", rows.popularTitle)
         assertEquals("Search ebooks…", rows.searchPlaceholder)
     }

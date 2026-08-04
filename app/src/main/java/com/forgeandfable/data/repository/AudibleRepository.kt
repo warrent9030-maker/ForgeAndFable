@@ -35,17 +35,36 @@ class AudibleRepository(
 
     /**
      * Fetch popular audiobooks from Audible.
+     * Optional [genre] scopes BestSellers to that genre keyword.
      */
-    suspend fun fetchTrending(limit: Int = 10): Result<List<LibraryItemEntity>> = runCatching {
-        val results = audibleApi.fetchTrending(limit = limit).getOrThrow()
+    suspend fun fetchTrending(
+        limit: Int = 10,
+        genre: String? = null,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val results = audibleApi.fetchTrending(limit = limit, genre = genre).getOrThrow()
         results.map { it.toLibraryItemEntity() }
     }
 
     /**
      * Fetch new release audiobooks from Audible.
+     * Optional [genre] scopes newest releases to that genre keyword.
      */
-    suspend fun fetchNewReleases(limit: Int = 10): Result<List<LibraryItemEntity>> = runCatching {
-        val results = audibleApi.fetchNewReleases(limit = limit).getOrThrow()
+    suspend fun fetchNewReleases(
+        limit: Int = 10,
+        genre: String? = null,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val results = audibleApi.fetchNewReleases(limit = limit, genre = genre).getOrThrow()
+        results.map { it.toLibraryItemEntity() }
+    }
+
+    /**
+     * Fetch highly rated audiobooks (AvgRating catalog sort).
+     */
+    suspend fun fetchHighlyRated(
+        limit: Int = 10,
+        genre: String? = null,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val results = audibleApi.fetchHighlyRated(limit = limit, genre = genre).getOrThrow()
         results.map { it.toLibraryItemEntity() }
     }
 

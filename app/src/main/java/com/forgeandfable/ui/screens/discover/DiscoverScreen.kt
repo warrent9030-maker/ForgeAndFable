@@ -80,6 +80,12 @@ fun DiscoverScreen(
         ebookPopular = uiState.ebookPopular,
         audiobookNewReleases = uiState.audiobookNewReleases,
         ebookNewReleases = uiState.ebookNewReleases,
+        audiobookHighlyRated = uiState.audiobookHighlyRated,
+        ebookHighlyRated = uiState.ebookHighlyRated,
+        recommended = uiState.recommended,
+        moreLikeThis = uiState.moreLikeThis,
+        continueSeries = uiState.continueSeries,
+        personalization = uiState.personalization,
     )
 
     // Navigate when a search result is selected
@@ -294,6 +300,25 @@ fun DiscoverScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                 }
 
+                DiscoverCarouselSection(
+                    title = landing.recommendedTitle,
+                    items = landing.recommended,
+                    isLoading = uiState.recommendedLoading,
+                    onItemClick = viewModel::selectSearchResult,
+                )
+                DiscoverCarouselSection(
+                    title = landing.moreLikeTitle,
+                    items = landing.moreLikeThis,
+                    isLoading = uiState.moreLikeLoading,
+                    onItemClick = viewModel::selectSearchResult,
+                )
+                DiscoverCarouselSection(
+                    title = landing.continueSeriesTitle,
+                    items = landing.continueSeries,
+                    isLoading = uiState.continueSeriesLoading,
+                    onItemClick = viewModel::selectSearchResult,
+                )
+
                 // ── Popular (filter-aware) ──────────────────────────
                 Text(
                     landing.popularTitle,
@@ -319,6 +344,45 @@ fun DiscoverScreen(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
                         items(landing.popular) { item ->
+                            Box(Modifier.width(128.dp)) {
+                                SearchResultCard(
+                                    title = item.title,
+                                    author = item.author,
+                                    coverUrl = item.coverUrl,
+                                    badge = item.source.name,
+                                    onClick = { viewModel.selectSearchResult(item) },
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // ── Highly Rated ────────────────────────────────────
+                Text(
+                    landing.highlyRatedTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = OnSurface,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                uiState.highlyRatedError?.let { message ->
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                if (uiState.highlyRatedLoading && landing.highlyRated.isEmpty()) {
+                    CoverShimmerRow(cardWidth = 128.dp)
+                } else if (landing.highlyRated.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                    ) {
+                        items(landing.highlyRated) { item ->
                             Box(Modifier.width(128.dp)) {
                                 SearchResultCard(
                                     title = item.title,
@@ -378,6 +442,47 @@ fun DiscoverScreen(
             }
         }
     }
+}
+
+@Composable
+private fun DiscoverCarouselSection(
+    title: String?,
+    items: List<com.forgeandfable.data.local.entity.LibraryItemEntity>,
+    isLoading: Boolean,
+    onItemClick: (com.forgeandfable.data.local.entity.LibraryItemEntity) -> Unit,
+) {
+    if (title.isNullOrBlank()) return
+    if (!isLoading && items.isEmpty()) return
+
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        color = OnSurface,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(horizontal = 20.dp),
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    if (isLoading && items.isEmpty()) {
+        CoverShimmerRow(cardWidth = 128.dp)
+    } else {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
+        ) {
+            items(items) { item ->
+                Box(Modifier.width(128.dp)) {
+                    SearchResultCard(
+                        title = item.title,
+                        author = item.author,
+                        coverUrl = item.coverUrl,
+                        badge = item.source.name,
+                        onClick = { onItemClick(item) },
+                    )
+                }
+            }
+        }
+    }
+    Spacer(modifier = Modifier.height(16.dp))
 }
 
 @Composable

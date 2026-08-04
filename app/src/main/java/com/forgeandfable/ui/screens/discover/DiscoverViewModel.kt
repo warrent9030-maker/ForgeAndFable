@@ -36,6 +36,17 @@ data class DiscoverUiState(
     val ebookNewReleases: List<LibraryItemEntity> = emptyList(),
     val newReleasesLoading: Boolean = false,
     val newReleasesError: String? = null,
+    val audiobookHighlyRated: List<LibraryItemEntity> = emptyList(),
+    val ebookHighlyRated: List<LibraryItemEntity> = emptyList(),
+    val highlyRatedLoading: Boolean = false,
+    val highlyRatedError: String? = null,
+    val personalization: DiscoverPersonalizationPlan = DiscoverPersonalizationPlan(),
+    val recommended: List<LibraryItemEntity> = emptyList(),
+    val recommendedLoading: Boolean = false,
+    val moreLikeThis: List<LibraryItemEntity> = emptyList(),
+    val moreLikeLoading: Boolean = false,
+    val continueSeries: List<LibraryItemEntity> = emptyList(),
+    val continueSeriesLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val genres: List<GenreItem> = emptyList(),
     val genresLoading: Boolean = false,
@@ -72,6 +83,8 @@ class DiscoverViewModel @Inject constructor(
         loadGenres()
         loadAudiobookFeeds()
         loadEbookFeeds()
+        loadHighlyRatedFeeds()
+        loadPersonalization()
     }
 
     fun loadGenres() {
@@ -235,6 +248,7 @@ class DiscoverViewModel @Inject constructor(
             searchMediaFilter = filter,
             popularError = null,
             newReleasesError = null,
+            highlyRatedError = null,
         )
         val query = _uiState.value.searchQuery
         if (query.length >= 3) searchCatalogs(query)
@@ -244,6 +258,7 @@ class DiscoverViewModel @Inject constructor(
         }
         if (previous != filter) {
             ensureFeedsLoaded(filter)
+            loadPersonalization()
         }
     }
 
@@ -252,10 +267,136 @@ class DiscoverViewModel @Inject constructor(
             SearchMediaFilter.AUDIOBOOKS -> {
                 if (_uiState.value.audiobookPopular.isEmpty()) loadAudiobookFeeds()
                 else if (_uiState.value.audiobookNewReleases.isEmpty()) loadAudiobookNewReleases()
+                if (_uiState.value.audiobookHighlyRated.isEmpty()) loadHighlyRatedFeeds()
             }
             SearchMediaFilter.EBOOKS -> {
                 if (_uiState.value.ebookPopular.isEmpty()) loadEbookFeeds()
                 else if (_uiState.value.ebookNewReleases.isEmpty()) loadEbookNewReleases()
+                if (_uiState.value.ebookHighlyRated.isEmpty()) loadHighlyRatedFeeds()
+            }
+        }
+    }
+
+    private fun loadHighlyRatedFeeds() {
+        viewModelScope.launch {
+            val filter = _uiState.value.searchMediaFilter
+            _uiState.value = _uiState.value.copy(highlyRatedLoading = true)
+            when (filter) {
+                SearchMediaFilter.AUDIOBOOKS -> {
+                    audibleRepository.fetchHighlyRated(limit = 12).fold(
+                        onSuccess = { items ->
+                            _uiState.value = _uiState.value.copy(
+                                audiobookHighlyRated = items.ifEmpty { fallbackPopularAudiobooks() },
+                                highlyRatedError = null,
+                            )
+                        },
+                        onFailure = { error ->
+                            _uiState.value = _uiState.value.copy(
+                                audiobookHighlyRated = fallbackPopularAudiobooks(),
+                                highlyRatedError = "Using sample titles. Rated feed failed: ${error.message ?: "request failed"}",
+                            )
+                        },
+                    )
+                }
+                SearchMediaFilter.EBOOKS -> {
+                    openLibraryRepository.fetchHighlyRated(limit = 12).fold(
+                        onSuccess = { items ->
+                            _uiState.value = _uiState.value.copy(
+                                ebookHighlyRated = items.ifEmpty { fallbackPopularEbooks() },
+                                highlyRatedError = null,
+                            )
+                        },
+                        onFailure = { error ->
+                            _uiState.value = _uiState.value.copy(
+                                ebookHighlyRated = fallbackPopularEbooks(),
+                                highlyRatedError = "Using sample titles. Rated feed failed: ${error.message ?: "request failed"}",
+                            )
+                        },
+                    )
+                }
+            }
+            // Also warm the inactive cache so pill switches stay snappy.
+            if (filter == SearchMediaFilter.AUDIOBOOKS && _uiState.value.ebookHighlyRated.isEmpty()) {
+                openLibraryRepository.fetchHighlyRated(limit = 12).onSuccess { items ->
+                    _uiState.value = _uiState.value.copy(
+                        ebookHighlyRated = items.ifEmpty { fallbackPopularEbooks() },
+                    )
+                }
+            }
+            if (filter == SearchMediaFilter.EBOOKS && _uiState.value.audiobookHighlyRated.isEmpty()) {
+                audibleRepository.fetchHighlyRated(limit = 12).onSuccess { items ->
+                    _uiState.value = _uiState.value.copy(
+                        audiobookHighlyRated = items.ifEmpty { fallbackPopularAudiobooks() },
+                    )
+                }
+            }
+            _uiState.value = _uiState.value.copy(highlyRatedLoading = false)
+        }
+    }
+
+    private fun loadPersonalization() {
+        viewModelScope.launch {
+            val libraryItems = runCatching { libraryRepository.getAllItems() }.getOrElse { emptyList() }
+            val profile = buildDiscoverTasteProfile(
+                libraryItems = libraryItems,
+                recentlyViewed = _uiState.value.recentlyViewed,
+            )
+            val plan = resolveDiscoverPersonalization(profile)
+            _uiState.value = _uiState.value.copy(personalization = plan)
+
+            if (!plan.hasPersonalization) {
+                _uiState.value = _uiState.value.copy(
+                    recommended = emptyList(),
+                    moreLikeThis = emptyList(),
+                    continueSeries = emptyList(),
+                    recommendedLoading = false,
+                    moreLikeLoading = false,
+                    continueSeriesLoading = false,
+                )
+                return@launch
+            }
+
+            val filter = _uiState.value.searchMediaFilter
+            plan.recommendedGenre?.let { genre ->
+                _uiState.value = _uiState.value.copy(recommendedLoading = true)
+                val recommended = when (filter) {
+                    SearchMediaFilter.AUDIOBOOKS ->
+                        audibleRepository.fetchTrending(limit = 12, genre = genre).getOrElse { emptyList() }
+                    SearchMediaFilter.EBOOKS ->
+                        openLibraryRepository.fetchTrending(limit = 12, subject = genre).getOrElse { emptyList() }
+                }
+                _uiState.value = _uiState.value.copy(
+                    recommended = excludeLibraryOwned(recommended, libraryItems).take(12),
+                    recommendedLoading = false,
+                )
+            }
+
+            plan.moreLikeAuthor?.let { author ->
+                _uiState.value = _uiState.value.copy(moreLikeLoading = true)
+                val more = when (filter) {
+                    SearchMediaFilter.AUDIOBOOKS ->
+                        audibleRepository.search(query = author, author = author).getOrElse { emptyList() }
+                    SearchMediaFilter.EBOOKS ->
+                        openLibraryRepository.search(query = author, author = author).getOrElse { emptyList() }
+                }
+                _uiState.value = _uiState.value.copy(
+                    moreLikeThis = excludeLibraryOwned(more, libraryItems).take(12),
+                    moreLikeLoading = false,
+                )
+            }
+
+            plan.continueSeriesName?.let { series ->
+                _uiState.value = _uiState.value.copy(continueSeriesLoading = true)
+                val seriesHits = when (filter) {
+                    SearchMediaFilter.AUDIOBOOKS ->
+                        audibleRepository.search(query = series).getOrElse { emptyList() }
+                    SearchMediaFilter.EBOOKS ->
+                        openLibraryRepository.search(query = series).getOrElse { emptyList() }
+                }
+                _uiState.value = _uiState.value.copy(
+                    continueSeries = excludeLibraryOwned(seriesHits, libraryItems).take(12),
+                    continueSeriesLoading = false,
+                )
             }
         }
     }
@@ -394,6 +535,8 @@ class DiscoverViewModel @Inject constructor(
             loadGenres()
             loadAudiobookFeeds()
             loadEbookFeeds()
+            loadHighlyRatedFeeds()
+            loadPersonalization()
             if (_uiState.value.searchQuery.length >= 3) {
                 searchCatalogs(_uiState.value.searchQuery)
             }

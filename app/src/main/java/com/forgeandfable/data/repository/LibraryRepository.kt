@@ -38,6 +38,9 @@ class LibraryRepository(
     fun observeAll(): Flow<List<LibraryWithProgress>> =
         libraryItemDao.observeAllWithProgress()
 
+    suspend fun getAllItems(): List<LibraryItemEntity> =
+        libraryItemDao.getAllSync()
+
     fun observeInProgress(): Flow<List<LibraryItemEntity>> =
         libraryItemDao.observeInProgress()
 
