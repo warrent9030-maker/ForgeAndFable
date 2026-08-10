@@ -118,8 +118,11 @@ jobs:
             detect --source=/repo --no-banner --redact
 
   release-debug:
-    needs: check
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs:
+      - check
+      - migration-instrumentation
+      - secret-scan
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
