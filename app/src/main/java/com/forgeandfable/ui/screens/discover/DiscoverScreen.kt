@@ -42,7 +42,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,7 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
+import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.GenreItem
 import com.forgeandfable.ui.screens.search.SearchResultCard
 import com.forgeandfable.ui.components.ForgeCoverImage
@@ -97,7 +98,7 @@ fun DiscoverScreen(
     onNavigateToSearch: () -> Unit = {},
     onNavigateToBookDetail: (Long) -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     // Navigate when a search result is selected
     LaunchedEffect(uiState.selectedItemId) {
@@ -295,7 +296,7 @@ fun DiscoverScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
-                        items(uiState.recentlyViewed) { item ->
+                        items(uiState.recentlyViewed, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(112.dp)) {
                                 SearchResultCard(
                                     title = item.title,
@@ -338,7 +339,7 @@ fun DiscoverScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
-                        items(uiState.topAudiobooks) { item ->
+                        items(uiState.topAudiobooks, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(140.dp)) {
                                 SearchResultCard(
                                     title = item.title,
@@ -381,7 +382,7 @@ fun DiscoverScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
-                        items(uiState.newReleases) { item ->
+                        items(uiState.newReleases, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(140.dp)) {
                                 SearchResultCard(
                                     title = item.title,
@@ -475,7 +476,7 @@ private fun FeaturedSection() {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
         ) {
-            items(featuredBooks) { book ->
+            items(featuredBooks, key = { it.title }) { book ->
                 FeaturedCard(book = book)
             }
         }
@@ -513,6 +514,10 @@ private val featuredBooks = listOf(
         badgeColor = Tertiary,
     ),
 )
+
+/** Stable identity for remote results, whose Room id is usually still zero. */
+private fun LibraryItemEntity.discoverListKey(): String =
+    if (id > 0L) "library:$id" else "${source.name}:$sourceId"
 
 @Composable
 private fun FeaturedCard(book: FeaturedBook) {

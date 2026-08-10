@@ -17,12 +17,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -54,7 +54,7 @@ class PeopleBrowseViewModel @Inject constructor(repository: LibraryRepository) :
 
 @Composable
 fun PeopleBrowseScreen(viewModel: PeopleBrowseViewModel, onBack: () -> Unit, onPersonClick: (String, String) -> Unit) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().background(Background)) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -63,9 +63,9 @@ fun PeopleBrowseScreen(viewModel: PeopleBrowseViewModel, onBack: () -> Unit, onP
         state.error?.let { Text(it, color = OnSurfaceVariant, modifier = Modifier.padding(24.dp)); return@Column }
         LazyColumn(Modifier.padding(horizontal = 16.dp)) {
             item { Text("Authors", fontWeight = FontWeight.Bold, color = OnSurface, modifier = Modifier.padding(vertical = 12.dp)) }
-            items(state.authors) { Text(it, color = OnSurface, modifier = Modifier.fillMaxWidth().clickable { onPersonClick("author", it) }.padding(12.dp)) }
+            items(state.authors, key = { "author:$it" }) { Text(it, color = OnSurface, modifier = Modifier.fillMaxWidth().clickable { onPersonClick("author", it) }.padding(12.dp)) }
             item { Text("Narrators", fontWeight = FontWeight.Bold, color = OnSurface, modifier = Modifier.padding(vertical = 12.dp)) }
-            items(state.narrators) { Text(it, color = OnSurface, modifier = Modifier.fillMaxWidth().clickable { onPersonClick("narrator", it) }.padding(12.dp)) }
+            items(state.narrators, key = { "narrator:$it" }) { Text(it, color = OnSurface, modifier = Modifier.fillMaxWidth().clickable { onPersonClick("narrator", it) }.padding(12.dp)) }
             if (state.authors.isEmpty() && state.narrators.isEmpty()) item { Text("No authors or narrators yet.", color = OnSurfaceVariant, modifier = Modifier.padding(12.dp)) }
         }
     }
@@ -83,7 +83,7 @@ class PersonDetailViewModel @Inject constructor(repository: LibraryRepository, s
 
 @Composable
 fun PersonDetailScreen(viewModel: PersonDetailViewModel, onBack: () -> Unit, onItemClick: (Long) -> Unit) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().background(Background)) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }

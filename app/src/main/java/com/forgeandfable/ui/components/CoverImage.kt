@@ -9,6 +9,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,11 +38,17 @@ fun ForgeCoverImage(
     shape: RoundedCornerShape = RoundedCornerShape(8.dp),
 ) {
     if (!url.isNullOrBlank()) {
-        SubcomposeAsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
+        val context = LocalContext.current
+        val imageRequest = remember(context, url) {
+            ImageRequest.Builder(context)
                 .data(url)
-                .crossfade(300)
-                .build(),
+                // Keep the transition short enough that covers feel immediate in
+                // scrolling shelves while still avoiding a harsh pop-in.
+                .crossfade(150)
+                .build()
+        }
+        SubcomposeAsyncImage(
+            model = imageRequest,
             contentDescription = fallbackLabel.ifBlank { "Book cover" },
             modifier = modifier.clip(shape),
             contentScale = ContentScale.Crop,
@@ -58,10 +65,10 @@ fun ForgeCoverImage(
                 )
             },
             success = { state ->
-                androidx.compose.foundation.Image(
-                    painter = state.painter,
-                    contentDescription = fallbackLabel.ifBlank { "Book cover" },
-                    modifier = Modifier.fillMaxSize().then(modifier.clip(shape)),
+                    androidx.compose.foundation.Image(
+                        painter = state.painter,
+                        contentDescription = fallbackLabel.ifBlank { "Book cover" },
+                        modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                 )
             },

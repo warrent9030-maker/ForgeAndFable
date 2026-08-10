@@ -36,7 +36,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.ui.components.ForgeCoverImage
@@ -66,7 +66,7 @@ import com.forgeandfable.ui.theme.SurfaceDim
 
 @Composable
 fun SearchScreen(viewModel: SearchViewModel, onNavigateBack: () -> Unit, onItemClick: (Long) -> Unit) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -138,7 +138,7 @@ private fun SearchHistory(history: List<String>, onSelect: (String) -> Unit, onR
                 Icon(Icons.Filled.DeleteSweep, "Clear all search history", tint = Primary)
             }
         }
-        LazyColumn { items(history.size) { index ->
+        LazyColumn { items(history.size, key = { index -> history[index] }) { index ->
             val query = history[index]
             Row(
                 modifier = Modifier

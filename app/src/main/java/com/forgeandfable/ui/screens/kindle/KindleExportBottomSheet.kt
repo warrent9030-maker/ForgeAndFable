@@ -100,7 +100,7 @@ fun KindleExportBottomSheet(
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 200.dp),
                 ) {
-                    items(selectedItems) { item ->
+                    items(selectedItems, key = { it.id }) { item ->
                         Text(
                             text = "• ${item.title}",
                             style = MaterialTheme.typography.bodyMedium,

@@ -82,3 +82,35 @@ BUILD SUCCESSFUL in 48s
 - Replaced split refresh eligibility/claim with synchronized atomic `claimRefresh`, preserving one retry per explicit load and generation/descriptor ownership checks.
 - Remote restore catches ordinary resolver exceptions, clears unusable persisted descriptors, and rethrows coroutine cancellation.
 - Focused controller/coordinator/descriptor/policy tests plus `compileDebugKotlin` passed with JDK 17; `git diff --check` passed.
+
+## Final Atomic Publication Patch (2026-07-28)
+
+Environment:
+
+```text
+JAVA_HOME=C:/Users/Warren/.forge-tools/jdk17/jdk-17.0.19+10
+ANDROID_HOME=C:/Users/Warren/.forge-tools/android-sdk
+ANDROID_SDK_ROOT=C:/Users/Warren/.forge-tools/android-sdk
+```
+
+Initial focused controller run exposed the incomplete test declaration/import and failed during `:app:compileDebugUnitTestKotlin` with:
+
+```text
+StreamRefreshSessionControllerTest.kt:95:38 Unresolved reference 'launch'.
+StreamRefreshSessionControllerTest.kt:98:36 Suspension functions can only be called within coroutine body.
+BUILD FAILED in 30s
+```
+
+After repairing the test, the required verification command was:
+
+```text
+./gradlew testDebugUnitTest --tests '*StreamRefreshSessionControllerTest' --tests '*PlaybackDescriptorStoreTest' --tests '*AudiobookPlaybackCoordinatorTest' --tests '*StreamPlaybackErrorPolicyTest' compileDebugKotlin
+
+BUILD SUCCESSFUL in 50s
+28 actionable tasks: 10 executed, 18 up-to-date
+Configuration cache entry reused.
+```
+
+`git diff --check` exited 0 with no whitespace errors. Gradle emitted the pre-existing invalid `local.properties` `sdk.dir` warning and successfully used the supplied Android SDK environment.
+
+Final review confirmed that shared playback fields, ExoPlayer playlist mutation, playback state, descriptor persistence, and ticker start publish within one Main-confined transaction after generation ownership validation. A newer explicit load invalidates the generation and cancels its registered refresh job before stale reload publication. The focused cancellation test launches a real child `Job`, cancels it through `StreamRefreshJobOwner.cancelForExplicitLoad()`, awaits cancellation/finalization, and asserts that post-cancellation reload code was not reached. `AutoPlaybackResolverTest.kt` was neither touched nor staged by this patch.

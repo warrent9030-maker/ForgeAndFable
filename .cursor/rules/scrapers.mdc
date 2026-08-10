@@ -1,0 +1,31 @@
+---
+description: Scraper engine, import, sources UI, and sync conventions
+globs: "**/domain/scraper/**","**/ui/screens/sources/**","**/ScraperConfig*","**/SyncWorker.kt"
+alwaysApply: false
+---
+
+# Scrapers
+
+## Start here
+- Contract/schema: `domain/scraper/ScraperConfigContract.kt`
+- Parse/validate: `JsonScraperParser.kt`
+- Import: `ScraperConfigImporter.kt` (+ `AdapterScraperConverter` fallback)
+- Engine: `ScraperEngine.kt` → `Result<List<LibraryItemEntity>>` (not persisted)
+- Policy/SSRF: `ScraperRequestPolicy.kt` + `PublicOnlyDns`
+- Persistence: `ScraperConfigRepository.kt` / `ScraperConfigEntity`
+- UI: `SourcesViewModel` coordinates; health via `SourceHealthStatusMapper`
+- Background: `SyncWorker` syncs active scrapers into `LibraryRepository`
+
+## Must follow
+- Data-driven only — map via JSONPath `ResponseMapping`; no hardcoded source APIs in the engine
+- Require `endpoints.search`; auth only via contract (`api-key` / `bearer` / `basic` / `none`)
+- Never put `Authorization` / `Cookie` / `X-Api-Key` in `headers` maps (policy rejects them)
+- Import path: UI → `ScraperConfigImporter.buildConfig` → `repository.add`; store raw JSON in `configJson`
+- URL paste: fetch HTTPS JSON first (≤5MB), then import — not a bare URL as config body
+- Use sealed `ImportResult` / `ValidationResult` / `ConversionResult`
+- Status: `ACTIVE` | `ERROR` | `DISABLED` via `setStatus`; DI uses `@PublicApiClient` + public DNS only
+
+## Don't
+- Bypass `ScraperRequestPolicy` / `PublicOnlyDns` (private hosts need explicit allow; prod DI does not)
+- Put validation only in the UI — always go through parser/importer
+- Treat empty search results as hard failure (`EmptyResults` = warning, stay `ACTIVE`)

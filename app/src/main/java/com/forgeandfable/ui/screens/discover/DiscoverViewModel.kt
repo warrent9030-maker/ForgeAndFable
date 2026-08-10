@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -69,6 +71,9 @@ class DiscoverViewModel @Inject constructor(
         // Load popular first so Discover has useful content before secondary rows.
         loadGenres()
         loadTopAudiobooks()
+        // The two Audible shelves are independent; don't make new releases wait
+        // for the popular shelf's network round trip.
+        loadNewReleases()
     }
 
     fun loadGenres() {
@@ -111,7 +116,6 @@ class DiscoverViewModel @Inject constructor(
                 },
             )
             _uiState.value = _uiState.value.copy(topAudiobooksLoading = false)
-            loadNewReleases()
         }
     }
 
@@ -141,16 +145,28 @@ class DiscoverViewModel @Inject constructor(
     fun onSearchQueryChanged(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
         searchJob?.cancel()
-        searchJob = viewModelScope.launch {
-            delay(450)
-            searchCatalogs(query)
+        searchJob = if (query.length < 3) {
+            _uiState.value = _uiState.value.copy(
+                searchResults = emptyList(),
+                searchLoading = false,
+                searchError = null,
+            )
+            null
+        } else {
+            viewModelScope.launch {
+                delay(450)
+                searchCatalogs(query)
+            }
         }
     }
 
     fun onSearchMediaFilterChanged(filter: SearchMediaFilter) {
         _uiState.value = _uiState.value.copy(searchMediaFilter = filter)
         val query = _uiState.value.searchQuery
-        if (query.length >= 3) searchCatalogs(query)
+        searchJob?.cancel()
+        if (query.length >= 3) {
+            searchJob = viewModelScope.launch { searchCatalogs(query) }
+        }
         // If browsing a genre, re-trigger browse with the new filter
         _uiState.value.selectedGenre?.let { genre ->
             browseGenre(genre, reset = true)
@@ -160,82 +176,88 @@ class DiscoverViewModel @Inject constructor(
     /** Submit the current search query — triggers search on Enter. */
     fun submitSearch() {
         searchJob?.cancel()
-        searchCatalogs(_uiState.value.searchQuery)
+        searchJob = viewModelScope.launch { searchCatalogs(_uiState.value.searchQuery) }
     }
 
     /** Search via Audible and OpenLibrary only. Scraper lookup happens on book detail pages. */
-    private fun searchCatalogs(query: String) {
+    private suspend fun searchCatalogs(query: String) {
         if (query.length < 3) {
             _uiState.value = _uiState.value.copy(
                 searchResults = emptyList(),
+                searchLoading = false,
                 searchError = null,
             )
             return
         }
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                searchLoading = true,
-                searchError = null,
-            )
-            val results = mutableListOf<LibraryItemEntity>()
-            val filter = _uiState.value.searchMediaFilter
-            if (filter == SearchMediaFilter.AUDIOBOOKS) {
-                audibleRepository.search(query).fold(
-                    onSuccess = { items -> results.addAll(items) },
-                    onFailure = { error ->
-                        _uiState.value = _uiState.value.copy(
-                            searchResults = emptyList(),
-                            searchLoading = false,
-                            searchError = "Audible search failed: ${error.message ?: "search failed"}",
-                        )
-                        return@launch
-                    },
-                )
-            }
-            if (filter == SearchMediaFilter.EBOOKS) {
-                var googleBooksFailed = false
-                var openLibraryFailed = false
-                val googleBooksItems = googleBooksRepository.search(query).fold(
-                    onSuccess = { items -> items },
-                    onFailure = {
-                        googleBooksFailed = true
-                        emptyList()
-                    },
-                )
-                val openLibraryItems = openLibraryRepository.search(query).fold(
-                    onSuccess = { items -> items },
-                    onFailure = {
-                        openLibraryFailed = true
-                        emptyList()
-                    },
-                )
-                results.addAll(
-                    DiscoverEbookResultMerger.merge(
-                        googleBooks = googleBooksItems,
-                        openLibrary = openLibraryItems,
-                    ),
-                )
-                if (results.isEmpty() && googleBooksFailed && openLibraryFailed) {
+        _uiState.value = _uiState.value.copy(
+            searchLoading = true,
+            searchError = null,
+        )
+        val results = mutableListOf<LibraryItemEntity>()
+        val filter = _uiState.value.searchMediaFilter
+        if (filter == SearchMediaFilter.AUDIOBOOKS) {
+            audibleRepository.search(query).fold(
+                onSuccess = { items -> results.addAll(items) },
+                onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
                         searchResults = emptyList(),
                         searchLoading = false,
-                        searchError = "Ebook search failed.",
+                        searchError = "Audible search failed: ${error.message ?: "search failed"}",
                     )
-                    return@launch
-                }
-            }
-
-            val deduped = DiscoverSearchRanker.rank(
-                query = query,
-                items = DiscoverResultDeduper.dedupe(results),
-            )
-
-            _uiState.value = _uiState.value.copy(
-                searchResults = deduped,
-                searchLoading = false,
-                searchError = if (deduped.isEmpty()) "No results found." else null,
+                    return
+                },
             )
         }
+        if (filter == SearchMediaFilter.EBOOKS) {
+            // These are independent catalogues. Run them together so ebook
+            // search latency is the slower request, not the sum of both.
+            val (googleBooksResult, openLibraryResult) = coroutineScope {
+                val googleBooks = async { googleBooksRepository.search(query) }
+                val openLibrary = async { openLibraryRepository.search(query) }
+                googleBooks.await() to openLibrary.await()
+            }
+            var googleBooksFailed = false
+            var openLibraryFailed = false
+            val googleBooksItems = googleBooksResult.fold(
+                onSuccess = { items -> items },
+                onFailure = {
+                    googleBooksFailed = true
+                    emptyList()
+                },
+            )
+            val openLibraryItems = openLibraryResult.fold(
+                onSuccess = { items -> items },
+                onFailure = {
+                    openLibraryFailed = true
+                    emptyList()
+                },
+            )
+            results.addAll(
+                DiscoverEbookResultMerger.merge(
+                    googleBooks = googleBooksItems,
+                    openLibrary = openLibraryItems,
+                ),
+            )
+            if (results.isEmpty() && googleBooksFailed && openLibraryFailed) {
+                _uiState.value = _uiState.value.copy(
+                    searchResults = emptyList(),
+                    searchLoading = false,
+                    searchError = "Ebook search failed.",
+                )
+                return
+            }
+        }
+
+        val deduped = DiscoverSearchRanker.rank(
+            query = query,
+            items = DiscoverResultDeduper.dedupe(results),
+        )
+
+        _uiState.value = _uiState.value.copy(
+            searchResults = deduped,
+            searchLoading = false,
+            searchError = if (deduped.isEmpty()) "No results found." else null,
+        )
     }
 
     /** Add a single search result to the library. */
@@ -290,6 +312,8 @@ class DiscoverViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isRefreshing = true)
             loadGenres()
             loadTopAudiobooks()
+            loadNewReleases()
+            searchJob?.cancel()
             if (_uiState.value.searchQuery.length >= 3) {
                 searchCatalogs(_uiState.value.searchQuery)
             }

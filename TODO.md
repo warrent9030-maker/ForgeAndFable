@@ -25,7 +25,7 @@
 
 ## Future polish
 
-- [ ] Add remote URL scraper import with safe fetch, timeout, validation, and preview before save.
+- [x] Add remote URL scraper import with safe fetch, timeout, validation, and preview before save.
 - [ ] Add undo for provider deletion by restoring the deleted config.
 - [ ] Add per-source loading indicators in Discover search.
 - [ ] Add TorBox test-connection action in Settings.

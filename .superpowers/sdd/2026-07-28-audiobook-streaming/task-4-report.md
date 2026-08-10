@@ -39,3 +39,9 @@ Repair verification:
 - `JAVA_HOME=.../jdk-17.0.19+10 ANDROID_HOME=.../android-sdk ANDROID_SDK_ROOT=.../android-sdk ./gradlew testDebugUnitTest --tests '*DefaultAudiobookStreamResolverTest' compileDebugKotlin`: PASS (6 tests).
 - `git diff --check`: PASS.
 - Gradle continued to emit the pre-existing missing `local.properties` SDK warning; environment variables supplied the working SDK.
+
+## Task 4 resolver metadata/provider availability patch — 2026-07-28
+
+- `JAVA_HOME='C:/Users/Warren/.forge-tools/jdk17/jdk-17.0.19+10' ANDROID_HOME='C:/Users/Warren/.forge-tools/android-sdk' ANDROID_SDK_ROOT='C:/Users/Warren/.forge-tools/android-sdk' ./gradlew testDebugUnitTest --tests '*DefaultAudiobookStreamResolverTest' compileDebugKotlin`: PASS — `BUILD SUCCESSFUL in 8s`; `28 actionable tasks: 4 executed, 24 up-to-date`; configuration cache reused.
+- Gradle warning: `sdk.dir property in local.properties file. Problem: Directory does not exist`; requested environment variables supplied the working SDK.
+- `git diff --check`: PASS (exit 0); emitted only existing LF-to-CRLF working-copy warnings for `DefaultAudiobookStreamResolver.kt`, `AutoPlaybackResolverTest.kt`, and `DefaultAudiobookStreamResolverTest.kt`.

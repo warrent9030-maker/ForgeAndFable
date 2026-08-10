@@ -1,0 +1,37 @@
+---
+description: Room database, entities, DAOs, and migration conventions
+globs: "**/data/local/**","**/AppDatabase*","**/app/schemas/**","**/AppModule.kt"
+alwaysApply: false
+---
+
+# Room / database
+
+## Start here
+- `data/local/AppDatabase.kt` — version **20**, `exportSchema = true`, named migrations only
+- Entities/DAOs under `data/local/entity/`, `data/local/dao/`
+- Wire-up: `di/AppModule.kt` `.addMigrations(...)` — **no destructive fallback**
+- Schemas: `app/schemas/com.forgeandfable.data.local.AppDatabase/`
+- Migration tests: `AppDatabaseMigrationTest.kt`
+- Domain models in `domain/model/` stay free of Room annotations; map in repositories
+
+## Schema change checklist
+1. Bump `@Database(version)` and companion `VERSION` together
+2. Add `MIGRATION_X_Y` in `AppDatabase`
+3. Register it in `AppModule.provideDatabase`
+4. Commit new schema JSON under `app/schemas/...`
+5. Extend `AppDatabaseMigrationTest`
+
+## Must follow
+- Prefer `ALTER TABLE ... ADD COLUMN` with defaults matching `@ColumnInfo(defaultValue=...)`
+- Nullable columns Room expects as `DEFAULT NULL` must say so in SQL
+- Rebuilds: create `_new` → copy → drop → rename (see early migrations)
+- New tables: `CREATE TABLE IF NOT EXISTS` + indexes + `ON DELETE CASCADE` as in entities
+- DAOs: `observe*` → `Flow`; writes → `suspend`; enum filters use name strings (`'FAILED'`, …)
+- Snake_case via `@ColumnInfo(name = ...)`; unique keys e.g. `library_items (source, source_id)`
+- Provide DAOs from Hilt — don’t open the DB outside `AppModule`
+
+## Don't
+- Bump version without migration + AppModule entry + schema export (upgrade will crash)
+- Change nullability/defaults without matching SQL (Room validation fails)
+- Put Room annotations on `domain/model` types
+- Treat UI as source of truth — Room `Flow`s drive UI; business rules stay above DAOs
