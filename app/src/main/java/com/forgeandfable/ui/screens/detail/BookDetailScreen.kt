@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -38,9 +39,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,13 +71,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.KeyboardType
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.remote.AudibleDescriptionPolicy
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
+import com.forgeandfable.domain.player.CachedDebridStreamPolicy
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.MiniPlayer
+import com.forgeandfable.ui.components.MiniPlayerVisibility
 import com.forgeandfable.ui.model.downloadStateLabel
 import com.forgeandfable.ui.model.isSavedInLibrary
 import com.forgeandfable.ui.model.libraryActionLabel
@@ -210,9 +221,12 @@ fun BookDetailScreen(
                     item = item,
                     downloadProgress = uiState.downloadProgress,
                     isSavingMetadata = uiState.isSavingMetadata,
+                    isStreamResolving = uiState.streamResolvingSourceId != null,
                     onLibraryClick = viewModel::saveToLibrary,
                     onPrimaryClick = {
                         when {
+                            uiState.streamResolvingSourceId != null -> Unit
+
                             item.canOpenLocalMedia() && item.mediaType == MediaType.AUDIOBOOK ->
                                 viewModel.streamRecommended()
 
@@ -267,7 +281,7 @@ fun BookDetailScreen(
             Spacer(Modifier.height(20.dp))
 
             // ── Description ────────────────────────────────────
-            if (item.description.isNotBlank()) {
+            AudibleDescriptionPolicy.displayableSynopsis(item.description)?.let { synopsis ->
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text(
                         "Synopsis",
@@ -277,7 +291,7 @@ fun BookDetailScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = item.description,
+                        text = synopsis,
                         style = MaterialTheme.typography.bodyMedium,
                         color = OnSurfaceVariant,
                     )
@@ -424,8 +438,29 @@ fun BookDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             RetryActionButton(
-                                label = "Retry Stream",
-                                enabled = uiState.streamResolvingSourceId == null,
+                                label = when {
+                                    AudiobookSourceActionPolicy.isStreamEligible(failedSource) -> "Retry Stream"
+                                    CachedDebridStreamPolicy.canAttemptDebridStream(
+                                        source = failedSource,
+                                        torBoxEnabled = uiState.torBoxEnabled,
+                                        realDebridEnabled = uiState.realDebridEnabled,
+                                    ) -> "Retry Stream"
+                                    else -> "Add & Download"
+                                },
+                                enabled = uiState.streamResolvingSourceId == null &&
+                                    (
+                                        AudiobookSourceActionPolicy.isStreamEligible(failedSource) ||
+                                            CachedDebridStreamPolicy.canAttemptDebridStream(
+                                                source = failedSource,
+                                                torBoxEnabled = uiState.torBoxEnabled,
+                                                realDebridEnabled = uiState.realDebridEnabled,
+                                            ) ||
+                                            DownloadSourcePolicy.canStartDownload(
+                                                failedSource,
+                                                uiState.torBoxEnabled,
+                                                uiState.realDebridEnabled,
+                                            )
+                                        ),
                                 onClick = viewModel::retryFailedStream,
                             )
                             ActionButton(
@@ -453,7 +488,12 @@ fun BookDetailScreen(
             }
         }
 
-        if (playerState.isPlaying || playerState.durationMs > 0L) {
+        if (MiniPlayerVisibility.shouldShow(
+                isPlaying = playerState.isPlaying,
+                durationMs = playerState.durationMs,
+                hasTitle = playerState.currentTitle.isNotBlank(),
+            )
+        ) {
             val playbackProgress = PlaybackUx.progressMetrics(playerState)
             val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(playerState)
             Box(
@@ -471,6 +511,7 @@ fun BookDetailScreen(
                     onPlayPauseClick = viewModel::togglePlayPause,
                     onReplay10Click = { viewModel.previousChapter() },
                     onForward10Click = { viewModel.nextChapter() },
+                    onCloseClick = viewModel::stopPlayback,
                     onClick = onNavigateToPlayer,
                 )
             }
@@ -518,11 +559,12 @@ private fun BookDetailControlPanel(
     item: LibraryItemEntity,
     downloadProgress: Float?,
     isSavingMetadata: Boolean,
+    isStreamResolving: Boolean,
     onLibraryClick: () -> Unit,
     onPrimaryClick: () -> Unit,
     onEditClick: () -> Unit,
 ) {
-    val primaryState = item.primaryPanelAction(downloadProgress)
+    val primaryState = item.primaryPanelAction(downloadProgress, isStreamResolving)
 
     Box(
         modifier = Modifier
@@ -608,6 +650,7 @@ private fun RowScope.PrimaryControlPanelButton(
     ) {
         PrimaryActionProgressRing(
             progress = state.progress,
+            indeterminate = state.indeterminateProgress,
             modifier = Modifier.size(76.dp),
         )
         Column(
@@ -615,12 +658,20 @@ private fun RowScope.PrimaryControlPanelButton(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(horizontal = 10.dp),
         ) {
-            Icon(
-                imageVector = state.icon,
-                contentDescription = state.contentDescription,
-                tint = if (state.enabled) OnSurface else OnSurfaceVariant,
-                modifier = Modifier.size(28.dp),
-            )
+            if (state.indeterminateProgress) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    color = Primary,
+                    strokeWidth = 3.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = state.icon,
+                    contentDescription = state.contentDescription,
+                    tint = if (state.enabled) OnSurface else OnSurfaceVariant,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = state.label.uppercase(),
@@ -640,9 +691,21 @@ private fun RowScope.PrimaryControlPanelButton(
 @Composable
 private fun PrimaryActionProgressRing(
     progress: Float?,
+    indeterminate: Boolean = false,
     modifier: Modifier = Modifier,
     strokeWidth: Dp = 4.dp,
 ) {
+    val infiniteTransition = rememberInfiniteTransition(label = "primary-action-ring")
+    val sweep by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "primary-action-sweep",
+    )
+
     Canvas(modifier = modifier) {
         val strokePx = strokeWidth.toPx()
         val inset = strokePx / 2f + 1.dp.toPx()
@@ -663,11 +726,20 @@ private fun PrimaryActionProgressRing(
             style = Stroke(width = strokePx),
         )
 
-        progress?.let {
-            drawArc(
+        when {
+            indeterminate -> drawArc(
+                color = Primary,
+                startAngle = sweep - 90f,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+            progress != null -> drawArc(
                 color = Primary,
                 startAngle = -90f,
-                sweepAngle = it.coerceIn(0f, 1f) * 360f,
+                sweepAngle = progress.coerceIn(0f, 1f) * 360f,
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
@@ -1452,82 +1524,105 @@ private val inactiveDownloadStatuses = setOf(
 )
 private const val SOURCE_MEDIUM_CONFIDENCE_SCORE = 80
 
-private data class DetailPrimaryActionState(
+internal data class DetailPrimaryActionState(
     val label: String,
     val icon: ImageVector,
     val contentDescription: String,
     val enabled: Boolean,
     val progress: Float? = null,
+    val indeterminateProgress: Boolean = false,
 )
 
-private fun LibraryItemEntity.primaryPanelAction(progress: Float?): DetailPrimaryActionState {
-    val hasLocalFile = canOpenLocalMedia()
-    val isAudio = mediaType == MediaType.AUDIOBOOK
-    return when {
-        hasLocalFile && isAudio -> DetailPrimaryActionState(
-            label = "Play",
-            icon = Icons.Filled.PlayArrow,
-            contentDescription = "Play audiobook",
-            enabled = true,
-        )
+private fun LibraryItemEntity.primaryPanelAction(
+    progress: Float?,
+    isStreamResolving: Boolean = false,
+): DetailPrimaryActionState =
+    DetailPrimaryActionPolicy.resolve(this, progress, isStreamResolving)
 
-        hasLocalFile -> DetailPrimaryActionState(
-            label = "Read",
-            icon = Icons.Filled.PlayArrow,
-            contentDescription = "Read book",
-            enabled = true,
-        )
+internal object DetailPrimaryActionPolicy {
+    fun resolve(
+        item: LibraryItemEntity,
+        progress: Float?,
+        isStreamResolving: Boolean = false,
+    ): DetailPrimaryActionState {
+        val hasLocalFile = item.canOpenLocalMedia()
+        val isAudio = item.mediaType == MediaType.AUDIOBOOK
+        return when {
+            isStreamResolving && isAudio -> DetailPrimaryActionState(
+                label = "Starting",
+                icon = Icons.Filled.PlayArrow,
+                contentDescription = "Starting stream",
+                enabled = false,
+                indeterminateProgress = true,
+            )
 
-        downloadStatus == DownloadStatus.DOWNLOADING -> DetailPrimaryActionState(
-            label = progress?.let { "Downloading\n${it.formatPercent()}" } ?: "Downloading",
-            icon = Icons.Filled.Download,
-            contentDescription = "Downloading",
-            enabled = false,
-            progress = progress ?: 0f,
-        )
+            hasLocalFile && isAudio -> DetailPrimaryActionState(
+                label = "Play",
+                icon = Icons.Filled.PlayArrow,
+                contentDescription = "Play audiobook",
+                enabled = true,
+            )
 
-        downloadStatus == DownloadStatus.READY -> DetailPrimaryActionState(
-            label = "Download",
-            icon = Icons.Filled.Download,
-            contentDescription = "Download",
-            enabled = true,
-        )
+            hasLocalFile -> DetailPrimaryActionState(
+                label = "Read",
+                icon = Icons.Filled.PlayArrow,
+                contentDescription = "Read book",
+                enabled = true,
+            )
 
-        downloadStatus == DownloadStatus.WAITING ||
-            downloadStatus == DownloadStatus.QUEUED -> DetailPrimaryActionState(
-            label = downloadStateLabel(progress),
-            icon = Icons.Filled.Download,
-            contentDescription = "Waiting to download",
-            enabled = false,
-        )
+            item.downloadStatus == DownloadStatus.DOWNLOADING -> DetailPrimaryActionState(
+                label = progress?.let { "Downloading\n${it.formatPercent()}" } ?: "Downloading",
+                icon = Icons.Filled.Download,
+                contentDescription = "Downloading",
+                enabled = false,
+                progress = progress ?: 0f,
+            )
 
-        downloadStatus == DownloadStatus.FAILED -> DetailPrimaryActionState(
-            label = "Retry",
-            icon = Icons.Filled.Download,
-            contentDescription = "Retry download",
-            enabled = true,
-        )
+            item.downloadStatus == DownloadStatus.WAITING ||
+                item.downloadStatus == DownloadStatus.QUEUED -> DetailPrimaryActionState(
+                label = item.downloadStateLabel(progress),
+                icon = Icons.Filled.Download,
+                contentDescription = "Waiting to download",
+                enabled = false,
+            )
 
-        !isSavedInLibrary() -> DetailPrimaryActionState(
-            label = "Download",
-            icon = Icons.Filled.Download,
-            contentDescription = "Add to library and download",
-            enabled = true,
-        )
+            // Stream-first: idle audiobooks Play the ranked best match. Download / alternate
+            // sources remain available in the Sources list below.
+            isAudio -> DetailPrimaryActionState(
+                label = "Play",
+                icon = Icons.Filled.PlayArrow,
+                contentDescription = "Play best matching audiobook source",
+                enabled = true,
+            )
 
-        isAudio -> DetailPrimaryActionState(
-            label = "Find Source",
-            icon = Icons.Filled.Download,
-            contentDescription = "Find a download source",
-            enabled = false,
-        )
+            item.downloadStatus == DownloadStatus.READY -> DetailPrimaryActionState(
+                label = "Download",
+                icon = Icons.Filled.Download,
+                contentDescription = "Download",
+                enabled = true,
+            )
 
-        else -> DetailPrimaryActionState(
-            label = "Choose Source\nBelow",
-            icon = Icons.Filled.Download,
-            contentDescription = "Choose a download source below",
-            enabled = false,
-        )
+            item.downloadStatus == DownloadStatus.FAILED -> DetailPrimaryActionState(
+                label = "Retry",
+                icon = Icons.Filled.Download,
+                contentDescription = "Retry download",
+                enabled = true,
+            )
+
+            !item.isSavedInLibrary() -> DetailPrimaryActionState(
+                label = "Download",
+                icon = Icons.Filled.Download,
+                contentDescription = "Add to library and download",
+                enabled = true,
+            )
+
+            else -> DetailPrimaryActionState(
+                label = "Choose Source\nBelow",
+                icon = Icons.Filled.Download,
+                contentDescription = "Choose a download source below",
+                enabled = false,
+            )
+        }
     }
 }
 

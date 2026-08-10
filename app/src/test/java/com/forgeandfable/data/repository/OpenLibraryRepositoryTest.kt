@@ -12,6 +12,34 @@ import org.junit.Test
 class OpenLibraryRepositoryTest {
 
     @Test
+    fun searchResultsMapToEbookLibraryItems() {
+        val results = listOf(
+            OpenLibrarySearchResult(
+                title = "Trending Novel",
+                author = "A. Author",
+                coverUrl = "https://covers.openlibrary.org/b/id/1-L.jpg",
+                workKey = "/works/OL1W",
+                editionKey = "OL1M",
+                editionCount = 10,
+                ebookCount = 2,
+                languages = listOf("eng"),
+                subjects = listOf("fiction"),
+            ),
+        )
+
+        val items = mapOpenLibrarySearchResultsToLibraryItems(results)
+
+        assertEquals(1, items.size)
+        assertEquals("Trending Novel", items[0].title)
+        assertEquals("A. Author", items[0].author)
+        assertEquals(MediaType.EBOOK, items[0].mediaType)
+        assertEquals(ContentSource.OPEN_LIBRARY, items[0].source)
+        assertEquals("OL1M", items[0].sourceId)
+        assertEquals("https://covers.openlibrary.org/b/id/1-L.jpg", items[0].coverUrl)
+        assertEquals("fiction", items[0].genres)
+    }
+
+    @Test
     fun subjectWorksMapToGenreAwareLibraryItemsSortedByQuality() {
         val richWork = OpenLibrarySubjectWork(
             key = "/works/OL-rich",

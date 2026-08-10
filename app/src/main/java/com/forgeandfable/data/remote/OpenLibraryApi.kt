@@ -35,10 +35,13 @@ class OpenLibraryApi(
 
     /**
      * Search Open Library for books by broad query and optionally author.
+     * Optional [sort] (e.g. "trending", "new") and [limit] map to search.json params.
      */
     suspend fun search(
         query: String,
         author: String? = null,
+        sort: String? = null,
+        limit: Int? = null,
     ): Result<List<OpenLibrarySearchResult>> = runCatching {
         val params = mutableMapOf(
             "q" to query,
@@ -64,6 +67,8 @@ class OpenLibraryApi(
             ).joinToString(","),
         )
         if (!author.isNullOrBlank()) params["author"] = author
+        if (!sort.isNullOrBlank()) params["sort"] = sort
+        if (limit != null) params["limit"] = limit.coerceIn(1, 100).toString()
 
         val queryString = params.entries.joinToString("&") {
             "${it.key}=${it.value.encodeUrl()}"

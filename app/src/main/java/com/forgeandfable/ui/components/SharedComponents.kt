@@ -31,13 +31,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
+import com.forgeandfable.ui.theme.OnPrimary
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.Background
@@ -145,10 +147,10 @@ enum class BottomNavDestination(
     val icon: ImageVector,
     val route: String,
 ) {
+    HOME("Home", Icons.Filled.Home, "home"),
     LIBRARY("Library", Icons.AutoMirrored.Filled.LibraryBooks, "library"),
     DISCOVER("Discover", Icons.Filled.Explore, "discover"),
     SOURCES("Sources", Icons.Filled.AutoStories, "sources"),
-    STATS("Stats", Icons.Filled.BarChart, "stats"),
 }
 
 // ─── Bottom Navigation Bar ───────────────────────────────────────
@@ -160,38 +162,42 @@ fun ForgeBottomNavBar(
     modifier: Modifier = Modifier,
     inboxBadgeCount: Int = 0,
 ) {
-    // K2 migration: project now on Compose BOM 2025.09.00 (Material3 1.4+),
-    // so NavigationBarItem exposes the `indicator` slot — but the gold inset
-    // border was already wired up here via a hand-rolled Row in Batch 1. The
-    // upgrade lets us use the canonical Material3 NavigationBar now without
-    // losing the gold accent. Keeping the hand-roll to preserve the existing
-    // visual + accessibility (selectable + Role.Tab + 48dp floor).
+    // Soft selected state: primary tint on icon/label + slim top hairline.
+    // Previous gold pill+border was too heavy beside the mini-player.
     //
     // navigationBarsPadding: MainActivity's Scaffold zeroes contentWindowInsets,
     // so the chrome owns its own inset handling — mirroring ForgeTopAppBar's
-    // statusBars handling. Without this the nav row clipped against the gesture
-    // pill on phones with bottom system bars.
+    // statusBars handling.
     //
-    // inboxBadgeCount: UI UX Batch 3 — gold chip on Library destination when
-    // there are unprocessed items in the debrid inbox. Wiring (lifting inbox
-    // state to MainActivity) is a follow-up; the primitive is in place.
-    Row(
+    // inboxBadgeCount: chip on Library when debrid inbox has pending items.
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Background.copy(alpha = 0.97f))
-            .navigationBarsPadding()
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+            .background(Background.copy(alpha = 0.97f)),
     ) {
-        BottomNavDestination.entries.forEach { dest ->
-            val isSelected = dest == selected
-            ForgeBottomNavItem(
-                destination = dest,
-                isSelected = isSelected,
-                onClick = { onSelect(dest) },
-                badgeCount = if (dest == BottomNavDestination.LIBRARY) inboxBadgeCount else 0,
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(WhiteOverlay5),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BottomNavDestination.entries.forEach { dest ->
+                val isSelected = dest == selected
+                ForgeBottomNavItem(
+                    destination = dest,
+                    isSelected = isSelected,
+                    onClick = { onSelect(dest) },
+                    badgeCount = if (dest == BottomNavDestination.LIBRARY) inboxBadgeCount else 0,
+                )
+            }
         }
     }
 }
@@ -204,47 +210,34 @@ private fun ForgeBottomNavItem(
     badgeCount: Int = 0,
 ) {
     val iconColor = if (isSelected) Primary else OnSurfaceVariant
-    val textColor = if (isSelected) Primary else OnSurfaceVariant
-    val pillModifier = Modifier
-        .padding(horizontal = 6.dp, vertical = 4.dp)
-        .heightIn(min = 48.dp)   // WCAG/Material 48dp tap-target floor
-        .clip(RoundedCornerShape(20.dp))
-        .background(if (isSelected) SurfaceContainerHighest else Color.Transparent)
-        .then(
-            if (isSelected) {
-                // Gold inset border: 1.5dp at full Primary alpha, distinct from
-                // the SurfaceContainerHighest pill so it reads as a gold outline.
-                Modifier.border(
-                    width = 1.5.dp,
-                    color = Primary,
-                    shape = RoundedCornerShape(20.dp),
-                )
-            } else {
-                Modifier
-            },
-        )
-        .selectable(
-            selected = isSelected,
-            onClick = onClick,
-            role = Role.Tab,
-        )
-        .padding(horizontal = 14.dp, vertical = 8.dp)
-
+    val textColor = if (isSelected) OnSurface else OnSurfaceVariant
     Column(
-        modifier = pillModifier,
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(
+                selected = isSelected,
+                onClick = onClick,
+                role = Role.Tab,
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .height(3.dp)
+                .width(18.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (isSelected) Primary else Color.Transparent),
+        )
         Box {
             Icon(
                 imageVector = destination.icon,
                 contentDescription = destination.label,
                 tint = iconColor,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(22.dp),
             )
-            // UI UX Batch 3: gold chip on Library tab when there are unprocessed
-            // inbox items. Positioned at the top-right of the icon container;
-            // doesn't fight the gold inset border because it's outside the pill.
             if (badgeCount > 0) {
                 Box(
                     modifier = Modifier
@@ -600,6 +593,12 @@ enum class ProviderStatus { ACTIVE, TESTING, WARNING, ERROR, DISABLED }
 
 // ─── Mini Player ─────────────────────────────────────────────────
 
+/** Visibility for the floating mini player bar above bottom nav / detail chrome. */
+object MiniPlayerVisibility {
+    fun shouldShow(isPlaying: Boolean, durationMs: Long, hasTitle: Boolean = false): Boolean =
+        isPlaying || durationMs > 0L || hasTitle
+}
+
 @Composable
 fun MiniPlayer(
     title: String,
@@ -613,27 +612,27 @@ fun MiniPlayer(
     trailingSubtitle: String? = null,
     coverUrl: String? = null,
     onClick: () -> Unit = {},
+    onCloseClick: (() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .background(SurfaceContainerLow)
-            .padding(4.dp),
+            .background(SurfaceContainer),
     ) {
         Column {
             // Progress bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
+                    .height(3.dp)
                     .background(SurfaceContainerHighest.copy(alpha = 0.8f)),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
-                        .height(4.dp)
+                        .height(3.dp)
                         .background(Primary),
                 )
             }
@@ -641,7 +640,7 @@ fun MiniPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Cover image (or fallback placeholder)
@@ -649,10 +648,11 @@ fun MiniPlayer(
                     url = coverUrl,
                     fallbackEmoji = "",
                     fallbackLabel = title,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(6.dp),
                 )
 
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
 
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -683,41 +683,49 @@ fun MiniPlayer(
                     }
                 }
 
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(4.dp))
 
-                // Replay 10s
                 MiniPlayerIconButton(
                     icon = Icons.Filled.Replay10,
                     contentDescription = "Replay 10s",
                     onClick = onReplay10Click,
                 )
 
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(2.dp))
 
                 // Play / Pause
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(SurfaceContainerHighest)
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Primary)
                         .clickable(onClick = onPlayPauseClick),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Primary,
-                        modifier = Modifier.size(24.dp),
+                        tint = OnPrimary,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
 
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(2.dp))
 
                 MiniPlayerIconButton(
                     icon = Icons.Filled.Forward10,
                     contentDescription = "Forward 10s",
                     onClick = onForward10Click,
                 )
+
+                if (onCloseClick != null) {
+                    Spacer(Modifier.width(2.dp))
+                    MiniPlayerIconButton(
+                        icon = Icons.Filled.Close,
+                        contentDescription = "Stop and close player",
+                        onClick = onCloseClick,
+                    )
+                }
             }
         }
     }

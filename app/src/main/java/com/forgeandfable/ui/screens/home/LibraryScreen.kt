@@ -52,6 +52,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -156,7 +157,11 @@ fun LibraryScreen(
     // UI UX Batch 8: 4-tab segmented control. Each tab is single-purpose
     // and gets the full viewport. No more 'All' aggregator tab — every tab
     // is specialised, so there's no cluttered combo view anywhere.
-    var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.Overview) }
+    var selectedTab by rememberSaveable {
+        mutableStateOf(LibraryTab.Grid.name)
+    }
+    val selectedLibraryTab = runCatching { LibraryTab.valueOf(selectedTab) }
+        .getOrDefault(LibraryTab.Grid)
     val selectionState = uiState.selectionState
     val selectedCount = selectionState.selectedCount(uiState.libraryEntries)
     val isSelectionActive = selectionState.isActive
@@ -215,22 +220,17 @@ fun LibraryScreen(
             ) {
             // TopAppBar
             ForgeTopAppBar(
-                title = "Forge & Fable",
+                title = "Library",
                 onSettingsClick = onNavigateToSettings,
                 onSearchClick = onNavigateToSearch,
             )
-            TextButton(onClick = onNavigateToPeople, modifier = Modifier.padding(horizontal = 12.dp)) {
-                Text("Browse authors & narrators")
-            }
 
-            // UI UX Batch 8: 4-tab segmented control replaces the four
-            // stacked sections that used to scroll-jockey for vertical
-            // space. Each tab is single-purpose. Inbox count badge is
-            // gold (urgent); others are muted.
+            // Tabs: Browse / Reading / Shelves / Inbox — Home overview lives
+            // on the dedicated Home bottom-nav destination.
             if (!isSelectionActive) {
                 LibrarySegmentedTabs(
-                    selected = selectedTab,
-                    onSelect = { selectedTab = it },
+                    selected = selectedLibraryTab,
+                    onSelect = { selectedTab = it.name },
                     gridCount = uiState.items.size,
                     continueCount = uiState.inProgressItems.size,
                     shelfCount = uiState.collections.size,
@@ -261,19 +261,14 @@ fun LibraryScreen(
             ) {
                 Spacer(Modifier.height(6.dp))
 
-                Spacer(Modifier.height(10.dp))
-
-                // ── Home overview ───────────────────────────────
-                if (selectedTab == LibraryTab.Overview) {
-                    LibraryOverview(
-                        items = uiState.allItems,
-                        onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
-                    )
-                    Spacer(Modifier.height(24.dp))
+                TextButton(onClick = onNavigateToPeople) {
+                    Text("Browse authors & narrators")
                 }
 
+                Spacer(Modifier.height(4.dp))
+
                 // ── Continue Reading (horizontal row) ──────────
-                if (selectedTab == LibraryTab.Reading &&
+                if (selectedLibraryTab == LibraryTab.Reading &&
                     uiState.inProgressItems.isNotEmpty()) {
                     // UI UX Batch 6: drop the giant 'Continue Reading' headline.
                     // Gold eyebrow + the rows themselves are sufficient —
@@ -293,7 +288,12 @@ fun LibraryScreen(
                         ContinueReadingRow(
                             item = wp.item,
                             progress = wp.progress?.progress ?: 0.0,
-                            onClick = { viewModel.playItem(wp.item) },
+                            isStarting = uiState.streamStartingItemId == wp.item.id,
+                            onClick = {
+                                if (uiState.streamStartingItemId == null) {
+                                    viewModel.playItem(wp.item)
+                                }
+                            },
                             onRemove = { pendingDelete = wp.item },
                         )
                         Spacer(Modifier.height(8.dp))
@@ -318,7 +318,7 @@ fun LibraryScreen(
                     Spacer(Modifier.height(24.dp))
                 }
 
-                if (selectedTab == LibraryTab.Shelves) {
+                if (selectedLibraryTab == LibraryTab.Shelves) {
                     CollectionsSection(
                         shelves = uiState.collectionShelves,
                         collections = uiState.collections,
@@ -335,7 +335,7 @@ fun LibraryScreen(
                 // UI UX Batch 8: only render on Grid tab (the canonical
                 // browse view). Reading/Shelves/Inbox tabs each get
                 // their own specialised content; no aggregator view.
-                if (selectedTab == LibraryTab.Grid) {
+                if (selectedLibraryTab == LibraryTab.Grid) {
                     Text(
                     "MY LIBRARY",
                     style = MaterialTheme.typography.labelSmall,
@@ -520,7 +520,7 @@ fun LibraryScreen(
 
                 Spacer(Modifier.height(24.dp))
 
-                if (selectedTab == LibraryTab.Inbox) {
+                if (selectedLibraryTab == LibraryTab.Inbox) {
                     TorBoxInboxSection(
                         uiState = uiState,
                         onAdd = viewModel::addTorrentToLibrary,
@@ -539,6 +539,8 @@ fun LibraryScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                 }
+
+                Spacer(Modifier.height(16.dp))
             }
             }
         }
@@ -1839,6 +1841,7 @@ private fun ConfirmDeleteDialog(
 private fun ContinueReadingRow(
     item: LibraryItemEntity,
     progress: Double,
+    isStarting: Boolean,
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -1864,7 +1867,7 @@ private fun ContinueReadingRow(
             shape = RoundedCornerShape(2.dp),
         )
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 item.title,
                 style = MaterialTheme.typography.labelLarge,
@@ -1873,14 +1876,13 @@ private fun ContinueReadingRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                item.author,
+                if (isStarting) "Starting…" else item.author,
                 style = MaterialTheme.typography.bodyMedium,
                 color = OnSurface.copy(alpha = 0.7f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(6.dp))
-            // Progress bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1903,8 +1905,17 @@ private fun ContinueReadingRow(
                 color = Primary,
             )
         }
+        if (isStarting) {
+            Spacer(Modifier.width(8.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = Primary,
+                strokeWidth = 2.dp,
+            )
+        }
     }
 }
+
 
 private fun Double.formatSeriesNumberForLibrary(): String =
     if (this % 1.0 == 0.0) {
@@ -2379,73 +2390,6 @@ private object LibraryItemMeta {
 }
 
 @Composable
-private fun LibraryOverview(
-    items: List<LibraryWithProgress>,
-    onItemClick: (LibraryItemEntity) -> Unit,
-) {
-    Text("OVERVIEW", style = MaterialTheme.typography.labelSmall, color = Primary, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(4.dp))
-    Text("Pick up where you left off or check what is new.", style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant)
-    Spacer(Modifier.height(16.dp))
-
-    OverviewShelf("Recently Added", items.recentlyAdded(), "New additions will appear here.", onItemClick)
-    OverviewShelf("Recently Played", items.recentlyPlayed(), "Open a book or audiobook and it will appear here.", onItemClick)
-    OverviewShelf("Active Downloads", items.activeDownloads(), "Downloads in progress will appear here.", onItemClick)
-
-    if (items.isEmpty()) {
-        ForgeEmptyState(
-            icon = Icons.AutoMirrored.Filled.MenuBook,
-            title = "Your library is ready",
-            subtitle = "Import a title or discover something new to build your overview.",
-        )
-    }
-}
-
-@Composable
-private fun OverviewShelf(
-    title: String,
-    items: List<LibraryWithProgress>,
-    emptyMessage: String,
-    onItemClick: (LibraryItemEntity) -> Unit,
-) {
-    Text(title, style = MaterialTheme.typography.titleMedium, color = OnSurface, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(8.dp))
-    if (items.isEmpty()) {
-        Surface(
-            color = SurfaceContainerLow,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(emptyMessage, style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant, modifier = Modifier.padding(14.dp))
-        }
-    } else {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(items, key = { it.item.id }) { entry ->
-                Column(
-                    modifier = Modifier
-                        .width(112.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onItemClick(entry.item) }
-                        .semantics { contentDescription = "Open ${entry.item.title}" },
-                ) {
-                    ForgeCoverImage(
-                        url = entry.item.coverUrl,
-                        fallbackLabel = "Cover of ${entry.item.title}",
-                        modifier = Modifier.fillMaxWidth().aspectRatio(0.68f).clip(RoundedCornerShape(10.dp)),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(entry.item.title, style = MaterialTheme.typography.labelMedium, color = OnSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (entry.item.downloadStatus == DownloadStatus.DOWNLOADING) {
-                        Text("Downloading", style = MaterialTheme.typography.labelSmall, color = Primary)
-                    }
-                }
-            }
-        }
-    }
-    Spacer(Modifier.height(20.dp))
-}
-
-@Composable
 private fun LibraryFinishedFilterRow(
     selected: LibraryFinishedFilter,
     onSelect: (LibraryFinishedFilter) -> Unit,
@@ -2478,41 +2422,39 @@ private fun LibraryFinishedFilterRow(
     }
 }
 
-// UI UX Batch 8: 4-tab segmented control for the Library page. Each
-    // tab is single-purpose — no 'All' aggregator. Grid is the canonical
-    // browse view; Reading/Shelves/Inbox each get the full viewport.
-    private enum class LibraryTab { Overview, Grid, Reading, Shelves, Inbox }
+// Library tabs — Browse / Reading / Shelves / Inbox.
+// Home overview lives on the dedicated Home bottom-nav destination.
+private enum class LibraryTab { Grid, Reading, Shelves, Inbox }
 
-    @Composable
-    private fun LibrarySegmentedTabs(
-        selected: LibraryTab,
-        onSelect: (LibraryTab) -> Unit,
-        gridCount: Int,
-        continueCount: Int,
-        shelfCount: Int,
-        inboxCount: Int,
+@Composable
+private fun LibrarySegmentedTabs(
+    selected: LibraryTab,
+    onSelect: (LibraryTab) -> Unit,
+    gridCount: Int,
+    continueCount: Int,
+    shelfCount: Int,
+    inboxCount: Int,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainerLow)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(999.dp))
-                .background(SurfaceContainerLow)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            LibraryTab.values().forEach { tab ->
-                val isSelected = tab == selected
-                val (label, count) = when (tab) {
-                    LibraryTab.Overview -> "Home" to gridCount
-                    LibraryTab.Grid -> "Library" to gridCount
-                    LibraryTab.Reading -> "Reading" to continueCount
-                    LibraryTab.Shelves -> "Shelves" to shelfCount
-                    LibraryTab.Inbox -> "Inbox" to inboxCount
-                }
+        LibraryTab.entries.forEach { tab ->
+            val isSelected = tab == selected
+            val (label, count) = when (tab) {
+                LibraryTab.Grid -> "Browse" to gridCount
+                LibraryTab.Reading -> "Reading" to continueCount
+                LibraryTab.Shelves -> "Shelves" to shelfCount
+                LibraryTab.Inbox -> "Inbox" to inboxCount
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(if (isSelected) Background else androidx.compose.ui.graphics.Color.Transparent)
                     .clickable { onSelect(tab) }
                     .padding(vertical = 8.dp, horizontal = 4.dp),

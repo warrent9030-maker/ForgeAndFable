@@ -148,10 +148,51 @@ class DefaultAudiobookStreamResolverTest {
         assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("https://site.test/page?opaque=1", format = MediaFormat.UNKNOWN)))
     }
 
-    @Test fun `multipart missing durations is typed non playable failure`() = runTest {
-        val raw = DebridAudioParts.encode(listOf(part(2, DebridAudioProvider.REAL_DEBRID), part(1, DebridAudioProvider.REAL_DEBRID)))
-        val result = resolver().resolve(item("", ContentSource.REAL_DEBRID, "rd", rdTorrent = "t", parts = DebridAudioParts.decode(raw)))
-        assertTrue(result is AudiobookStreamResult.ResolutionFailed)
+    @Test fun `multipart missing durations is still playable for progressive discovery`() = runTest {
+        val raw = DebridAudioParts.encode(
+            listOf(part(2, DebridAudioProvider.REAL_DEBRID), part(1, DebridAudioProvider.REAL_DEBRID)),
+        )
+        val result = resolver().resolve(
+            item("", ContentSource.REAL_DEBRID, "rd", rdTorrent = "t", parts = DebridAudioParts.decode(raw)),
+        ) as AudiobookStreamResult.Playable
+        assertEquals(listOf("1", "2"), result.stablePartIds)
+        assertEquals(2, result.urls.size)
+        assertTrue(result.partDurationsMs.isEmpty())
+        assertEquals(emptyList<Long>(), result.refreshDescriptor!!.partDurationsMs)
+    }
+
+    @Test fun `torbox multipart production shape without durations is playable`() = runTest {
+        val parts = listOf(
+            part(9, DebridAudioProvider.TORBOX),
+            part(10, DebridAudioProvider.TORBOX),
+        )
+        val source = item(
+            "",
+            ContentSource.TORBOX,
+            "torbox:torrent:42",
+            parts = parts,
+        ).copy(torBoxFileId = null, localPartDurationsMs = null)
+        val result = resolver().resolve(source) as AudiobookStreamResult.Playable
+        assertEquals(listOf("9", "10"), result.stablePartIds)
+        assertEquals(2, result.urls.size)
+        assertTrue(result.partDurationsMs.isEmpty())
+    }
+
+    @Test fun `multipart wrong length durations remain non playable`() = runTest {
+        val raw = DebridAudioParts.encode(
+            listOf(part(1, DebridAudioProvider.REAL_DEBRID), part(2, DebridAudioProvider.REAL_DEBRID)),
+        )
+        val result = resolver().resolve(
+            item(
+                "",
+                ContentSource.REAL_DEBRID,
+                "rd",
+                rdTorrent = "t",
+                parts = DebridAudioParts.decode(raw),
+                durations = "[1000]",
+            ),
+        )
+        assertEquals(AudiobookStreamResult.NoPlayableAudio, result)
     }
 
     @Test fun malformedOrDuplicateIdsAreRejected() = runTest {
@@ -169,6 +210,20 @@ class DefaultAudiobookStreamResolverTest {
             resolver().refresh(StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.TORBOX, "1", listOf("2"), TorBoxSourceType.TORRENT))
             throw AssertionError("expected cancellation")
         } catch (_: CancellationException) { }
+    }
+
+    @Test fun `alignRealDebridResolutions restores requested file id order`() {
+        val shuffled = listOf(
+            RealDebridAudioResolution(5, "https://cdn.test/5.m4b"),
+            RealDebridAudioResolution(10, "https://cdn.test/10.m4b"),
+        )
+        val aligned = alignRealDebridResolutions(listOf(10, 5), shuffled)!!
+        assertEquals(listOf(10, 5), aligned.map { it.fileId })
+        assertEquals(
+            listOf("https://cdn.test/10.m4b", "https://cdn.test/5.m4b"),
+            aligned.map { it.url },
+        )
+        assertEquals(null, alignRealDebridResolutions(listOf(10, 99), shuffled))
     }
 
     private fun part(id: Int, provider: DebridAudioProvider) = DebridAudioPart(id, "part-$id", provider = provider)

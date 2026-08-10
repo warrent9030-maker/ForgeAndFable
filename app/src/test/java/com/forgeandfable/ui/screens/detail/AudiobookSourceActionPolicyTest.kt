@@ -1,6 +1,9 @@
 package com.forgeandfable.ui.screens.detail
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.repository.DebridAudioPart
+import com.forgeandfable.data.repository.DebridAudioParts
+import com.forgeandfable.data.repository.DebridAudioProvider
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
@@ -39,6 +42,67 @@ class AudiobookSourceActionPolicyTest {
         )
         assertTrue(actions.streamEnabled)
         assertFalse(actions.downloadEnabled)
+    }
+
+    @Test fun `torbox multipart with parts and null file id is stream eligible`() {
+        val parts = DebridAudioParts.encode(
+            listOf(
+                DebridAudioPart(1, "01.mp3", provider = DebridAudioProvider.TORBOX),
+                DebridAudioPart(2, "02.mp3", provider = DebridAudioProvider.TORBOX),
+            ),
+        )
+        val source = item("torbox:torrent:42").copy(
+            source = ContentSource.TORBOX,
+            torBoxTorrentId = 42,
+            torBoxFileId = null,
+            torBoxAudioParts = parts,
+            remoteUrl = null,
+        )
+        assertTrue(AudiobookSourceActionPolicy.isStreamEligible(source))
+        assertTrue(
+            AudiobookSourceActionPolicy.resolve(
+                AudiobookDeliveryPreference.STREAM_FIRST, source, null, true, false,
+            ).streamEnabled,
+        )
+    }
+
+    @Test fun `real debrid multipart with parts and null file id is stream eligible`() {
+        val parts = DebridAudioParts.encode(
+            listOf(
+                DebridAudioPart(10, "a.mp3", provider = DebridAudioProvider.REAL_DEBRID),
+                DebridAudioPart(11, "b.mp3", provider = DebridAudioProvider.REAL_DEBRID),
+            ),
+        )
+        val source = item("rd:torrent").copy(
+            source = ContentSource.REAL_DEBRID,
+            realDebridTorrentId = "torrent-abc",
+            realDebridFileId = null,
+            torBoxAudioParts = parts,
+            remoteUrl = null,
+        )
+        assertTrue(AudiobookSourceActionPolicy.isStreamEligible(source))
+    }
+
+    @Test fun `torbox without file id or parts is not stream eligible`() {
+        val source = item("torbox:torrent:42").copy(
+            source = ContentSource.TORBOX,
+            torBoxTorrentId = 42,
+            torBoxFileId = null,
+            torBoxAudioParts = null,
+            remoteUrl = null,
+        )
+        assertFalse(AudiobookSourceActionPolicy.isStreamEligible(source))
+    }
+
+    @Test fun `torbox single file id remains stream eligible`() {
+        val source = item("torbox:torrent:42:9").copy(
+            source = ContentSource.TORBOX,
+            torBoxTorrentId = 42,
+            torBoxFileId = 9,
+            torBoxAudioParts = null,
+            remoteUrl = null,
+        )
+        assertTrue(AudiobookSourceActionPolicy.isStreamEligible(source))
     }
 
     @Test fun `stream recommendation keeps trust order then filters structural eligibility`() {

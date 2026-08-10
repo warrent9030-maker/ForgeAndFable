@@ -91,6 +91,7 @@ import java.util.Locale
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onNavigateBack: () -> Unit,
+    onNavigateToStats: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
@@ -175,6 +176,38 @@ fun SettingsScreen(
                     .padding(horizontal = 20.dp)
                     .padding(top = 16.dp, bottom = 32.dp),
             ) {
+
+                if (onNavigateToStats != null) {
+                    SectionHeader("Listening")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceContainerLow)
+                            .clickable(onClick = onNavigateToStats)
+                            .padding(16.dp)
+                            .semantics {
+                                contentDescription = "Open listening stats"
+                                role = Role.Button
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Listening stats",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = OnSurface,
+                            )
+                            Text(
+                                "Streaks, time listened, and reading goals",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnSurfaceVariant,
+                            )
+                        }
+                        Text("Open", style = MaterialTheme.typography.labelMedium, color = Primary)
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
 
                 // ── Section: TorBox ─────────────────────────────
                 SectionHeader("TorBox Integration")

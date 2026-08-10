@@ -14,6 +14,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.navArgument
 import com.forgeandfable.ui.screens.discover.DiscoverScreen
 import com.forgeandfable.ui.screens.discover.DiscoverViewModel
+import com.forgeandfable.ui.screens.home.HomeScreen
 import com.forgeandfable.ui.screens.home.LibraryScreen
 import com.forgeandfable.ui.screens.home.LibraryViewModel
 import com.forgeandfable.ui.screens.sources.SourcesScreen
@@ -42,6 +43,7 @@ import android.net.Uri
 
 object Routes {
     const val HOME = "home"
+    const val LIBRARY = "library"
     const val DISCOVER = "discover"
     const val SOURCES = "sources"
     const val STATS = "stats"
@@ -84,8 +86,22 @@ fun AppNavigation(
         popEnterTransition = { fadeIn(animationSpec = tween(transitionMs)) },
         popExitTransition = { fadeOut(animationSpec = tween(transitionMs)) },
     ) {
-        // ── Library (Home) ──────────────────────────────────────
+        // ── Home (activity overview) ────────────────────────────
         composable(Routes.HOME) {
+            val libraryViewModel: LibraryViewModel = hiltViewModel()
+            HomeScreen(
+                viewModel = libraryViewModel,
+                onNavigateToBookDetail = { itemId ->
+                    navController.navigate(Routes.bookDetailRoute(itemId))
+                },
+                onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
+                onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
+                onNavigateToDiscover = { navController.navigateToBottomTab(Routes.DISCOVER) },
+            )
+        }
+
+        // ── Library (browse / shelves / inbox) ──────────────────
+        composable(Routes.LIBRARY) {
             val libraryViewModel: LibraryViewModel = hiltViewModel()
             LibraryScreen(
                 viewModel = libraryViewModel,
@@ -147,6 +163,7 @@ fun AppNavigation(
                 viewModel = statsViewModel,
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
+                onNavigateBack = { navController.popBackStack() },
             )
         }
 
@@ -156,6 +173,7 @@ fun AppNavigation(
             SettingsScreen(
                 viewModel = settingsViewModel,
                 onNavigateBack = { navController.popBackStack() },
+                onNavigateToStats = { navController.navigate(Routes.STATS) },
             )
         }
 

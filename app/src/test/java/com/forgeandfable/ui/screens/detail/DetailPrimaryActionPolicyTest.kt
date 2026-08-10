@@ -1,0 +1,82 @@
+package com.forgeandfable.ui.screens.detail
+
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.domain.model.ContentSource
+import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.model.MediaType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DetailPrimaryActionPolicyTest {
+    @Test
+    fun `audiobook without local file shows enabled Play instead of Find Source`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.NONE),
+            progress = null,
+        )
+        assertEquals("Play", state.label)
+        assertTrue(state.enabled)
+        assertEquals("Play best matching audiobook source", state.contentDescription)
+    }
+
+    @Test
+    fun `ready audiobook still prefers Play so download stays secondary`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.READY),
+            progress = null,
+        )
+        assertEquals("Play", state.label)
+        assertTrue(state.enabled)
+    }
+
+    @Test
+    fun `stream resolving shows Starting with indeterminate progress`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.NONE),
+            progress = null,
+            isStreamResolving = true,
+        )
+        assertEquals("Starting", state.label)
+        assertFalse(state.enabled)
+        assertTrue(state.indeterminateProgress)
+    }
+
+    @Test
+    fun `downloading audiobook keeps progress primary action`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.DOWNLOADING),
+            progress = 0.4f,
+        )
+        assertEquals("Downloading\n40%", state.label)
+        assertFalse(state.enabled)
+        assertEquals(0.4f, state.progress)
+    }
+
+    @Test
+    fun `ebook without local file is not forced to Play`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.NONE, mediaType = MediaType.EBOOK, format = MediaFormat.EPUB),
+            progress = null,
+        )
+        assertEquals("Choose Source\nBelow", state.label)
+        assertFalse(state.enabled)
+    }
+
+    private fun item(
+        status: DownloadStatus,
+        mediaType: MediaType = MediaType.AUDIOBOOK,
+        format: MediaFormat = MediaFormat.M4B,
+    ) = LibraryItemEntity(
+        id = 7L,
+        title = "Book",
+        author = "Author",
+        mediaType = mediaType,
+        format = format,
+        source = ContentSource.AUDIBLE,
+        sourceId = "asin",
+        downloadStatus = status,
+    )
+}

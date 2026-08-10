@@ -43,23 +43,37 @@ internal class RepositoryRealDebridAudioGateway @Inject constructor(
     override suspend fun resolveMultipart(
         torrentId: String,
         fileIds: List<Int>,
-    ): List<RealDebridAudioResolution> = repository.resolveGroupedAudioDownloadUrls(
-        torrentId,
-        fileIds.map { id ->
-            RealDebridDownloadableFile(
-                id = id,
-                name = "part-$id",
-                size = 0L,
-                mediaType = MediaType.AUDIOBOOK,
-                format = MediaFormat.UNKNOWN,
-            )
-        },
-    ).getOrThrow().map { resolution ->
-        RealDebridAudioResolution(resolution.file?.id, resolution.downloadUrl)
+    ): List<RealDebridAudioResolution> {
+        val resolutions = repository.resolveGroupedAudioDownloadUrls(
+            torrentId,
+            fileIds.map { id ->
+                RealDebridDownloadableFile(
+                    id = id,
+                    name = "part-$id",
+                    size = 0L,
+                    mediaType = MediaType.AUDIOBOOK,
+                    format = MediaFormat.UNKNOWN,
+                )
+            },
+        ).getOrThrow()
+        return alignRealDebridResolutions(fileIds, resolutions.map { it.toAudioResolution() })
+            ?: throw IllegalStateException("Real-Debrid multipart resolution missing requested file IDs")
     }
 
     private fun RealDebridDownloadUrlResolution.toAudioResolution() =
         RealDebridAudioResolution(file?.id, downloadUrl)
+}
+
+/** Reorder provider resolutions to match the requested file-ID sequence. */
+internal fun alignRealDebridResolutions(
+    fileIds: List<Int>,
+    resolutions: List<RealDebridAudioResolution>,
+): List<RealDebridAudioResolution>? {
+    val byId = resolutions.mapNotNull { resolution ->
+        resolution.fileId?.let { id -> id to resolution.copy(fileId = id) }
+    }.toMap()
+    if (fileIds.isEmpty() || fileIds.any { it !in byId }) return null
+    return fileIds.map { byId.getValue(it) }
 }
 
 class DefaultAudiobookStreamResolver internal constructor(
@@ -109,6 +123,7 @@ class DefaultAudiobookStreamResolver internal constructor(
         val fileIds = if (parts.isNotEmpty()) parts.map { it.id } else listOfNotNull(item.torBoxFileId)
         if (!validIds(fileIds)) return invalidIdentity()
         val durations = alignedDurations(item.localPartDurationsMs, fileIds.size)
+            ?: return AudiobookStreamResult.NoPlayableAudio
         val descriptor = StreamRefreshDescriptor(
             sourceType = StreamRefreshDescriptor.SourceType.TORBOX,
             itemId = itemId.toString(),
@@ -134,7 +149,8 @@ class DefaultAudiobookStreamResolver internal constructor(
         fileIds: List<Int>,
     ): AudiobookStreamResult {
         val urls = fileIds.map { fileId -> torBoxGateway.resolve(token, descriptor.torBoxSourceType!!, itemId, fileId) }
-        return playable(urls, descriptor.fileIds, alignedDescriptorDurations(descriptor, fileIds.size), descriptor)
+        val durations = alignedDescriptorDurations(descriptor, fileIds.size)
+        return playable(urls, descriptor.fileIds, durations, descriptor)
     }
 
     private suspend fun resolveRealDebrid(item: LibraryItemEntity): AudiobookStreamResult {
@@ -151,6 +167,7 @@ class DefaultAudiobookStreamResolver internal constructor(
         }
         if (!validIds(fileIds)) return invalidIdentity()
         val durations = alignedDurations(item.localPartDurationsMs, fileIds.size)
+            ?: return AudiobookStreamResult.NoPlayableAudio
         val descriptor = StreamRefreshDescriptor(
             sourceType = StreamRefreshDescriptor.SourceType.REAL_DEBRID,
             itemId = torrentId,
@@ -182,10 +199,11 @@ class DefaultAudiobookStreamResolver internal constructor(
             resolutions.map { it.fileId } != fileIds ||
             resolutions.mapNotNull { it.fileId }.distinct().size != fileIds.size
         ) return AudiobookStreamResult.NoPlayableAudio
+        val durations = alignedDescriptorDurations(descriptor, fileIds.size)
         return playable(
             resolutions.map { it.url },
             descriptor.fileIds,
-            alignedDescriptorDurations(descriptor, fileIds.size),
+            durations,
             descriptor,
         )
     }
@@ -193,16 +211,19 @@ class DefaultAudiobookStreamResolver internal constructor(
     private fun playable(
         urls: List<String>,
         ids: List<String>,
-        durations: List<Long>,
+        durations: List<Long>?,
         descriptor: StreamRefreshDescriptor?,
     ): AudiobookStreamResult {
         if (urls.isEmpty() || urls.any { !isHttp(it) } || ids.size != urls.size) {
             return AudiobookStreamResult.NoPlayableAudio
         }
-        if (urls.size > 1 && (durations.size != urls.size || durations.any { it <= 0L })) {
-            return AudiobookStreamResult.ResolutionFailed("Multipart audiobook duration metadata is unavailable.")
+        if (durations == null) return AudiobookStreamResult.NoPlayableAudio
+        if (durations.isNotEmpty() && durations.size != urls.size) {
+            return AudiobookStreamResult.NoPlayableAudio
         }
-        if (durations.size != urls.size) return AudiobookStreamResult.NoPlayableAudio
+        if (durations.isNotEmpty() && urls.size > 1 && durations.any { it <= 0L }) {
+            return AudiobookStreamResult.NoPlayableAudio
+        }
         return AudiobookStreamResult.Playable(urls, ids, durations, descriptor)
     }
 
@@ -214,15 +235,25 @@ class DefaultAudiobookStreamResolver internal constructor(
 
     private fun validIds(ids: List<Int>): Boolean = ids.isNotEmpty() && ids.all { it >= 0 } && ids.distinct().size == ids.size
     private fun String.strictPositiveInt(): Int? = toIntOrNull()?.takeIf { it >= 0 && it.toString() == this }
-    private fun alignedDurations(raw: String?, count: Int): List<Long> {
+
+    /**
+     * Returns aligned durations, empty when unknown (progressive discovery), or null when
+     * present metadata is invalid for [count] parts.
+     */
+    private fun alignedDurations(raw: String?, count: Int): List<Long>? {
+        if (count == 1) {
+            val durations = DebridAudioParts.decodeLocalDurations(raw)
+            return durations.takeIf { it.size == 1 } ?: listOf(0L)
+        }
+        if (raw.isNullOrBlank()) return emptyList()
         val durations = DebridAudioParts.decodeLocalDurations(raw)
-        if (count == 1) return durations.takeIf { it.size == 1 } ?: listOf(0L)
-        return durations.takeIf { it.size == count && it.all { duration -> duration > 0L } }.orEmpty()
+        return durations.takeIf { it.size == count && it.all { duration -> duration > 0L } }
     }
 
-    private fun alignedDescriptorDurations(descriptor: StreamRefreshDescriptor, count: Int): List<Long> {
+    private fun alignedDescriptorDurations(descriptor: StreamRefreshDescriptor, count: Int): List<Long>? {
         if (count == 1) return descriptor.partDurationsMs.takeIf { it.size == 1 } ?: listOf(0L)
-        return descriptor.partDurationsMs.takeIf { it.size == count && it.all { duration -> duration > 0L } }.orEmpty()
+        if (descriptor.partDurationsMs.isEmpty()) return emptyList()
+        return descriptor.partDurationsMs.takeIf { it.size == count && it.all { duration -> duration > 0L } }
     }
     private fun invalidIdentity() = AudiobookStreamResult.NoPlayableAudio
     private fun hasSupportedAudioFormat(format: MediaFormat): Boolean = format in AUDIO_FORMATS

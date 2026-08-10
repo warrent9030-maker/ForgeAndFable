@@ -30,27 +30,65 @@ class OpenLibraryRepository(
     ): Result<List<LibraryItemEntity>> = runCatching {
         val results = openLibraryApi.search(query, author).getOrThrow()
 
-        rankOpenLibraryResultsForSearch(query, results).map { result ->
-            val description = if (fetchDescriptions && result.workKey != null) {
-                openLibraryApi.fetchDescription(result.workKey)
-                    ?: result.description
+        val ranked = rankOpenLibraryResultsForSearch(query, results).map { result ->
+            if (fetchDescriptions && result.workKey != null) {
+                result.copy(
+                    description = openLibraryApi.fetchDescription(result.workKey)
+                        ?: result.description,
+                )
             } else {
-                result.description
+                result
             }
-
-            LibraryItemEntity(
-                title = result.title,
-                author = result.author ?: "Unknown Author",
-                description = description?.stripHtml() ?: "",
-                genres = result.subjects.joinToGenreString(),
-                coverUrl = result.coverUrl,
-                mediaType = MediaType.EBOOK,
-                format = MediaFormat.EPUB,
-                source = ContentSource.OPEN_LIBRARY,
-                sourceId = result.openLibrarySourceId(),
-                remoteUrl = result.coverUrl,
-            )
         }
+        mapOpenLibrarySearchResultsToLibraryItems(ranked)
+    }
+
+    /** Trending ebooks via Open Library search sort=trending. */
+    suspend fun fetchTrending(
+        limit: Int = 20,
+        subject: String? = null,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val query = subject?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { "subject:${it.replace(' ', '_')} language:eng" }
+            ?: "language:eng"
+        val results = openLibraryApi.search(
+            query = query,
+            sort = "trending",
+            limit = limit,
+        ).getOrThrow()
+        mapOpenLibrarySearchResultsToLibraryItems(results)
+    }
+
+    /** Recently published ebooks via Open Library search sort=new. */
+    suspend fun fetchNew(
+        limit: Int = 12,
+        subject: String? = null,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val query = subject?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { "subject:${it.replace(' ', '_')} language:eng" }
+            ?: "language:eng"
+        val results = openLibraryApi.search(
+            query = query,
+            sort = "new",
+            limit = limit,
+        ).getOrThrow()
+        mapOpenLibrarySearchResultsToLibraryItems(results)
+    }
+
+    /** Highly rated ebooks via Open Library search sort=rating. */
+    suspend fun fetchHighlyRated(
+        limit: Int = 12,
+        subject: String? = null,
+    ): Result<List<LibraryItemEntity>> = runCatching {
+        val query = subject?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { "subject:${it.replace(' ', '_')} language:eng" }
+            ?: "language:eng"
+        val results = openLibraryApi.search(
+            query = query,
+            sort = "rating",
+            limit = limit,
+        ).getOrThrow()
+        mapOpenLibrarySearchResultsToLibraryItems(results)
     }
 
     suspend fun browseBySubject(
@@ -63,6 +101,26 @@ class OpenLibraryRepository(
         mapOpenLibrarySubjectWorks(subject, response.works.orEmpty(), mediaType)
     }
 }
+
+internal fun mapOpenLibrarySearchResultsToLibraryItems(
+    results: List<OpenLibrarySearchResult>,
+): List<LibraryItemEntity> =
+    results
+        .filter { it.title.isNotBlank() }
+        .map { result ->
+            LibraryItemEntity(
+                title = result.title,
+                author = result.author ?: "Unknown Author",
+                description = result.description?.stripHtml().orEmpty(),
+                genres = result.subjects.joinToGenreString(),
+                coverUrl = result.coverUrl,
+                mediaType = MediaType.EBOOK,
+                format = MediaFormat.EPUB,
+                source = ContentSource.OPEN_LIBRARY,
+                sourceId = result.openLibrarySourceId(),
+                remoteUrl = result.coverUrl,
+            )
+        }
 
 internal fun mapOpenLibrarySubjectWorks(
     subject: String,

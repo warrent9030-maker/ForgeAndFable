@@ -149,31 +149,51 @@ class AudibleApi(
 
     /**
      * Fetch popular audiobooks from Audible's best-seller catalog sort.
+     * Optional [genre] scopes results; omit for a clean global BestSellers feed.
      */
     suspend fun fetchTrending(
         limit: Int = 10,
         region: String = "us",
+        genre: String? = null,
     ): Result<List<AudibleSearchResult>> = runCatching {
         fetchCatalogResults(
             sortBy = "BestSellers",
             limit = limit,
             region = region,
-            keywords = "popular audiobooks",
+            keywords = genre?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
     /**
-     * Fetch new release audiobooks (sorted by ReleaseDate).
+     * Fetch new release audiobooks (sorted by newest ReleaseDate).
+     * Optional [genre] scopes results; omit for a clean global new-releases feed.
      */
     suspend fun fetchNewReleases(
         limit: Int = 10,
         region: String = "us",
+        genre: String? = null,
     ): Result<List<AudibleSearchResult>> = runCatching {
         fetchCatalogResults(
             sortBy = "-ReleaseDate",
             limit = limit,
             region = region,
-            keywords = "new releases audiobooks",
+            keywords = genre?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    /**
+     * Fetch highly rated audiobooks (Audible AvgRating sort).
+     */
+    suspend fun fetchHighlyRated(
+        limit: Int = 10,
+        region: String = "us",
+        genre: String? = null,
+    ): Result<List<AudibleSearchResult>> = runCatching {
+        fetchCatalogResults(
+            sortBy = "AvgRating",
+            limit = limit,
+            region = region,
+            keywords = genre?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -186,18 +206,28 @@ class AudibleApi(
         sortBy: String,
         limit: Int,
         region: String,
-        keywords: String? = "popular audiobooks",
+        keywords: String? = null,
         categoryLadder: String? = null,
     ): List<String> {
-        val tld = REGION_TLD[region] ?: ".com"
-        val params = mutableMapOf(
-            "num_results" to limit.toString(),
-            "products_sort_by" to sortBy,
-        )
-        if (!keywords.isNullOrBlank()) params["keywords"] = keywords
-        categoryLadder?.let { params["category_ladder"] = it }
-        val queryString = params.entries.joinToString("&") { "${it.key}=${it.value.encodeUrl()}" }
-        val url = "https://api.audible$tld/1.0/catalog/products?$queryString"
+        val url = if (categoryLadder.isNullOrBlank()) {
+            buildAudibleCatalogUrl(
+                sortBy = sortBy,
+                limit = limit,
+                region = region,
+                keywords = keywords,
+                responseGroups = "product_attrs",
+            )
+        } else {
+            val tld = REGION_TLD[region] ?: ".com"
+            val params = mutableMapOf(
+                "num_results" to limit.coerceIn(1, 50).toString(),
+                "products_sort_by" to sortBy,
+                "category_ladder" to categoryLadder,
+            )
+            if (!keywords.isNullOrBlank()) params["keywords"] = keywords.trim()
+            val queryString = params.entries.joinToString("&") { "${it.key}=${it.value.encodeUrl()}" }
+            "https://api.audible$tld/1.0/catalog/products?$queryString"
+        }
 
         val body = httpGet(url) ?: return emptyList()
         val response = json.decodeFromString<AudibleCatalogResponse>(body)
@@ -211,17 +241,14 @@ class AudibleApi(
         sortBy: String,
         limit: Int,
         region: String,
-        keywords: String? = "popular audiobooks",
+        keywords: String? = null,
     ): List<AudibleSearchResult> {
-        val tld = REGION_TLD[region] ?: ".com"
-        val params = mutableMapOf(
-            "num_results" to limit.toString(),
-            "products_sort_by" to sortBy,
-            "response_groups" to "product_desc,contributors,product_attrs,product_extended_attrs,media",
+        val url = buildAudibleCatalogUrl(
+            sortBy = sortBy,
+            limit = limit,
+            region = region,
+            keywords = keywords,
         )
-        if (!keywords.isNullOrBlank()) params["keywords"] = keywords
-        val queryString = params.entries.joinToString("&") { "${it.key}=${it.value.encodeUrl()}" }
-        val url = "https://api.audible$tld/1.0/catalog/products?$queryString"
 
         val body = httpGet(url) ?: return emptyList()
         val response = json.decodeFromString<AudibleCatalogResponse>(body)
@@ -297,7 +324,7 @@ class AudibleApi(
             subtitle = response.subtitle,
             author = author,
             narrator = narrator,
-            description = response.summary,
+            description = AudibleDescriptionPolicy.displayableSynopsis(response.summary.orEmpty()),
             coverUrl = response.image,
             durationMin = response.runtimeLengthMin,
             language = response.language,
@@ -329,7 +356,10 @@ class AudibleApi(
             subtitle = subtitle,
             author = author,
             narrator = narrator,
-            description = publisherSummary ?: merchandisingSummary,
+            description = AudibleDescriptionPolicy.resolveCatalogDescription(
+                publisherSummary = publisherSummary,
+                merchandisingSummary = merchandisingSummary,
+            ),
             coverUrl = productImages?.get("500")
                 ?: productImages?.get("882")
                 ?: productImages?.values?.firstOrNull(),

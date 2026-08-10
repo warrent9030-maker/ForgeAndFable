@@ -93,7 +93,10 @@ class AudiobookPlaybackCoordinator internal constructor(
             } ?: AudiobookPreparationResult.DownloadRequired(item)
             AudiobookDeliveryPreference.STREAM_FIRST -> {
                 var actionableFailure: AudiobookStreamResult? = null
-                (rankedCandidates.ifEmpty { listOf(item) }).forEach { candidate ->
+                val candidatesToTry = rankedCandidates.ifEmpty {
+                    listOf(item).filterNot(::isMagnetOnlyCandidate)
+                }
+                candidatesToTry.forEach { candidate ->
                     when (val resolved = streamResolver.resolve(candidate)) {
                         is AudiobookStreamResult.Playable -> return AudiobookPreparationResult.Ready(
                             AudiobookPlaybackPreparation(item, resolved.urls, resolved.partDurationsMs, resolved.refreshDescriptor),
@@ -207,5 +210,15 @@ class AudiobookPlaybackCoordinator internal constructor(
     private fun singleLocalMedia(item: LibraryItemEntity): AudiobookLocalMedia? {
         val path = item.localFilePath?.takeIf { it.isNotBlank() && localPathExists(it) } ?: return null
         return AudiobookLocalMedia(listOf(path), emptyList())
+    }
+
+    /**
+     * Magnet-only scraper hits are not directly streamable. Skip them as the empty-candidate
+     * fallback so Play doesn't waste a resolve on a URL the stream resolver rejects.
+     * Cache-aware Play prepares these through TorBox/Real-Debrid before streaming.
+     */
+    private fun isMagnetOnlyCandidate(item: LibraryItemEntity): Boolean {
+        val url = item.remoteUrl?.trim().orEmpty()
+        return url.startsWith("magnet:", ignoreCase = true)
     }
 }

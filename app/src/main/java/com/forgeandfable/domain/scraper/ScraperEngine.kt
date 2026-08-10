@@ -6,6 +6,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
+import com.forgeandfable.domain.player.DebridCacheHints
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -426,8 +427,9 @@ class ScraperEngine(
             ?.let { resolveDisplayPath(obj, it) }
             ?.let { addDistinct(details, "Score $it") }
         mapping.debridCachePath
-            ?.let { resolveBooleanPath(obj, it) }
-            ?.let { addDistinct(details, if (it) "Cached" else "Not cached") }
+            ?.let { path -> DebridCacheHints.fromJsonElement(resolveJsonPath(obj, path)) }
+            ?.labels()
+            ?.forEach { addDistinct(details, it) }
         mapping.requiresTorBoxProPath
             ?.let { resolveBooleanPath(obj, it) }
             ?.takeIf { it }
@@ -476,7 +478,7 @@ class ScraperEngine(
         }
 
     private fun resolveBooleanPath(obj: JsonObject, path: String): Boolean? {
-        val primitive = resolveJsonPath(obj, path)?.jsonPrimitive ?: return null
+        val primitive = resolveJsonPath(obj, path)?.primitiveOrNull() ?: return null
         primitive.booleanOrNull?.let { return it }
         return when (primitive.contentOrNull?.trim()?.lowercase()) {
             "true", "yes", "y", "1", "cached" -> true
@@ -484,6 +486,8 @@ class ScraperEngine(
             else -> null
         }
     }
+
+    private fun JsonElement.primitiveOrNull(): JsonPrimitive? = this as? JsonPrimitive
 
     private fun formatBytes(bytes: Long): String {
         if (bytes <= 0L) return ""
@@ -537,7 +541,7 @@ class ScraperEngine(
 
     private fun resolveStringPath(obj: JsonObject, path: String): String? =
         resolveJsonPath(obj, path)
-            ?.jsonPrimitive
+            ?.primitiveOrNull()
             ?.content
             ?.trim()
             ?.takeIf { it.isNotBlank() }

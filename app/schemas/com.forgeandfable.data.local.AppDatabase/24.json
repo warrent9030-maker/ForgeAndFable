@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 24,
-    "identityHash": "632a2128729c2fcf3a8589b47a1d9797",
+    "identityHash": "a49cee9de49cc8220a190c3ebfe401f4",
     "entities": [
       {
         "tableName": "library_items",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `author` TEXT NOT NULL, `narrator` TEXT NOT NULL, `language` TEXT NOT NULL, `abridged` INTEGER, `edition` TEXT NOT NULL, `description` TEXT NOT NULL, `genres` TEXT NOT NULL, `series_name` TEXT NOT NULL, `series_number` REAL, `cover_url` TEXT, `media_type` TEXT NOT NULL, `format` TEXT NOT NULL, `source` TEXT NOT NULL, `source_id` TEXT NOT NULL, `file_size` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, `page_count` INTEGER NOT NULL, `added_at` INTEGER NOT NULL, `last_opened_at` INTEGER, `is_finished` INTEGER NOT NULL, `remote_url` TEXT, `local_file_path` TEXT, `local_part_paths` TEXT, `local_part_durations_ms` TEXT DEFAULT NULL, `torbox_audio_parts` TEXT, `torbox_torrent_id` INTEGER, `torbox_file_id` INTEGER, `real_debrid_torrent_id` TEXT, `real_debrid_file_id` INTEGER, `download_status` TEXT NOT NULL, `download_error` TEXT, `retry_count` INTEGER NOT NULL DEFAULT 0, `download_cancellation_requested` INTEGER NOT NULL DEFAULT 0, `audiobookDeliveryOverride` TEXT DEFAULT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `author` TEXT NOT NULL, `narrator` TEXT NOT NULL, `language` TEXT NOT NULL, `abridged` INTEGER, `edition` TEXT NOT NULL, `description` TEXT NOT NULL, `genres` TEXT NOT NULL, `series_name` TEXT NOT NULL, `series_number` REAL, `cover_url` TEXT, `media_type` TEXT NOT NULL, `format` TEXT NOT NULL, `source` TEXT NOT NULL, `source_id` TEXT NOT NULL, `file_size` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, `page_count` INTEGER NOT NULL, `added_at` INTEGER NOT NULL, `last_opened_at` INTEGER, `is_finished` INTEGER NOT NULL, `remote_url` TEXT, `local_file_path` TEXT, `local_part_paths` TEXT, `local_part_durations_ms` TEXT DEFAULT NULL, `torbox_audio_parts` TEXT, `torbox_torrent_id` INTEGER, `torbox_file_id` INTEGER, `real_debrid_torrent_id` TEXT, `real_debrid_file_id` INTEGER, `download_status` TEXT NOT NULL, `download_error` TEXT, `retry_count` INTEGER NOT NULL DEFAULT 0, `download_cancellation_requested` INTEGER NOT NULL DEFAULT 0, `audiobookDeliveryOverride` TEXT)",
         "fields": [
           {
             "fieldPath": "id",
@@ -225,8 +225,7 @@
             "fieldPath": "audiobookDeliveryOverride",
             "columnName": "audiobookDeliveryOverride",
             "affinity": "TEXT",
-            "notNull": false,
-            "defaultValue": "NULL"
+            "notNull": false
           }
         ],
         "primaryKey": {
@@ -1275,7 +1274,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '632a2128729c2fcf3a8589b47a1d9797')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a49cee9de49cc8220a190c3ebfe401f4')"
     ]
   }
 }

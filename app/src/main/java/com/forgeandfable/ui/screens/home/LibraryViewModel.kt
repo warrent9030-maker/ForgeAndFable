@@ -56,6 +56,7 @@ import androidx.work.WorkManager
 import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.domain.player.toUserMessage
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -111,6 +112,7 @@ data class LibraryUiState(
     val isRefreshing: Boolean = false,
     val libraryLoadError: String? = null,
     val nowPlayingItemId: Long? = null,
+    val streamStartingItemId: Long? = null,
     val isPlaying: Boolean = false,
     val torBoxInboxItems: List<DebridInboxItem> = emptyList(),
     val torBoxInboxLoading: Boolean = false,
@@ -331,11 +333,18 @@ class LibraryViewModel @Inject constructor(
     /** Start playback immediately. */
     fun playItem(item: LibraryItemEntity) {
         viewModelScope.launch {
-            libraryPlaybackController.play(
-                item = item,
-                onStarted = { _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id) },
-                onMessage = snackbarController::show,
-            )
+            _uiState.value = _uiState.value.copy(streamStartingItemId = item.id)
+            try {
+                libraryPlaybackController.play(
+                    item = item,
+                    onStarted = { _uiState.value = _uiState.value.copy(nowPlayingItemId = item.id) },
+                    onMessage = snackbarController::show,
+                )
+            } finally {
+                if (_uiState.value.streamStartingItemId == item.id) {
+                    _uiState.value = _uiState.value.copy(streamStartingItemId = null)
+                }
+            }
         }
     }
 
@@ -1418,7 +1427,7 @@ internal class LibraryPlaybackController(
         when (result) {
             AudiobookPlaybackResult.Started -> onStarted()
             is AudiobookPlaybackResult.DownloadRequired -> onMessage("Download this audiobook before playing it")
-            is AudiobookPlaybackResult.Failed -> onMessage("Unable to play audiobook")
+            is AudiobookPlaybackResult.Failed -> onMessage(result.reason.toUserMessage())
         }
     }
 }

@@ -33,6 +33,7 @@ import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
 import com.forgeandfable.ui.components.MiniPlayer
+import com.forgeandfable.ui.components.MiniPlayerVisibility
 import com.forgeandfable.ui.navigation.AppNavigation
 import com.forgeandfable.ui.navigation.Routes
 import com.forgeandfable.ui.navigation.navigateToBottomTab
@@ -67,7 +68,11 @@ class MainActivity : ComponentActivity() {
                     val showBottomNav = selectedDestination != null
                     val playerState by playerManager.playbackState.collectAsStateWithLifecycle()
                     val showMiniPlayer = showBottomNav &&
-                        (playerState.isPlaying || playerState.durationMs > 0L)
+                        MiniPlayerVisibility.shouldShow(
+                            isPlaying = playerState.isPlaying,
+                            durationMs = playerState.durationMs,
+                            hasTitle = playerState.currentTitle.isNotBlank(),
+                        )
 
                     val snackbarHostState = remember { SnackbarHostState() }
                     LaunchedEffect(snackbarController) {
@@ -102,9 +107,10 @@ class MainActivity : ComponentActivity() {
                                             onPlayPauseClick = playerManager::togglePlayPause,
                                             onReplay10Click = playerManager::seekToPreviousChapter,
                                             onForward10Click = playerManager::seekToNextChapter,
+                                            onCloseClick = playerManager::stop,
                                             onClick = { navController.navigate(Routes.PLAYER) },
                                             modifier = Modifier
-                                                .padding(start = 20.dp, end = 20.dp, bottom = 2.dp),
+                                                .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
                                         )
                                     }
 
@@ -112,14 +118,14 @@ class MainActivity : ComponentActivity() {
                                         selected = destination,
                                         onSelect = { dest ->
                                             when (dest) {
-                                                BottomNavDestination.LIBRARY ->
+                                                BottomNavDestination.HOME ->
                                                     navController.navigateToBottomTab(Routes.HOME)
+                                                BottomNavDestination.LIBRARY ->
+                                                    navController.navigateToBottomTab(Routes.LIBRARY)
                                                 BottomNavDestination.DISCOVER ->
                                                     navController.navigateToBottomTab(Routes.DISCOVER)
                                                 BottomNavDestination.SOURCES ->
                                                     navController.navigateToBottomTab(Routes.SOURCES)
-                                                BottomNavDestination.STATS ->
-                                                    navController.navigateToBottomTab(Routes.STATS)
                                             }
                                         },
                                     )
@@ -160,9 +166,9 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun String?.toBottomNavDestination(): BottomNavDestination? = when (this) {
-    Routes.HOME -> BottomNavDestination.LIBRARY
+    Routes.HOME -> BottomNavDestination.HOME
+    Routes.LIBRARY -> BottomNavDestination.LIBRARY
     Routes.DISCOVER -> BottomNavDestination.DISCOVER
     Routes.SOURCES -> BottomNavDestination.SOURCES
-    Routes.STATS -> BottomNavDestination.STATS
     else -> null
 }
