@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.detail
 
+import com.forgeandfable.BuildConfig
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -44,6 +45,7 @@ import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
+import com.forgeandfable.domain.player.RemoteAudioUrlPolicy
 import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
 import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
@@ -180,9 +182,8 @@ object AudiobookSourceActionPolicy {
                             .any { it.provider == DebridAudioProvider.REAL_DEBRID }
                     )
             }
-            else -> source.remoteUrl?.substringBefore('?')?.substringBefore('#')?.lowercase()?.let { url ->
-                url.startsWith("http://") || url.startsWith("https://")
-            } == true && source.format in streamableAudioFormats
+            else -> RemoteAudioUrlPolicy.isAllowedForPlayback(source.remoteUrl, BuildConfig.DEBUG) &&
+                source.format in streamableAudioFormats
         }
     }
 

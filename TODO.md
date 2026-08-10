@@ -1,33 +1,21 @@
-# Forge & Fable TODO
+# Forge & Fable deferred work
 
-## Core fixes completed
+This file lists work that is genuinely not complete. Implemented features belong in the current source map and changelog, not in this list.
 
-- [x] Wire pasted JSON scraper import into the Sources screen.
-- [x] Validate scraper configs before saving and show visible import feedback.
-- [x] Treat scraper URL import as an explicit follow-up with a clear user message.
-- [x] Show provider delete/retry feedback instead of silently mutating state.
-- [x] Surface TorBox failures and empty states in Discover.
-- [x] Preserve partial Discover search results while showing source failures.
-- [x] De-duplicate Discover search results by source identity and normalized title/author fallback.
-- [x] Refresh audiobook playback position continuously while playing.
-- [x] Keep audiobook playback alive when leaving the Library screen.
-- [x] Add focused unit tests for scraper validation, scraper import, and Discover result de-duplication.
+## Product polish
 
-## Reader follow-up
+- Add undo for deleting a custom scraper definition.
+- Add finer-grained loading indicators for individual catalogue/source providers.
+- Add richer structured source-quality signals where a provider supplies reliable data.
+- Expand manual metadata editing for narrator, language, edition, release date, and artwork selection.
+- Improve queue-level pause/resume controls and notification actions while preserving cancellation semantics.
 
-- [x] Add real EPUB parsing and chapter extraction.
-- [x] Render EPUB chapter HTML safely with reader typography controls.
-- [x] Add PDF rendering with Android `PdfRenderer`.
-- [x] Persist page/chapter position separately from audiobook position.
-- [x] Add chapter/page navigation controls.
-- [ ] Add bookmarks and resume affordances.
-- [x] Integrate font size and font family settings into reader display.
+## Validation and operations
 
-## Future polish
+- Add broader device coverage for Media3 service restoration, WorkManager recovery, notification actions, FileProvider sharing, and reader flows.
+- Add a protected production signing/distribution workflow; current release APKs are unsigned and CI publishes a debug alpha build.
+- Review and document support/incident handling for third-party provider outages.
 
-- [x] Add remote URL scraper import with safe fetch, timeout, validation, and preview before save.
-- [ ] Add undo for provider deletion by restoring the deleted config.
-- [ ] Add per-source loading indicators in Discover search.
-- [ ] Add TorBox test-connection action in Settings.
-- [ ] Add instrumentation coverage for Room migrations and progress persistence.
-- [x] Replace Discover's static mini-player sample with shared player state.
+## Boundaries
+
+Do not add a Forge & Fable account backend, analytics, telemetry, or a server-side credential store as a shortcut. The app remains local-first and optional third-party integrations remain explicit.

@@ -4,31 +4,30 @@ globs: "**/domain/player/**","**/domain/download/**","**/data/download/**","**/u
 alwaysApply: false
 ---
 
-# Player & downloads
+# Player and downloads
 
 ## Start here
-- Playback brain: `domain/player/ForgePlayerManager.kt` (`@Singleton` ExoPlayer + `playbackState`)
-- Service: `PlaybackService.kt` (`MediaLibraryService` / Android Auto)
-- Progress: `PlaybackProgressTracker` → `LibraryRepository.saveProgress`
-- UX helpers: `PlaybackUx`, `PlaybackSpeedResolver`, `ResumeRewindResolver`
-- UI: `PlayerViewModel` stays thin — delegate to manager
-- Downloads: `AppStorageDownloader`, policies in `data/download/`, worker `DebridDownloadRetryWorker`
-- Eligibility / enqueue: `DownloadSourcePolicy` + `BookDetailViewModel`
 
-## Player musts
-- Multi-part books: book-wide position via `BookTimeline` / `partDurationsMs` — file pos ≠ book pos
-- Speeds only via `PlaybackUx.audiobookSpeeds` + `PlaybackSpeedResolver`
-- Resume rewind only `ResumeRewindResolver.allowedSeconds` (0/10/15/20/30; default 10)
-- **Never** `playerManager.release()` in `PlaybackService.onDestroy` — singleton outlives the service
+- Playback coordinator: `domain/player/AudiobookPlaybackCoordinator.kt`.
+- Player/service: `ForgePlayerManager.kt`, `PlaybackService.kt`.
+- Progress/history: `PlaybackProgressTracker.kt`, `LibraryRepository`, and listening-position DAOs.
+- URL policy/resolution: `RemoteAudioUrlPolicy.kt`, `DefaultAudiobookStreamResolver.kt`.
+- Downloads: `AppStorageDownloader`, policies in `data/download/`, and `DebridDownloadRetryWorker`.
+- Eligibility/enqueue: `DownloadSourcePolicy` and `BookDetailViewModel`.
 
-## Download musts
-- Agree on `DownloadAttemptPolicy` everywhere (max 5 auto-retries; transient = IO/timeout/429/5xx)
-- Gate with `AutoDownloadPolicy` (wifi / mobile / connectivity)
-- Hold `DebridDownloadLocks` around processing; cancel via `DownloadCancellations`
-- Enqueue `DebridDownloadRetryWorker` with `ExistingWorkPolicy.KEEP`; `@HiltWorker` + `setForeground`
-- Store under app files (`downloads/`); redact URL query params in errors
+## Musts
 
-## Don't
-- Invent retry/backoff outside `DownloadAttemptPolicy`
-- Skip network policy or per-item locks
-- Put download eligibility only in UI copy — use `DownloadSourcePolicy`
+- Multi-part books use book-wide position and aligned `partDurationsMs`; file position is not book position.
+- Use `AudiobookDeliveryPreferenceResolver` and `AudiobookDeliveryPlan` for stream-first/download-first decisions.
+- Hold `DebridDownloadLocks` around processing and preserve durable `downloadCancellationRequested` cancellation semantics.
+- Establish WorkManager foreground execution before long-running transfer work. `ForegroundPromotionPolicy` bounds foreground-promotion retries.
+- Use `DownloadAttemptPolicy` for the existing download retry budget and `AutoDownloadPolicy` for connectivity/mobile-data gating.
+- Store app-managed files under `filesDir/downloads/`; provider-resolved URLs are transient. Persist durable provider identities, and retain an original safe source link only when a direct one-shot flow has no provider identity. Backups still omit both.
+- Redact URL query credentials in errors. Do not log signed URLs or bearer tokens.
+
+## Do not
+
+- Add a second retry/backoff policy.
+- Skip network policy, locks, cancellation, or foreground promotion.
+- Treat UI copy as the source of download eligibility.
+- release the singleton player from `PlaybackService.onDestroy`.

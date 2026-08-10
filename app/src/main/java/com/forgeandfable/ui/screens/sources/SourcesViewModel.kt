@@ -14,6 +14,7 @@ import com.forgeandfable.domain.scraper.ScraperConfigImporter
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.domain.scraper.ScraperRequestPolicy
 import com.forgeandfable.domain.sync.SyncWorker
+import com.forgeandfable.security.SensitiveDataRedactor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.forgeandfable.ui.screens.detail.SourceErrorPresenter
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
@@ -143,7 +144,7 @@ class SourcesViewModel @Inject constructor(
                     },
                     onFailure = { error ->
                         ScraperConfigImporter.ImportResult.Invalid(
-                            "Failed to fetch provider JSON: ${error.message ?: "unknown error"}",
+                            "Failed to fetch provider JSON: ${SensitiveDataRedactor.redactMessage(error.message) ?: "unknown error"}",
                         )
                     },
                 )

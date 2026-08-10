@@ -1,4 +1,6 @@
-# Forge & Fable — Public Beta Feature Roadmap
+# Historical Forge & Fable feature roadmap (superseded)
+
+> Historical planning record only. The checklist below predates the current implementation and is not an outstanding requirements list. Implemented behaviour is documented in `PROJECT_MAP.md`; genuinely deferred work is in `TODO.md`. Do not use this file to infer current architecture or release status.
 
 > Combined roadmap from the implementation plans and public-beta audit. The ordering below optimizes for user trust, basic usability, and beta readiness before deeper polish.
 

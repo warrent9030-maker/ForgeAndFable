@@ -41,6 +41,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.security.SensitiveDataRedactor
 import com.forgeandfable.ui.screens.detail.DownloadSourcePolicy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -72,11 +73,26 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         notifications.foregroundInfo(activeStates.values)
 
     override suspend fun doWork(): Result {
-        // Promote to a foreground worker so the download survives the app being
-        // backgrounded. Expedited work is granted a foreground-service exemption,
-        // so this does not trip Android 12+ background-start restrictions. If the
-        // promotion fails (e.g. expedited quota exhausted) we still proceed.
-        runCatching { setForeground(getForegroundInfo()) }
+        // A long-running transfer must never proceed as an ordinary worker. A bounded retry
+        // gives WorkManager time to establish the foreground service; after that the item is
+        // left in a visible recoverable failure state rather than falsely reported healthy.
+        val foregroundFailure = try {
+            setForeground(getForegroundInfo())
+            null
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            error
+        }
+        if (foregroundFailure != null) {
+            val message = "Android could not start the foreground download. Tap Retry."
+            markForegroundPromotionFailure(message)
+            return if (ForegroundPromotionPolicy.shouldRetry(runAttemptCount)) {
+                Result.retry()
+            } else {
+                Result.failure(workDataOf(KEY_ERROR to message))
+            }
+        }
 
         val settings = userSettingsDao.get()
         val canDownload = AutoDownloadPolicy.canAutoDownload(
@@ -350,7 +366,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 libraryRepository.update(
                     downloading.copy(
                         localFilePath = path,
-                        remoteUrl = resolved.url,
+                        remoteUrl = downloading.remoteUrl,
                         downloadStatus = DownloadStatus.DOWNLOADED,
                         downloadError = null,
                         retryCount = 0,
@@ -426,7 +442,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                     throwIfCancelled(downloading)
                 }.fold(
                     onSuccess = { path ->
-                        downloadedParts[index] = part.copy(downloadUrl = resolved.url, localPath = path)
+                        downloadedParts[index] = part.copy(downloadUrl = null, localPath = path)
                         libraryRepository.update(
                             downloading.copy(torBoxAudioParts = DebridAudioParts.encode(downloadedParts)),
                         )
@@ -487,7 +503,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 libraryRepository.update(
                     resolvedItem.copy(
                         localFilePath = path,
-                        remoteUrl = resolved.downloadUrl,
+                        remoteUrl = null,
                         downloadStatus = DownloadStatus.DOWNLOADED,
                         downloadError = null,
                         retryCount = 0,
@@ -557,7 +573,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 }.fold(
                     onSuccess = { path ->
                         downloadedParts[index] = part.copy(
-                            downloadUrl = resolution.downloadUrl,
+                            downloadUrl = null,
                             localPath = path,
                             size = resolution.fileSize ?: part.size,
                         )
@@ -585,6 +601,9 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         val downloading = item.copy(
             downloadStatus = DownloadStatus.DOWNLOADING,
             downloadError = null,
+            // The source link is supplied for this one-shot resolution only. Do not put it in
+            // the durable row while Real-Debrid is unrestricting it.
+            remoteUrl = null,
         )
         libraryRepository.update(downloading)
         startDownloadNotification(downloading)
@@ -603,7 +622,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 libraryRepository.update(
                     downloading.copy(
                         localFilePath = path,
-                        remoteUrl = resolved.downloadUrl,
+                        remoteUrl = null,
                         fileSize = resolved.fileSize ?: downloading.fileSize,
                         downloadStatus = DownloadStatus.DOWNLOADED,
                         downloadError = null,
@@ -664,13 +683,29 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     }
 
     private suspend fun markFailed(item: LibraryItemEntity, message: String) {
+        val safeMessage = SensitiveDataRedactor.redactMessage(message).orEmpty()
         libraryRepository.update(
             item.copy(
                 downloadStatus = DownloadStatus.FAILED,
-                downloadError = message,
+                downloadError = safeMessage,
             ),
         )
         clearDownloadNotification(item.id)
+    }
+
+    private suspend fun markForegroundPromotionFailure(message: String) {
+        val itemIds = inputData.getLong(KEY_ITEM_ID, 0L).takeIf { it > 0L }?.let(::listOf)
+            ?: libraryRepository.getPendingDebridDownloads().map { it.id }
+        itemIds.forEach { itemId ->
+            libraryRepository.getById(itemId)?.let { item ->
+                libraryRepository.update(
+                    item.copy(
+                        downloadStatus = DownloadStatus.FAILED,
+                        downloadError = message,
+                    ),
+                )
+            }
+        }
     }
 
     private suspend fun markCancelled(item: LibraryItemEntity) {
@@ -835,6 +870,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     companion object {
         private const val WORK_NAME = "debrid_download_retry"
         private const val KEY_ITEM_ID = "item_id"
+        private const val KEY_ERROR = "error"
         private const val PROGRESS_NOTIFY_INTERVAL_MS = 500L
         private val pendingStatuses = setOf(
             DownloadStatus.QUEUED,

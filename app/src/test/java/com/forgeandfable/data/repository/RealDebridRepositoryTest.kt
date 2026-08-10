@@ -46,7 +46,7 @@ class RealDebridRepositoryTest {
         assertEquals(MediaFormat.M4B, item.format)
         assertEquals("rd-42", item.realDebridTorrentId)
         assertEquals(7, item.realDebridFileId)
-        assertEquals("https://real-debrid.example/download.m4b", item.remoteUrl)
+        assertNull(item.remoteUrl)
     }
 
     @Test

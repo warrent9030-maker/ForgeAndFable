@@ -1,4 +1,6 @@
-# Forge & Fable — Architecture Document
+# Forge & Fable architecture reference (historical sections)
+
+> Current-state authority is `PROJECT_MAP.md`, with build and CI details in `BUILD.md`. This broad reference contains older snapshots and design context; check schema version, credential handling, provider URL persistence, and current flows against the source map before making changes.
 
 > **A local-first, hybrid audiobook and e-reader Android application.**  
 > Built with Jetpack Compose, Room, Hilt, Retrofit, and a fully data-driven custom scraper engine.
@@ -53,7 +55,7 @@ ForgeAndFable/
 │       │
 │       ├── data/
 │       │   ├── local/
-│       │   │   ├── AppDatabase.kt           # Room database (schema version 20)
+│       │   │   ├── AppDatabase.kt           # Room database (historical tree; see PROJECT_MAP)
 │       │   │   ├── dao/
 │       │   │   │   ├── LibraryItemDao.kt    # CRUD + progress-joined reactive flows
 │       │   │   │   ├── ScraperConfigDao.kt  # Provider configuration CRUD

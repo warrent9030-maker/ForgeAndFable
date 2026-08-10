@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- Allow sharing files from the app's private files directory -->
-    <files-path name="app_files" path="." />
-    <!-- Allow sharing from external files dir (downloads) -->
-    <external-files-path name="external_files" path="." />
-    <!-- Cache fallback -->
-    <cache-path name="cache_files" path="." />
+    <!-- Only app-managed files intended for user sharing may be exposed. -->
+    <files-path name="downloads" path="downloads/" />
+    <files-path name="imports" path="imports/" />
 </paths>

@@ -5,6 +5,9 @@ import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.domain.model.ScraperConfig
 import com.forgeandfable.domain.model.ScraperSourceType
 import com.forgeandfable.domain.model.ScraperStatus
+import com.forgeandfable.domain.scraper.ScraperConfigSecurity
+import com.forgeandfable.domain.scraper.ScraperSecretStore
+import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -13,6 +16,7 @@ import kotlinx.coroutines.flow.map
  */
 class ScraperConfigRepository(
     private val scraperConfigDao: ScraperConfigDao,
+    private val secretStore: ScraperSecretStore,
 ) {
 
     fun observeAll(): Flow<List<ScraperConfigEntity>> =
@@ -29,25 +33,51 @@ class ScraperConfigRepository(
 
     /** Add a new scraper config.  If marked default, clears others first. */
     suspend fun add(config: ScraperConfigEntity): Long {
-        if (config.isDefault) {
+        val secured = secure(config)
+        if (secured.isDefault) {
             scraperConfigDao.clearDefaultFlag()
         }
-        return scraperConfigDao.insert(config)
+        return scraperConfigDao.insert(secured)
     }
 
     suspend fun update(config: ScraperConfigEntity) {
-        if (config.isDefault) {
+        val secured = secure(config)
+        if (secured.isDefault) {
             scraperConfigDao.clearDefaultFlag()
         }
-        scraperConfigDao.update(config)
+        scraperConfigDao.update(secured)
     }
 
     suspend fun delete(id: Long) {
+        scraperConfigDao.getById(id)?.let { config ->
+            ScraperConfigSecurity.credentialReference(config.configJson)
+                ?.let { reference -> secretStore.remove(reference) }
+        }
         scraperConfigDao.deleteById(id)
     }
 
+    /** Migrates legacy inline credentials before any background sync can use the config. */
+    suspend fun migrateLegacyCredentials() {
+        scraperConfigDao.getAllSync().forEach { existing ->
+            // If keystore-backed storage is temporarily unavailable, remove the inline value
+            // and leave the source visibly unhealthy. Never retain the legacy secret just
+            // because migration could not complete in this process.
+            val secured = runCatching { secure(existing) }
+                .getOrElse { ScraperConfigSecurity.restoreFromBackup(existing) }
+            if (secured != existing) {
+                scraperConfigDao.update(secured)
+            }
+        }
+    }
+
     suspend fun setStatus(id: Long, status: ScraperStatus, error: String? = null) {
-        scraperConfigDao.updateStatus(id, status.name, error)
+        scraperConfigDao.updateStatus(id, status.name, SensitiveDataRedactor.redactMessage(error))
+    }
+
+    private suspend fun secure(config: ScraperConfigEntity): ScraperConfigEntity {
+        val result = ScraperConfigSecurity.secureForPersistence(config, secretStore)
+        result.oldSecretReference?.let { reference -> secretStore.remove(reference) }
+        return result.entity
     }
 
     // ── Domain mapping ───────────────────────────────────────────

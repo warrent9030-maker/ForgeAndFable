@@ -13,6 +13,7 @@ import com.forgeandfable.data.local.dao.ScraperConfigDao
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.domain.model.ScraperStatus
+import com.forgeandfable.security.SensitiveDataRedactor
 import com.forgeandfable.domain.scraper.ScraperEngine
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -67,27 +68,29 @@ class SyncWorker @AssistedInject constructor(
                             Log.d(TAG, "Synced ${config.name}: ${libraryItems.size} items")
                         },
                         onFailure = { error ->
+                            val safeMessage = SensitiveDataRedactor.redactMessage(error.message)
                             scraperConfigRepository.setStatus(
                                 config.id,
                                 ScraperStatus.ERROR,
-                                error.message,
+                                safeMessage,
                             )
                             failCount++
-                            Log.e(TAG, "Failed ${config.name}: ${error.message}")
+                            Log.e(TAG, "Failed ${config.name}: ${safeMessage ?: "request failed"}")
                         },
                     )
                 } catch (e: Exception) {
+                    val safeMessage = SensitiveDataRedactor.redactMessage(e.message)
                     scraperConfigRepository.setStatus(
                         config.id,
                         ScraperStatus.ERROR,
-                        e.message,
+                        safeMessage,
                     )
                     failCount++
                     // Audit fix B14: previous code swallowed exceptions
                     // and returned Result.success() at the end. Now we
                     // surface a partial failure by returning retry() when
                     // every sync failed and at least one errored.
-                    Log.e(TAG, "Exception syncing ${config.name}", e)
+                    Log.e(TAG, "Exception syncing ${config.name}: ${safeMessage ?: "request failed"}")
                 }
             }
 
@@ -101,7 +104,8 @@ class SyncWorker @AssistedInject constructor(
                 else -> Result.success() // partial — some good, some bad
             }
         } catch (e: Exception) {
-            Log.e(TAG, "SyncWorker failed ($mode)", e)
+            val safeMessage = SensitiveDataRedactor.redactMessage(e.message) ?: "request failed"
+            Log.e(TAG, "SyncWorker failed ($mode): $safeMessage")
             Result.retry()
         }
     }

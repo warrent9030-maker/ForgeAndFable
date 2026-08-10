@@ -9,6 +9,7 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.RealDebridSourceIdentity
+import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -206,7 +207,7 @@ class RealDebridRepository(
                     source = ContentSource.REAL_DEBRID,
                     sourceId = RealDebridSourceIdentity.torrentSourceId(torrent.id),
                     fileSize = torrent.bytes ?: 0L,
-                    remoteUrl = torrent.links.firstOrNull(),
+                    remoteUrl = null,
                     realDebridTorrentId = torrent.id,
                     downloadStatus = if (torrent.links.isNotEmpty()) DownloadStatus.READY else DownloadStatus.WAITING,
                 ),
@@ -226,7 +227,7 @@ class RealDebridRepository(
                     path = file.path,
                     size = file.size,
                     format = file.format,
-                    downloadUrl = file.linkIndex?.let { torrent.links.getOrNull(it) },
+                    downloadUrl = null,
                     provider = DebridAudioProvider.REAL_DEBRID,
                 )
             }.sortedWith(DebridAudioParts.partComparator)
@@ -238,7 +239,7 @@ class RealDebridRepository(
                 source = ContentSource.REAL_DEBRID,
                 sourceId = RealDebridSourceIdentity.torrentSourceId(torrent.id),
                 fileSize = audioFiles.sumOf { it.size },
-                remoteUrl = torrent.links.firstOrNull(),
+                remoteUrl = null,
                 realDebridTorrentId = torrent.id,
                 realDebridFileId = null,
                 torBoxAudioParts = DebridAudioParts.encode(parts),
@@ -262,7 +263,7 @@ class RealDebridRepository(
                 source = ContentSource.REAL_DEBRID,
                 sourceId = RealDebridSourceIdentity.fileSourceId(torrent.id, file.id),
                 fileSize = file.size,
-                remoteUrl = file.linkIndex?.let { torrent.links.getOrNull(it) },
+                remoteUrl = null,
                 realDebridTorrentId = torrent.id,
                 realDebridFileId = file.id,
                 downloadStatus = if (torrent.links.isNotEmpty()) DownloadStatus.READY else DownloadStatus.WAITING,
@@ -283,12 +284,14 @@ class RealDebridRepository(
     }
 
     private fun buildHttpErrorMessage(action: String, code: Int, rawError: String?): String {
-        val parsed = rawError?.parseRealDebridError()
+        val parsed = rawError?.parseRealDebridError()?.let(SensitiveDataRedactor::redactMessage)
         return buildString {
             append("$action failed (HTTP $code)")
             when {
                 !parsed.isNullOrBlank() -> append(". Real-Debrid says: $parsed")
-                !rawError.isNullOrBlank() -> append(". Real-Debrid response: ${rawError.take(500)}")
+                !rawError.isNullOrBlank() -> append(
+                    ". Real-Debrid response: ${SensitiveDataRedactor.redactMessage(rawError.take(500))}",
+                )
                 else -> append(". Real-Debrid did not return an error body.")
             }
         }

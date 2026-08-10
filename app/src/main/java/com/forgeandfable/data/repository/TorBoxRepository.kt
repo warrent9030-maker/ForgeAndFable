@@ -10,6 +10,7 @@ import com.forgeandfable.data.remote.model.resolvedTorrentId
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.security.SensitiveDataRedactor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
@@ -33,7 +34,7 @@ class TorBoxRepository(
     suspend fun fetchMyLibrary(): Result<List<LibraryItemEntity>> = runCatching {
         val response = torBoxApi.myDownloads()
         if (!response.success || response.data == null) {
-            throw Exception(response.detail ?: "Failed to fetch TorBox library")
+            throw Exception(SensitiveDataRedactor.redactMessage(response.detail) ?: "Failed to fetch TorBox library")
         }
         response.data.flatMap { torrent -> mapTorrent(torrent) }
     }
@@ -44,7 +45,7 @@ class TorBoxRepository(
         if (response.success) {
             response.data?.cached ?: false
         } else {
-            throw Exception(response.detail ?: "Cache check failed")
+            throw Exception(SensitiveDataRedactor.redactMessage(response.detail) ?: "Cache check failed")
         }
     }
 
@@ -64,7 +65,7 @@ class TorBoxRepository(
             TorBoxCreateResult(
                 torrentId = response.data?.resolvedTorrentId,
                 hash = response.data?.hash ?: extractInfoHash(magnet),
-                detail = response.detail,
+                detail = SensitiveDataRedactor.redactMessage(response.detail),
             )
         } else {
             throw Exception(torBoxMessage(response.detail, response.error, "Failed to create torrent"))
@@ -120,7 +121,7 @@ class TorBoxRepository(
                 hash = response.data?.hash ?: link.takeIf { sourceType == TorBoxSourceType.TORRENT }?.let {
                     extractInfoHash(it)
                 },
-                detail = response.detail,
+                detail = SensitiveDataRedactor.redactMessage(response.detail),
             )
         } else {
             throw Exception(torBoxMessage(response.detail, response.error, defaultError))
@@ -257,7 +258,7 @@ class TorBoxRepository(
     suspend fun fetchRawTorrents(bypassCache: Boolean = false): Result<List<TorBoxTorrent>> = runCatching {
         val response = torBoxApi.myDownloads(bypassCache = bypassCache)
         if (!response.success || response.data == null) {
-            throw Exception(response.detail ?: "Failed to fetch TorBox library")
+            throw Exception(SensitiveDataRedactor.redactMessage(response.detail) ?: "Failed to fetch TorBox library")
         }
         response.data
     }
@@ -311,7 +312,10 @@ class TorBoxRepository(
     ): Result<List<TorBoxQueuedRemoteItem>> = runCatching {
         val response = torBoxApi.queuedDownloads(type = sourceType.queueType)
         if (!response.success || response.data == null) {
-            throw Exception(response.detail ?: "Failed to fetch TorBox ${sourceType.label} queue")
+            throw Exception(
+                SensitiveDataRedactor.redactMessage(response.detail)
+                    ?: "Failed to fetch TorBox ${sourceType.label} queue",
+            )
         }
         response.data.map { item -> TorBoxQueuedRemoteItem(sourceType, item) }
     }
@@ -341,7 +345,10 @@ class TorBoxRepository(
             TorBoxSourceType.WEBDL -> torBoxApi.webDownloads(bypassCache = true)
         }
         if (!response.success || response.data == null) {
-            throw Exception(response.detail ?: "Failed to fetch TorBox ${sourceType.label}")
+            throw Exception(
+                SensitiveDataRedactor.redactMessage(response.detail)
+                    ?: "Failed to fetch TorBox ${sourceType.label}",
+            )
         }
         response.data.firstOrNull { torrent ->
             (itemId != null && torrent.id == itemId) ||
@@ -489,7 +496,9 @@ class TorBoxRepository(
                     source = ContentSource.TORBOX,
                     sourceId = sourceType.sourceId(torrent.id),
                     fileSize = torrent.size ?: 0L,
-                    remoteUrl = torrent.downloadUrl,
+                    // The torrent/file identity is durable; provider download URLs are
+                    // short-lived response data and are resolved again when needed.
+                    remoteUrl = null,
                     torBoxTorrentId = torrent.id,
                 )
             )
@@ -515,7 +524,7 @@ class TorBoxRepository(
                     path = file.path,
                     size = file.size ?: 0L,
                     format = inferFormat(file.name),
-                    downloadUrl = file.downloadUrl,
+                    downloadUrl = null,
                 )
             }.sortedWith(TorBoxAudioParts.partComparator)
             mappedItems += LibraryItemEntity(
@@ -527,7 +536,7 @@ class TorBoxRepository(
                 source = ContentSource.TORBOX,
                 sourceId = sourceType.sourceId(torrent.id),
                 fileSize = audioFiles.sumOf { it.size ?: 0L },
-                remoteUrl = torrent.downloadUrl,
+                remoteUrl = null,
                 torBoxTorrentId = torrent.id,
                 torBoxFileId = null,
                 torBoxAudioParts = TorBoxAudioParts.encode(parts),
@@ -547,7 +556,7 @@ class TorBoxRepository(
                 source = ContentSource.TORBOX,
                 sourceId = sourceType.sourceId(torrent.id, file.id),
                 fileSize = file.size ?: 0L,
-                remoteUrl = file.downloadUrl,
+                remoteUrl = null,
                 torBoxTorrentId = torrent.id,
                 torBoxFileId = file.id,
             )
@@ -615,19 +624,24 @@ class TorBoxRepository(
     }
 
     private fun buildHttpErrorMessage(action: String, code: Int, rawError: String?): String {
-        val torBoxError = rawError?.parseTorBoxErrorMessage()
+        val torBoxError = rawError?.parseTorBoxErrorMessage()?.let(SensitiveDataRedactor::redactMessage)
         return buildString {
             append("$action failed (HTTP $code)")
             when {
                 !torBoxError.isNullOrBlank() -> append(". TorBox says: $torBoxError")
-                !rawError.isNullOrBlank() -> append(". TorBox response: ${rawError.take(500)}")
+                !rawError.isNullOrBlank() -> append(
+                    ". TorBox response: ${SensitiveDataRedactor.redactMessage(rawError.take(500))}",
+                )
                 else -> append(". TorBox did not return an error body.")
             }
         }
     }
 
     private fun torBoxMessage(detail: String?, error: String?, fallback: String): String =
-        listOf(detail, error).firstOrNull { !it.isNullOrBlank() } ?: fallback
+        listOf(detail, error)
+            .firstOrNull { !it.isNullOrBlank() }
+            ?.let(SensitiveDataRedactor::redactMessage)
+            ?: fallback
 
     private fun ResponseBody.stringSafely(): String? =
         runCatching { string() }.getOrNull()?.takeIf { it.isNotBlank() }

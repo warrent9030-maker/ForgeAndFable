@@ -7,25 +7,27 @@ alwaysApply: false
 # Scrapers
 
 ## Start here
-- Contract/schema: `domain/scraper/ScraperConfigContract.kt`
-- Parse/validate: `JsonScraperParser.kt`
-- Import: `ScraperConfigImporter.kt` (+ `AdapterScraperConverter` fallback)
-- Engine: `ScraperEngine.kt` → `Result<List<LibraryItemEntity>>` (not persisted)
-- Policy/SSRF: `ScraperRequestPolicy.kt` + `PublicOnlyDns`
-- Persistence: `ScraperConfigRepository.kt` / `ScraperConfigEntity`
-- UI: `SourcesViewModel` coordinates; health via `SourceHealthStatusMapper`
-- Background: `SyncWorker` syncs active scrapers into `LibraryRepository`
 
-## Must follow
-- Data-driven only — map via JSONPath `ResponseMapping`; no hardcoded source APIs in the engine
-- Require `endpoints.search`; auth only via contract (`api-key` / `bearer` / `basic` / `none`)
-- Never put `Authorization` / `Cookie` / `X-Api-Key` in `headers` maps (policy rejects them)
-- Import path: UI → `ScraperConfigImporter.buildConfig` → `repository.add`; store raw JSON in `configJson`
-- URL paste: fetch HTTPS JSON first (≤5MB), then import — not a bare URL as config body
-- Use sealed `ImportResult` / `ValidationResult` / `ConversionResult`
-- Status: `ACTIVE` | `ERROR` | `DISABLED` via `setStatus`; DI uses `@PublicApiClient` + public DNS only
+- Contract/schema: `ScraperConfigContract.kt` and `JsonScraperParser.kt`.
+- Import/conversion: `ScraperConfigImporter.kt` and `AdapterScraperConverter.kt`.
+- Runtime requests: `ScraperEngine.kt`.
+- Persistence/security: `ScraperConfigRepository.kt`, `ScraperConfigSecurity.kt`, `ScraperSecretStore.kt`, and `EncryptedScraperSecretStore.kt`.
+- Request/SSRF policy: `ScraperRequestPolicy.kt` and its DNS policy.
+- Background sync: `SyncWorker.kt`.
 
-## Don't
-- Bypass `ScraperRequestPolicy` / `PublicOnlyDns` (private hosts need explicit allow; prod DI does not)
-- Put validation only in the UI — always go through parser/importer
-- Treat empty search results as hard failure (`EmptyResults` = warning, stay `ACTIVE`)
+## Musts
+
+- Keep the engine data-driven and require `endpoints.search`.
+- Auth types are `api-key`, `bearer`, `basic`, and `none`.
+- Never put Authorization, Cookie, or X-Api-Key credentials in arbitrary header maps; request policy validates headers.
+- UI import must flow through parser/importer and then `ScraperConfigRepository.add`.
+- Persist canonical non-sensitive config only. API-key, bearer, and basic credentials move to the Keystore-backed secret store; persisted configs contain at most an opaque secret reference.
+- Startup migration must remove legacy inline credentials before background sync. If storage is unavailable, remove the inline value and mark the source as requiring re-entry without logging the value.
+- Manual backups may include the scraper definition but never its secret. Restored authenticated sources must visibly require a new credential.
+- Preserve HTTPS/public-host request policy and do not bypass SSRF protections.
+
+## Do not
+
+- Store raw authenticated JSON in Room.
+- Reintroduce inline secrets into config JSON, backups, logs, or error messages.
+- Treat empty search results as a hard failure.
