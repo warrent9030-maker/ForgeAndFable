@@ -8,8 +8,9 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.backup.BackupExportUseCase
 import com.forgeandfable.data.backup.BackupImportSummary
 import com.forgeandfable.data.backup.BackupImportUseCase
-import com.forgeandfable.data.localimport.ImportLocalFilesUseCase
+import com.forgeandfable.data.localimport.LocalImportScheduler
 import com.forgeandfable.data.localimport.LocalImportSummary
+import com.forgeandfable.data.localimport.LocalImportWorker
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.remote.auth.DebridProviderKey
@@ -36,6 +37,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -152,7 +155,7 @@ class SettingsViewModel @Inject constructor(
     private val tokenProvider: TokenProvider,
     private val torBoxRepository: TorBoxRepository,
     private val realDebridRepository: RealDebridRepository,
-    private val importLocalFiles: ImportLocalFilesUseCase,
+    private val localImportScheduler: LocalImportScheduler,
     private val libraryRepository: LibraryRepository,
     private val storageManager: StorageManager,
     private val backupExportUseCase: BackupExportUseCase,
@@ -208,6 +211,8 @@ class SettingsViewModel @Inject constructor(
                 )
             }
         }
+
+        localImportScheduler.lastWorkId()?.let(::observeLocalImportWork)
     }
 
     fun updateApiKey(key: String) {
@@ -415,29 +420,39 @@ class SettingsViewModel @Inject constructor(
 
     fun importFiles(uris: List<Uri>) {
         if (uris.isEmpty() || _uiState.value.isImporting) return
+        _uiState.value = _uiState.value.copy(
+            isImporting = true,
+            importProgress = 0f,
+            importSummary = null,
+            error = null,
+        )
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                isImporting = true,
-                importProgress = 0f,
-                importSummary = null,
-                error = null,
+            localImportScheduler.schedule(uris).fold(
+                onSuccess = ::observeLocalImportWork,
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        isImporting = false,
+                        importProgress = 1f,
+                        importSummary = LocalImportSummary(0, 0, listOf(error.message ?: "Import failed")),
+                    )
+                },
             )
-            val summary = runCatching {
-                importLocalFiles(uris) { progress ->
-                    _uiState.value = _uiState.value.copy(importProgress = progress)
+        }
+    }
+
+    private fun observeLocalImportWork(workId: java.util.UUID) {
+        viewModelScope.launch {
+            localImportScheduler.observe(workId)
+                .onEach { info ->
+                    if (info == null) return@onEach
+                    _uiState.value = _uiState.value.copy(
+                        isImporting = !info.state.isFinished,
+                        importProgress = LocalImportWorker.progress(info),
+                        importSummary = LocalImportWorker.summary(info),
+                    )
                 }
-            }.getOrElse { error ->
-                LocalImportSummary(
-                    importedCount = 0,
-                    duplicateCount = 0,
-                    failures = listOf(error.message ?: "Import failed"),
-                )
-            }
-            _uiState.value = _uiState.value.copy(
-                isImporting = false,
-                importProgress = 1f,
-                importSummary = summary,
-            )
+                .takeWhile { info -> info?.state?.isFinished != true }
+                .collect { }
         }
     }
 

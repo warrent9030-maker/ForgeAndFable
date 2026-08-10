@@ -110,6 +110,6 @@ data class LibraryItemEntity(
     @ColumnInfo(name = "download_cancellation_requested", defaultValue = "0")
     val downloadCancellationRequested: Boolean = false,
 
-    @ColumnInfo(name = "audiobookDeliveryOverride")
+    @ColumnInfo(name = "audiobookDeliveryOverride", defaultValue = "NULL")
     val audiobookDeliveryOverride: String? = null,
 )

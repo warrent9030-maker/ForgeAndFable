@@ -23,7 +23,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -34,8 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.domain.model.ScraperStatus
@@ -75,11 +76,17 @@ fun SourcesScreen(
     onNavigateToTorBoxQueue: () -> Unit,
     onNavigateToRealDebridQueue: () -> Unit,
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     val focusManager = LocalFocusManager.current
     var scraperInput by remember { mutableStateOf("") }
     var pendingDeleteProvider by remember { mutableStateOf<ScraperConfigEntity?>(null) }
+
+    LaunchedEffect(uiState.successMessage) {
+        if (uiState.successMessage?.startsWith("Added ") == true) {
+            scraperInput = ""
+        }
+    }
 
     LaunchedEffect(uiState.successMessage, uiState.error, uiState.inputError, uiState.deletedProviderMessage) {
         if (uiState.successMessage != null ||
@@ -219,8 +226,7 @@ fun SourcesScreen(
                         .background(PrimaryContainer)
                         .clickable(enabled = !uiState.isAddingProvider) {
                             focusManager.clearFocus()
-                            val accepted = viewModel.addProvider(scraperInput)
-                            if (accepted) scraperInput = ""
+                            viewModel.addProvider(scraperInput)
                         }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
@@ -302,6 +308,55 @@ fun SourcesScreen(
                 }
                 }
             }
+        }
+
+        uiState.pendingProviderPreview?.let { provider ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissProviderPreview,
+                title = { Text("Review source") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            provider.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = OnSurface,
+                        )
+                        if (provider.description.isNotBlank()) {
+                            Text(provider.description, color = OnSurfaceVariant)
+                        }
+                        Text(
+                            "This source has been validated but is not saved yet. Add it only if you trust its provider and requested permissions.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnSurfaceVariant,
+                        )
+                        provider.sourceUrl?.let { url ->
+                            Text(
+                                url,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OnSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = viewModel::confirmProviderPreview,
+                        enabled = !uiState.isAddingProvider,
+                    ) {
+                        Text(if (uiState.isAddingProvider) "Adding…" else "Add source")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::dismissProviderPreview) {
+                        Text("Cancel")
+                    }
+                },
+                containerColor = SurfaceContainer,
+                titleContentColor = OnSurface,
+                textContentColor = OnSurfaceVariant,
+            )
         }
 
         pendingDeleteProvider?.let { provider ->

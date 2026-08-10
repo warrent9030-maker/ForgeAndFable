@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SearchOff
@@ -35,16 +37,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.GenreItem
 import com.forgeandfable.ui.screens.search.SearchResultCard
 import com.forgeandfable.ui.components.ForgeEmptyState
+import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeShimmerPlaceholder
 import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.theme.Background
@@ -53,8 +58,10 @@ import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
+import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
+import com.forgeandfable.ui.theme.Tertiary
 
 /**
  * Discover screen — catalog browse + search.
@@ -73,7 +80,7 @@ fun DiscoverScreen(
     onNavigateToSearch: () -> Unit = {},
     onNavigateToBookDetail: (Long) -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val landing = resolveDiscoverLandingRows(
         filter = uiState.searchMediaFilter,
         audiobookPopular = uiState.audiobookPopular,
@@ -285,7 +292,7 @@ fun DiscoverScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
-                        items(uiState.recentlyViewed) { item ->
+                        items(uiState.recentlyViewed, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(104.dp)) {
                                 SearchResultCard(
                                     title = item.title,
@@ -343,7 +350,7 @@ fun DiscoverScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
-                        items(landing.popular) { item ->
+                        items(landing.popular, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(128.dp)) {
                                 SearchResultCard(
                                     title = item.title,
@@ -382,7 +389,7 @@ fun DiscoverScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
-                        items(landing.highlyRated) { item ->
+                        items(landing.highlyRated, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(128.dp)) {
                                 SearchResultCard(
                                     title = item.title,
@@ -421,7 +428,7 @@ fun DiscoverScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
-                        items(landing.newReleases) { item ->
+                        items(landing.newReleases, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(128.dp)) {
                                 SearchResultCard(
                                     title = item.title,
@@ -469,7 +476,7 @@ private fun DiscoverCarouselSection(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 20.dp),
         ) {
-            items(items) { item ->
+            items(items, key = { it.discoverListKey() }) { item ->
                 Box(Modifier.width(128.dp)) {
                     SearchResultCard(
                         title = item.title,
@@ -560,6 +567,122 @@ private fun FeedbackMessage(
 
 // ─── Explore Genres (chips) ─────────────────────────────────────
 
+@Composable
+private fun FeaturedSection() {
+    Column {
+        Text(
+            text = "Featured",
+            style = MaterialTheme.typography.headlineLarge,
+            color = OnSurface,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+        ) {
+            items(featuredBooks, key = { it.title }) { book ->
+                FeaturedCard(book = book)
+            }
+        }
+    }
+}
+
+private data class FeaturedBook(
+    val title: String,
+    val author: String,
+    val badge: String,
+    val badgeColor: Color,
+    val coverUrl: String? = null,
+    val gradient: Brush = Brush.verticalGradient(listOf(Color.Transparent, Background)),
+)
+
+private val featuredBooks = listOf(
+    FeaturedBook(
+        title = "The Obsidian Spire",
+        author = "Elara Vance",
+        badge = "Editor's Pick",
+        badgeColor = Primary,
+        coverUrl = "https://lh3.googleusercontent.com/aida-public/AB6AXuC73voFPg4lhDUANnK8yUAd05HwZyTca5vVr6W8kuKAoKQVgwmaUdFALd2hBEpCsLQjuBzn84vX2GrvXrTdqiCNASfazlM3OWyitUA1dEwYmAhQ3G11kQk-P3LgW0HrfvDi-GvAaDDg2ctRgbPiB1Ua37bdShCuU7I_LM8S1venhtZtWzZfmqYGBVHciIFcTTahBgQaV3ojTMCMopfFtH3qTLp1IDIbOdZuGLAm6VpoeoDbEeJQugRO5h48m4_gpI-PGCJ40c-FkxP0",
+    ),
+    FeaturedBook(
+        title = "Atlas of the Void",
+        author = "Julian Thorne",
+        badge = "New Release",
+        badgeColor = Primary.copy(red = 0.48f, green = 0.82f, blue = 1f),
+        coverUrl = "https://lh3.googleusercontent.com/aida-public/AB6AXuBir6k3A77SWEVM90jIK1Go1c1s6JsbmdIZPxQa6oKNaS8HbqNF4l-kYw0y1ODKNDW1LovQnGkdmgpbITWne30I0evMhlvxniZtogqS6fEBCt2UzUlDtMC7j3EE45Me3JXuB_CW4kF3CCodWR5kdC_1SEa-MR0MzBc5d9VJExy5SeGfMwIrPaEPB42LxIxzUtzAyTTeW22TWdKdp3U2vkrPDk2yzAJje2K5J-9FVI9-gs2iNS35WisoQZa86xDa_XT9hc8AlX4H-CpF",
+    ),
+    FeaturedBook(
+        title = "Echoes in Dust",
+        author = "M.K. Sterling",
+        badge = "Trending",
+        badgeColor = Tertiary,
+    ),
+)
+
+/** Stable identity for remote results, whose Room id is usually still zero. */
+private fun LibraryItemEntity.discoverListKey(): String =
+    if (id > 0L) "library:$id" else "${source.name}:$sourceId"
+
+@Composable
+private fun FeaturedCard(book: FeaturedBook) {
+    Box(
+        modifier = Modifier
+            .width(260.dp)
+            .aspectRatio(2f / 3f)
+            .clip(RoundedCornerShape(16.dp))
+            .background(SurfaceContainerHigh)
+            .clickable { /* navigate to detail */ },
+    ) {
+        // Cover image fills the card
+        ForgeCoverImage(
+            url = book.coverUrl,
+            fallbackEmoji = "📖",
+            fallbackLabel = book.title,
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(0.dp),
+        )
+
+        // Decorative gradient overlay (always on top of the image)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(book.gradient),
+        )
+
+        // Content at bottom
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(16.dp),
+        ) {
+            Text(
+                text = book.badge,
+                style = MaterialTheme.typography.labelMedium,
+                color = book.badgeColor,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = book.title,
+                style = MaterialTheme.typography.headlineMedium,
+                color = OnSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = book.author,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+            )
+        }
+    }
+}
+
+// ─── Explore Genres (dropdown) ──────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExploreGenresSection(
     genres: List<GenreItem>,

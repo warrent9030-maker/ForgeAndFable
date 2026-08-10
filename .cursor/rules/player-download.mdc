@@ -1,0 +1,34 @@
+---
+description: Playback engine, debrid downloads, and related UI conventions
+globs: "**/domain/player/**","**/domain/download/**","**/data/download/**","**/ui/screens/player/**","**/DownloadSourcePolicy.kt","**/BookDetailViewModel.kt"
+alwaysApply: false
+---
+
+# Player & downloads
+
+## Start here
+- Playback brain: `domain/player/ForgePlayerManager.kt` (`@Singleton` ExoPlayer + `playbackState`)
+- Service: `PlaybackService.kt` (`MediaLibraryService` / Android Auto)
+- Progress: `PlaybackProgressTracker` → `LibraryRepository.saveProgress`
+- UX helpers: `PlaybackUx`, `PlaybackSpeedResolver`, `ResumeRewindResolver`
+- UI: `PlayerViewModel` stays thin — delegate to manager
+- Downloads: `AppStorageDownloader`, policies in `data/download/`, worker `DebridDownloadRetryWorker`
+- Eligibility / enqueue: `DownloadSourcePolicy` + `BookDetailViewModel`
+
+## Player musts
+- Multi-part books: book-wide position via `BookTimeline` / `partDurationsMs` — file pos ≠ book pos
+- Speeds only via `PlaybackUx.audiobookSpeeds` + `PlaybackSpeedResolver`
+- Resume rewind only `ResumeRewindResolver.allowedSeconds` (0/10/15/20/30; default 10)
+- **Never** `playerManager.release()` in `PlaybackService.onDestroy` — singleton outlives the service
+
+## Download musts
+- Agree on `DownloadAttemptPolicy` everywhere (max 5 auto-retries; transient = IO/timeout/429/5xx)
+- Gate with `AutoDownloadPolicy` (wifi / mobile / connectivity)
+- Hold `DebridDownloadLocks` around processing; cancel via `DownloadCancellations`
+- Enqueue `DebridDownloadRetryWorker` with `ExistingWorkPolicy.KEEP`; `@HiltWorker` + `setForeground`
+- Store under app files (`downloads/`); redact URL query params in errors
+
+## Don't
+- Invent retry/backoff outside `DownloadAttemptPolicy`
+- Skip network policy or per-item locks
+- Put download eligibility only in UI copy — use `DownloadSourcePolicy`

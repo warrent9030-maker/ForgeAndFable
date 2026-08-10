@@ -19,4 +19,3 @@ const val TORRENT_SOURCE_NEEDS_DOWNLOAD =
 /** Shown when debrid accepted the magnet but files are not ready yet. */
 const val DEBRID_STREAM_STILL_PREPARING =
     "Debrid is still preparing this torrent. Tap Stream again in a moment."
-

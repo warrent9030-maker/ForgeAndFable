@@ -36,6 +36,7 @@ Tokens are kept in encrypted shared preferences and are not stored in the Room d
 
 ## Project documentation
 
+- [docs/AUDIOBOOK_RESEARCH_2026-07-28.md](docs/AUDIOBOOK_RESEARCH_2026-07-28.md) — current product research, prioritisation, and safe scraper-import decisions.
 - [CODEX_AUDIT.md](CODEX_AUDIT.md) — current end-to-end product and reliability audit.
 - [PROJECT_MAP.md](PROJECT_MAP.md) — concise source-code orientation.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — broad architecture and data-flow reference (some historical sections predate newer schema/features).

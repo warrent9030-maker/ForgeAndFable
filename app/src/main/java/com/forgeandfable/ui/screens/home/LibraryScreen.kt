@@ -28,6 +28,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,7 +70,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +88,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.entity.CollectionEntity
@@ -141,7 +144,7 @@ fun LibraryScreen(
     onNavigateToSources: () -> Unit,
     onNavigateToPeople: () -> Unit,
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     val haptics = LocalHapticFeedback.current
     var pendingDelete by remember { mutableStateOf<LibraryItemEntity?>(null) }
@@ -434,86 +437,85 @@ fun LibraryScreen(
                     }
                     Spacer(Modifier.height(24.dp))
                 } else {
-                    // 3-column grid with selection support
-                    val columns = 3
-                    val chunked = uiState.libraryEntries.chunked(columns)
-                    chunked.forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            row.forEach { entry ->
-                                when (entry) {
-                                    is LibraryDisplayEntry.Book -> {
-                                        val wp = entry.item
-                                        val selected = selectionState.isSelected(entry)
-                                        SelectableItemOverlay(
-                                            isSelected = selected,
-                                            isSelectionActive = isSelectionActive,
-                                            contentDescriptionLabel = wp.item.title,
-                                            onToggleSelection = {
-                                                viewModel.toggleBookSelection(wp.item.id)
+                    // 3-column lazy grid with selection support. The fixed
+                    // viewport keeps this nested scroller bounded while the
+                    // outer library page still owns the surrounding content.
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(640.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        items(
+                            items = uiState.libraryEntries,
+                            key = { it.libraryGridKey() },
+                        ) { entry ->
+                            when (entry) {
+                                is LibraryDisplayEntry.Book -> {
+                                    val wp = entry.item
+                                    val selected = selectionState.isSelected(entry)
+                                    SelectableItemOverlay(
+                                        isSelected = selected,
+                                        isSelectionActive = isSelectionActive,
+                                        contentDescriptionLabel = wp.item.title,
+                                        onToggleSelection = {
+                                            viewModel.toggleBookSelection(wp.item.id)
+                                        },
+                                        onLongPress = {
+                                            viewModel.enterSelectionAndToggleBook(wp.item.id)
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        LibraryGridItem(
+                                            item = wp.item,
+                                            progress = wp.progress?.progress ?: 0.0,
+                                            onClick = {
+                                                if (isSelectionActive) {
+                                                    viewModel.toggleBookSelection(wp.item.id)
+                                                } else {
+                                                    viewModel.onItemTap(wp.item, onNavigateToBookDetail)
+                                                }
                                             },
-                                            onLongPress = {
+                                            onLongClick = {
                                                 viewModel.enterSelectionAndToggleBook(wp.item.id)
                                             },
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            LibraryGridItem(
-                                                item = wp.item,
-                                                progress = wp.progress?.progress ?: 0.0,
-                                                onClick = {
-                                                    if (isSelectionActive) {
-                                                        viewModel.toggleBookSelection(wp.item.id)
-                                                    } else {
-                                                        viewModel.onItemTap(wp.item, onNavigateToBookDetail)
-                                                    }
-                                                },
-                                                onLongClick = {
-                                                    viewModel.enterSelectionAndToggleBook(wp.item.id)
-                                                },
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                        }
-                                    }
-                                    is LibraryDisplayEntry.Series -> {
-                                        val selected = selectionState.isSelected(entry)
-                                        SelectableItemOverlay(
-                                            isSelected = selected,
-                                            isSelectionActive = isSelectionActive,
-                                            contentDescriptionLabel = entry.shelf.name,
-                                            onToggleSelection = {
-                                                viewModel.toggleSeriesSelection(entry.shelf.name)
-                                            },
-                                            onLongPress = {
-                                                viewModel.enterSelectionAndToggleSeries(entry.shelf.name)
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            SeriesGridItem(
-                                                shelf = entry.shelf,
-                                                onClick = {
-                                                    if (isSelectionActive) {
-                                                        viewModel.toggleSeriesSelection(entry.shelf.name)
-                                                    } else {
-                                                        selectedSeries = entry.shelf
-                                                    }
-                                                },
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                        }
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
                                     }
                                 }
-                            }
-                            if (row.size < columns) {
-                                repeat(columns - row.size) {
-                                    Spacer(Modifier.weight(1f))
+                                is LibraryDisplayEntry.Series -> {
+                                    val selected = selectionState.isSelected(entry)
+                                    SelectableItemOverlay(
+                                        isSelected = selected,
+                                        isSelectionActive = isSelectionActive,
+                                        contentDescriptionLabel = entry.shelf.name,
+                                        onToggleSelection = {
+                                            viewModel.toggleSeriesSelection(entry.shelf.name)
+                                        },
+                                        onLongPress = {
+                                            viewModel.enterSelectionAndToggleSeries(entry.shelf.name)
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        SeriesGridItem(
+                                            shelf = entry.shelf,
+                                            onClick = {
+                                                if (isSelectionActive) {
+                                                    viewModel.toggleSeriesSelection(entry.shelf.name)
+                                                } else {
+                                                    selectedSeries = entry.shelf
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
                                 }
                             }
                         }
-                        Spacer(Modifier.height(16.dp))
                     }
-                    }
+                }
                 }
 
                 Spacer(Modifier.height(24.dp))
@@ -720,6 +722,11 @@ fun LibraryScreen(
     }
 
     // ---- top-level composables below ----
+}
+
+private fun LibraryDisplayEntry.libraryGridKey(): String = when (this) {
+    is LibraryDisplayEntry.Book -> "book:${item.item.id}"
+    is LibraryDisplayEntry.Series -> "series:${shelf.name}"
 }
 
 @Composable
@@ -1031,7 +1038,7 @@ private fun CollectionsSection(
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(shelf.items) { wp ->
+                items(shelf.items, key = { it.item.id }) { wp ->
                     CollectionShelfItem(
                         item = wp.item,
                         progress = wp.progress?.progress ?: 0.0,
@@ -1397,7 +1404,7 @@ private fun SeriesChooserDialog(
                     .height(420.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                itemsIndexed(shelf.items) { _, wp ->
+                itemsIndexed(shelf.items, key = { _, wp -> wp.item.id }) { _, wp ->
                     SeriesChooserItem(
                         item = wp.item,
                         progress = wp.progress?.progress ?: 0.0,

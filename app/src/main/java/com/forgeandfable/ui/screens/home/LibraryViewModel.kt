@@ -10,8 +10,9 @@ import com.forgeandfable.data.download.DebridDownloadLocks
 import com.forgeandfable.data.download.DownloadAttemptPolicy
 import com.forgeandfable.data.download.ManagedDownloadCleanup
 import com.forgeandfable.data.download.MultipartDownloadResumePolicy
-import com.forgeandfable.data.localimport.ImportLocalFilesUseCase
+import com.forgeandfable.data.localimport.LocalImportScheduler
 import com.forgeandfable.data.localimport.LocalImportSummary
+import com.forgeandfable.data.localimport.LocalImportWorker
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.CollectionEntity
@@ -60,12 +61,18 @@ import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -230,7 +237,7 @@ class LibraryViewModel @Inject constructor(
     private val userSettingsDao: UserSettingsDao,
     private val tokenProvider: TokenProvider,
     private val appStorageDownloader: AppStorageDownloader,
-    private val importLocalFiles: ImportLocalFilesUseCase,
+    private val localImportScheduler: LocalImportScheduler,
     private val bulkExportApi: BulkExportApi,
     val playerManager: ForgePlayerManager,
     private val audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
@@ -295,10 +302,17 @@ class LibraryViewModel @Inject constructor(
             }
         }
 
+        localImportScheduler.lastWorkId()?.let(::observeLocalImportWork)
+
         // Observe player state — start/stop periodic save when playing changes
         viewModelScope.launch {
-            playerManager.playbackState.collect { state ->
-                _uiState.value = _uiState.value.copy(isPlaying = state.isPlaying)
+            playerManager.playbackState
+                .map { it.isPlaying }
+                .distinctUntilChanged()
+                .collect { isPlaying ->
+                    if (_uiState.value.isPlaying != isPlaying) {
+                        _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
+                    }
             }
         }
     }
@@ -355,17 +369,27 @@ class LibraryViewModel @Inject constructor(
             val inboxItems = mutableListOf<DebridInboxItem>()
             val errors = mutableListOf<String>()
 
-            if (!torBoxToken.isNullOrBlank()) {
-                torBoxRepository.fetchRemoteInboxItems(bypassCache = true).fold(
+            // Providers are independent. Fetch both inboxes concurrently so a
+            // slow provider cannot hold the other provider's results hostage.
+            coroutineScope {
+                val torBoxFetch = if (!torBoxToken.isNullOrBlank()) {
+                    async { torBoxRepository.fetchRemoteInboxItems(bypassCache = true) }
+                } else {
+                    null
+                }
+                val realDebridFetch = if (!realDebridToken.isNullOrBlank()) {
+                    async { realDebridRepository.fetchTorrents() }
+                } else {
+                    null
+                }
+
+                torBoxFetch?.await()?.fold(
                     onSuccess = { remoteItems ->
                         inboxItems += torBoxRepository.filterBrowseableBookRemoteItems(remoteItems).map { it.toDebridInboxItem() }
                     },
                     onFailure = { error -> errors += torBoxFailureMessage(error) },
                 )
-            }
-
-            if (!realDebridToken.isNullOrBlank()) {
-                realDebridRepository.fetchTorrents().fold(
+                realDebridFetch?.await()?.fold(
                     onSuccess = { torrents ->
                         inboxItems += torrents
                             .map { torrent -> torrent to realDebridRepository.mapRemoteTorrentToItems(torrent) }
@@ -416,28 +440,38 @@ class LibraryViewModel @Inject constructor(
 
     fun importFiles(uris: List<Uri>) {
         if (uris.isEmpty() || _uiState.value.isImporting) return
+        _uiState.value = _uiState.value.copy(
+            isImporting = true,
+            importProgress = 0f,
+            importSummary = null,
+        )
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                isImporting = true,
-                importProgress = 0f,
-                importSummary = null,
+            localImportScheduler.schedule(uris).fold(
+                onSuccess = ::observeLocalImportWork,
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        isImporting = false,
+                        importProgress = 1f,
+                        importSummary = LocalImportSummary(0, 0, listOf(error.message ?: "Import failed")),
+                    )
+                },
             )
-            val summary = runCatching {
-                importLocalFiles(uris) { progress ->
-                    _uiState.value = _uiState.value.copy(importProgress = progress)
+        }
+    }
+
+    private fun observeLocalImportWork(workId: java.util.UUID) {
+        viewModelScope.launch {
+            localImportScheduler.observe(workId)
+                .onEach { info ->
+                    if (info == null) return@onEach
+                    _uiState.value = _uiState.value.copy(
+                        isImporting = !info.state.isFinished,
+                        importProgress = LocalImportWorker.progress(info),
+                        importSummary = LocalImportWorker.summary(info),
+                    )
                 }
-            }.getOrElse { error ->
-                LocalImportSummary(
-                    importedCount = 0,
-                    duplicateCount = 0,
-                    failures = listOf(error.message ?: "Import failed"),
-                )
-            }
-            _uiState.value = _uiState.value.copy(
-                isImporting = false,
-                importProgress = 1f,
-                importSummary = summary,
-            )
+                .takeWhile { info -> info?.state?.isFinished != true }
+                .collect { }
         }
     }
 

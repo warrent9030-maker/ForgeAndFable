@@ -28,6 +28,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 data class SourcesUiState(
@@ -40,6 +41,7 @@ data class SourcesUiState(
     val successMessage: String? = null,
     val deletedProviderMessage: String? = null,
     val isAddingProvider: Boolean = false,
+    val pendingProviderPreview: SourceImportPreview? = null,
     val isRefreshing: Boolean = false,
     val providerTestStates: Map<Long, SourceTestState> = emptyMap(),
 )
@@ -113,7 +115,7 @@ class SourcesViewModel @Inject constructor(
         }
     }
 
-    fun addProvider(input: String): Boolean {
+    fun addProvider(input: String) {
         val raw = input.trim()
         if (raw.isBlank()) {
             _uiState.value = _uiState.value.copy(
@@ -122,7 +124,7 @@ class SourcesViewModel @Inject constructor(
                 successMessage = null,
                 deletedProviderMessage = null,
             )
-            return false
+            return
         }
 
         viewModelScope.launch {
@@ -160,28 +162,52 @@ class SourcesViewModel @Inject constructor(
                     )
                 }
                 is ScraperConfigImporter.ImportResult.Valid -> {
-                    try {
-                        scraperConfigRepository.add(result.config)
-                        _uiState.value = _uiState.value.copy(
-                            inputError = null,
-                            error = null,
-                            successMessage = "Added ${result.config.name}",
-                            deletedProviderMessage = null,
-                            isAddingProvider = false,
-                        )
-                    } catch (e: Exception) {
-                        _uiState.value = _uiState.value.copy(
-                            inputError = null,
-                            error = "Failed to add provider: ${e.message ?: "unknown error"}",
-                            successMessage = null,
-                            deletedProviderMessage = null,
-                            isAddingProvider = false,
-                        )
-                    }
+                    _uiState.value = _uiState.value.copy(
+                        inputError = null,
+                        error = null,
+                        successMessage = null,
+                        deletedProviderMessage = null,
+                        isAddingProvider = false,
+                        pendingProviderPreview = SourceImportPreview(result.config),
+                    )
                 }
             }
         }
-        return true
+    }
+
+    fun confirmProviderPreview() {
+        val preview = _uiState.value.pendingProviderPreview ?: return
+        val config = preview.config
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isAddingProvider = true)
+            try {
+                scraperConfigRepository.add(config)
+                _uiState.value = _uiState.value.copy(
+                    inputError = null,
+                    error = null,
+                    successMessage = "Added ${config.name}",
+                    deletedProviderMessage = null,
+                    isAddingProvider = false,
+                    pendingProviderPreview = null,
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Failed to add provider: ${e.message ?: "unknown error"}",
+                    successMessage = null,
+                    deletedProviderMessage = null,
+                    isAddingProvider = false,
+                )
+            }
+        }
+    }
+
+    fun dismissProviderPreview() {
+        _uiState.value = _uiState.value.copy(
+            pendingProviderPreview = null,
+            isAddingProvider = false,
+            successMessage = null,
+            error = null,
+        )
     }
 
     private suspend fun fetchRemoteConfig(url: String): Result<String> = withContext(Dispatchers.IO) {
@@ -194,11 +220,21 @@ class SourcesViewModel @Inject constructor(
                 .url(url)
                 .header("Accept", "application/json")
                 .build()
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IllegalStateException("HTTP ${response.code}")
+            val response = okHttpClient.newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .callTimeout(REMOTE_IMPORT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .build()
+                .newCall(request)
+                .execute()
+            response.use {
+                if (it.isRedirect) {
+                    throw IllegalStateException("Provider JSON redirects are not allowed")
                 }
-                val body = response.body
+                if (!it.isSuccessful) {
+                    throw IllegalStateException("HTTP ${it.code}")
+                }
+                val body = it.body
                     ?.stringWithLimit(ScraperRequestPolicy.MAX_RESPONSE_BYTES)
                     .orEmpty()
                 if (body.isBlank()) {
@@ -390,5 +426,6 @@ class SourcesViewModel @Inject constructor(
 
     private companion object {
         const val SOURCE_TEST_QUERY = "test"
+        const val REMOTE_IMPORT_TIMEOUT_SECONDS = 15L
     }
 }
