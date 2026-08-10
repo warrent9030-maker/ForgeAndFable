@@ -1,68 +1,53 @@
----
-layout: default
-title: Privacy Policy
----
+# Forge & Fable privacy information
 
-# Forge & Fable Privacy Policy
+Last updated: 10 August 2026
 
-**Effective Date:** June 21, 2026
+Forge & Fable is a local-first Android application. It does not operate a central Forge & Fable user-account backend, and the project does not require an account for the core library.
 
-## Introduction
+## Information kept on the device
 
-Forge & Fable ("we", "our", or "the app") is an offline audiobook player. This privacy policy explains how we handle information when you use our application.
+The app stores the library and its metadata, reading and listening progress, bookmarks and highlights, collections, listening history, playback preferences, download state, and other settings in the app’s local Room database. Local imported files and app-managed downloads are stored in the app’s private storage. Listening and reading history is retained locally so that progress, resume, statistics, and history features work across app sessions.
 
-## Information We Do Not Collect
+The Kindle/Send-to-Kindle feature may store the Kindle email address entered in Settings locally. It is used only when the user explicitly starts an export.
 
-Forge & Fable is designed to operate entirely offline. We do **not** collect, transmit, or store:
+## Optional network services
 
-- Personal information (name, email, address, phone number)
-- Account credentials or passwords
-- Location data
-- Audio listening habits or content preferences
-- Device identifiers or usage analytics
-- Any data from your audiobook library
+Forge & Fable is not entirely offline. When a feature is used, it may communicate directly from the device with services such as:
 
-## Local Data Storage
+- TorBox and Real-Debrid, when the user configures those providers for source lookup, streaming, or downloads;
+- Audible catalogue endpoints, Open Library, and Google Books for catalogue and metadata requests;
+- user-configured scraper or API sources.
 
-All data created or used by the app is stored **locally on your device** only:
+Those services receive the network information needed to fulfil the request, such as the device’s IP address, request details, search terms, selected identifiers, and any information included in the request by the service. They operate under their own privacy policies, terms, retention rules, and security practices. Forge & Fable does not control those services.
 
-- Audiobook file metadata (titles, chapters, artwork extracted from your files)
-- Playback progress and bookmarks
-- App preferences (playback speed, sleep timer settings, theme)
+Images, catalogue metadata, source results, stream resolution, and downloads may therefore involve third-party network requests. The app does not add a Forge & Fable analytics, advertising, or telemetry service.
 
-This data never leaves your device and is deleted when the app is uninstalled.
+## Credentials
 
-## External Services
+TorBox and Real-Debrid credentials are kept in Android Keystore-backed encrypted preferences rather than the Room database. They are used to authenticate requests to the corresponding provider.
 
-Forge & Fable does not integrate with:
-- Cloud storage services
-- Social media platforms
-- Advertising networks
-- Analytics providers
-- Account or authentication systems
+Custom scraper definitions are kept separately from scraper secrets. API-key, bearer, and basic-auth credentials are moved to an Android Keystore-backed encrypted store. The Room configuration contains only the non-sensitive scraper definition and an opaque reference. Existing configurations that contain inline credentials are migrated when the app starts; if migration cannot safely complete, the inline value is removed from the persisted configuration and the source is marked as requiring the credential to be entered again. Credentials are not written to application logs.
 
-## Permissions
+## Backups and exports
 
-The app requests only the minimum permissions necessary:
+Manual Forge & Fable backups export local library metadata, progress, settings, collections, and related records so they can be restored on another installation. They do not intentionally include:
 
-- **Storage access**: To read audiobook files from your device's local storage
-- **Media playback**: To continue audio playback in the background
-- **Notification**: To display playback controls
+- TorBox, Real-Debrid, or scraper credentials;
+- bearer credentials, API keys, passwords, or basic-auth values;
+- signed or access-bearing provider/CDN download and stream URLs;
+- transient multipart `downloadUrl` values; or
+- local filesystem paths.
 
-## Children's Privacy
+Authenticated scraper definitions may be restored as inactive or unhealthy until their credential is entered again. Backup files are created at a user-selected destination and should still be protected like any other personal export.
 
-Forge & Fable does not knowingly collect any information from children under 13. The app contains no user accounts, no communication features, and no advertising.
+Android backup/device-transfer exclusions also exclude the local database, downloads, backup files, and encrypted credential stores.
 
-## Changes to This Policy
+## Kindle sharing
 
-We may update this privacy policy from time to time. Any changes will be posted at this URL with an updated effective date.
+When the user explicitly initiates Send-to-Kindle, Forge & Fable prepares URI-scoped attachments and hands the attachments, Kindle address, and email details to the user’s chosen email application. The email application and email provider then handle the message according to their own policies. Forge & Fable does not send the email silently from a Forge & Fable server.
 
-## Contact Us
+## Deletion and control
 
-If you have questions about this privacy policy, please contact us at:
+The user can remove library items, imported files, downloads, scraper definitions, and stored provider credentials through the app’s available controls. Android’s app-data clearing and uninstall controls remove local app data according to Android’s behaviour. Third-party services retain or delete information under their own controls and policies.
 
-[Your contact email — update this before publishing]
-
----
-
-*Last updated: June 21, 2026*
+For questions or privacy requests, contact the project through its official support or project page. No separate Forge & Fable contact email is defined in this repository.

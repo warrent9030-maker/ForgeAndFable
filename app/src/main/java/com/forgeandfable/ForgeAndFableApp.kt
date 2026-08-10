@@ -8,6 +8,7 @@ import coil.ImageLoaderFactory
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.localimport.LocalFileImporter
 import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.download.DownloadNotificationManager
 import com.forgeandfable.domain.sync.SyncWorker
@@ -38,6 +39,9 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     lateinit var userSettingsDao: UserSettingsDao
 
     @Inject
+    lateinit var scraperConfigRepository: ScraperConfigRepository
+
+    @Inject
     lateinit var playbackProgressTracker: PlaybackProgressTracker
 
     @Inject
@@ -54,15 +58,21 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
         audiobookPlaybackCoordinator.initialize()
         playerManager.restorePersistedPlayback()
         downloadNotificationManager.createChannels()
-        SyncWorker.schedule(this)
         // A foreground transfer can be interrupted without running coroutine cleanup when
         // Android kills the process. On every cold start, remove hidden partial files and
         // enqueue the durable worker so QUEUED/WAITING/READY/DOWNLOADING rows resume.
         recoveryScope.launch {
+            // Move any legacy inline scraper credentials into encrypted storage before
+            // scheduled sync can read the definitions. Failures are represented on the
+            // provider row; no credential value is logged or retained in Room.
+            scraperConfigRepository.migrateLegacyCredentials()
             appStorageDownloader.cleanUpIncompleteDownloads()
             localFileImporter.cleanUpIncompleteImports()
             val allowMobileData = userSettingsDao.get()?.allowMobileDataDownloads == true
             DebridDownloadRetryWorker.enqueue(this@ForgeAndFableApp, allowMobileData)
+            // Schedule scraper sync only after legacy credentials have been migrated or marked
+            // as requiring re-entry, so a worker cannot race the persistence boundary.
+            SyncWorker.schedule(this@ForgeAndFableApp)
         }
     }
 

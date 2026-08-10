@@ -17,6 +17,9 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.LibraryItem
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.model.RealDebridSourceIdentity
+import com.forgeandfable.domain.model.TorBoxSourceIdentity
+import com.forgeandfable.security.SensitiveDataRedactor
 import com.forgeandfable.domain.model.Progress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -88,10 +91,10 @@ class LibraryRepository(
         libraryItemDao.getBySource(source, sourceId)
 
     suspend fun insert(item: LibraryItemEntity): Long =
-        libraryItemDao.insert(item)
+        libraryItemDao.insert(item.sanitizeProviderData())
 
     suspend fun update(item: LibraryItemEntity) =
-        libraryItemDao.update(item)
+        libraryItemDao.update(item.sanitizeProviderData())
 
     suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) =
         libraryItemDao.updateAudiobookDeliveryOverride(itemId, value)
@@ -146,6 +149,36 @@ class LibraryRepository(
 
     suspend fun clearAllDownloadStates() =
         libraryItemDao.clearAllDownloadStates()
+
+    /**
+     * Provider URLs are transient response data. Once a durable provider identity is present,
+     * Room keeps only that identity and any local progress; multipart encoding also strips URLs.
+     * Direct legacy provider links remain available only until a durable identity is known so
+     * existing one-shot flows continue to work.
+     */
+    private fun LibraryItemEntity.sanitizeProviderData(): LibraryItemEntity {
+        val durableProviderIdentity = when {
+            source == ContentSource.TORBOX -> torBoxTorrentId != null ||
+                TorBoxSourceIdentity.hasTorBoxSourceId(sourceId)
+            source == ContentSource.REAL_DEBRID -> realDebridTorrentId != null ||
+                RealDebridSourceIdentity.isRealDebridSourceId(sourceId)
+            TorBoxSourceIdentity.hasTorBoxSourceId(sourceId) ||
+                RealDebridSourceIdentity.isRealDebridSourceId(sourceId) -> true
+            else -> false
+        }
+        val sanitizedParts = torBoxAudioParts
+            ?.let { DebridAudioParts.decode(it) }
+            ?.takeIf { it.isNotEmpty() }
+            ?.let(DebridAudioParts::encode)
+        return copy(
+            remoteUrl = if (durableProviderIdentity) {
+                null
+            } else {
+                SensitiveDataRedactor.retainSafeUrl(remoteUrl)
+            },
+            torBoxAudioParts = sanitizedParts,
+        )
+    }
 
     // ── Collections ──────────────────────────────────────────────
 
@@ -281,10 +314,12 @@ class LibraryRepository(
         )
         progressDao.upsert(entity)
         libraryItemDao.getById(itemId)?.let { item ->
-            libraryItemDao.update(item.copy(
-                lastOpenedAt = System.currentTimeMillis(),
-                isFinished = progress >= 1.0,
-            ))
+            libraryItemDao.update(
+                item.copy(
+                    lastOpenedAt = System.currentTimeMillis(),
+                    isFinished = progress >= 1.0,
+                ).sanitizeProviderData(),
+            )
         }
     }
 

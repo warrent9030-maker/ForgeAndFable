@@ -1,144 +1,46 @@
-# ForgeAndFable — Agent Guide
+# Forge & Fable agent guide
 
-Local-first Android audiobook + e-reader app (Jetpack Compose, Room, Hilt, Retrofit).
+Forge & Fable is a local-first Android audiobook and ebook app built with Kotlin, Compose, Room, Hilt, Retrofit/OkHttp, Media3, WorkManager, and AndroidX Security Crypto.
 
-For deep design notes (schemas, scraper contract, data flows), see `ARCHITECTURE.md` — read it only when the task needs that depth.
+## Read first
 
----
+1. `PROJECT_MAP.md` is the authoritative current architecture, schema, data-flow, security-boundary, and test orientation.
+2. `BUILD.md` is authoritative for local and CI build commands.
+3. `docs/privacy-policy.md` describes current data handling.
+
+`ARCHITECTURE.md`, `CODEX_AUDIT.md`, and `new_features.md` are historical/reference records. They must not override `PROJECT_MAP.md` or current source code.
 
 ## Where things live
 
-Root source: `app/src/main/java/com/forgeandfable/`
+| Area | Start here |
+| --- | --- |
+| App entry and DI | `ForgeAndFableApp.kt`, `MainActivity.kt`, `di/AppModule.kt` |
+| Current architecture | `PROJECT_MAP.md` |
+| Room database | `data/local/AppDatabase.kt`, `data/local/dao/`, `data/local/entity/` |
+| Repositories | `data/repository/LibraryRepository.kt` and feature repositories |
+| Remote APIs and credentials | `data/remote/`, `data/remote/auth/` |
+| Downloads and storage | `data/download/`, `data/storage/`, `domain/download/` |
+| Backups and imports | `data/backup/`, `data/import/` |
+| Scrapers | `domain/scraper/`, `ScraperConfigRepository.kt`, `EncryptedScraperSecretStore.kt` |
+| Playback | `domain/player/`, `ui/screens/player/` |
+| Readers | `domain/epub/`, `domain/pdf/`, `domain/mobi/`, `ui/screens/reader/` |
+| Kindle export | `domain/export/`, `ui/screens/kindle/` |
+| Tests | `app/src/test/`, `app/src/androidTest/` |
 
-| Area | Path | Start here |
-|------|------|------------|
-| App entry / Hilt | `.` | `ForgeAndFableApp.kt`, `MainActivity.kt` |
-| DI | `di/` | `AppModule.kt` |
-| Navigation / routes | `ui/navigation/` | `AppNavigation.kt` (`Routes`) |
-| Shared UI | `ui/components/`, `ui/theme/` | `SharedComponents.kt`, `Theme.kt` |
-| Room DB | `data/local/` | `AppDatabase.kt`, `dao/`, `entity/` |
-| Repos | `data/repository/` | `LibraryRepository.kt` + feature repos |
-| Remote APIs | `data/remote/` | `*Api.kt`, `auth/`, `model/` |
-| Downloads / storage | `data/download/`, `data/storage/` | `AppStorageDownloader.kt`, `StorageManager.kt` |
-| Backup / local import | `data/backup/`, `data/import/` | `BackupExportUseCase.kt`, `LocalFileImporter.kt` |
-| Scrapers | `domain/scraper/` | `ScraperEngine.kt`, `ScraperConfigContract.kt` |
-| Playback | `domain/player/` | `PlaybackService.kt`, `ForgePlayerManager.kt` |
-| Reader formats | `domain/epub/`, `domain/pdf/`, `domain/mobi/` | matching parsers |
-| Kindle / bulk export | `domain/export/` | `KindleExportWorker.kt`, `CreateBulkExportUseCase.kt` |
-| Sync / download workers | `domain/sync/`, `domain/download/` | `SyncWorker.kt`, `DebridDownloadRetryWorker.kt` |
-| Domain models | `domain/model/` | `LibraryItem.kt`, `Progress.kt`, etc. |
+## Non-negotiable boundaries
 
-### Screens → files
+- Keep the app local-first. Do not add accounts, a backend, analytics, or telemetry.
+- Use JDK 17. See `BUILD.md` for the Android SDK and exact commands.
+- Room is schema version 24. Add and register named migrations, update exported schemas, and extend `AppDatabaseMigrationTest.kt`; never add destructive fallback.
+- `23->24` adds global `STREAM_FIRST` audiobook delivery preference and nullable per-book override.
+- Persist durable provider identities and file IDs. TorBox/Real-Debrid resolved URLs and multipart `downloadUrl` values are transient.
+- Manual backups must pass through `BackupSanitizer`; they omit credentials, signed provider URLs, multipart download URLs, and local filesystem paths.
+- Scraper API-key, bearer, and basic credentials belong in the Keystore-backed `EncryptedScraperSecretStore`, not `ScraperConfigEntity.configJson`. Legacy inline credentials must migrate or fail closed for re-entry.
+- Hold `DebridDownloadLocks`, preserve durable cancellation markers, use the bounded download retry policy, and establish foreground execution before long-running downloads.
+- Release playback requires HTTPS for remote streams. Debug-only cleartext is limited by `RemoteAudioUrlPolicy` to loopback/emulator hosts; local filesystem playback remains supported.
+- FileProvider sharing is limited to managed `downloads/` and `imports/` paths and remains `exported=false` with URI grants.
+- Never log, hardcode, or include real credentials. Redact provider errors and query credentials.
 
-Each screen lives under `ui/screens/<feature>/` as `*Screen.kt` + `*ViewModel.kt` (when present).
+## Scoped rules
 
-| Feature | Package | Notes |
-|---------|---------|--------|
-| Library (home tab) | `home/` | `LibraryScreen` / `LibraryViewModel` |
-| Discover | `discover/` | Catalog browse + ranking helpers |
-| Sources | `sources/` | Provider / scraper management |
-| Stats | `stats/` | |
-| Settings | `settings/` | |
-| Search | `search/` | |
-| Book detail / sources list | `detail/` | Download source policy, dedupe, trust |
-| Reader | `reader/` | EPUB/PDF/MOBI reading UI |
-| Player | `player/` | UI; engine is `domain/player/` |
-| TorBox queue | `torbox/` | |
-| Real-Debrid queue | `realdebrid/` | |
-| Kindle export UI | `kindle/` | Sheets/cards; logic in `domain/export/` |
-| Onboarding | `onboarding/` | |
-
-### Task → first files
-
-| Working on… | Open first |
-|-------------|------------|
-| Nav / bottom tabs | `ui/navigation/AppNavigation.kt` |
-| Library list / collections | `ui/screens/home/`, `data/repository/LibraryRepository.kt` |
-| Discover / metadata APIs | `ui/screens/discover/`, `data/repository/{OpenLibrary,GoogleBooks,Audible,Genre}Repository.kt` |
-| Adding/editing scrapers | `domain/scraper/`, `ui/screens/sources/`, `data/repository/ScraperConfigRepository.kt` |
-| TorBox | `data/remote/TorBoxApi.kt`, `data/repository/TorBoxRepository.kt`, `ui/screens/torbox/` |
-| Real-Debrid | `data/remote/RealDebridApi.kt`, `data/repository/RealDebridRepository.kt`, `ui/screens/realdebrid/` |
-| Downloads | `data/download/`, `domain/download/` |
-| Audio playback | `domain/player/`, `ui/screens/player/` |
-| Reading / formats | `ui/screens/reader/`, `domain/epub|pdf|mobi/` |
-| Bookmarks / progress | `data/repository/LibraryRepository.kt`, `data/local/dao/{Bookmark,Progress}Dao.kt` |
-| Backup / restore | `data/backup/` |
-| Local file import | `data/import/` |
-| Kindle send | `domain/export/`, `ui/screens/kindle/` |
-| Schema / migrations | `data/local/AppDatabase.kt`, `data/local/entity/` |
-| Tests | `app/src/test/java/com/forgeandfable/` (mirrors main packages) |
-
-**Agent tip:** Prefer `@`-attaching the row above over repo-wide search. Do not load all of `ARCHITECTURE.md` unless the task needs contracts or flows.
-
-**Scoped rules** (auto-applied when matching files are in play): `.cursor/rules/scrapers.mdc`, `player-download.mdc`, `room-db.mdc`.
-
----
-
-# Build Guide
-
-## Environment Requirements
-
-- **JDK 17** is required. JDK 21 is installed but only has JRE (missing `jlink`), so builds must use JDK 17:
-  ```
-  JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew <task>
-  ```
-
-## Version Code
-
-- GitHub Actions CI uses `github.run_number` as `versionCode` via `-PversionCode=<number>`
-- Check latest release run number before building locally:
-  ```
-  gh release list --repo warrent9030-maker/ForgeAndFable --limit 5
-  ```
-- Version codes are in the release tag format: `v0.1.0-alpha.YYYYMMDD.<run_number>`
-- Always build with a version code **higher** than the latest release so the APK can update existing installs:
-  ```
-  JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew assembleDebug -PversionCode=<next_number>
-  ```
-
-## Signing
-
-- **Debug keystore**: `app/keystores/forgeandfable-debug.jks` (committed to repo)
-  - Password: `forgeandfable`
-  - Key alias: `forgeandfable-debug`
-- **No release keystore** exists. All GitHub releases ship debug APKs.
-- Debug builds have `applicationIdSuffix = ".debug"` → application ID is `com.forgeandfable.debug`
-
-## Building APKs
-
-**Debug APK** (signed, installable):
-```
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew assembleDebug -PversionCode=<number>
-```
-Output: `app/build/outputs/apk/debug/app-debug.apk`
-
-**Release APK** (unsigned, needs manual signing):
-```
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew assembleRelease -PversionCode=<number>
-```
-Output: `app/build/outputs/apk/release/app-release-unsigned.apk`
-
-Sign with:
-```
-~/Android/Sdk/build-tools/34.0.0/apksigner sign \
-  --ks app/keystores/forgeandfable-debug.jks \
-  --ks-pass pass:forgeandfable \
-  --key-pass pass:forgeandfable \
-  --ks-key-alias forgeandfable-debug \
-  --out app/build/outputs/apk/release/app-release-signed.apk \
-  app/build/outputs/apk/release/app-release-unsigned.apk
-```
-
-## Installing on Device
-
-```
-~/Android/Sdk/platform-tools/adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-If adb is not connected, transfer the APK to the phone and install manually. If "app not installed" error occurs, it's likely a version code or signing mismatch — uninstall the existing app first.
-
-## CI/CD
-
-- `.github/workflows/build.yml` runs on push to `main` and `dev`
-- Builds debug + release APKs, runs lint/check/tests, OSV dependency scan
-- On `main` pushes: creates GitHub Release with the debug APK
+Read the matching `.cursor/rules/` file when working in player/download, Room, or scraper code. Keep those rules aligned with `PROJECT_MAP.md` and current source rather than historical audits.

@@ -2,6 +2,7 @@ package com.forgeandfable.data.download
 
 import android.content.Context
 import com.forgeandfable.data.storage.ManagedStorageRoots
+import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
@@ -110,6 +111,7 @@ class AppStorageDownloader(
                 val errorBody = response.body?.string()
                     ?.take(500)
                     ?.takeIf { it.isNotBlank() }
+                    ?.let(SensitiveDataRedactor::redactMessage)
                 val safeUrl = url.redactedForDisplay()
                 val errorDetails = buildString {
                     append("Download failed for $safeUrl: HTTP ${response.code} ${response.message}")

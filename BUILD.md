@@ -2,86 +2,58 @@
 
 ## Prerequisites
 
-- **JDK 17** or later — [Download](https://adoptium.net/temurin/releases/?version=17)
-- **Android Studio** Hedgehog (2023.1.1) or later — [Download](https://developer.android.com/studio)
-- **Android SDK** — API 36 (installed via Android Studio SDK Manager)
-- **Git**
+- JDK 17.
+- Android SDK 36 and platform-tools.
+- An Android device or emulator for instrumentation tests.
+- Git.
 
-## Quick Start (Terminal)
+The Gradle wrapper is committed and currently uses Gradle 8.14.5. Do not regenerate it as part of a normal build. Configure `local.properties` with the SDK path appropriate to the machine, or set `ANDROID_HOME`/`ANDROID_SDK_ROOT` for command-line builds.
 
-```bash
-# 1. Navigate to the project
-cd ForgeAndFable
+## Local commands
 
-# 2. Download the Gradle wrapper jar
-gradle wrapper --gradle-version=8.7
-# If gradle is not installed: download from
-# https://services.gradle.org/distributions/gradle-8.7-bin.zip
-# and place gradle-wrapper.jar in gradle/wrapper/
-
-# 3. Build debug APK
-./gradlew assembleDebug
-
-# APK location:
-#   app/build/outputs/apk/debug/app-debug.apk
-```
-
-## Quick Start (Android Studio)
-
-1. **Open project**: File → Open → select the `ForgeAndFable/` directory
-2. **Sync**: Wait for Gradle sync to finish (downloads dependencies)
-3. **Run**: Select `app` configuration → Run ▶️ (or Build → Build Bundle(s) / APK(s) → Build APK)
-
-## Build Variants
-
-| Variant | Command | APK Location |
-|---------|---------|--------------|
-| Debug   | `./gradlew assembleDebug` | `app/build/outputs/apk/debug/app-debug.apk` |
-| Release | `./gradlew assembleRelease` | `app/build/outputs/apk/release/app-release-unsigned.apk` |
-
-The debug APK is ready to install on any device or emulator.
-
-## Installing on Device
+From the repository root:
 
 ```bash
-# With USB debugging enabled:
-adb install app/build/outputs/apk/debug/app-debug.apk
-
-# Or drag the APK onto an emulator, or
-# open the APK from Android Studio's "Device Explorer"
+./gradlew :app:testDebugUnitTest --no-daemon --console=plain
+./gradlew :app:lintDebug --no-daemon --console=plain
+./gradlew :app:assembleDebug --no-daemon --console=plain
+./gradlew :app:lintRelease :app:assembleRelease :app:minifyReleaseWithR8 --no-daemon --console=plain
 ```
 
-## CI Build (GitHub Actions)
+On Windows PowerShell, set the required tools before running the same commands:
 
-Push to `main` or `dev` triggers an automatic build via the workflow in
-`.github/workflows/build.yml`. The debug APK is uploaded as a build
-artifact and is available under the Actions tab for 7 days.
+```powershell
+$env:JAVA_HOME = 'C:\path\to\jdk-17'
+$env:ANDROID_HOME = 'C:\path\to\Android\Sdk'
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+.\gradlew :app:testDebugUnitTest --no-daemon --console=plain
+```
 
-### Release signing
+Outputs:
 
-Release APKs are intentionally assembled unsigned. No production private key
-or password is stored in this repository. A distribution workflow must inject
-a new, uncompromised signing key from a protected secret store and sign the
-artifact after the build. Never add a fallback signing password to Gradle.
+- Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
+- Unsigned release APK: `app/build/outputs/apk/release/app-release-unsigned.apk`
 
-When production signing is introduced, generate the key outside the repository,
-store it only in the distribution service's protected secret store, and document
-the rotation/recovery procedure without recording credentials.
+## Instrumentation
 
-## Dependencies
+With a booted API 35+ emulator or connected device:
 
-The project uses a version catalog approach — all dependency versions
-are declared in `app/build.gradle.kts`. Key libraries:
+```bash
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest \
+  --no-daemon --console=plain
+```
 
-| Library | Version | Purpose |
-|---------|---------|---------|
-| Compose BOM | 2025.09.00 | UI framework |
-| Room | 2.6.1 | Local database |
-| Hilt | 2.52 | Dependency injection |
-| Retrofit | 2.11.0 | TorBox API client |
-| OkHttp | 4.12.0 | HTTP + auth interceptor |
-| Coil | 2.6.0 | Image loading |
-| Media3 (ExoPlayer) | 1.3.1 | Audiobook playback |
-| WorkManager | 2.10.0 | Background scraper sync and durable download recovery |
-| Security Crypto | 1.1.0 | Encrypted token storage |
-| Kotlinx Serialization | 1.6.3 | JSON parsing |
+The migration tests use the exported Room schemas in `app/schemas/` and cover v20→v24 and v23→v24. The CI workflow runs this class in a dedicated API 35 emulator job.
+
+## CI and release
+
+`.github/workflows/build.yml` keeps the normal checks together: debug unit tests, debug lint/build, release lint/build/R8, OSV dependency scanning, and Gitleaks history scanning. A separate `Room migration instrumentation` job runs the migration tests on an API 35 emulator with JDK 17. Gitleaks uses an explicit pinned image version.
+
+Pushes to `main` also build and publish the current debug APK as a dated alpha GitHub Release. Pull requests run checks but do not publish releases. The published APK is a debug build for testing, not a production-signed release.
+
+Release APKs are intentionally unsigned. No signing key or password belongs in this repository. Public distribution still requires a protected signing workflow with an externally managed key, verification, and a documented rotation/recovery process.
+
+## Network and local development
+
+Release builds disable cleartext traffic. Remote audiobook playback requires HTTPS; debug builds permit only loopback/emulator-host HTTP through the playback policy for local development. Local filesystem playback is independent of this network setting.

@@ -8,6 +8,7 @@
         <exclude domain="file" path="forge_backup/" />
         <exclude domain="sharedpref" path="forge_torbox_secure.xml" />
         <exclude domain="sharedpref" path="forge_real_debrid_secure.xml" />
+        <exclude domain="sharedpref" path="forge_scraper_secure.xml" />
         <exclude domain="sharedpref" path="forge_backup.xml" />
     </cloud-backup>
     <device-transfer>
@@ -18,6 +19,7 @@
         <exclude domain="file" path="forge_backup/" />
         <exclude domain="sharedpref" path="forge_torbox_secure.xml" />
         <exclude domain="sharedpref" path="forge_real_debrid_secure.xml" />
+        <exclude domain="sharedpref" path="forge_scraper_secure.xml" />
         <exclude domain="sharedpref" path="forge_backup.xml" />
     </device-transfer>
 </data-extraction-rules>

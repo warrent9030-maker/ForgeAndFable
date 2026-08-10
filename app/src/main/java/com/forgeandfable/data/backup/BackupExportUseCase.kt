@@ -21,6 +21,8 @@ import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.DebridAudioParts
+import com.forgeandfable.domain.scraper.ScraperConfigSecurity
+import com.forgeandfable.security.SensitiveDataRedactor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.zip.GZIPOutputStream
 import javax.inject.Inject
@@ -29,8 +31,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 @Singleton
 class BackupExportUseCase @Inject constructor(
@@ -45,11 +45,9 @@ class BackupExportUseCase @Inject constructor(
     private val chapterDao: ChapterDao,
     private val listeningSessionDao: ListeningSessionDao,
 ) {
-    private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
-
     operator fun invoke(uri: Uri): Flow<Float> = flow {
         emit(0.05f)
-        val payload = BackupPayloadDto(
+        val payload = BackupSanitizer.sanitizePayload(BackupPayloadDto(
             libraryItems = libraryItemDao.getAllSync().map { it.toBackupDto() },
             progress = progressDao.getAllSync().map { it.toBackupDto() },
             userSettings = userSettingsDao.get()?.toBackupDto(),
@@ -69,9 +67,9 @@ class BackupExportUseCase @Inject constructor(
             listeningSessions = listeningSessionDao.getAllSync().map {
                 ListeningSessionBackupDto(it.id, it.libraryItemId, it.startedAt, it.durationMs)
             },
-        )
+        ))
         emit(0.5f)
-        val payloadJson = json.encodeToString(payload)
+        val payloadJson = BackupJsonCodec.encodePayload(payload)
         val file = ForgeBackupFileDto(
             manifest = BackupManifestDto(
                     formatVersion = 2,
@@ -83,7 +81,7 @@ class BackupExportUseCase @Inject constructor(
             ),
             payload = payload,
         )
-        val fileJson = json.encodeToString(file)
+        val fileJson = BackupJsonCodec.encodeFile(file)
         withContext(Dispatchers.IO) {
             val output = context.contentResolver.openOutputStream(uri)
                 ?: error("Could not open backup destination")
@@ -172,14 +170,14 @@ class BackupExportUseCase @Inject constructor(
             name = name,
             description = description,
             version = version,
-            configJson = configJson,
+            configJson = ScraperConfigSecurity.sanitizeForBackupJson(configJson),
             sourceType = sourceType.name,
-            sourceUrl = sourceUrl,
+            sourceUrl = SensitiveDataRedactor.retainBackupSafeUrl(sourceUrl),
             isDefault = isDefault,
             isActive = isActive,
             status = status.name,
             lastSyncAt = lastSyncAt,
-            errorMessage = errorMessage,
+            errorMessage = SensitiveDataRedactor.redactMessage(errorMessage),
         )
 
     private fun PlaybackSpeedOverrideEntity.toBackupDto(): PlaybackSpeedOverrideBackupDto =

@@ -653,8 +653,10 @@ class TorBoxRepositoryTest {
         assertEquals(42, audiobook.torBoxTorrentId)
         assertNull(audiobook.torBoxFileId)
         assertEquals(6_000, audiobook.fileSize)
+        assertNull(audiobook.remoteUrl)
         val parts = TorBoxAudioParts.decode(audiobook.torBoxAudioParts)
         assertEquals(listOf(10, 11, 12), parts.map { it.id })
+        assertTrue(parts.all { it.downloadUrl == null })
     }
 
     @Test
@@ -707,6 +709,7 @@ class TorBoxRepositoryTest {
         assertEquals("42_10", item.sourceId)
         assertEquals(42, item.torBoxTorrentId)
         assertEquals(10, item.torBoxFileId)
+        assertNull(item.remoteUrl)
         assertEquals("The Martian", item.title)
         assertEquals(MediaType.AUDIOBOOK, item.mediaType)
         assertEquals(MediaFormat.M4B, item.format)

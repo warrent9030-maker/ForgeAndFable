@@ -24,6 +24,7 @@ import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.auth.DebridProviderKey
 import com.forgeandfable.data.remote.auth.DebridTokenProvider
 import com.forgeandfable.data.remote.auth.EncryptedTokenProvider
+import com.forgeandfable.data.remote.auth.EncryptedScraperSecretStore
 import com.forgeandfable.data.remote.auth.TokenInterceptor
 import com.forgeandfable.data.remote.auth.TokenProvider
 import okhttp3.MediaType.Companion.toMediaType
@@ -42,6 +43,7 @@ import com.forgeandfable.domain.mobi.Mobi6Parser
 import com.forgeandfable.domain.mobi.MobiParser
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.domain.scraper.PublicOnlyDns
+import com.forgeandfable.domain.scraper.ScraperSecretStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -131,6 +133,11 @@ object AppModule {
     @Singleton
     fun provideTokenProvider(@ApplicationContext context: Context): TokenProvider =
         EncryptedTokenProvider(context)
+
+    @Provides
+    @Singleton
+    fun provideScraperSecretStore(@ApplicationContext context: Context): ScraperSecretStore =
+        EncryptedScraperSecretStore(context)
 
     @Provides
     @Singleton
@@ -249,7 +256,8 @@ object AppModule {
     @Singleton
     fun provideScraperConfigRepository(
         scraperConfigDao: ScraperConfigDao,
-    ): ScraperConfigRepository = ScraperConfigRepository(scraperConfigDao)
+        secretStore: ScraperSecretStore,
+    ): ScraperConfigRepository = ScraperConfigRepository(scraperConfigDao, secretStore)
 
     @Provides
     @Singleton
@@ -278,11 +286,15 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideScraperEngine(@PublicApiClient publicOkHttpClient: OkHttpClient): ScraperEngine =
+    fun provideScraperEngine(
+        @PublicApiClient publicOkHttpClient: OkHttpClient,
+        secretStore: ScraperSecretStore,
+    ): ScraperEngine =
         ScraperEngine(
             publicOkHttpClient.newBuilder()
                 .dns(PublicOnlyDns())
                 .build(),
+            secretStore = secretStore,
         )
 
     @Provides

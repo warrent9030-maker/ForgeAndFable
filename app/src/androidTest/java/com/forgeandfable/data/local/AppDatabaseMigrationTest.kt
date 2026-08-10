@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,17 +20,24 @@ import org.junit.runner.RunWith
 class AppDatabaseMigrationTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val databaseName = "migration-v20-to-latest"
+    private val v23DatabaseName = "migration-v23-to-v24"
 
     @get:Rule
     val helper = MigrationTestHelper(
         InstrumentationRegistry.getInstrumentation(),
-        AppDatabase::class.java.canonicalName,
+        AppDatabase::class.java.name,
         FrameworkSQLiteOpenHelperFactory(),
     )
+
+    @Before
+    fun cleanUpBeforeTest() {
+        cleanUp()
+    }
 
     @After
     fun cleanUp() {
         context.deleteDatabase(databaseName)
+        context.deleteDatabase(v23DatabaseName)
     }
 
     @Test
@@ -48,7 +56,7 @@ class AppDatabaseMigrationTest {
                     41, 'Migration Book', 'Legacy Author', 'kept description', 'Fantasy',
                     'Legacy Series', 2.0, NULL, 'AUDIOBOOK', 'M4B', 'LOCAL', 'legacy-41',
                     123456, 7200000, 0, 1700000000000, 1700000010000, 0, NULL,
-                    '/books/migration.m4b', NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                    '/books/migration.m4b', NULL, NULL, NULL, 321, 654, NULL, NULL,
                     'COMPLETED', NULL, 2
                 )""".trimIndent(),
             )
@@ -79,6 +87,7 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_20_21,
                 AppDatabase.MIGRATION_21_22,
                 AppDatabase.MIGRATION_22_23,
+                AppDatabase.MIGRATION_23_24,
             )
             .build()
 
@@ -88,7 +97,8 @@ class AppDatabaseMigrationTest {
 
         db.query(
             "SELECT title, author, narrator, language, abridged, edition, retry_count, " +
-                "download_cancellation_requested FROM library_items WHERE id = 41",
+                "download_cancellation_requested, torbox_torrent_id, torbox_file_id " +
+                "FROM library_items WHERE id = 41",
         ).use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals("Migration Book", cursor.getString(0))
@@ -99,6 +109,8 @@ class AppDatabaseMigrationTest {
             assertEquals("", cursor.getString(5))
             assertEquals(2, cursor.getInt(6))
             assertEquals(0, cursor.getInt(7))
+            assertEquals(321, cursor.getInt(8))
+            assertEquals(654, cursor.getInt(9))
         }
 
         db.query(
@@ -112,12 +124,20 @@ class AppDatabaseMigrationTest {
 
         db.query(
             "SELECT playback_speed, resume_rewind_seconds, kindle_email " +
-                "FROM user_settings WHERE id = 1",
+                ", audiobookDeliveryPreference FROM user_settings WHERE id = 1",
         ).use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals(1.35f, cursor.getFloat(0), 0.0001f)
             assertEquals(12, cursor.getInt(1))
             assertEquals("reader@example.com", cursor.getString(2))
+            assertEquals("STREAM_FIRST", cursor.getString(3))
+        }
+
+        db.query(
+            "SELECT audiobookDeliveryOverride FROM library_items WHERE id = 41",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(0))
         }
 
         db.query("PRAGMA table_info(listening_position_history)").use { cursor ->
@@ -145,6 +165,83 @@ class AppDatabaseMigrationTest {
             assertFalse(indices.isEmpty())
         }
 
+        migrated.close()
+    }
+
+    @Test
+    fun migrateV23ToV24_preservesRowsAndAppliesDeliveryDefaults() {
+        helper.createDatabase(v23DatabaseName, 23).apply {
+            execSQL(
+                """INSERT INTO library_items (
+                    id, title, author, narrator, language, abridged, edition, description, genres,
+                    series_name, series_number, cover_url, media_type, format, source, source_id,
+                    file_size, duration_ms, page_count, added_at, last_opened_at, is_finished,
+                    remote_url, local_file_path, local_part_paths, local_part_durations_ms,
+                    torbox_audio_parts, torbox_torrent_id, torbox_file_id, real_debrid_torrent_id,
+                    real_debrid_file_id, download_status, download_error, retry_count,
+                    download_cancellation_requested
+                ) VALUES (
+                    51, 'v23 Book', 'v23 Author', 'v23 Narrator', 'en-GB', 0, 'First edition',
+                    'description', 'Fantasy', 'Series', 1.0, NULL, 'AUDIOBOOK', 'M4B', 'LOCAL',
+                    'v23-51', 9876, 3600000, 0, 1700000000000, NULL, 0, NULL, NULL, NULL, NULL,
+                    NULL, NULL, NULL, NULL, NULL, 'COMPLETED', NULL, 4, 0
+                )""".trimIndent(),
+            )
+            execSQL(
+                """INSERT INTO progress (
+                    id, library_item_id, progress, current_chapter, chapter_index,
+                    current_page, position_ms, last_updated_at, is_completed
+                ) VALUES (8, 51, 0.6, 'Chapter Six', 5, 0, 2160000, 1700000030000, 0)""".trimIndent(),
+            )
+            execSQL(
+                """INSERT INTO user_settings (
+                    id, tor_box_enabled, real_debrid_enabled, playback_speed,
+                    resume_rewind_seconds, font_size, font_family, download_quality,
+                    auto_download, allow_mobile_data_downloads,
+                    loudness_normalization_enabled, shake_reset_window_start,
+                    shake_reset_window_end, fade_out_at_chapter_end, daily_page_goal,
+                    daily_minutes_goal, weekly_page_goal, weekly_minutes_goal, kindle_email
+                ) VALUES (
+                    1, 0, 1, 1.1, 10, 18, 'INTER', 'MEDIUM', 0, 1, 1,
+                    NULL, NULL, 0, 10, 20, 60, 120, 'v23@example.test'
+                )""".trimIndent(),
+            )
+            close()
+        }
+
+        // runMigrationsAndValidate uses the real exported v24 schema, so a successful return
+        // covers Room's generated latest-schema validation as well as migration execution.
+        val migrated = helper.runMigrationsAndValidate(
+            v23DatabaseName,
+            24,
+            true,
+            AppDatabase.MIGRATION_23_24,
+        )
+
+        migrated.query(
+            "SELECT title, author, download_status, retry_count, " +
+                "audiobookDeliveryOverride FROM library_items WHERE id = 51",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("v23 Book", cursor.getString(0))
+            assertEquals("v23 Author", cursor.getString(1))
+            assertEquals("COMPLETED", cursor.getString(2))
+            assertEquals(4, cursor.getInt(3))
+            assertTrue(cursor.isNull(4))
+        }
+        migrated.query(
+            "SELECT progress, position_ms FROM progress WHERE library_item_id = 51",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0.6f, cursor.getFloat(0), 0.0001f)
+            assertEquals(2160000L, cursor.getLong(1))
+        }
+        migrated.query(
+            "SELECT audiobookDeliveryPreference FROM user_settings WHERE id = 1",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("STREAM_FIRST", cursor.getString(0))
+        }
         migrated.close()
     }
 }

@@ -28,12 +28,12 @@ object MultipartDownloadResumePolicy {
         val reconciled = remoteParts.map { remote ->
             val saved = savedById[remote.id]
             if (saved == null) {
-                remote.copy(localPath = null)
+                remote.copy(downloadUrl = null, localPath = null)
             } else {
                 remote.copy(
-                    // A fresh provider URL is preferred on retry. The old URL is retained
-                    // only as metadata; callers resolve a new URL for missing parts.
-                    downloadUrl = remote.downloadUrl ?: saved.downloadUrl,
+                    // Provider URLs are always resolved afresh. The saved identity is limited
+                    // to the file ID and the validated local path.
+                    downloadUrl = null,
                     localPath = saved.localPath,
                 )
             }

@@ -7,6 +7,7 @@ import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.player.DebridCacheHints
+import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -39,6 +40,7 @@ import kotlin.math.max
 class ScraperEngine(
     private val httpClient: okhttp3.OkHttpClient,
     private val allowPrivateHosts: Boolean = false,
+    private val secretStore: ScraperSecretStore = EmptyScraperSecretStore,
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -108,7 +110,10 @@ class ScraperEngine(
                 )
             } catch (e: Exception) {
                 if (pageIndex == 0) throw e
-                logger.warning("Scraper ${contract.name} page ${pageIndex + 1} failed; returning partial results: ${e.message}")
+                logger.warning(
+                    "Scraper ${contract.name} page ${pageIndex + 1} failed; returning partial results: " +
+                        SensitiveDataRedactor.redactMessage(e.message),
+                )
                 break
             }
 
@@ -163,7 +168,13 @@ class ScraperEngine(
     ): PageFetchResult {
         val url = buildUrl(contract.baseUrl, endpoint.path, endpoint.params, query, pageParams)
         validateRequestTarget(url)
-        val request = buildRequest(contract, endpoint, url, query)
+        val request = buildRequest(
+            contract = contract,
+            endpoint = endpoint,
+            url = url,
+            query = query,
+            allowInlineCredential = config.id <= 0L,
+        )
 
         httpClient.newCall(request).await().use { response ->
             if (!response.isSuccessful) {
@@ -272,11 +283,12 @@ class ScraperEngine(
         }
     }
 
-    private fun buildRequest(
+    private suspend fun buildRequest(
         contract: ScraperContract,
         endpoint: com.forgeandfable.domain.scraper.EndpointDef,
         url: String,
         query: String,
+        allowInlineCredential: Boolean,
     ): okhttp3.Request {
         val builder = okhttp3.Request.Builder().url(url)
         listOf(contract.headers, endpoint.headers).forEach { headers ->
@@ -292,15 +304,23 @@ class ScraperEngine(
         endpoint.headers.forEach { (k, v) -> builder.addHeader(k, v) }
         // Auth header
         contract.auth?.let { auth ->
+            val credential = when {
+                auth.type == AuthType.NONE -> null
+                auth.secretRef != null -> secretStore.get(auth.secretRef)
+                // An id-less entity is a transient preview/configuration. Inline credentials
+                // are accepted only for that transient use; persisted entities must migrate to
+                // the encrypted store before requests are made.
+                else -> auth.key.takeIf { allowInlineCredential && it.isNotBlank() }
+            }
             when (auth.type) {
                 com.forgeandfable.domain.scraper.AuthType.API_KEY -> {
-                    builder.addHeader(auth.headerName, auth.key)
+                    builder.addHeader(auth.headerName, credentialRequired(credential))
                 }
                 com.forgeandfable.domain.scraper.AuthType.BEARER -> {
-                    builder.addHeader(auth.headerName, "${auth.tokenPrefix}${auth.key}")
+                    builder.addHeader(auth.headerName, "${auth.tokenPrefix}${credentialRequired(credential)}")
                 }
                 com.forgeandfable.domain.scraper.AuthType.BASIC -> {
-                    builder.addHeader(auth.headerName, "Basic ${auth.key}")
+                    builder.addHeader(auth.headerName, "Basic ${credentialRequired(credential)}")
                 }
                 com.forgeandfable.domain.scraper.AuthType.NONE -> { /* no-op */ }
             }
@@ -319,6 +339,10 @@ class ScraperEngine(
 
         return builder.build()
     }
+
+    private fun credentialRequired(credential: String?): String =
+        credential?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException(ScraperConfigSecurity.CREDENTIAL_REQUIRED_MESSAGE)
 
     private fun builderHeadersContentType(headers: Map<String, String>): String? =
         headers.entries.firstOrNull { (key, _) ->

@@ -1,10 +1,12 @@
-# Forge & Fable end-to-end audit
+# Historical Forge & Fable end-to-end audit (superseded)
 
-Updated: 2026-07-27
+Audit snapshot: 2026-07-27
 
-## Current architecture summary
+> This document is retained as a historical record of findings and implementation decisions. It is not the current architecture or release status. For current truth, read `PROJECT_MAP.md`, `BUILD.md`, `README.md`, and `docs/privacy-policy.md`. In particular, the database is now schema version 24, provider URLs are transient, scraper credentials use encrypted storage, and Room migration instrumentation is part of CI.
 
-Forge & Fable is a local-first Android app written in Kotlin with Jetpack Compose. A single activity hosts Compose navigation and shared playback UI. Hilt wires repositories and workers. Room schema version 20 is the durable source of truth for library items, metadata, chapters, collections, bookmarks, listening sessions, settings, and export jobs. Retrofit/OkHttp integrations cover TorBox, Real-Debrid, Audible, Open Library, Google Books, and custom JSON scrapers. WorkManager resumes scraper sync and debrid downloads after the UI or process goes away. Media3/ExoPlayer provides audiobook playback, resume position, chapters, speed controls, sleep timers, bookmarks, background playback, and media controls. Provider tokens are stored with Android encrypted preferences; Room is used for library and app state rather than secrets.
+## Architecture snapshot at the time of this audit
+
+Forge & Fable was a local-first Android app written in Kotlin with Jetpack Compose. At this snapshot, Room schema version 20 was the durable source of truth for library items, metadata, chapters, collections, bookmarks, listening sessions, settings, and export jobs. The current schema and architecture are documented in `PROJECT_MAP.md`.
 
 ## Existing feature and data-flow inventory
 
@@ -16,7 +18,7 @@ Forge & Fable is a local-first Android app written in Kotlin with Jetpack Compos
 - **Reader and supporting systems:** EPUB/PDF/MOBI readers, Room migrations through version 20, encrypted token storage, validated backup/import, storage rescan/cleanup, stats, Kindle export, and provider/source health screens.
 - **PDF reading:** image-heavy pages retain full-bleed artwork, safely trim provable white scan margins, and support bounded zoom/pan with an immediate fit-to-page reset.
 
-## Baseline verification before implementation
+## Baseline verification recorded at the time
 
 The clean `main` commit passed the baseline checks recorded before this work:
 

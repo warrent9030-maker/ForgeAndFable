@@ -1,188 +1,69 @@
-# Forge & Fable Project Map
+# Forge & Fable current project map
 
-Use this as the quick orientation file for future Codex/chat sessions. It is intentionally shorter and more current-facing than `ARCHITECTURE.md`.
+This is the authoritative quick orientation for the current application. Read it before older audits or broad design notes. `ARCHITECTURE.md`, `CODEX_AUDIT.md`, and `new_features.md` contain historical context and may describe superseded designs.
 
-## Repo And Remote
+## Build and entry points
 
-- Local repo: `/home/warren/Documents/Code/ForgeandFable/ForgeAndFable`
-- Main branch: `main`
-- GitHub remote:
-  - Fetch: `https://github.com/warrent9030-maker/ForgeAndFable.git`
-  - Push: `https://github.com/warrent9030-maker/ForgeAndFable.git`
-- Current app id:
-  - Release: `com.forgeandfable`
-  - Debug: `com.forgeandfable.debug`
-- Existing docs:
-  - `ARCHITECTURE.md` has the older broad architecture overview.
-  - `BUILD.md` has build/install notes.
-  - `TODO.md` tracks longer-term feature work.
+- Android application id: `com.forgeandfable`.
+- Kotlin/Compose app using Room, Hilt, Retrofit/OkHttp, Media3, WorkManager, and AndroidX Security Crypto.
+- Application startup: `app/src/main/java/com/forgeandfable/ForgeAndFableApp.kt`.
+- Compose host/navigation: `MainActivity.kt`, `ui/navigation/AppNavigation.kt`.
+- Build prerequisites and exact commands: `BUILD.md`.
+- CI workflow: `.github/workflows/build.yml`.
 
-## Build, Test, Release
+## Database and local state
 
-- Preferred local Java:
-  - `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64`
-- Common commands:
-  - Compile: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:compileDebugKotlin`
-  - Unit tests: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:testDebugUnitTest`
-  - Debug APK: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:assembleDebug`
-- Debug APK output:
-  - `app/build/outputs/apk/debug/app-debug.apk`
-- CI:
-  - Workflow: `.github/workflows/build.yml`
-  - Triggers on pushes to `main` and `dev`, PRs to `main`, and manual workflow dispatch.
-  - On `main` pushes, CI builds a debug APK and creates a GitHub Release.
-  - Release tag format: `v0.1.0-alpha.YYYYMMDD.<github_run_number>`
-  - Release body includes the pushed commit message.
+- Database: `data/local/AppDatabase.kt`, file `forge_and_fable.db`, schema version **24**.
+- Explicit migrations run from `1→2` through `23→24`; there is no destructive fallback.
+- `23→24` adds global `audiobookDeliveryPreference` (default `STREAM_FIRST`) and per-book `audiobookDeliveryOverride` (default `NULL`).
+- Exported schemas are in `app/schemas/com.forgeandfable.data.local.AppDatabase/`.
+- Core entities include library items, progress, chapters, collections, bookmarks/highlights, listening sessions/history, scraper configs, user settings, playback-speed overrides, and bulk export jobs.
+- DAOs are in `data/local/dao/`; repositories and use cases enforce write boundaries.
 
-## App Shape
+## Playback
 
-- Android app built with Kotlin, Jetpack Compose, Room, Hilt, Retrofit/OkHttp, Media3, WorkManager, and AndroidX Security Crypto.
-- Entry points:
-  - `app/src/main/java/com/forgeandfable/ForgeAndFableApp.kt`: `@HiltAndroidApp`.
-  - `app/src/main/java/com/forgeandfable/MainActivity.kt`: single-activity Compose host, bottom nav, shared mini-player.
-- Navigation:
-  - `ui/navigation/AppNavigation.kt`
-  - Routes: `home`, `discover`, `sources`, `stats`, `settings`, `search`, `player`, `torbox_queue`, `reader/{itemId}`, `bookdetail/{itemId}`.
-- Theme and shared UI:
-  - `ui/theme/`: dark editorial palette, typography, shapes.
-  - `ui/components/`: shared components including bottom nav, cover image, mini-player, cards.
+- Orchestration: `domain/player/AudiobookPlaybackCoordinator.kt`.
+- Local/remote resolution: `DefaultAudiobookStreamResolver.kt`, `AudiobookStreamResolver.kt`, `RemoteAudioUrlPolicy.kt`.
+- Media3 service/player: `PlaybackService.kt`, `ForgePlayerManager.kt`, `PlaybackProgressTracker.kt`.
+- `STREAM_FIRST`/`DOWNLOAD_FIRST` selection and per-book overrides are resolved by `AudiobookDeliveryPreferenceResolver.kt` and `AudiobookDeliveryPlan.kt`.
+- Remote playback requires HTTPS. Debug-only local development HTTP is limited to loopback/emulator hosts; local filesystem playback does not use this policy.
+- Provider refresh descriptors store durable TorBox/Real-Debrid identities and file IDs, never signed resolved URLs.
 
-## Main Feature Areas
+## Sources and imports
 
-- Library/Home:
-  - `ui/screens/home/LibraryScreen.kt`
-  - `ui/screens/home/LibraryViewModel.kt`
-  - Shows local library, grouped audiobook series, and Debrid Inbox rows.
-- Book detail:
-  - `ui/screens/detail/BookDetailScreen.kt`
-  - `ui/screens/detail/BookDetailViewModel.kt`
-  - `ui/screens/detail/DownloadSourcePolicy.kt`
-  - Handles metadata editing, detail control panel, source listing, add/download actions, and provider routing.
-- Discover/search:
-  - `ui/screens/discover/DiscoverViewModel.kt`
-  - `ui/screens/search/SearchViewModel.kt`
-  - Uses Audible/OpenLibrary/Google Books/custom scrapers and dedup/ranking helpers.
-- Sources:
-  - `ui/screens/sources/SourcesScreen.kt`
-  - `ui/screens/sources/SourcesViewModel.kt`
-  - Manages scraper configs and source health.
-- Settings:
-  - `ui/screens/settings/SettingsScreen.kt`
-  - `ui/screens/settings/SettingsViewModel.kt`
-  - Stores provider enablement, playback speed, resume rewind, font settings, and mobile-data download setting.
-- Playback:
-  - `domain/player/ForgePlayerManager.kt`
-  - `domain/player/PlaybackService.kt`
-  - `domain/player/PlaybackProgressTracker.kt`
-  - `ui/screens/player/PlayerScreen.kt`
-- Reader:
-  - `ui/screens/reader/ReaderScreen.kt`
-  - `ui/screens/reader/ReaderViewModel.kt`
-  - Current reader work is still relatively early; see `TODO.md`.
+- Catalogue integrations: `AudibleRepository`, `OpenLibraryRepository`, and `GoogleBooksRepository`.
+- Custom source contract/parser/import: `domain/scraper/ScraperConfigContract.kt`, `JsonScraperParser.kt`, `ScraperConfigImporter.kt`, `AdapterScraperConverter.kt`.
+- Runtime requests/mapping: `ScraperEngine.kt`.
+- Source persistence/UI: `ScraperConfigRepository.kt`, `ui/screens/sources/`.
+- Persisted scraper configs contain non-sensitive definitions plus opaque secret references. API-key, bearer, and basic credentials are stored in the Android Keystore-backed `EncryptedScraperSecretStore`; legacy inline credentials are migrated at startup or fail closed for re-entry.
+- Local file import: `data/import/`, with managed files under `filesDir/imports/`.
+- EPUB/PDF/MOBI readers: `domain/epub/`, `domain/pdf/`, `domain/mobi/`, and `ui/screens/reader/`.
 
-## Data Layer
+## Debrid and download architecture
 
-- Database:
-  - `data/local/AppDatabase.kt`
-  - Name: `forge_and_fable.db`
-- Version: `20`
-  - Registered migrations: `1_2` through `19_20`; the current DI builder registers every migration explicitly.
-- Main entities:
-  - `LibraryItemEntity`: books/audiobooks, source identity, local/download metadata, TorBox IDs, Real-Debrid IDs, audio parts.
-  - `ProgressEntity`: reader/playback progress.
-  - `ScraperConfigEntity`: custom scraper configs.
-  - `UserSettingsEntity`: provider enablement and app preferences.
-  - `PlaybackSpeedOverrideEntity`: per-item playback speed overrides.
-- Important DAOs:
-  - `LibraryItemDao`, `ProgressDao`, `ScraperConfigDao`, `UserSettingsDao`, `PlaybackSpeedOverrideDao`.
-- Repositories:
-  - `LibraryRepository`: library and progress source of truth.
-  - `TorBoxRepository`: TorBox API plus remote item mapping.
-  - `RealDebridRepository`: Real-Debrid torrents, unrestrict, and mapping.
-  - `AudibleRepository`, `OpenLibraryRepository`, `GoogleBooksRepository`: discovery metadata.
-  - `ScraperConfigRepository`: custom scraper config persistence.
+- Provider APIs/mapping: `TorBoxRepository.kt`, `RealDebridRepository.kt`, `data/remote/`.
+- Durable identities: provider IDs and `TorBoxSourceIdentity`/`RealDebridSourceIdentity` metadata. Provider-resolved URLs are response data only.
+- Download worker: `domain/download/DebridDownloadRetryWorker.kt` with `DebridDownloadLocks`, cancellation markers, bounded retry, foreground promotion policy, and startup recovery.
+- Storage/download safety: `data/download/AppStorageDownloader.kt`, `data/storage/ManagedStorageRoots.kt`, `DownloadRecordIntegrity.kt`, and `MultipartDownloadResumePolicy.kt`.
+- App-managed downloads are under `filesDir/downloads/`; transfers use temporary files and collision-safe finalisation. Multipart records retain file identity/local progress, not provider download URLs.
+- File sharing is limited by `res/xml/file_provider_paths.xml` to `filesDir/downloads/` and `filesDir/imports/`; the provider is not exported.
 
-## Remote APIs, Tokens, And Providers
+## Backup and privacy boundaries
 
-- DI wiring: `di/AppModule.kt`
-- Base URLs:
-  - TorBox: `https://api.torbox.app/v1/api/`
-  - Real-Debrid: `https://api.real-debrid.com/rest/1.0/`
-- Public metadata APIs:
-  - Audible via `AudibleApi`
-  - OpenLibrary via `OpenLibraryApi`
-  - Google Books via `GoogleBooksApi`
-- Token storage:
-  - Production token provider: `data/remote/auth/EncryptedTokenProvider.kt`
-  - Uses AndroidX `EncryptedSharedPreferences`.
-  - TorBox prefs file: `forge_torbox_secure`
-  - Real-Debrid prefs file: `forge_real_debrid_secure`
-  - TorBox key: `torbox_api_token`
-  - Real-Debrid key: `real_debrid_api_token`
-- Auth:
-  - `TokenInterceptor` injects `Authorization: Bearer <token>` unless the request already has Authorization.
-  - Separate OkHttp clients are provided for public APIs, TorBox, and Real-Debrid.
-- Provider rule as of 2026-06-01:
-  - Settings allow only one active download provider at a time.
-  - Turning on TorBox disables Real-Debrid.
-  - Turning on Real-Debrid disables TorBox.
-  - If both were persisted as enabled, `SettingsViewModel` normalizes to TorBox enabled and Real-Debrid disabled.
-  - Tokens stay stored independently even when a provider is disabled for downloads.
-  - Debrid Inbox may list items from any provider with a saved token, even if that provider is not active for downloads.
+- Export/import: `data/backup/BackupExportUseCase.kt` and `BackupImportUseCase.kt`.
+- `BackupSanitizer` is applied at both export and import boundaries. Backups omit local filesystem paths, provider remote URLs, multipart `downloadUrl` values, debrid credentials, and scraper secrets. Authenticated scraper definitions restore as requiring credential re-entry.
+- Debrid credentials: `data/remote/auth/EncryptedTokenProvider.kt`.
+- Scraper credentials: `data/remote/auth/EncryptedScraperSecretStore.kt`.
+- Android backup/device-transfer rules exclude both encrypted stores, databases, downloads, and backup files.
+- Current data handling is documented in `docs/privacy-policy.md`.
 
-## Download And Debrid Behavior
+## Testing
 
-- Book-detail source buttons:
-  - Actionable unsaved source items use the neutral label `Add & Download`.
-  - State labels like `Waiting`, `Downloading`, `Resume`, `Retry`, `Ready`, and `Unavailable` are still state-specific.
-  - Actual tap routing goes through the single active download provider.
-- Debrid Inbox:
-  - In `LibraryViewModel` / `LibraryScreen`.
-  - Row button text is `Add & Download` before adding and `Added` after.
-  - Can combine TorBox and Real-Debrid inbox candidates if both tokens exist.
-- Local download:
-  - `data/download/AppStorageDownloader.kt`
-  - `data/download/DownloadNetworkPolicy.kt`
-  - `data/download/AutoDownloadPolicy.kt`
-  - Mobile-data download behavior is controlled by `UserSettingsEntity.allowMobileDataDownloads`.
-- Recent UI note:
-  - The book-detail center download/play control uses a custom Canvas progress ring in `BookDetailScreen.kt` to avoid the Material3 circular indicator looking clipped.
+- Unit tests: `app/src/test/`.
+- Instrumentation tests: `app/src/androidTest/`, especially `AppDatabaseMigrationTest.kt` for v20→v24 and v23→v24.
+- The full CI check keeps unit tests, lint, debug build, release lint/build/R8, OSV, and Gitleaks. A separate API 35 emulator job makes Room migration tests mandatory.
 
-## Custom Scraper System
+## GitHub/release status
 
-- Contract and parsing:
-  - `domain/scraper/ScraperConfigContract.kt`
-  - `domain/scraper/JsonScraperParser.kt`
-  - `domain/scraper/ScraperConfigImporter.kt`
-- Runtime:
-  - `domain/scraper/ScraperEngine.kt`
-  - Fetches configured endpoints and maps response data to `LibraryItemEntity`.
-- Sources UI stores configs through `ScraperConfigRepository`.
-
-## Tests Worth Running
-
-- Full unit suite:
-  - `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:testDebugUnitTest`
-- Focused areas:
-  - Download/provider labels: `DownloadSourcePolicyTest`
-  - Provider mutual exclusivity: `DebridDownloadProviderSelectionTest`
-  - Real-Debrid mapping: `RealDebridRepositoryTest`
-  - TorBox API/repository/model behavior: `TorBoxApiTest`, `TorBoxRepositoryTest`, `TorBoxModelsTest`
-  - Scraper parsing/import/runtime: `JsonScraperParserTest`, `ScraperConfigImporterTest`, `ScraperEngineTest`
-  - Discover merging/ranking/dedup: `DiscoverEbookResultMergerTest`, `DiscoverResultDeduperTest`, `DiscoverSearchRankerTest`
-  - Playback helpers: `PlaybackUxTest`, `PlaybackSpeedResolverTest`, `ResumeRewindResolverTest`, `Mp4ChapterParserTest`
-
-## Git Workflow Notes For Future Sessions
-
-- Before edits:
-  - `git status --short --branch`
-  - `git fetch origin` if the user asks to pull/check latest.
-- After edits:
-  - Run compile and relevant tests.
-  - Commit to `main` when the user asks to push.
-  - Push with `git push origin main`.
-- Main pushes should trigger GitHub Actions to create a new release/APK, but check GitHub Actions/Releases if the user asks whether the new release exists.
-- Recent commits at time this file was written:
-  - `85a2422 fix: prevent detail download ring clipping`
-  - `8132ee4 fix: make debrid downloads provider neutral`
-  - `bad80a4 fix: keep source files visible for debrid downloads`
+- The workflow creates a dated debug alpha release on pushes to `main`; release APKs are currently unsigned.
+- Do not treat open draft website/dev-environment PRs or historical markdown roadmaps as current architecture. Review their diffs against `main` before deciding whether they are obsolete or contain unique work.

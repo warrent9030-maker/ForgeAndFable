@@ -1,5 +1,6 @@
 package com.forgeandfable.domain.player
 
+import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.auth.DebridProviderKey
 import com.forgeandfable.data.remote.auth.TokenProvider
@@ -110,7 +111,9 @@ class DefaultAudiobookStreamResolver internal constructor(
 
     private fun resolveDirect(item: LibraryItemEntity): AudiobookStreamResult {
         val url = item.remoteUrl?.trim()
-        if (!isHttp(url) || !(hasKnownAudioExtension(url) || hasSupportedAudioFormat(item.format))) return AudiobookStreamResult.NoPlayableAudio
+        if (!RemoteAudioUrlPolicy.isAllowedForPlayback(url, BuildConfig.DEBUG) ||
+            !(hasKnownAudioExtension(url) || hasSupportedAudioFormat(item.format))
+        ) return AudiobookStreamResult.NoPlayableAudio
         return playable(listOf(url!!), listOf(item.sourceId.ifBlank { "direct" }), listOf(item.durationMs), null)
     }
 
@@ -214,7 +217,9 @@ class DefaultAudiobookStreamResolver internal constructor(
         durations: List<Long>?,
         descriptor: StreamRefreshDescriptor?,
     ): AudiobookStreamResult {
-        if (urls.isEmpty() || urls.any { !isHttp(it) } || ids.size != urls.size) {
+        if (urls.isEmpty() || urls.any { !RemoteAudioUrlPolicy.isAllowedForPlayback(it, BuildConfig.DEBUG) } ||
+            ids.size != urls.size
+        ) {
             return AudiobookStreamResult.NoPlayableAudio
         }
         if (durations == null) return AudiobookStreamResult.NoPlayableAudio
@@ -267,10 +272,9 @@ class DefaultAudiobookStreamResolver internal constructor(
         }
     }
 
-    private fun hasKnownAudioExtension(url: String?): Boolean = isHttp(url) &&
+    private fun hasKnownAudioExtension(url: String?): Boolean =
+        RemoteAudioUrlPolicy.isAllowedForPlayback(url, BuildConfig.DEBUG) &&
         url!!.substringBefore('?').substringBefore('#').lowercase().let { path -> AUDIO_EXTS.any(path::endsWith) }
-    private fun isHttp(url: String?): Boolean =
-        url?.startsWith("https://", ignoreCase = true) == true || url?.startsWith("http://", ignoreCase = true) == true
 
     private suspend fun catchingProviderFailure(block: suspend () -> AudiobookStreamResult): AudiobookStreamResult = try {
         block()

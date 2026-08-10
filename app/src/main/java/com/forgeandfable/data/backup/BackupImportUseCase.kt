@@ -30,6 +30,7 @@ import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.ScraperSourceType
 import com.forgeandfable.domain.model.ScraperStatus
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
+import com.forgeandfable.domain.scraper.ScraperConfigSecurity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.zip.GZIPInputStream
 import java.io.Reader
@@ -39,8 +40,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
 @Singleton
@@ -57,27 +56,26 @@ class BackupImportUseCase @Inject constructor(
     private val chapterDao: ChapterDao,
     private val listeningSessionDao: ListeningSessionDao,
 ) {
-    private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
-
     operator fun invoke(uri: Uri): Flow<BackupImportSummary> = flow {
         val raw = withContext(Dispatchers.IO) {
             val input = context.contentResolver.openInputStream(uri)
                 ?: error("Could not open backup file")
             GZIPInputStream(input).bufferedReader().use { it.readTextLimited(MAX_BACKUP_CHARS) }
         }
-        val file = json.decodeFromString<ForgeBackupFileDto>(raw)
-        val rawPayload = Json.parseToJsonElement(raw).jsonObject["payload"]
+        val file = BackupJsonCodec.decodeFile(raw)
+        val rawPayload = BackupJsonCodec.json.parseToJsonElement(raw).jsonObject["payload"]
             ?: error("Backup payload is missing.")
         val checksumCandidates = buildSet {
-            add(BackupChecksum.sha256(json.encodeToString(file.payload)))
+            add(BackupChecksum.sha256(BackupJsonCodec.encodePayload(file.payload)))
             add(BackupChecksum.sha256(rawPayload.toString()))
         }
         require(file.manifest.checksum in checksumCandidates) { "Backup checksum did not match." }
         val validationErrors = BackupSchemaValidator.validate(file, AppDatabase.VERSION)
         require(validationErrors.isEmpty()) { validationErrors.joinToString("\n") }
 
+        val safePayload = BackupSanitizer.sanitizePayload(file.payload)
         val summary = db.withTransaction {
-            importPayload(file.payload)
+            importPayload(safePayload)
         }
         emit(summary)
     }
@@ -283,7 +281,7 @@ class BackupImportUseCase @Inject constructor(
         )
 
     private fun ScraperConfigBackupDto.toEntity(id: Long): ScraperConfigEntity =
-        ScraperConfigEntity(
+        ScraperConfigSecurity.restoreFromBackup(ScraperConfigEntity(
             id = id,
             name = name,
             description = description,
@@ -296,7 +294,7 @@ class BackupImportUseCase @Inject constructor(
             status = enumValue(status, ScraperStatus.ACTIVE),
             lastSyncAt = lastSyncAt,
             errorMessage = errorMessage,
-        )
+        ))
 
     private inline fun <reified T : Enum<T>> enumValue(name: String, fallback: T): T =
         runCatching { enumValueOf<T>(name) }.getOrDefault(fallback)

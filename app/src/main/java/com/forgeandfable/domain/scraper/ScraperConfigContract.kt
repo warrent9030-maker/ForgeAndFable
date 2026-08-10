@@ -67,6 +67,8 @@ data class AuthConfig(
     val key: String = "",
     val headerName: String = "Authorization",
     val tokenPrefix: String = "Bearer ",
+    /** Opaque reference into [ScraperSecretStore]; never a credential value. */
+    val secretRef: String? = null,
 )
 
 @Serializable

@@ -1,7 +1,10 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+
 package com.forgeandfable.data.repository
 
 import com.forgeandfable.domain.model.MediaFormat
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.decodeFromString
@@ -15,7 +18,9 @@ data class DebridAudioPart(
     val path: String? = null,
     val size: Long = 0L,
     val format: MediaFormat = MediaFormat.UNKNOWN,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val downloadUrl: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val localPath: String? = null,
     val provider: DebridAudioProvider = DebridAudioProvider.TORBOX,
 )
@@ -35,7 +40,11 @@ object DebridAudioParts {
     }
 
     fun encode(parts: List<DebridAudioPart>): String =
-        json.encodeToString(parts.sortedWith(partComparator))
+        // Provider/CDN URLs are response data, not durable identity. They expire and may
+        // contain signed query credentials, so never write them to Room or backup strings.
+        json.encodeToString(
+            parts.sortedWith(partComparator).map { it.copy(downloadUrl = null) },
+        )
 
     fun decode(raw: String?): List<DebridAudioPart> {
         if (raw.isNullOrBlank()) return emptyList()

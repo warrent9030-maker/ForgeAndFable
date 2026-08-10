@@ -1,5 +1,6 @@
 package com.forgeandfable.data.remote
 
+import com.forgeandfable.security.SensitiveDataRedactor
 import okhttp3.logging.HttpLoggingInterceptor
 
 /** Prevents credentials carried in provider query strings from reaching Logcat. */
@@ -9,13 +10,9 @@ class SafeHttpLogger(
     override fun log(message: String) = sink(redact(message))
 
     companion object {
-        private val sensitiveQueryValue = Regex(
-            pattern = "(?i)([?&](?:token|api_key|apikey|access_token)=)[^&\\s]+",
-        )
-        private val bearerValue = Regex("(?i)(Authorization:\\s*Bearer\\s+)[^\\s]+")
-
-        fun redact(message: String): String = message
-            .replace(sensitiveQueryValue, "$1<redacted>")
-            .replace(bearerValue, "$1<redacted>")
+        fun redact(message: String): String =
+            SensitiveDataRedactor.redactMessage(message)
+                .orEmpty()
+                .replace("[REDACTED]", "<redacted>")
     }
 }

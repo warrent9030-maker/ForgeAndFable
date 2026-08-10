@@ -148,6 +148,13 @@ class DefaultAudiobookStreamResolverTest {
         assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().resolve(item("https://site.test/page?opaque=1", format = MediaFormat.UNKNOWN)))
     }
 
+    @Test fun `external cleartext direct URL is rejected`() = runTest {
+        assertEquals(
+            AudiobookStreamResult.NoPlayableAudio,
+            resolver().resolve(item("http://audio.example/book.m4b", format = MediaFormat.M4B)),
+        )
+    }
+
     @Test fun `multipart missing durations is still playable for progressive discovery`() = runTest {
         val raw = DebridAudioParts.encode(
             listOf(part(2, DebridAudioProvider.REAL_DEBRID), part(1, DebridAudioProvider.REAL_DEBRID)),
