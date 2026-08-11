@@ -1,13 +1,18 @@
 package com.forgeandfable.ui.screens.player
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -16,8 +21,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -28,18 +33,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.RotateLeft
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -50,39 +56,67 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.focusable
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.forgeandfable.domain.player.ChapterScrubber
 import com.forgeandfable.domain.player.PlaybackState
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.PlayerChapter
+import com.forgeandfable.domain.player.ScrubberSegment
 import com.forgeandfable.domain.player.SleepTimerPreset
 import com.forgeandfable.ui.components.BookmarkSheet
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.theme.Background
+import com.forgeandfable.ui.theme.OnPrimary
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
+import com.forgeandfable.ui.theme.OutlineVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.PrimaryFixed
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
-import com.forgeandfable.ui.theme.SurfaceContainerHighest
+import com.forgeandfable.ui.theme.WhiteOverlay10
+import com.forgeandfable.ui.theme.WhiteOverlay5
+import kotlin.math.cos
+import kotlin.math.sin
 
+/**
+ * Now playing.
+ *
+ * Restyle notes (feature/ui-restyle-2026): the ring around the cover carries
+ * whole-book progress, and the old linear slider is replaced by a
+ * chapter-segmented scrubber — one block per real chapter, the current one
+ * swollen and filled. Playback behaviour is unchanged: dragging the current
+ * block scrubs within the chapter exactly as the slider did, and tapping
+ * another block is the same seek the chapter sheet performs.
+ */
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel,
@@ -112,98 +146,37 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Background),
     ) {
+        // The top bar is fixed chrome rather than the first scrolling row: with
+        // an option panel open the page is taller than the screen, and a
+        // scrolling header ended up sliced in half at the top of the viewport.
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(pageScroll)
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(top = TopBarHeight + 10.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButtonSurface(onClick = onNavigateBack, size = 48.dp, radius = 24.dp) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
+            CoverWithProgressRing(state = state)
 
             Spacer(Modifier.height(24.dp))
 
-            ForgeCoverImage(
-                url = state.coverUrl,
-                fallbackLabel = state.currentTitle.ifBlank { "Now playing" },
-                modifier = Modifier
-                    .fillMaxWidth(0.56f)
-                    .heightIn(max = 320.dp)
-                    .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(16.dp)),
-                shape = RoundedCornerShape(16.dp),
+            NowPlayingTitleBlock(
+                state = state,
+                onOpenChapters = { showChapters = true },
+            )
+
+            Spacer(Modifier.height(24.dp))
+
+            ChapterScrubberBar(
+                state = state,
+                onSeekTo = viewModel::seekTo,
+                onSelectChapter = viewModel::seekToChapter,
             )
 
             Spacer(Modifier.height(22.dp))
-
-            Text(
-                state.currentTitle.ifBlank { "Nothing playing" },
-                style = MaterialTheme.typography.headlineSmall,
-                color = OnSurface,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            Spacer(Modifier.height(6.dp))
-            val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(state)
-            if (state.hasChapters && currentChapterLabel.isNotBlank()) {
-                ChapterMetadataButton(
-                    label = currentChapterLabel,
-                    accessibilityLabel = "Open chapters list, current chapter $currentChapterLabel",
-                    onClick = { showChapters = true },
-                )
-            } else {
-                Text(
-                    primarySubtitle(state),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = OnSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (currentChapterLabel.isNotBlank() && state.currentAuthor.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    state.currentAuthor,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            if (state.hasChapters && state.currentChapter.isBlank()) {
-                Spacer(Modifier.height(6.dp))
-                ChapterMetadataButton(
-                    label = chapterFallbackLabel(state.chapters),
-                    accessibilityLabel = "Open chapters list, ${state.chapters.size} chapters",
-                    compact = true,
-                    onClick = { showChapters = true },
-                )
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            ProgressBar(
-                state = state,
-                onSeekTo = viewModel::seekTo,
-            )
-
-            Spacer(Modifier.height(24.dp))
 
             TransportControls(
                 state = state,
@@ -214,40 +187,33 @@ fun PlayerScreen(
                 onNextChapter = viewModel::nextChapter,
             )
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(24.dp))
 
-            PlaybackOptions(
+            PlayerUtilityChips(
                 state = state,
+                bookmarkCount = bookmarks.size,
                 onSelectSpeed = viewModel::selectPlaybackSpeed,
                 onSetSleepTimer = viewModel::setSleepTimer,
                 onExtendSleepTimer = viewModel::extendSleepTimer,
+                onOpenNotes = { showBookmarks = true },
+                onOpenChapters = { showChapters = true },
+                pageScroll = pageScroll,
             )
+        }
 
-            Spacer(Modifier.height(12.dp))
-
-            // UI UX Batch 1: Notes chip switches presentation based on count.
-            // Empty: dashed "Add a note" CTA (avoids the "0" reading as a bug).
-            // Non-empty: existing counter chip pattern.
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OptionChip(
-                    label = "Bookmark",
-                    selected = false,
-                    accessibilityLabel = "Bookmark current position",
-                    onClick = viewModel::addBookmark,
-                )
-                if (bookmarks.isEmpty()) {
-                    AddNoteCta(onClick = { showBookmarks = true })
-                } else {
-                    OptionChip(
-                        label = "Notes ${bookmarks.size}",
-                        selected = showBookmarks,
-                        accessibilityLabel = "Open audiobook bookmarks and notes",
-                        onClick = { showBookmarks = true },
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
+        // Opaque so scrolled content passes underneath rather than through it.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(Background)
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+        ) {
+            PlayerTopBar(
+                onNavigateBack = onNavigateBack,
+                onAddBookmark = viewModel::addBookmark,
+            )
         }
 
         SnackbarHost(
@@ -287,111 +253,424 @@ fun PlayerScreen(
     }
 }
 
+// ─── Chrome ──────────────────────────────────────────────────────
+
+/** 44dp button + the 4dp padding either side of the fixed bar. */
+private val TopBarHeight = 52.dp
+
 @Composable
-private fun ProgressBar(
+private fun PlayerTopBar(
+    onNavigateBack: () -> Unit,
+    onAddBookmark: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircleIconButton(
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back",
+            onClick = onNavigateBack,
+        )
+        Text(
+            text = "NOW PLAYING",
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
+            color = OnSurfaceVariant,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+        )
+        CircleIconButton(
+            icon = Icons.Filled.BookmarkAdd,
+            contentDescription = "Bookmark current position",
+            onClick = onAddBookmark,
+        )
+    }
+}
+
+@Composable
+private fun CircleIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    tint: Color = OnSurface,
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(SurfaceContainerHigh)
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(22.dp))
+            .clickable(onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp))
+    }
+}
+
+// ─── Cover + book progress ring ──────────────────────────────────
+
+/**
+ * The ring reads whole-book progress; chapter-level position lives in the
+ * segmented scrubber below, so the two never say the same thing twice.
+ */
+@Composable
+private fun CoverWithProgressRing(state: PlaybackState) {
+    val fraction = bookProgressFraction(state)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth(0.72f)
+            .widthIn(max = 300.dp)
+            .aspectRatio(1f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 4.dp.toPx()
+            val radius = size.minDimension / 2f - strokePx
+            val center = Offset(size.width / 2f, size.height / 2f)
+
+            drawCircle(
+                color = OutlineVariant,
+                radius = radius,
+                center = center,
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(2.dp.toPx(), 7.dp.toPx()),
+                    ),
+                ),
+            )
+
+            if (fraction > 0f) {
+                val topLeft = Offset(center.x - radius, center.y - radius)
+                val arcSize = Size(radius * 2f, radius * 2f)
+                drawArc(
+                    brush = Brush.linearGradient(
+                        colors = listOf(PrimaryContainer, PrimaryFixed),
+                        start = topLeft,
+                        end = Offset(topLeft.x + arcSize.width, topLeft.y + arcSize.height),
+                    ),
+                    startAngle = -90f,
+                    sweepAngle = 360f * fraction,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+                val headRadians = Math.toRadians((-90f + 360f * fraction).toDouble())
+                drawCircle(
+                    color = PrimaryFixed,
+                    radius = 5.dp.toPx(),
+                    center = Offset(
+                        center.x + radius * cos(headRadians).toFloat(),
+                        center.y + radius * sin(headRadians).toFloat(),
+                    ),
+                )
+            }
+        }
+
+        // Covers are portrait and drawn with ContentScale.Fit, so the art is
+        // inscribed in the ring at 2:3 rather than letterboxed into a square.
+        ForgeCoverImage(
+            url = state.coverUrl,
+            fallbackLabel = state.currentTitle.ifBlank { "Now playing" },
+            modifier = Modifier
+                .fillMaxHeight(0.76f)
+                .aspectRatio(2f / 3f),
+            shape = RoundedCornerShape(18.dp),
+        )
+    }
+}
+
+@Composable
+private fun NowPlayingTitleBlock(
+    state: PlaybackState,
+    onOpenChapters: () -> Unit,
+) {
+    val chapterLabel = PlaybackUx.displayCurrentChapterLabel(state)
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (state.hasChapters) {
+            val eyebrow = if (chapterLabel.isNotBlank()) {
+                chapterLabel
+            } else {
+                chapterFallbackLabel(state.chapters)
+            }
+            Text(
+                text = eyebrow.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                color = Primary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(
+                        onClickLabel = "Open chapters list, current chapter $eyebrow",
+                        role = Role.Button,
+                        onClick = onOpenChapters,
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+
+        Text(
+            text = state.currentTitle.ifBlank { "Nothing playing" },
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, lineHeight = 30.sp),
+            color = OnSurface,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+
+        if (state.currentAuthor.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = state.currentAuthor,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+// ─── Chapter-segmented scrubber ──────────────────────────────────
+
+private val SegmentTouchHeight = 26.dp
+private val CurrentSegmentHeight = 9.dp
+private val SegmentHeight = 5.dp
+
+@Composable
+private fun ChapterScrubberBar(
     state: PlaybackState,
     onSeekTo: (Long) -> Unit,
+    onSelectChapter: (Int) -> Unit,
 ) {
+    val model = remember(state.positionMs, state.durationMs, state.chapters, state.currentChapterIndex) {
+        ChapterScrubber.model(state)
+    }
     val progress = PlaybackUx.progressMetrics(state)
     val canSeek = progress.chapterDurationMs > 0L
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
-    val displayedFraction = scrubFraction ?: progress.chapterProgressFraction.coerceIn(0f, 1f)
-    val displayedPositionMs = PlaybackUx.scrubPositionMs(progress, displayedFraction)
-    val displayedChapterPositionMs = (displayedPositionMs - progress.currentChapterStartMs)
-        .coerceIn(0L, progress.chapterDurationMs)
-    val displayedChapterRemainingMs = (progress.chapterDurationMs - displayedChapterPositionMs)
-        .coerceAtLeast(0L)
-    val displayedBookRemainingMs = if (state.durationMs > 0L) {
+
+    val displayedPositionMs = scrubFraction
+        ?.let { PlaybackUx.scrubPositionMs(progress, it) }
+        ?: state.positionMs.coerceAtLeast(0L)
+    val bookRemainingMs = if (state.durationMs > 0L) {
         (state.durationMs - displayedPositionMs).coerceAtLeast(0L)
     } else {
         progress.bookRemainingMs
     }
+    val chapterRemainingMs = (progress.currentChapterEndMs - displayedPositionMs).coerceAtLeast(0L)
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Faint leading/trailing zones show the configured rewind and forward windows.
-        Box(
-            modifier = Modifier.fillMaxWidth(),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(SegmentTouchHeight),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val chapterMs = progress.chapterDurationMs
-            if (chapterMs > 0L) {
-                val rewindFraction = (state.rewindSeconds * 1_000f / chapterMs.toFloat())
-                    .coerceIn(0f, 0.5f)
-                val forwardFraction = (state.forwardSeconds * 1_000f / chapterMs.toFloat())
-                    .coerceIn(0f, 0.5f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(rewindFraction)
-                        .height(4.dp)
-                        .align(Alignment.CenterStart)
-                        .background(Primary.copy(alpha = 0.22f)),
-                )
-                // Trailing 30s window (right edge).
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(forwardFraction)
-                        .height(4.dp)
-                        .align(Alignment.CenterEnd)
-                        .background(Primary.copy(alpha = 0.22f)),
-                )
+            if (model.hasEarlierChapters) {
+                WindowEllipsis()
             }
-            Slider(
-                value = displayedFraction,
-                onValueChange = { scrubFraction = it.coerceIn(0f, 1f) },
-                onValueChangeFinished = {
-                    scrubFraction?.let { targetFraction ->
-                        onSeekTo(PlaybackUx.scrubPositionMs(progress, targetFraction))
-                    }
-                    scrubFraction = null
-                },
-                valueRange = 0f..1f,
-                enabled = canSeek,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics {
-                        contentDescription = if (progress.isChapterRelative) {
-                            "Seek within current chapter"
-                        } else {
-                            "Seek within book"
-                        }
-                    },
-                colors = SliderDefaults.colors(
-                    thumbColor = Primary,
-                    activeTrackColor = PrimaryContainer,
-                    inactiveTrackColor = SurfaceContainerHighest,
-                    disabledThumbColor = OnSurfaceVariant,
-                    disabledActiveTrackColor = SurfaceContainerHighest,
-                    disabledInactiveTrackColor = SurfaceContainerHighest,
-                ),
-            )
+            model.segments.forEach { segment ->
+                val liveFill = if (segment.isCurrent && scrubFraction != null) {
+                    scrubFraction!!
+                } else {
+                    segment.fillFraction
+                }
+                if (segment.isCurrent) {
+                    CurrentSegment(
+                        segment = segment,
+                        fillFraction = liveFill,
+                        canSeek = canSeek,
+                        modifier = Modifier.weight(segment.weight),
+                        onScrubChange = { scrubFraction = it },
+                        onScrubFinished = { fraction ->
+                            onSeekTo(PlaybackUx.scrubPositionMs(progress, fraction))
+                            scrubFraction = null
+                        },
+                        onScrubCancelled = { scrubFraction = null },
+                    )
+                } else {
+                    ChapterSegment(
+                        segment = segment,
+                        modifier = Modifier.weight(segment.weight),
+                        onClick = { onSelectChapter(segment.chapterIndex) },
+                    )
+                }
+            }
+            if (model.hasLaterChapters) {
+                WindowEllipsis()
+            }
         }
 
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(6.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                PlaybackUx.formatTime(displayedChapterPositionMs),
-                color = OnSurfaceVariant,
+                text = PlaybackUx.formatTime(displayedPositionMs),
+                color = Primary,
                 style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
             )
             Text(
-                "-${PlaybackUx.formatTime(displayedChapterRemainingMs)}",
+                text = "-${PlaybackUx.formatTime(bookRemainingMs)}",
                 color = OnSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
             )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = PlaybackUx.bookRemainingLabel(displayedBookRemainingMs),
-            color = OnSurfaceVariant,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+
+        if (model.hasChapters && progress.isChapterRelative) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${PlaybackUx.formatTime(chapterRemainingMs)} left in chapter",
+                color = OnSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CurrentSegment(
+    segment: ScrubberSegment,
+    fillFraction: Float,
+    canSeek: Boolean,
+    modifier: Modifier,
+    onScrubChange: (Float) -> Unit,
+    onScrubFinished: (Float) -> Unit,
+    onScrubCancelled: () -> Unit,
+) {
+    // Seek semantics deliberately match the slider this replaced: press or drag
+    // scrubs within the current chapter, never across the whole book.
+    //
+    // One gesture loop rather than detectTapGestures + detectHorizontalDrag:
+    // run concurrently, the tap detector consumes the down event and the drag
+    // never starts. The callbacks are read through rememberUpdatedState so the
+    // handler never has to be keyed on the position, which ticks every second
+    // and would otherwise cancel a drag in progress.
+    val currentOnChange by rememberUpdatedState(onScrubChange)
+    val currentOnFinished by rememberUpdatedState(onScrubFinished)
+    val currentOnCancelled by rememberUpdatedState(onScrubCancelled)
+
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .semantics {
+                contentDescription = if (segment.chapterIndex == ScrubberSegment.NO_CHAPTER) {
+                    "Seek within book"
+                } else {
+                    "Seek within current chapter, ${segment.label}"
+                }
+            }
+            .pointerInput(canSeek) {
+                if (!canSeek) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val width = size.width.toFloat().coerceAtLeast(1f)
+                    var fraction = (down.position.x / width).coerceIn(0f, 1f)
+                    currentOnChange(fraction)
+                    while (true) {
+                        val change = awaitPointerEvent().changes
+                            .firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            currentOnCancelled()
+                            break
+                        }
+                        if (!change.pressed) {
+                            currentOnFinished(fraction)
+                            break
+                        }
+                        if (change.positionChange() != Offset.Zero) {
+                            fraction = (change.position.x / width).coerceIn(0f, 1f)
+                            change.consume()
+                            currentOnChange(fraction)
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(CurrentSegmentHeight)
+                .clip(RoundedCornerShape(99.dp))
+                .background(WhiteOverlay10),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fillFraction.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Brush.horizontalGradient(listOf(PrimaryContainer, PrimaryFixed))),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChapterSegment(
+    segment: ScrubberSegment,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val played = segment.fillFraction >= 1f
+    val label = "Jump to ${segment.label}"
+
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(SegmentHeight)
+                .clip(RoundedCornerShape(99.dp))
+                .background(
+                    if (played) {
+                        Brush.horizontalGradient(listOf(PrimaryContainer, PrimaryFixed))
+                    } else {
+                        Brush.horizontalGradient(listOf(WhiteOverlay10, WhiteOverlay10))
+                    },
+                ),
         )
     }
 }
+
+/** Marks that the window is showing only part of a longer chapter list. */
+@Composable
+private fun WindowEllipsis() {
+    Text(
+        text = "…",
+        style = MaterialTheme.typography.labelSmall,
+        color = OnSurfaceVariant.copy(alpha = 0.6f),
+        modifier = Modifier.padding(horizontal = 1.dp),
+        textAlign = TextAlign.Center,
+    )
+}
+
+// ─── Transport ───────────────────────────────────────────────────
 
 @Composable
 private fun TransportControls(
@@ -406,84 +685,205 @@ private fun TransportControls(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlayerControlButton(
-            Icons.Filled.SkipPrevious,
-            "Previous chapter",
+        SkipButton(
+            icon = Icons.Filled.SkipPrevious,
+            contentDescription = "Previous chapter",
             enabled = state.hasChapters,
-        ) { onPreviousChapter() }
-        PlayerControlButton(Icons.Filled.Replay10, "Replay ${state.rewindSeconds}s", subtitle = "${state.rewindSeconds}s", onClick = onReplay)
-        PlayerControlButton(
-            imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = if (state.isPlaying) "Pause" else "Play",
-            large = true,
-            onClick = onPlayPause,
+            onClick = onPreviousChapter,
         )
-        PlayerControlButton(Icons.Filled.Forward10, "Forward ${state.forwardSeconds}s", subtitle = "${state.forwardSeconds}s", onClick = onForward)
-        PlayerControlButton(
-            Icons.Filled.SkipNext,
-            "Next chapter",
+        SeekByButton(
+            icon = Icons.AutoMirrored.Filled.RotateLeft,
+            seconds = state.rewindSeconds,
+            contentDescription = "Replay ${state.rewindSeconds} seconds",
+            onClick = onReplay,
+        )
+        PlayPauseButton(isPlaying = state.isPlaying, onClick = onPlayPause)
+        SeekByButton(
+            icon = Icons.AutoMirrored.Filled.RotateRight,
+            seconds = state.forwardSeconds,
+            contentDescription = "Forward ${state.forwardSeconds} seconds",
+            onClick = onForward,
+        )
+        SkipButton(
+            icon = Icons.Filled.SkipNext,
+            contentDescription = "Next chapter",
             enabled = state.hasChapters,
-        ) { onNextChapter() }
+            onClick = onNextChapter,
+        )
     }
 }
 
 @Composable
-private fun PlaybackOptions(
+private fun PlayPauseButton(isPlaying: Boolean, onClick: () -> Unit) {
+    val label = if (isPlaying) "Pause" else "Play"
+    Box(
+        modifier = Modifier
+            .size(74.dp)
+            .clip(RoundedCornerShape(37.dp))
+            .background(Brush.linearGradient(listOf(PrimaryFixed, PrimaryContainer)))
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            contentDescription = label,
+            tint = OnPrimary,
+            modifier = Modifier.size(30.dp),
+        )
+    }
+}
+
+/**
+ * Circular arrow with the configured seek window written inside it, so the
+ * button stays honest when rewind/forward are set to something other than 10s.
+ */
+@Composable
+private fun SeekByButton(
+    icon: ImageVector,
+    seconds: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .clickable(onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = OnSurface,
+            modifier = Modifier.size(34.dp),
+        )
+        Text(
+            text = seconds.toString(),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            color = OnSurface,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun SkipButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(
+                enabled = enabled,
+                onClickLabel = contentDescription,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) OnSurfaceVariant else OnSurfaceVariant.copy(alpha = 0.35f),
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+// ─── Utility chips ───────────────────────────────────────────────
+
+@Composable
+private fun PlayerUtilityChips(
     state: PlaybackState,
+    bookmarkCount: Int,
     onSelectSpeed: (Float) -> Unit,
     onSetSleepTimer: (SleepTimerPreset) -> Unit,
     onExtendSleepTimer: () -> Unit,
+    onOpenNotes: () -> Unit,
+    onOpenChapters: () -> Unit,
+    pageScroll: ScrollState,
 ) {
     var expandedPanel by rememberSaveable { mutableStateOf<PlayerOptionPanel?>(null) }
+
+    // The chips sit at the foot of the screen, so an expanded panel would open
+    // below the fold. Scroll it into view rather than reordering the layout.
+    LaunchedEffect(expandedPanel) {
+        if (expandedPanel != null) {
+            pageScroll.animateScrollTo(pageScroll.maxValue)
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
+        // Wraps rather than scrolls: four chips plus the preset row overflow a
+        // narrow phone, and an off-screen chip reads as clipping, not as a hint
+        // that the row scrolls.
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             val speedLabel = PlaybackUx.formatSpeed(state.playbackSpeed)
-            OptionChip(
-                label = "Speed $speedLabel",
+            PlayerChip(
+                label = speedLabel,
+                icon = Icons.Filled.Speed,
                 selected = expandedPanel == PlayerOptionPanel.Speed,
                 accessibilityLabel = "Playback speed, current $speedLabel",
-                onClick = {
-                    expandedPanel = expandedPanel.toggle(PlayerOptionPanel.Speed)
-                },
+                onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.Speed) },
             )
-            val sleepTimerLabel = PlaybackUx.sleepTimerStatus(state)
-            OptionChip(
-                label = "Sleep $sleepTimerLabel",
-                selected = expandedPanel == PlayerOptionPanel.SleepTimer,
-                accessibilityLabel = "Sleep timer, current $sleepTimerLabel",
-                onClick = {
-                    expandedPanel = expandedPanel.toggle(PlayerOptionPanel.SleepTimer)
-                },
+            PlayerChip(
+                label = sleepTimerChipLabel(state),
+                icon = Icons.Filled.Timer,
+                selected = expandedPanel == PlayerOptionPanel.SleepTimer ||
+                    state.sleepTimerRemainingMs != null ||
+                    state.sleepTimerIsEndOfChapter,
+                accessibilityLabel = "Sleep timer, ${PlaybackUx.sleepTimerStatus(state)}",
+                onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.SleepTimer) },
             )
+            PlayerChip(
+                label = if (bookmarkCount == 0) "Note" else "Notes $bookmarkCount",
+                icon = Icons.Filled.EditNote,
+                selected = false,
+                outlined = bookmarkCount == 0,
+                accessibilityLabel = if (bookmarkCount == 0) {
+                    "Add a note"
+                } else {
+                    "Open audiobook bookmarks and notes, $bookmarkCount saved"
+                },
+                onClick = onOpenNotes,
+            )
+            if (state.hasChapters) {
+                PlayerChip(
+                    label = chapterFallbackLabel(state.chapters),
+                    icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                    selected = false,
+                    accessibilityLabel = "Open chapters list, ${chapterCountLabel(state.chapters.size)}",
+                    onClick = onOpenChapters,
+                )
+            }
         }
-
         if (expandedPanel != null) {
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 when (expandedPanel) {
                     PlayerOptionPanel.Speed -> {
                         PlaybackUx.audiobookSpeeds.forEach { speed ->
                             val label = PlaybackUx.formatSpeed(speed)
-                            OptionChip(
+                            PlayerChip(
                                 label = label,
                                 selected = kotlin.math.abs(speed - state.playbackSpeed) < 0.001f,
                                 accessibilityLabel = "Set playback speed to $label",
@@ -495,7 +895,7 @@ private fun PlaybackOptions(
                         }
                     }
                     PlayerOptionPanel.SleepTimer -> {
-                        OptionChip(
+                        PlayerChip(
                             label = "Off",
                             selected = state.sleepTimerRemainingMs == null && !state.sleepTimerIsEndOfChapter,
                             accessibilityLabel = "Turn sleep timer off",
@@ -505,8 +905,8 @@ private fun PlaybackOptions(
                             },
                         )
                         if (state.hasChapters) {
-                            OptionChip(
-                                label = "End of Chapter",
+                            PlayerChip(
+                                label = "End of chapter",
                                 selected = state.sleepTimerIsEndOfChapter,
                                 accessibilityLabel = "Stop at end of current chapter",
                                 onClick = {
@@ -516,7 +916,7 @@ private fun PlaybackOptions(
                             )
                         }
                         if (state.sleepTimerRemainingMs != null && !state.sleepTimerIsEndOfChapter) {
-                            OptionChip(
+                            PlayerChip(
                                 label = "+10m",
                                 selected = false,
                                 accessibilityLabel = "Extend sleep timer by 10 minutes",
@@ -524,9 +924,10 @@ private fun PlaybackOptions(
                             )
                         }
                         PlaybackUx.sleepTimerMinutes.forEach { minutes ->
-                            OptionChip(
+                            PlayerChip(
                                 label = "${minutes}m",
-                                selected = !state.sleepTimerIsEndOfChapter && state.sleepTimerDurationMinutes == minutes,
+                                selected = !state.sleepTimerIsEndOfChapter &&
+                                    state.sleepTimerDurationMinutes == minutes,
                                 accessibilityLabel = "Set sleep timer for $minutes minutes",
                                 onClick = {
                                     onSetSleepTimer(SleepTimerPreset.FixedDuration(minutes))
@@ -539,8 +940,80 @@ private fun PlaybackOptions(
                 }
             }
         }
+
     }
 }
+
+/**
+ * Compact chip wording. [PlaybackUx.sleepTimerStatus] reads as a sentence,
+ * which is right for a11y but too long for a 38dp chip.
+ */
+internal fun sleepTimerChipLabel(state: PlaybackState): String = when {
+    state.sleepTimerIsFading -> "Fading"
+    state.sleepTimerIsEndOfChapter -> "End of chapter"
+    state.sleepTimerRemainingMs == null -> "Sleep"
+    state.sleepTimerRemainingMs <= 0L -> "Stopping"
+    else -> {
+        val minutes = ((state.sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+        if (minutes >= 60L) "${minutes / 60L}h ${minutes % 60L}m".removeSuffix(" 0m") else "${minutes}m"
+    }
+}
+
+@Composable
+private fun PlayerChip(
+    label: String,
+    selected: Boolean,
+    accessibilityLabel: String = label,
+    icon: ImageVector? = null,
+    outlined: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val contentColor = if (selected || outlined) Primary else OnSurfaceVariant
+    val borderColor = when {
+        selected -> Primary.copy(alpha = 0.45f)
+        outlined -> Primary.copy(alpha = 0.45f)
+        else -> WhiteOverlay5
+    }
+    val background = when {
+        selected -> Primary.copy(alpha = 0.14f)
+        outlined -> Primary.copy(alpha = 0.08f)
+        else -> SurfaceContainerHigh
+    }
+
+    // 38dp chip centred in a 48dp row so the touch target stays accessible
+    // while the visual keeps the mockup's lighter weight.
+    Box(
+        modifier = Modifier
+            .height(48.dp)
+            .semantics { contentDescription = accessibilityLabel }
+            .clickable(onClickLabel = accessibilityLabel, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(38.dp)
+                .clip(RoundedCornerShape(19.dp))
+                .background(background)
+                .border(1.dp, borderColor, RoundedCornerShape(19.dp))
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(15.dp))
+            }
+            Text(
+                text = label,
+                color = contentColor,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+// ─── Chapter sheet ───────────────────────────────────────────────
 
 @Composable
 private fun ChapterSheet(
@@ -565,7 +1038,7 @@ private fun ChapterSheet(
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .heightIn(max = maxHeight),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = SurfaceContainerHigh,
                 tonalElevation = 8.dp,
             ) {
@@ -586,11 +1059,11 @@ private fun ChapterSheet(
                             Text(
                                 "Chapters",
                                 color = OnSurface,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                "${chapters.size} chapters",
+                                chapterCountLabel(chapters.size),
                                 color = OnSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
@@ -601,7 +1074,7 @@ private fun ChapterSheet(
                                 contentDescription = "Close chapters list"
                             },
                         ) {
-                            Text("Close")
+                            Text("Close", color = Primary)
                         }
                     }
 
@@ -637,64 +1110,6 @@ private fun ChapterSheet(
 }
 
 @Composable
-private fun ChapterMetadataButton(
-    label: String,
-    accessibilityLabel: String,
-    compact: Boolean = false,
-    onClick: () -> Unit,
-) {
-    // UI UX Batch 2: gold left-border so the chapter pill parses as the most
-    // useful "where am I" signal on the player.
-    Box(
-        modifier = Modifier
-            .widthIn(max = 320.dp)
-            .clip(RoundedCornerShape(if (compact) 14.dp else 16.dp))
-            .background(SurfaceContainerHigh),
-    ) {
-        // 3dp gold accent on the leading edge.
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .requiredWidth(3.dp)
-                .background(Primary),
-        )
-        Row(
-            modifier = Modifier
-                .semantics {
-                    contentDescription = accessibilityLabel
-                }
-                .clickable(
-                    onClickLabel = accessibilityLabel,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .padding(
-                    horizontal = if (compact) 10.dp else 12.dp,
-                    vertical = if (compact) 5.dp else 7.dp,
-                ),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                label,
-                style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
-                color = OnSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Open chapters",
-                tint = OnSurfaceVariant,
-                modifier = Modifier.size(if (compact) 16.dp else 18.dp),
-            )
-        }
-    }
-}
-
-@Composable
 private fun ChapterRow(
     title: String,
     subtitle: String,
@@ -705,8 +1120,8 @@ private fun ChapterRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) PrimaryContainer.copy(alpha = 0.24f) else Color.Transparent)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Primary.copy(alpha = 0.14f) else Color.Transparent)
             .semantics {
                 contentDescription = accessibilityLabel
             }
@@ -739,150 +1154,19 @@ private fun ChapterRow(
     }
 }
 
-@Composable
-private fun OptionChip(
-    label: String,
-    selected: Boolean,
-    accessibilityLabel: String = label,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(if (selected) Primary else SurfaceContainerHighest)
-            .semantics {
-                contentDescription = accessibilityLabel
-            }
-            .clickable(
-                onClickLabel = accessibilityLabel,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            color = if (selected) Background else OnSurface,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
-    }
-}
+// ─── Helpers ─────────────────────────────────────────────────────
 
-// UI UX Batch 1: empty-state CTA for the Notes row. Dashed gold border, primary-tinted
-// label, gold icon. Replaces the previous "Notes 0" chip which read as a bug.
-@Composable
-private fun AddNoteCta(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Primary.copy(alpha = 0.08f))
-            .border(
-                width = 1.dp,
-                color = Primary.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(24.dp),
-            )
-            .clickable(
-                onClickLabel = "Add a note",
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Edit,
-            contentDescription = null,
-            tint = Primary,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = "Add a note",
-            color = Primary,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
-    }
+internal fun bookProgressFraction(state: PlaybackState): Float = when {
+    state.durationMs > 0L -> (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+    else -> state.progressFraction.coerceIn(0f, 1f)
 }
-
-@Composable
-private fun PlayerControlButton(
-    imageVector: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    large: Boolean = false,
-    enabled: Boolean = true,
-    subtitle: String? = null,
-    onClick: () -> Unit,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButtonSurface(
-            size = if (large) 64.dp else 48.dp,
-            radius = if (large) 32.dp else 24.dp,
-            enabled = enabled,
-            background = when {
-                !enabled -> SurfaceContainerHighest
-                large -> Primary
-                else -> SurfaceContainerHigh
-            },
-            onClick = onClick,
-        ) {
-            Icon(
-                imageVector = imageVector,
-                contentDescription = contentDescription,
-                tint = when {
-                    !enabled -> OnSurfaceVariant
-                    large -> Background
-                    else -> OnSurface
-                },
-                modifier = Modifier.size(if (large) 34.dp else 24.dp),
-            )
-        }
-        if (subtitle != null) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = subtitle,
-                color = OnSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
-}
-
-@Composable
-private fun IconButtonSurface(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
-    radius: Dp = 20.dp,
-    enabled: Boolean = true,
-    background: Color = SurfaceContainerHigh,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(radius))
-            .background(background)
-            .focusable()
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        content()
-    }
-}
-
-private fun primarySubtitle(state: PlaybackState): String =
-    PlaybackUx.displayCurrentChapterLabel(state).ifBlank { state.currentAuthor }
 
 private fun chapterFallbackLabel(chapters: List<PlayerChapter>): String =
-    if (chapters.isEmpty()) "Chapters" else "${chapters.size} chapters"
+    if (chapters.isEmpty()) "Chapters" else chapterCountLabel(chapters.size)
+
+/** Single-chapter books are common enough that "1 chapters" shows up in practice. */
+internal fun chapterCountLabel(count: Int): String =
+    if (count == 1) "1 chapter" else "$count chapters"
 
 private enum class PlayerOptionPanel {
     Speed,
