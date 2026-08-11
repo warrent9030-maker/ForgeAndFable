@@ -255,6 +255,7 @@ class BulkExportApiTest {
     private class StubLibraryItemDao : LibraryItemDao {
         override fun observeAll() = throw NotImplementedError()
         override suspend fun getById(id: Long): LibraryItemEntity? = null
+        override fun observeById(id: Long) = throw NotImplementedError()
         override suspend fun getAllSync() = throw NotImplementedError()
         override suspend fun getPendingDebridDownloads() = throw NotImplementedError()
         override suspend fun getRetryableFailedDownloads(maxAttempts: Int) = throw NotImplementedError()
@@ -292,6 +293,9 @@ class BulkExportApiTest {
             throw NotImplementedError()
         override suspend fun clearAllDownloadStates() = throw NotImplementedError()
         override suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) =
+            throw NotImplementedError()
+
+        override suspend fun updateDownloadProgress(itemId: Long, progress: Float) =
             throw NotImplementedError()
         override suspend fun getWithProgress(id: Long) = throw NotImplementedError()
         override fun observeAllWithProgress() = throw NotImplementedError()

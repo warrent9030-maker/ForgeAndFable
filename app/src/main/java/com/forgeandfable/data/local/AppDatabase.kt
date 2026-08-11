@@ -45,7 +45,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ListeningPositionHistoryEntity::class,
         BulkExportJobEntity::class,
     ],
-    version = 24,
+    version = 25,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -448,6 +448,14 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE user_settings ADD COLUMN audiobookDeliveryPreference TEXT NOT NULL DEFAULT 'STREAM_FIRST'")
                 db.execSQL("ALTER TABLE library_items ADD COLUMN audiobookDeliveryOverride TEXT DEFAULT NULL")
+            }
+        }
+
+        val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Durable transfer progress so any screen can render a real
+                // percentage instead of a bare status label.
+                db.execSQL("ALTER TABLE library_items ADD COLUMN download_progress REAL NOT NULL DEFAULT 0")
             }
         }
     }

@@ -102,6 +102,17 @@ data class LibraryItemEntity(
     @ColumnInfo(name = "download_error")
     val downloadError: String? = null,
 
+    /**
+     * Fraction of the active transfer that has completed, 0f..1f.
+     *
+     * Written by the transfer worker on the same throttle as the download
+     * notification, and reset to 0f whenever a transfer ends (completed,
+     * failed, or cancelled) so a stale bar never outlives its download.
+     * Meaningful only while [downloadStatus] is DOWNLOADING.
+     */
+    @ColumnInfo(name = "download_progress", defaultValue = "0")
+    val downloadProgress: Float = 0f,
+
     /** Number of automatic background retry attempts consumed so far for this download. */
     @ColumnInfo(name = "retry_count", defaultValue = "0")
     val retryCount: Int = 0,

@@ -751,6 +751,11 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         if (safeProgress >= 1f || now - previous >= PROGRESS_NOTIFY_INTERVAL_MS) {
             lastProgressNotifyAt[item.id] = now
             notifications.notifyItem(state)
+            // Persist on the same throttle so the UI has a durable percentage
+            // without a database write per received chunk. Written blocking so
+            // it stays ordered against the status writes that bracket it — an
+            // async write could land after completion and revive a stale bar.
+            runBlocking { libraryRepository.updateDownloadProgress(item.id, safeProgress) }
         }
         notifications.notifySummary(activeStates.values)
     }
@@ -763,6 +768,9 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         activeStates.remove(itemId)
         speedTrackers.remove(itemId)
         lastProgressNotifyAt.remove(itemId)
+        // Every transfer ending — completed, failed, or cancelled — routes
+        // through here, so this is the one place a stale bar can be retired.
+        runBlocking { libraryRepository.updateDownloadProgress(itemId, 0f) }
         notifications.cancelItem(itemId)
         if (activeStates.isEmpty()) {
             notifications.cancelSummary()

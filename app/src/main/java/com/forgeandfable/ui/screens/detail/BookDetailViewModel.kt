@@ -44,6 +44,7 @@ import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
+import com.forgeandfable.domain.download.DownloadProgressDisplay
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.RemoteAudioUrlPolicy
 import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
@@ -75,6 +76,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -340,6 +343,9 @@ class BookDetailViewModel @Inject constructor(
     private var streamJob: Job? = null
     private var streamGeneration = 0L
     private var overrideWriteJob: Job? = null
+
+    /** Held so a re-load doesn't stack a second collector on the same row. */
+    private var downloadStateJob: Job? = null
     private var overrideWriteGeneration = 0L
 
     init {
@@ -386,6 +392,7 @@ class BookDetailViewModel @Inject constructor(
                     deliveryOverride = parseDeliveryOverride(item.audiobookDeliveryOverride),
                 )
                 observeChapterCount(item.id)
+                observeDownloadState(item.id)
                 autoResumeDownload(item, manual = false)
                 searchSources(item, targetMediaType)
                 return@launch
@@ -408,6 +415,7 @@ class BookDetailViewModel @Inject constructor(
                 )
                 if (savedPendingItem != null) {
                     observeChapterCount(savedPendingItem.id)
+                    observeDownloadState(savedPendingItem.id)
                     autoResumeDownload(savedPendingItem, manual = false)
                 }
                 searchSources(savedPendingItem ?: pendingItem, targetMediaType)
@@ -1918,6 +1926,9 @@ class BookDetailViewModel @Inject constructor(
         markMatchingSource(queued)
         val settings = userSettingsDao.get()
         DebridDownloadRetryWorker.enqueueItem(appContext, queued.id, settings?.allowMobileDataDownloads == true)
+        // The row may have only just been created (download straight from a
+        // search result), so this is the first point its progress is observable.
+        observeDownloadState(queued.id)
         _uiState.value = _uiState.value.copy(
             item = _uiState.value.item?.mergeDownloadState(queued),
             sourceAddingId = queued.sourceId,
@@ -1994,6 +2005,43 @@ class BookDetailViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * Mirror the transfer worker's durable download state onto this screen.
+     *
+     * The item is otherwise loaded once via [LibraryRepository.getById], so a
+     * download running in the background never moved the panel off 0%. Only the
+     * download-owned fields are merged — [mergeDownloadState] deliberately
+     * leaves title/author/cover alone so an in-flight metadata edit isn't
+     * clobbered by a progress tick.
+     */
+    private fun observeDownloadState(itemId: Long) {
+        downloadStateJob?.cancel()
+        downloadStateJob = viewModelScope.launch {
+            libraryRepository.observeById(itemId)
+                .filterNotNull()
+                .distinctUntilChanged { old, new ->
+                    old.downloadStatus == new.downloadStatus &&
+                        old.downloadProgress == new.downloadProgress &&
+                        old.downloadError == new.downloadError &&
+                        old.localFilePath == new.localFilePath &&
+                        old.localPartPaths == new.localPartPaths
+                }
+                .collect { stored ->
+                    _uiState.update { state ->
+                        val current = state.item ?: return@update state
+                        state.copy(
+                            item = current.mergeDownloadState(stored),
+                            downloadProgress = activeDownloadProgress(stored),
+                        )
+                    }
+                }
+        }
+    }
+
+    /** Shared with Home so both screens agree; see [DownloadProgressDisplay]. */
+    private fun activeDownloadProgress(item: LibraryItemEntity): Float? =
+        DownloadProgressDisplay.fractionOrNull(item.downloadStatus, item.downloadProgress)
 
     private suspend fun downloadDirectRealDebridLink(item: LibraryItemEntity, remote: String) {
         queueTransfer(item.copy(remoteUrl = remote))
@@ -2439,6 +2487,7 @@ class BookDetailViewModel @Inject constructor(
             realDebridFileId = download.realDebridFileId,
             downloadStatus = download.downloadStatus,
             downloadError = download.downloadError,
+            downloadProgress = download.downloadProgress,
         )
 
     private fun markMatchingSource(savedItem: LibraryItemEntity) {

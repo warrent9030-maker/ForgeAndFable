@@ -3,6 +3,8 @@ package com.forgeandfable.ui.screens.home
 import android.content.Context
 import android.content.SharedPreferences
 import com.forgeandfable.data.local.dao.LibraryWithProgress
+import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.domain.download.DownloadProgressDisplay
 import com.forgeandfable.domain.model.DownloadStatus
 
 /** The persisted browse scope for the Library grid. */
@@ -41,6 +43,10 @@ fun List<LibraryWithProgress>.activeDownloads(limit: Int = 5): List<LibraryWithP
     filter { it.item.downloadStatus in setOf(DownloadStatus.QUEUED, DownloadStatus.WAITING, DownloadStatus.READY, DownloadStatus.DOWNLOADING) }
         .sortedByDescending { it.item.addedAt }
         .take(limit)
+
+/** Whole-percent transfer progress; see [DownloadProgressDisplay] for the rule. */
+fun downloadPercentOrNull(item: LibraryItemEntity): Int? =
+    DownloadProgressDisplay.percentOrNull(item.downloadStatus, item.downloadProgress)
 
 /** Focused store; no Room schema or migration is involved. */
 class LibraryFilterPreferences(private val preferences: SharedPreferences) {
