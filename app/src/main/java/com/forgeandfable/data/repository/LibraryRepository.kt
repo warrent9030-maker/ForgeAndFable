@@ -295,6 +295,9 @@ class LibraryRepository(
     fun observeLastActive(): Flow<ProgressEntity?> =
         progressDao.observeLastActive()
 
+    fun observeProgress(itemId: Long): Flow<ProgressEntity?> =
+        progressDao.observeByItemId(itemId)
+
     suspend fun getProgress(itemId: Long): ProgressEntity? =
         progressDao.getByItemId(itemId)
 

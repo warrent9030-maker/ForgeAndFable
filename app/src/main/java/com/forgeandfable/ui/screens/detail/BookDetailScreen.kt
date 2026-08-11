@@ -1,16 +1,16 @@
 package com.forgeandfable.ui.screens.detail
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,33 +38,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.unit.dp
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
@@ -79,6 +70,7 @@ import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
 import com.forgeandfable.domain.player.CachedDebridStreamPolicy
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.ForgeCoverImage
+import com.forgeandfable.ui.components.ForgeSectionHeader
 import com.forgeandfable.ui.components.MiniPlayer
 import com.forgeandfable.ui.components.MiniPlayerVisibility
 import com.forgeandfable.ui.model.downloadStateLabel
@@ -87,15 +79,19 @@ import com.forgeandfable.ui.model.libraryActionLabel
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.Error
 import com.forgeandfable.ui.theme.OnError
+import com.forgeandfable.ui.theme.OnPrimary
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.PrimaryFixed
 import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
+import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.Warning
+import com.forgeandfable.ui.theme.WhiteOverlay5
 import java.io.File
 import java.util.Locale
 
@@ -118,108 +114,147 @@ fun BookDetailScreen(
     }
 
     val scrollState = rememberScrollState()
+    val washTint by rememberCoverWashColor(uiState.item?.coverUrl)
 
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
+        // Sampled from the cover art, behind the header. Sits under the fixed
+        // top bar as well as the scrolling hero, so the two never seam.
+        CoverAmbientWashBackdrop(
+            tint = washTint,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        // The top bar is fixed chrome below, outside this column: as the first
+        // scrolling row it gets sliced in half once the source list makes the
+        // page taller than the viewport.
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .verticalScroll(scrollState)
-                .padding(bottom = 80.dp),
+                .padding(top = DetailTopBarHeight, bottom = 96.dp),
         ) {
-            // ── Top Bar ────────────────────────────────────────
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(SurfaceContainerHigh)
-                        .clickable { onNavigateBack() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-
             if (uiState.isLoading) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("Loading…", color = OnSurfaceVariant)
-                }
+                DetailPlaceholderMessage("Loading…")
             } else {
                 val item = uiState.item
                 if (item == null) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Book not found", color = OnSurfaceVariant)
-                    }
+                    DetailPlaceholderMessage("Book not found")
                 } else {
-                    // ── Cover ──────────────────────────────────
-            Box(
+            // ── Centred hero ───────────────────────────────────
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceContainer),
-                contentAlignment = Alignment.Center,
+                    .padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 ForgeCoverImage(
                     url = item.coverUrl,
                     fallbackLabel = item.title,
-                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .width(HeroCoverWidth)
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(SurfaceContainer),
                 )
-            }
 
-            Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(18.dp))
 
-            // ── Title + Author ─────────────────────────────────
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 22.sp,
+                        lineHeight = 29.sp,
+                    ),
                     color = OnSurface,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
                 Text(
                     text = item.author,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = Primary,
-                    modifier = Modifier.clickable { onNavigateToAuthor(item.author) },
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onNavigateToAuthor(item.author) }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
                 if (item.narrator.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Narrated by ${item.narrator}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Primary,
-                        modifier = Modifier.clickable { onNavigateToNarrator(item.narrator.split(',').first().trim()) },
-                    )
+                    // "Narrated by" stays muted and only the name carries the
+                    // link colour, so the row reads as quietly as the mockup
+                    // without dropping the tap affordance.
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                onNavigateToNarrator(item.narrator.split(',').first().trim())
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "Narrated by ",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnSurfaceVariant,
+                        )
+                        Text(
+                            text = item.narrator,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (item.seriesName.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = formatSeriesLabel(item.seriesName, item.seriesNumber),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = OnSurfaceVariant,
+                        textAlign = TextAlign.Center,
                     )
                 }
-                Spacer(Modifier.height(16.dp))
-                BookDetailControlPanel(
+
+                Spacer(Modifier.height(12.dp))
+
+                // ── Metadata chips ─────────────────────────────
+                // Wraps rather than scrolls: seven chips never fit one phone
+                // row, and an off-screen chip reads as clipping.
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val chips = buildList {
+                        add(item.format.name)
+                        item.language.takeIf(String::isNotBlank)?.let(::add)
+                        item.edition.takeIf(String::isNotBlank)?.let(::add)
+                        item.abridged?.let { add(if (it) "Abridged" else "Unabridged") }
+                        if (item.mediaType == MediaType.AUDIOBOOK && item.durationMs > 0) {
+                            add(formatDuration(item.durationMs))
+                        }
+                        if (item.mediaType == MediaType.AUDIOBOOK && uiState.chapterCount > 0) {
+                            val noun = if (uiState.chapterCount == 1) "chapter" else "chapters"
+                            add("${uiState.chapterCount} $noun")
+                        }
+                        add(item.source.name.replace("_", " "))
+                    }
+                    chips.forEach { label ->
+                        MetadataChip(label = label)
+                    }
+                }
+
+                Spacer(Modifier.height(20.dp))
+
+                // ── Primary action + demoted secondaries ───────
+                BookDetailActionRow(
                     item = item,
                     downloadProgress = uiState.downloadProgress,
+                    readingProgress = uiState.readingProgress,
+                    isCompleted = uiState.isCompleted,
                     isSavingMetadata = uiState.isSavingMetadata,
                     isStreamResolving = uiState.streamResolvingSourceId != null,
                     onLibraryClick = viewModel::saveToLibrary,
@@ -250,64 +285,24 @@ fun BookDetailScreen(
                 )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(26.dp))
 
-            // ── Metadata Chips ────────────────────────────────
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val chips = buildList {
-                    add(item.format.name)
-                    item.language.takeIf(String::isNotBlank)?.let(::add)
-                    item.edition.takeIf(String::isNotBlank)?.let(::add)
-                    item.abridged?.let { add(if (it) "Abridged" else "Unabridged") }
-                    if (item.mediaType == MediaType.AUDIOBOOK && item.durationMs > 0) {
-                        add(formatDuration(item.durationMs))
-                    }
-                    if (item.mediaType == MediaType.AUDIOBOOK && uiState.chapterCount > 0) {
-                        val noun = if (uiState.chapterCount == 1) "chapter" else "chapters"
-                        add("${uiState.chapterCount} $noun")
-                    }
-                    add(item.source.name.replace("_", " "))
-                }
-                chips.forEach { label ->
-                    MetadataChip(label = label)
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            // ── Description ────────────────────────────────────
+            // ── Synopsis ───────────────────────────────────────
             AudibleDescriptionPolicy.displayableSynopsis(item.description)?.let { synopsis ->
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    Text(
-                        "Synopsis",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = OnSurface,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = synopsis,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = OnSurfaceVariant,
-                    )
+                    ForgeSectionHeader(title = "Synopsis")
+                    ExpandableSynopsis(synopsis = synopsis)
                 }
                 Spacer(Modifier.height(24.dp))
             }
 
             // ── Sources Section ────────────────────────────────
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text(
-                    "Sources",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = OnSurface,
-                    fontWeight = FontWeight.SemiBold,
+                ForgeSectionHeader(
+                    title = "Sources",
+                    actionLabel = "Manage",
+                    onAction = onNavigateToSources,
                 )
-                Spacer(Modifier.height(12.dp))
 
                 val hasSourceItems = uiState.sources.any { it.items.isNotEmpty() }
                 val failedSourceCount = uiState.sources.count { it.error != null }
@@ -488,6 +483,28 @@ fun BookDetailScreen(
             }
         }
 
+        // Fixed chrome. Scrimmed rather than opaque so the wash still reads
+        // behind it, while scrolled content fades out instead of colliding
+        // with the back button.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Background.copy(alpha = 0.72f), Color.Transparent),
+                    ),
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+        ) {
+            DetailCircleIconButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                onClick = onNavigateBack,
+            )
+        }
+
         if (MiniPlayerVisibility.shouldShow(
                 isPlaying = playerState.isPlaying,
                 durationMs = playerState.durationMs,
@@ -554,10 +571,92 @@ fun BookDetailScreen(
 
 // ── Sub-composables ─────────────────────────────────────────────
 
+/** 44dp button plus the 4dp padding either side of the fixed bar. */
+private val DetailTopBarHeight = 52.dp
+
+/** Hero cover width; the mockup's 150dp on a 390dp frame. */
+private val HeroCoverWidth = 156.dp
+
+/** Height of the sampled wash band behind the header. */
+private val WashHeight = 330.dp
+
 @Composable
-private fun BookDetailControlPanel(
+private fun CoverAmbientWashBackdrop(
+    tint: Color?,
+    modifier: Modifier = Modifier,
+) {
+    // Gold underlay is always drawn: it is the fallback for covers with no
+    // usable hue, and it warms the sampled tint for the ones that have.
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(WashHeight)
+            .background(
+                Brush.verticalGradient(
+                    0f to Primary.copy(alpha = 0.10f),
+                    0.7f to Color.Transparent,
+                ),
+            )
+            .drawBehind {
+                if (tint == null) return@drawBehind
+                // Centred behind the top of the cover rather than at the very
+                // top of the band, which is where the bloom actually reads.
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(tint.copy(alpha = 0.42f), Color.Transparent),
+                        center = Offset(size.width / 2f, size.height * WashCenterFractionY),
+                        radius = size.width * WashRadiusFraction,
+                    ),
+                )
+            },
+    )
+}
+
+private const val WashCenterFractionY = 0.24f
+private const val WashRadiusFraction = 0.72f
+
+@Composable
+private fun DetailPlaceholderMessage(message: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 64.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(message, color = OnSurfaceVariant)
+    }
+}
+
+@Composable
+private fun DetailCircleIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(SurfaceContainerHigh.copy(alpha = 0.7f))
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(22.dp))
+            .clickable(onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = OnSurface, modifier = Modifier.size(19.dp))
+    }
+}
+
+/**
+ * One gold gradient primary action with the secondaries demoted to square icon
+ * buttons beside it. The actions themselves are unchanged — same
+ * [DetailPrimaryActionPolicy] state, same library and metadata callbacks.
+ */
+@Composable
+private fun BookDetailActionRow(
     item: LibraryItemEntity,
     downloadProgress: Float?,
+    readingProgress: Float?,
+    isCompleted: Boolean,
     isSavingMetadata: Boolean,
     isStreamResolving: Boolean,
     onLibraryClick: () -> Unit,
@@ -565,122 +664,104 @@ private fun BookDetailControlPanel(
     onEditClick: () -> Unit,
 ) {
     val primaryState = item.primaryPanelAction(downloadProgress, isStreamResolving)
+    val isInLibrary = item.isSavedInLibrary()
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(SurfaceContainerHighest)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ControlPanelButton(
-                icon = Icons.AutoMirrored.Filled.LibraryBooks,
-                label = if (item.isSavedInLibrary()) "In Library" else "Add",
-                enabled = !item.isSavedInLibrary(),
-                onClick = onLibraryClick,
-            )
-
-            PrimaryControlPanelButton(
+        PrimaryActionButton(
+            state = primaryState,
+            label = DetailPrimaryActionLabel.compose(
                 state = primaryState,
-                onClick = onPrimaryClick,
-            )
+                readingProgress = readingProgress,
+                isCompleted = isCompleted,
+            ),
+            onClick = onPrimaryClick,
+            modifier = Modifier.weight(1f),
+        )
+        SquareIconButton(
+            icon = Icons.AutoMirrored.Filled.LibraryBooks,
+            contentDescription = if (isInLibrary) "Already in your library" else "Add to library",
+            enabled = !isInLibrary,
+            onClick = onLibraryClick,
+        )
+        SquareIconButton(
+            icon = Icons.Filled.Edit,
+            contentDescription = if (isSavingMetadata) "Saving metadata" else "Edit metadata",
+            enabled = !isSavingMetadata,
+            onClick = onEditClick,
+        )
+    }
+}
 
-            ControlPanelButton(
-                icon = Icons.Filled.Edit,
-                label = if (isSavingMetadata) "Saving" else "Edit",
-                enabled = !isSavingMetadata,
-                onClick = onEditClick,
+@Composable
+private fun PrimaryActionButton(
+    state: DetailPrimaryActionState,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = modifier
+            .height(54.dp)
+            .clip(shape)
+            .background(if (state.enabled) Color.Transparent else SurfaceContainerHigh)
+            .then(
+                if (state.enabled) {
+                    Modifier.background(Brush.linearGradient(listOf(PrimaryFixed, PrimaryContainer)))
+                } else {
+                    Modifier.border(1.dp, WhiteOverlay5, shape)
+                },
+            )
+            .clickable(
+                enabled = state.enabled,
+                onClickLabel = state.contentDescription,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        // A disabled download in flight fills the track instead of drawing the
+        // old ring, so the same number is still on screen.
+        state.progress?.takeIf { !state.enabled }?.let { progress ->
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(progress.coerceIn(0f, 1f))
+                    .align(Alignment.CenterStart)
+                    .background(Primary.copy(alpha = 0.28f)),
             )
         }
-    }
-}
 
-@Composable
-private fun RowScope.ControlPanelButton(
-    icon: ImageVector,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(vertical = 10.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (enabled) OnSurface else OnSurfaceVariant,
-            modifier = Modifier.size(26.dp),
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = label.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            color = OnSurfaceVariant,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.5.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun RowScope.PrimaryControlPanelButton(
-    state: DetailPrimaryActionState,
-    onClick: () -> Unit,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .weight(1f)
-            .size(82.dp)
-            .clickable(enabled = state.enabled, onClick = onClick),
-    ) {
-        PrimaryActionProgressRing(
-            progress = state.progress,
-            indeterminate = state.indeterminateProgress,
-            modifier = Modifier.size(76.dp),
-        )
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 10.dp),
+        val contentColor = if (state.enabled) OnPrimary else OnSurfaceVariant
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            modifier = Modifier.padding(horizontal = 14.dp),
         ) {
             if (state.indeterminateProgress) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    color = Primary,
-                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(18.dp),
+                    color = contentColor,
+                    strokeWidth = 2.dp,
                 )
             } else {
                 Icon(
                     imageVector = state.icon,
-                    contentDescription = state.contentDescription,
-                    tint = if (state.enabled) OnSurface else OnSurfaceVariant,
-                    modifier = Modifier.size(28.dp),
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            Spacer(Modifier.height(6.dp))
             Text(
-                text = state.label.uppercase(),
-                color = OnSurfaceVariant,
-                fontSize = 10.sp,
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                lineHeight = 12.sp,
-                letterSpacing = 0.5.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -689,63 +770,91 @@ private fun RowScope.PrimaryControlPanelButton(
 }
 
 @Composable
-private fun PrimaryActionProgressRing(
-    progress: Float?,
-    indeterminate: Boolean = false,
-    modifier: Modifier = Modifier,
-    strokeWidth: Dp = 4.dp,
+private fun SquareIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "primary-action-ring")
-    val sweep by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "primary-action-sweep",
-    )
-
-    Canvas(modifier = modifier) {
-        val strokePx = strokeWidth.toPx()
-        val inset = strokePx / 2f + 1.dp.toPx()
-        val diameter = size.minDimension - (inset * 2f)
-        val topLeft = Offset(
-            x = (size.width - diameter) / 2f,
-            y = (size.height - diameter) / 2f,
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = Modifier
+            .size(54.dp)
+            .clip(shape)
+            .background(SurfaceContainerHigh)
+            .border(1.dp, WhiteOverlay5, shape)
+            .clickable(
+                enabled = enabled,
+                onClickLabel = contentDescription,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) Primary else OnSurfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.size(20.dp),
         )
-        val arcSize = Size(diameter, diameter)
+    }
+}
 
-        drawArc(
-            color = SurfaceContainer.copy(alpha = 0.95f),
-            startAngle = -90f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokePx),
+/**
+ * Collapsed synopsis with a More affordance. The affordance only appears when
+ * the text actually overflows, so short blurbs don't grow a dead control.
+ */
+@Composable
+private fun ExpandableSynopsis(synopsis: String) {
+    var expanded by rememberSaveable(synopsis) { mutableStateOf(false) }
+    var overflows by remember(synopsis) { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = synopsis,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+            color = OnSurfaceVariant,
+            maxLines = if (expanded) Int.MAX_VALUE else COLLAPSED_SYNOPSIS_LINES,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { result -> if (!expanded) overflows = result.hasVisualOverflow },
         )
-
-        when {
-            indeterminate -> drawArc(
+        if (overflows) {
+            Text(
+                text = if (expanded) "Less" else "More",
+                style = MaterialTheme.typography.labelMedium,
                 color = Primary,
-                startAngle = sweep - 90f,
-                sweepAngle = 90f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-            )
-            progress != null -> drawArc(
-                color = Primary,
-                startAngle = -90f,
-                sweepAngle = progress.coerceIn(0f, 1f) * 360f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
             )
         }
+    }
+}
+
+private const val COLLAPSED_SYNOPSIS_LINES = 4
+
+/**
+ * Decorates the resolved primary action with saved position.
+ *
+ * Only the resumable actions (play / read) take the percentage; a download or a
+ * retry keeps its own wording, and a book that is finished or not yet started
+ * has no position worth quoting.
+ */
+internal object DetailPrimaryActionLabel {
+    fun compose(
+        state: DetailPrimaryActionState,
+        readingProgress: Float?,
+        isCompleted: Boolean,
+    ): String {
+        if (!state.resumable || isCompleted) return state.label
+        val percent = readingProgress
+            ?.takeIf { it > 0f }
+            ?.let { (it.coerceIn(0f, 1f) * 100).toInt() }
+            ?.takeIf { it in 1..99 }
+            ?: return state.label
+        return "Resume · $percent%"
     }
 }
 
@@ -780,18 +889,25 @@ private fun DownloadProgressStatus(
     }
 }
 
+/** Metadata pill, matching the chip treatment from the Home and Player passes
+ *  at the mockup's smaller detail-screen size. */
 @Composable
 private fun MetadataChip(label: String) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(SurfaceContainerHigh)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(14.dp))
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = OnSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
         )
     }
 }
@@ -928,8 +1044,32 @@ private fun DeliveryPreferenceSelector(
     }
     Column {
         Text("Audiobook delivery", style = MaterialTheme.typography.labelMedium, color = OnSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
         Box {
-            TextButton(onClick = { expanded = true }) { Text(label) }
+            // Same menu and same callback as before, wearing the chip treatment
+            // the Home and Player passes established.
+            Row(
+                modifier = Modifier
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(17.dp))
+                    .background(if (override != null) Primary.copy(alpha = 0.14f) else SurfaceContainerHigh)
+                    .border(
+                        1.dp,
+                        if (override != null) Primary.copy(alpha = 0.45f) else WhiteOverlay5,
+                        RoundedCornerShape(17.dp),
+                    )
+                    .clickable(role = Role.Button) { expanded = true }
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (override != null) Primary else OnSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 listOf(
                     "Use app default" to null,
@@ -947,6 +1087,7 @@ private fun DeliveryPreferenceSelector(
             }
         }
         if (override == null) {
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = "App default: ${if (globalPreference == AudiobookDeliveryPreference.STREAM_FIRST) "Stream first" else "Download/local first"}",
                 style = MaterialTheme.typography.bodySmall,
@@ -990,9 +1131,10 @@ private fun SourceResultCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceContainer)
-            .padding(16.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .background(SurfaceContainerLow)
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(16.dp))
+            .padding(14.dp),
     ) {
         // Header: scraper name + status
         Row(
@@ -1091,20 +1233,23 @@ private fun RecommendedSourceCard(
     onStreamExact: (LibraryItemEntity) -> Unit,
     onDownload: (LibraryItemEntity) -> Unit,
 ) {
+    // Gold-bordered rather than gold-filled: the fill competed with the primary
+    // action once that became a gradient.
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Primary.copy(alpha = 0.12f))
-            .padding(16.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .background(SurfaceContainerLow)
+            .border(1.dp, Primary.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+            .padding(14.dp),
     ) {
         Text(
-            text = "Recommended version",
-            style = MaterialTheme.typography.labelLarge,
+            text = "RECOMMENDED",
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
             color = Primary,
             fontWeight = FontWeight.Bold,
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = "${recommendation.confidence} • ${recommendation.source.scraperName}",
             style = MaterialTheme.typography.labelSmall,
@@ -1153,13 +1298,13 @@ private fun SourceItemRow(
         ?.takeIf { it < SOURCE_MEDIUM_CONFIDENCE_SCORE }
         ?.let { "Check the title and author before downloading." }
 
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(9.dp))
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(SurfaceContainerHigh)
-            .padding(12.dp),
+            .padding(13.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Column(
@@ -1250,49 +1395,45 @@ private fun LibraryItemEntity.matchesSource(other: LibraryItemEntity): Boolean =
     (sourceId.isNotBlank() && sourceId == other.sourceId) ||
         (remoteUrl.isNullOrBlank().not() && remoteUrl == other.remoteUrl)
 
+/**
+ * Confidence reads as a coloured dot and label, with the download state trailing
+ * it in the muted tone. The colours are the existing ones — gold, amber, red.
+ */
 @Composable
 private fun SourceTrustLabels(
     trustLabel: String,
     stateLabel: String,
 ) {
+    val trustColor = when (trustLabel) {
+        "High confidence" -> Primary
+        "Medium confidence" -> Warning
+        "Low confidence" -> Error
+        else -> OnSurfaceVariant
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SourceSignalChip(
-            label = trustLabel,
-            color = when (trustLabel) {
-                "High confidence" -> Primary
-                "Medium confidence" -> Warning
-                "Low confidence" -> Error
-                else -> OnSurfaceVariant
-            },
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(trustColor),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = trustLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = trustColor,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        Spacer(Modifier.width(6.dp))
-        SourceSignalChip(
-            label = stateLabel,
-            color = OnSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun SourceSignalChip(
-    label: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 7.dp, vertical = 3.dp),
-    ) {
         Text(
-            text = label,
+            text = " · $stateLabel",
             style = MaterialTheme.typography.labelSmall,
-            color = color,
+            color = OnSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1314,9 +1455,10 @@ private fun SourceFailureSummary(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceContainer)
-            .padding(12.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .background(SurfaceContainerLow)
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(16.dp))
+            .padding(14.dp),
     ) {
         Text(
             text = message,
@@ -1432,9 +1574,10 @@ private fun PendingFilePicker(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceContainer)
-            .padding(12.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .background(SurfaceContainerLow)
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(16.dp))
+            .padding(14.dp),
     ) {
         Text(
             "Choose Source File",
@@ -1483,15 +1626,17 @@ private fun ActionButton(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (enabled) Primary else SurfaceContainerHighest)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = if (enabled) SurfaceDim else OnSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
         )
     }
 }
@@ -1531,6 +1676,8 @@ internal data class DetailPrimaryActionState(
     val enabled: Boolean,
     val progress: Float? = null,
     val indeterminateProgress: Boolean = false,
+    /** Play/read actions, which [DetailPrimaryActionLabel] may relabel Resume. */
+    val resumable: Boolean = false,
 )
 
 private fun LibraryItemEntity.primaryPanelAction(
@@ -1561,6 +1708,7 @@ internal object DetailPrimaryActionPolicy {
                 icon = Icons.Filled.PlayArrow,
                 contentDescription = "Play audiobook",
                 enabled = true,
+                resumable = true,
             )
 
             hasLocalFile -> DetailPrimaryActionState(
@@ -1568,6 +1716,7 @@ internal object DetailPrimaryActionPolicy {
                 icon = Icons.Filled.PlayArrow,
                 contentDescription = "Read book",
                 enabled = true,
+                resumable = true,
             )
 
             item.downloadStatus == DownloadStatus.DOWNLOADING -> DetailPrimaryActionState(
@@ -1593,6 +1742,7 @@ internal object DetailPrimaryActionPolicy {
                 icon = Icons.Filled.PlayArrow,
                 contentDescription = "Play best matching audiobook source",
                 enabled = true,
+                resumable = true,
             )
 
             item.downloadStatus == DownloadStatus.READY -> DetailPrimaryActionState(

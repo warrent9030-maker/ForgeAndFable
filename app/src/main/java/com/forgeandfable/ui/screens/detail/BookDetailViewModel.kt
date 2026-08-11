@@ -292,6 +292,9 @@ data class BookDetailUiState(
     val realDebridEnabled: Boolean = false,
     /** Persisted chapter count for the loaded audiobook; 0 if none detected. */
     val chapterCount: Int = 0,
+    /** Saved listening/reading position, 0f..1f; null when never opened. */
+    val readingProgress: Float? = null,
+    val isCompleted: Boolean = false,
     val pendingDownloadConfirmation: LibraryItemEntity? = null,
     val pendingDownloadIsRetry: Boolean = false,
 )
@@ -346,6 +349,7 @@ class BookDetailViewModel @Inject constructor(
 
     /** Held so a re-load doesn't stack a second collector on the same row. */
     private var downloadStateJob: Job? = null
+    private var progressJob: Job? = null
     private var overrideWriteGeneration = 0L
 
     init {
@@ -393,6 +397,7 @@ class BookDetailViewModel @Inject constructor(
                 )
                 observeChapterCount(item.id)
                 observeDownloadState(item.id)
+                observeReadingProgress(item.id)
                 autoResumeDownload(item, manual = false)
                 searchSources(item, targetMediaType)
                 return@launch
@@ -416,6 +421,7 @@ class BookDetailViewModel @Inject constructor(
                 if (savedPendingItem != null) {
                     observeChapterCount(savedPendingItem.id)
                     observeDownloadState(savedPendingItem.id)
+                    observeReadingProgress(savedPendingItem.id)
                     autoResumeDownload(savedPendingItem, manual = false)
                 }
                 searchSources(savedPendingItem ?: pendingItem, targetMediaType)
@@ -1998,6 +2004,23 @@ class BookDetailViewModel @Inject constructor(
      * state. A cheap pre-play signal that chapter detection succeeded for both
      * single- and multi-file audiobooks.
      */
+    /**
+     * Read-only mirror of the shared progress row, so the primary action can say
+     * how far in you are. Nothing here writes progress — playback and the reader
+     * remain its only authors.
+     */
+    private fun observeReadingProgress(itemId: Long) {
+        progressJob?.cancel()
+        progressJob = viewModelScope.launch {
+            libraryRepository.observeProgress(itemId).collect { progress ->
+                _uiState.value = _uiState.value.copy(
+                    readingProgress = progress?.progress?.toFloat()?.coerceIn(0f, 1f),
+                    isCompleted = progress?.isCompleted == true,
+                )
+            }
+        }
+    }
+
     private fun observeChapterCount(itemId: Long) {
         viewModelScope.launch {
             chapterRepository.observe(itemId).collect { chapters ->
