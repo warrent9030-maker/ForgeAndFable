@@ -6,6 +6,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -62,6 +65,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Text
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -79,10 +86,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -95,8 +105,9 @@ import com.forgeandfable.data.local.entity.CollectionEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.ui.components.ForgeCircleIconButton
 import com.forgeandfable.ui.components.ForgeCoverImage
-import com.forgeandfable.ui.components.ForgeTopAppBar
+import com.forgeandfable.ui.components.ForgeSectionHeader
 import com.forgeandfable.ui.components.BulkActionsToolbar
 import com.forgeandfable.ui.components.SelectableItemOverlay
 import com.forgeandfable.ui.components.ForgeEmptyState
@@ -130,6 +141,9 @@ import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.SurfaceVariant
+import com.forgeandfable.ui.theme.PrimaryFixed
+import com.forgeandfable.ui.theme.WhiteOverlay5
+import com.forgeandfable.ui.theme.WhiteOverlay10
 import com.forgeandfable.ui.theme.TertiaryContainer
 import java.util.Locale
 
@@ -218,11 +232,13 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxSize(),
             ) {
-            // TopAppBar
-            ForgeTopAppBar(
-                title = "Library",
-                onSettingsClick = onNavigateToSettings,
+            // Serif screen title with the circular chrome buttons, replacing
+            // the shared bar's uppercase treatment. The author/narrator browser
+            // moves up here from a text link buried above the content.
+            LibraryHeader(
                 onSearchClick = onNavigateToSearch,
+                onPeopleClick = onNavigateToPeople,
+                onSettingsClick = onNavigateToSettings,
             )
 
             // Tabs: Browse / Reading / Shelves / Inbox — Home overview lives
@@ -261,26 +277,14 @@ fun LibraryScreen(
             ) {
                 Spacer(Modifier.height(6.dp))
 
-                TextButton(onClick = onNavigateToPeople) {
-                    Text("Browse authors & narrators")
-                }
-
-                Spacer(Modifier.height(4.dp))
-
                 // ── Continue Reading (horizontal row) ──────────
                 if (selectedLibraryTab == LibraryTab.Reading &&
                     uiState.inProgressItems.isNotEmpty()) {
-                    // UI UX Batch 6: drop the giant 'Continue Reading' headline.
-                    // Gold eyebrow + the rows themselves are sufficient —
-                    // the prior layout had three stacked serif headlines that
-                    // made the page feel like a table of contents.
-                    Text(
-                        "CONTINUE READING",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.height(10.dp))
+                    // The gold eyebrow becomes the shared serif section header.
+                    // Batch 6 dropped the old headline because three stacked
+                    // serif titles read as a table of contents; with the tabs
+                    // now carrying the counts there is only one per tab.
+                    ForgeSectionHeader(title = "Continue reading")
 
                     val inProgress = uiState.inProgressItems
                     val visibleInProgress = if (showAllInProgress) inProgress else inProgress.take(4)
@@ -336,13 +340,7 @@ fun LibraryScreen(
                 // browse view). Reading/Shelves/Inbox tabs each get
                 // their own specialised content; no aggregator view.
                 if (selectedLibraryTab == LibraryTab.Grid) {
-                    Text(
-                    "MY LIBRARY",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Primary,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.height(4.dp))
+                    ForgeSectionHeader(title = "All titles")
                 Text(
                     uiState.librarySummaryLabel(),
                     style = MaterialTheme.typography.bodyMedium,
@@ -362,7 +360,16 @@ fun LibraryScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = OnSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
                     trailingIcon = {
                         if (uiState.librarySearchQuery.isNotEmpty()) {
                             IconButton(onClick = { viewModel.clearLibrarySearch() }) {
@@ -375,8 +382,10 @@ fun LibraryScreen(
                         }
                     },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Primary,
-                        unfocusedBorderColor = SurfaceContainerHighest,
+                        focusedContainerColor = SurfaceContainerLow,
+                        unfocusedContainerColor = SurfaceContainerLow,
+                        focusedBorderColor = Primary.copy(alpha = 0.45f),
+                        unfocusedBorderColor = WhiteOverlay5,
                         cursorColor = Primary,
                     ),
                 )
@@ -394,14 +403,30 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    // Same picker, wearing the brass gradient the restyle uses
+                    // for primary actions everywhere else.
                     Button(
                         onClick = launchImportPicker,
                         enabled = !uiState.isImporting,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = PrimaryContainer,
-                            contentColor = SurfaceDim,
+                            containerColor = Color.Transparent,
+                            contentColor = OnPrimary,
+                            disabledContainerColor = SurfaceContainerHigh,
+                            disabledContentColor = OnSurfaceVariant,
                         ),
-                        shape = RoundedCornerShape(10.dp),
+                        elevation = null,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .then(
+                                if (uiState.isImporting) {
+                                    Modifier
+                                } else {
+                                    Modifier.background(
+                                        Brush.linearGradient(listOf(PrimaryFixed, PrimaryContainer)),
+                                    )
+                                },
+                            ),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.FolderOpen,
@@ -409,7 +434,11 @@ fun LibraryScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Import Files", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            "Import Files",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
 
@@ -1849,22 +1878,23 @@ private fun ContinueReadingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(SurfaceContainerLow)
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(18.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
                 onLongClickLabel = "Remove from library",
             )
-            .padding(10.dp),
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ForgeCoverImage(
             url = item.coverUrl,
             fallbackEmoji = "",
             fallbackLabel = item.title,
-            modifier = Modifier.size(width = 48.dp, height = 64.dp),
-            shape = RoundedCornerShape(2.dp),
+            modifier = Modifier.size(width = 48.dp, height = 66.dp),
+            shape = RoundedCornerShape(9.dp),
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1872,46 +1902,66 @@ private fun ContinueReadingRow(
                 item.title,
                 style = MaterialTheme.typography.labelLarge,
                 color = OnSurface,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // Author and position share a line, as the mockup pairs them.
             Text(
-                if (isStarting) "Starting…" else item.author,
-                style = MaterialTheme.typography.bodyMedium,
-                color = OnSurface.copy(alpha = 0.7f),
+                text = if (isStarting) {
+                    "Starting…"
+                } else {
+                    "${item.author} · ${(progress * 100).toInt()}%"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(SurfaceContainerHighest),
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(WhiteOverlay10),
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progress.toFloat())
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(Primary),
+                        .fillMaxWidth(progress.toFloat().coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Brush.horizontalGradient(listOf(PrimaryContainer, PrimaryFixed))),
                 )
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "${(progress * 100).toInt()}%",
-                style = MaterialTheme.typography.labelSmall,
-                color = Primary,
-            )
         }
-        if (isStarting) {
-            Spacer(Modifier.width(8.dp))
-            CircularProgressIndicator(
-                modifier = Modifier.size(22.dp),
-                color = Primary,
-                strokeWidth = 2.dp,
-            )
+        Spacer(Modifier.width(10.dp))
+        // The tinted circular play affordance from the mockup. The row itself
+        // already starts playback; this makes that legible rather than adding
+        // a second action.
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(19.dp))
+                .background(Primary.copy(alpha = 0.14f))
+                .border(1.dp, Primary.copy(alpha = 0.4f), RoundedCornerShape(19.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isStarting) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = Primary,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = Primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
@@ -2394,31 +2444,113 @@ private fun LibraryFinishedFilterRow(
     selected: LibraryFinishedFilter,
     onSelect: (LibraryFinishedFilter) -> Unit,
 ) {
-    Row(
+    // Wraps rather than dividing the width three ways: equal weights squeezed
+    // "In progress" to an ellipsis on a narrow phone.
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         LibraryFinishedFilter.entries.forEach { filter ->
-            val active = selected == filter
-            Surface(
-                color = if (active) PrimaryContainer else SurfaceContainerLow,
-                contentColor = if (active) SurfaceDim else OnSurfaceVariant,
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .clickable { onSelect(filter) }
-                    .semantics { contentDescription = "Show ${filter.label.lowercase()} library items" },
-            ) {
-                Text(
-                    filter.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
-                    maxLines = 1,
-                )
-            }
+            LibraryChip(
+                label = filter.label,
+                selected = selected == filter,
+                accessibilityLabel = "Show ${filter.label.lowercase()} library items",
+                onClick = { onSelect(filter) },
+            )
         }
+    }
+}
+
+/** Chip treatment shared with the Home and Player passes. */
+@Composable
+private fun LibraryChip(
+    label: String,
+    selected: Boolean,
+    accessibilityLabel: String = label,
+    compact: Boolean = false,
+    trailing: @Composable (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val contentColor = if (selected) Primary else OnSurfaceVariant
+    Box(
+        modifier = Modifier
+            .height(48.dp)
+            .semantics { contentDescription = accessibilityLabel }
+            .clickable(onClickLabel = accessibilityLabel, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (selected) Primary.copy(alpha = 0.14f) else SurfaceContainerHigh)
+                .border(
+                    1.dp,
+                    if (selected) Primary.copy(alpha = 0.45f) else WhiteOverlay5,
+                    RoundedCornerShape(18.dp),
+                )
+                .padding(horizontal = if (compact) 10.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                text = label,
+                style = if (compact) {
+                    MaterialTheme.typography.labelMedium
+                } else {
+                    MaterialTheme.typography.labelLarge
+                },
+                color = contentColor,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            trailing?.invoke()
+        }
+    }
+}
+
+@Composable
+private fun LibraryHeader(
+    onSearchClick: () -> Unit,
+    onPeopleClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val compactStatusBarPadding = with(density) {
+        (WindowInsets.statusBars.getTop(this).toDp() - 12.dp).coerceAtLeast(0.dp)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, top = compactStatusBarPadding, end = 20.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "Library",
+            style = MaterialTheme.typography.headlineMedium,
+            color = OnSurface,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        ForgeCircleIconButton(
+            icon = Icons.Filled.Search,
+            contentDescription = "Search",
+            onClick = onSearchClick,
+        )
+        ForgeCircleIconButton(
+            icon = Icons.Filled.People,
+            contentDescription = "Browse authors and narrators",
+            onClick = onPeopleClick,
+        )
+        ForgeCircleIconButton(
+            icon = Icons.Filled.Settings,
+            contentDescription = "Settings",
+            onClick = onSettingsClick,
+        )
     }
 }
 
@@ -2435,13 +2567,15 @@ private fun LibrarySegmentedTabs(
     shelfCount: Int,
     inboxCount: Int,
 ) {
-    Row(
+    // Chips rather than four weighted segments. At 360dp the segmented control
+    // gave each tab ~80dp, which "Shelves" plus its count could not fill
+    // without ellipsing; as chips they size to their content and wrap.
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceContainerLow)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         LibraryTab.entries.forEach { tab ->
             val isSelected = tab == selected
@@ -2451,42 +2585,27 @@ private fun LibrarySegmentedTabs(
                 LibraryTab.Shelves -> "Shelves" to shelfCount
                 LibraryTab.Inbox -> "Inbox" to inboxCount
             }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isSelected) Background else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable { onSelect(tab) }
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) OnSurface else OnSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            LibraryChip(
+                label = label,
+                selected = isSelected,
+                accessibilityLabel = "$label, $count ${if (count == 1) "item" else "items"}",
+                compact = true,
+                onClick = { onSelect(tab) },
+                trailing = {
                     Text(
                         "$count",
                         style = MaterialTheme.typography.labelSmall,
-                        color = OnSurfaceVariant,
+                        color = if (isSelected) Primary else OnSurfaceVariant,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(
-                                if (isSelected) Primary.copy(alpha = 0.18f)
-                                else SurfaceContainerHighest,
+                                if (isSelected) Primary.copy(alpha = 0.18f) else SurfaceContainerHighest,
                             )
                             .padding(horizontal = 6.dp, vertical = 1.dp),
                     )
-                }
-            }
+                },
+            )
         }
     }
 }

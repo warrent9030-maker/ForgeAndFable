@@ -74,6 +74,7 @@ import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.PrimaryFixed
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.SurfaceContainer
+import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.WhiteOverlay10
@@ -332,6 +333,41 @@ fun ForgeSectionHeader(
                     .padding(horizontal = 6.dp, vertical = 4.dp),
             )
         }
+    }
+}
+
+// ─── Circular icon button (shared chrome affordance) ─────────────
+
+/**
+ * The round chrome button used by the restyled screens' headers.
+ *
+ * 44dp so the touch target stands on its own without
+ * [minimumInteractiveComponentSize] padding the layout out.
+ */
+@Composable
+fun ForgeCircleIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = OnSurface,
+    background: Color = SurfaceContainerHigh,
+) {
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(background)
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(22.dp))
+            .clickable(onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(19.dp),
+        )
     }
 }
 
