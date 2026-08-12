@@ -1,7 +1,13 @@
 package com.forgeandfable.ui.screens.discover
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,8 +31,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,20 +48,27 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.GenreItem
 import com.forgeandfable.ui.screens.search.SearchResultCard
 import com.forgeandfable.ui.components.ForgeEmptyState
 import com.forgeandfable.ui.components.ForgeCoverImage
+import com.forgeandfable.ui.components.ForgeCircleIconButton
+import com.forgeandfable.ui.components.ForgeSectionHeader
 import com.forgeandfable.ui.components.ForgeShimmerPlaceholder
-import com.forgeandfable.ui.components.ForgeTopAppBar
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.Error
 import com.forgeandfable.ui.theme.OnSurface
@@ -59,7 +76,11 @@ import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
+import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerLow
+import com.forgeandfable.ui.theme.SurfaceContainerLowest
+import com.forgeandfable.ui.theme.WhiteOverlay5
+import com.forgeandfable.ui.theme.WhiteOverlay10
 import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.Tertiary
 
@@ -112,11 +133,7 @@ fun DiscoverScreen(
             modifier = Modifier
                 .fillMaxSize(),
         ) {
-            ForgeTopAppBar(
-                title = "Discover",
-                onSettingsClick = onNavigateToSettings,
-                onSearchClick = null,
-            )
+            DiscoverHeader(onSettingsClick = onNavigateToSettings)
 
             PullToRefreshBox(
                 isRefreshing = uiState.isRefreshing,
@@ -145,7 +162,16 @@ fun DiscoverScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 4.dp),
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = OnSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
                     trailingIcon = {
                         if (uiState.searchQuery.isNotBlank()) {
                             IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
@@ -165,8 +191,10 @@ fun DiscoverScreen(
                         }
                     ),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Primary,
-                        unfocusedBorderColor = SurfaceContainerHighest,
+                        focusedContainerColor = SurfaceContainerLow,
+                        unfocusedContainerColor = SurfaceContainerLow,
+                        focusedBorderColor = Primary.copy(alpha = 0.45f),
+                        unfocusedBorderColor = WhiteOverlay5,
                         cursorColor = Primary,
                     ),
                 )
@@ -175,16 +203,12 @@ fun DiscoverScreen(
                     selected = uiState.searchMediaFilter,
                     onSelect = viewModel::onSearchMediaFilterChanged,
                 )
-                // UI UX Batch 2: make active filter explicit so users know results are scoped.
-                Text(
-                    text = "Showing " + when (uiState.searchMediaFilter) {
-                        SearchMediaFilter.AUDIOBOOKS -> "Audiobooks"
-                        SearchMediaFilter.EBOOKS -> "Ebooks"
-                    } + " only",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                )
+                // The "Showing Audiobooks only" line that used to sit here was
+                // added (Batch 2) to make the scope explicit when the filter was
+                // two loose chips. The segmented control above now states the
+                // same thing as the control itself, so the line was repeating
+                // it a row later.
+                Spacer(modifier = Modifier.height(4.dp))
                 }
 
                 item {
@@ -280,14 +304,10 @@ fun DiscoverScreen(
 
                 // ── Recently Viewed ────────────────────────────────
                 if (uiState.recentlyViewed.isNotEmpty()) {
-                    Text(
-                        "Recently Viewed",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = OnSurface,
-                        fontWeight = FontWeight.Bold,
+                    ForgeSectionHeader(
+                        title = "Recently viewed",
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -307,7 +327,10 @@ fun DiscoverScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                 }
 
-                DiscoverCarouselSection(
+                // The recommendation cluster leads as an editorial card rather
+                // than a fourth identical rail — same DiscoverTasteProfile
+                // data, same click target, stacked covers instead of a row.
+                DiscoverFeatureCard(
                     title = landing.recommendedTitle,
                     items = landing.recommended,
                     isLoading = uiState.recommendedLoading,
@@ -327,11 +350,8 @@ fun DiscoverScreen(
                 )
 
                 // ── Popular (filter-aware) ──────────────────────────
-                Text(
-                    landing.popularTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = OnSurface,
-                    fontWeight = FontWeight.Bold,
+                ForgeSectionHeader(
+                    title = landing.popularTitle,
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
                 uiState.popularError?.let { message ->
@@ -366,11 +386,8 @@ fun DiscoverScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // ── Highly Rated ────────────────────────────────────
-                Text(
-                    landing.highlyRatedTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = OnSurface,
-                    fontWeight = FontWeight.Bold,
+                ForgeSectionHeader(
+                    title = landing.highlyRatedTitle,
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
                 uiState.highlyRatedError?.let { message ->
@@ -405,11 +422,8 @@ fun DiscoverScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // ── New Arrivals (filter-aware) ─────────────────────
-                Text(
-                    "New Arrivals",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = OnSurface,
-                    fontWeight = FontWeight.Bold,
+                ForgeSectionHeader(
+                    title = "New Arrivals",
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
                 uiState.newReleasesError?.let { message ->
@@ -451,6 +465,112 @@ fun DiscoverScreen(
     }
 }
 
+/** Covers shown in the feature card before the rest collapse into a +N tile. */
+private const val FEATURE_CARD_COVERS = 3
+
+@Composable
+private fun DiscoverFeatureCard(
+    title: String?,
+    items: List<com.forgeandfable.data.local.entity.LibraryItemEntity>,
+    isLoading: Boolean,
+    onItemClick: (com.forgeandfable.data.local.entity.LibraryItemEntity) -> Unit,
+) {
+    if (title.isNullOrBlank()) return
+    if (!isLoading && items.isEmpty()) return
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Primary.copy(alpha = 0.13f),
+                        SurfaceContainerLow,
+                        SurfaceContainerLowest,
+                    ),
+                ),
+            )
+            .border(1.dp, Primary.copy(alpha = 0.18f), RoundedCornerShape(22.dp))
+            .padding(20.dp),
+    ) {
+        Text(
+            text = "RECOMMENDED FOR YOU",
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+            color = Primary,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            // The personalisation title is already a sentence — "Because you
+            // like Nonfiction" — so it carries the headline rather than an
+            // invented cluster name.
+            text = title,
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 19.sp, lineHeight = 26.sp),
+            color = OnSurface,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(14.dp))
+        if (isLoading && items.isEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(FEATURE_CARD_COVERS) {
+                    ForgeShimmerPlaceholder(
+                        modifier = Modifier
+                            .width(46.dp)
+                            .height(66.dp),
+                    )
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.take(FEATURE_CARD_COVERS).forEach { item ->
+                    ForgeCoverImage(
+                        url = item.coverUrl,
+                        fallbackLabel = item.title,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .width(46.dp)
+                            .height(66.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(SurfaceContainer)
+                            .clickable(
+                                onClickLabel = item.title,
+                                role = Role.Button,
+                            ) { onItemClick(item) },
+                    )
+                }
+                val remaining = items.size - FEATURE_CARD_COVERS
+                if (remaining > 0) {
+                    // Opens the first of the remaining items; the rail below
+                    // still lists them all.
+                    Box(
+                        modifier = Modifier
+                            .width(46.dp)
+                            .height(66.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(WhiteOverlay5)
+                            .border(1.dp, WhiteOverlay10, RoundedCornerShape(8.dp))
+                            .clickable(
+                                onClickLabel = "$remaining more recommendations",
+                                role = Role.Button,
+                            ) { items.getOrNull(FEATURE_CARD_COVERS)?.let(onItemClick) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "+$remaining",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(20.dp))
+}
+
 @Composable
 private fun DiscoverCarouselSection(
     title: String?,
@@ -461,14 +581,10 @@ private fun DiscoverCarouselSection(
     if (title.isNullOrBlank()) return
     if (!isLoading && items.isEmpty()) return
 
-    Text(
-        title,
-        style = MaterialTheme.typography.titleMedium,
-        color = OnSurface,
-        fontWeight = FontWeight.Bold,
+    ForgeSectionHeader(
+        title = title,
         modifier = Modifier.padding(horizontal = 20.dp),
     )
-    Spacer(modifier = Modifier.height(8.dp))
     if (isLoading && items.isEmpty()) {
         CoverShimmerRow(cardWidth = 128.dp)
     } else {
@@ -512,6 +628,39 @@ private fun CoverShimmerRow(
 }
 
 @Composable
+private fun DiscoverHeader(onSettingsClick: () -> Unit) {
+    val density = LocalDensity.current
+    val compactStatusBarPadding = with(density) {
+        (WindowInsets.statusBars.getTop(this).toDp() - 12.dp).coerceAtLeast(0.dp)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, top = compactStatusBarPadding, end = 20.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Discover",
+            style = MaterialTheme.typography.headlineMedium,
+            color = OnSurface,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        ForgeCircleIconButton(
+            icon = Icons.Filled.Settings,
+            contentDescription = "Settings",
+            onClick = onSettingsClick,
+        )
+    }
+}
+
+/**
+ * The media-type filter as a segmented pill: two halves of one control, so the
+ * choice reads as a either/or rather than as two independent chips.
+ */
+@Composable
 private fun SearchMediaFilterRow(
     selected: SearchMediaFilter,
     onSelect: (SearchMediaFilter) -> Unit,
@@ -519,25 +668,57 @@ private fun SearchMediaFilterRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(SurfaceContainerLow)
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(999.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         SearchMediaFilter.entries.forEach { filter ->
             val active = selected == filter
-            Box(
+            val label = when (filter) {
+                SearchMediaFilter.AUDIOBOOKS -> "Audiobooks"
+                SearchMediaFilter.EBOOKS -> "Ebooks"
+            }
+            Row(
                 modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(if (active) Primary else SurfaceContainerLow)
-                    .clickable { onSelect(filter) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .background(if (active) Primary.copy(alpha = 0.16f) else Color.Transparent)
+                    .then(
+                        if (active) {
+                            Modifier.border(1.dp, Primary.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .selectable(
+                        selected = active,
+                        onClick = { onSelect(filter) },
+                        role = Role.RadioButton,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = when (filter) {
-                        SearchMediaFilter.AUDIOBOOKS -> "Audiobooks"
-                        SearchMediaFilter.EBOOKS -> "Ebooks"
+                Icon(
+                    imageVector = when (filter) {
+                        SearchMediaFilter.AUDIOBOOKS -> Icons.Filled.Headphones
+                        SearchMediaFilter.EBOOKS -> Icons.AutoMirrored.Filled.MenuBook
                     },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (active) SurfaceDim else OnSurfaceVariant,
+                    contentDescription = null,
+                    tint = if (active) Primary else OnSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (active) Primary else OnSurfaceVariant,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -693,13 +874,7 @@ private fun ExploreGenresSection(
     onClear: () -> Unit,
 ) {
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-        Text(
-            text = "Explore Genres",
-            style = MaterialTheme.typography.titleMedium,
-            color = OnSurface,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+        ForgeSectionHeader(title = "Explore genres")
 
         error?.let { message ->
             FeedbackMessage(
@@ -723,27 +898,79 @@ private fun ExploreGenresSection(
             return@Column
         }
 
-        LazyRow(
+        // Wraps rather than scrolling sideways, so no genre sits off-screen
+        // looking like clipping. All twelve at once is four rows of chips on a
+        // phone, so the tail collapses behind a More toggle instead.
+        var showAllGenres by rememberSaveable { mutableStateOf(false) }
+        val visibleGenres = if (showAllGenres) genres else genres.take(COLLAPSED_GENRE_COUNT)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            items(genres, key = { it.subject }) { genre ->
+            visibleGenres.forEach { genre ->
                 val active = selectedGenre?.subject == genre.subject
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (active) Primary else SurfaceContainerLow)
-                        .clickable {
-                            if (active) onClear() else onGenreClick(genre)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                ) {
-                    Text(
-                        text = genre.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (active) SurfaceDim else OnSurfaceVariant,
-                    )
-                }
+                DiscoverGenreChip(
+                    label = genre.label,
+                    selected = active,
+                    onClick = { if (active) onClear() else onGenreClick(genre) },
+                )
             }
+        }
+        if (genres.size > COLLAPSED_GENRE_COUNT) {
+            Text(
+                text = if (showAllGenres) {
+                    "Fewer genres"
+                } else {
+                    "More genres (${genres.size - COLLAPSED_GENRE_COUNT})"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = Primary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) { showAllGenres = !showAllGenres }
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+/** Genres shown before the rest collapse behind the More toggle. */
+private const val COLLAPSED_GENRE_COUNT = 6
+
+@Composable
+private fun DiscoverGenreChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .height(44.dp)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .height(34.dp)
+                .clip(RoundedCornerShape(17.dp))
+                .background(if (selected) Primary.copy(alpha = 0.14f) else SurfaceContainerHigh)
+                .border(
+                    1.dp,
+                    if (selected) Primary.copy(alpha = 0.45f) else WhiteOverlay5,
+                    RoundedCornerShape(17.dp),
+                )
+                .padding(horizontal = 13.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) Primary else OnSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
         }
     }
 }
