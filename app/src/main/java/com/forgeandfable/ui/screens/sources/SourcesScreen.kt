@@ -21,6 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,7 +59,14 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.forgeandfable.ui.components.ProviderCard
 import com.forgeandfable.ui.components.ProviderStatus
 import com.forgeandfable.ui.components.ToggleCard
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.forgeandfable.ui.screens.settings.RealDebridProviderSection
+import com.forgeandfable.ui.screens.settings.SettingsGroupHeader
+import com.forgeandfable.ui.screens.settings.SettingsViewModel
+import com.forgeandfable.ui.screens.settings.TorBoxProviderSection
 import com.forgeandfable.ui.theme.Background
+import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.SurfaceDim
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
@@ -77,6 +86,16 @@ fun SourcesScreen(
     onNavigateToRealDebridQueue: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // Provider credentials moved here from Settings; they are still owned by
+    // SettingsViewModel, which is the single writer for those keys.
+    val settingsViewModel: SettingsViewModel = hiltViewModel()
+    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(settingsState.saveSuccess) {
+        if (settingsState.saveSuccess) {
+            kotlinx.coroutines.delay(2000)
+            settingsViewModel.clearSaveConfirmation()
+        }
+    }
     val scrollState = rememberScrollState()
     val focusManager = LocalFocusManager.current
     var scraperInput by remember { mutableStateOf("") }
@@ -123,17 +142,52 @@ fun SourcesScreen(
                 ) {
                 // ── Sources Management Header ─────────────────────
                 Text(
-                    "Sources Management",
+                    "Sources & providers",
                     style = MaterialTheme.typography.headlineMedium,
                     color = OnSurface,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Configure data providers and custom scrapers.",
+                    "Everything about a provider — key, toggle, health — lives here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = OnSurfaceVariant,
                 )
-                Spacer(Modifier.height(24.dp))
+
+                // ── Debrid credentials ────────────────────────────
+                // These used to live in Settings while the queues lived here,
+                // so a provider was configured in one screen and used in
+                // another. Same SettingsViewModel, same save path — only the
+                // screen they appear on changes.
+                SettingsGroupHeader("Debrid providers")
+                TorBoxProviderSection(uiState = settingsState, viewModel = settingsViewModel)
+                Spacer(Modifier.height(20.dp))
+                RealDebridProviderSection(uiState = settingsState, viewModel = settingsViewModel)
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = settingsViewModel::saveSettings,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    enabled = !settingsState.isSaving &&
+                        !settingsState.isTestingTorBoxConnection &&
+                        !settingsState.isTestingRealDebridConnection,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PrimaryContainer,
+                        contentColor = SurfaceDim,
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Text(
+                        text = when {
+                            settingsState.isSaving -> "Saving…"
+                            settingsState.saveSuccess -> "Saved"
+                            else -> "Save provider keys"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                SettingsGroupHeader("Providers")
 
                 // ── TorBox toggle ─────────────────────────────────
                 ToggleCard(

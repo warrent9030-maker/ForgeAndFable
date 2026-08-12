@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -61,8 +60,6 @@ import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.PrimaryFixed
 import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.WhiteOverlay10
-import com.forgeandfable.ui.theme.SurfaceContainerHighest
-import com.forgeandfable.ui.theme.SurfaceDim
 
 /**
  * EPUB / PDF reader screen.
