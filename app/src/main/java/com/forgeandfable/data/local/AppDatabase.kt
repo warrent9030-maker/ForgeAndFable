@@ -45,7 +45,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ListeningPositionHistoryEntity::class,
         BulkExportJobEntity::class,
     ],
-    version = 25,
+    version = 26,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -64,7 +64,14 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "forge_and_fable.db"
-        const val VERSION = 24
+
+        /**
+         * Must match the `version` on the @Database annotation above; it stamps
+         * exported backups and gates imports. It had drifted to 24 while the
+         * database was on 25, so backups were being labelled with a version
+         * that was not theirs.
+         */
+        const val VERSION = 26
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -456,6 +463,82 @@ abstract class AppDatabase : RoomDatabase() {
                 // Durable transfer progress so any screen can render a real
                 // percentage instead of a bare status label.
                 db.execSQL("ALTER TABLE library_items ADD COLUMN download_progress REAL NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * Rebuilds library_items so upgraded databases agree with the entity.
+         *
+         * `audiobookDeliveryOverride` was added by the v24 migration as
+         * `ALTER TABLE … ADD COLUMN … TEXT DEFAULT NULL`. SQLite does not record
+         * that default in `PRAGMA table_info`, so upgraded devices reported no
+         * default while the entity's `defaultValue = "NULL"` said there should
+         * be one, and Room aborted on every launch with "Migration didn't
+         * properly handle: library_items".
+         *
+         * Devices that installed fresh got the column from CREATE TABLE, which
+         * does record it — so the two populations disagreed and no single
+         * expectation could satisfy both. Recreating the table converges them:
+         * the definition below is the one Room generates from the entity.
+         *
+         * Dropping the entity's defaultValue instead would have fixed upgraded
+         * devices by breaking every fresh install.
+         */
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `library_items_new` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`title` TEXT NOT NULL, `author` TEXT NOT NULL, `narrator` TEXT NOT NULL, " +
+                        "`language` TEXT NOT NULL, `abridged` INTEGER, `edition` TEXT NOT NULL, " +
+                        "`description` TEXT NOT NULL, `genres` TEXT NOT NULL, `series_name` TEXT NOT NULL, " +
+                        "`series_number` REAL, `cover_url` TEXT, `media_type` TEXT NOT NULL, " +
+                        "`format` TEXT NOT NULL, `source` TEXT NOT NULL, `source_id` TEXT NOT NULL, " +
+                        "`file_size` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, " +
+                        "`page_count` INTEGER NOT NULL, `added_at` INTEGER NOT NULL, " +
+                        "`last_opened_at` INTEGER, `is_finished` INTEGER NOT NULL, `remote_url` TEXT, " +
+                        "`local_file_path` TEXT, `local_part_paths` TEXT, " +
+                        "`local_part_durations_ms` TEXT DEFAULT NULL, `torbox_audio_parts` TEXT, " +
+                        "`torbox_torrent_id` INTEGER, `torbox_file_id` INTEGER, " +
+                        "`real_debrid_torrent_id` TEXT, `real_debrid_file_id` INTEGER, " +
+                        "`download_status` TEXT NOT NULL, `download_error` TEXT, " +
+                        "`download_progress` REAL NOT NULL DEFAULT 0, " +
+                        "`retry_count` INTEGER NOT NULL DEFAULT 0, " +
+                        "`download_cancellation_requested` INTEGER NOT NULL DEFAULT 0, " +
+                        "`audiobookDeliveryOverride` TEXT DEFAULT NULL)",
+                )
+                db.execSQL(
+                    "INSERT INTO `library_items_new` (" +
+                        "`id`, `title`, `author`, `narrator`, `language`, `abridged`, `edition`, " +
+                        "`description`, `genres`, `series_name`, `series_number`, `cover_url`, " +
+                        "`media_type`, `format`, `source`, `source_id`, `file_size`, `duration_ms`, " +
+                        "`page_count`, `added_at`, `last_opened_at`, `is_finished`, `remote_url`, " +
+                        "`local_file_path`, `local_part_paths`, `local_part_durations_ms`, " +
+                        "`torbox_audio_parts`, `torbox_torrent_id`, `torbox_file_id`, " +
+                        "`real_debrid_torrent_id`, `real_debrid_file_id`, `download_status`, " +
+                        "`download_error`, `download_progress`, `retry_count`, " +
+                        "`download_cancellation_requested`, `audiobookDeliveryOverride`) " +
+                        "SELECT `id`, `title`, `author`, `narrator`, `language`, `abridged`, `edition`, " +
+                        "`description`, `genres`, `series_name`, `series_number`, `cover_url`, " +
+                        "`media_type`, `format`, `source`, `source_id`, `file_size`, `duration_ms`, " +
+                        "`page_count`, `added_at`, `last_opened_at`, `is_finished`, `remote_url`, " +
+                        "`local_file_path`, `local_part_paths`, `local_part_durations_ms`, " +
+                        "`torbox_audio_parts`, `torbox_torrent_id`, `torbox_file_id`, " +
+                        "`real_debrid_torrent_id`, `real_debrid_file_id`, `download_status`, " +
+                        "`download_error`, `download_progress`, `retry_count`, " +
+                        "`download_cancellation_requested`, `audiobookDeliveryOverride` " +
+                        "FROM `library_items`",
+                )
+                db.execSQL("DROP TABLE `library_items`")
+                db.execSQL("ALTER TABLE `library_items_new` RENAME TO `library_items`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_library_items_title_author` " +
+                        "ON `library_items` (`title`, `author`)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_library_items_source_source_id` " +
+                        "ON `library_items` (`source`, `source_id`)",
+                )
             }
         }
     }
