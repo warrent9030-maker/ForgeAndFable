@@ -37,6 +37,7 @@ import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.LibrarySynopsisPolicy
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.RealDebridSourceIdentity
@@ -853,7 +854,7 @@ class BookDetailViewModel @Inject constructor(
 
     private suspend fun enrichSavedLibraryMetadata(item: LibraryItemEntity): LibraryItemEntity {
         val needsCover = item.coverUrl.isNullOrBlank()
-        val needsDescription = item.description.isBlank()
+        val needsDescription = LibrarySynopsisPolicy.needsEnrichment(item.description)
         if (!needsCover && !needsDescription) return item
 
         val audibleResult = audibleRepository
@@ -2353,7 +2354,7 @@ class BookDetailViewModel @Inject constructor(
                 .getOrNull()
                 ?.firstOrNull()
                 ?.coverUrl
-        val description = target.description.ifBlank { metadata?.description.orEmpty() }
+        val description = LibrarySynopsisPolicy.preferForLibrary(metadata?.description, target.description)
         val baseItem = existing ?: savedMetadata ?: target
         val identitySource = identitySourceOverride
             ?: if (existing == null && savedMetadata != null) savedMetadata.source else ContentSource.CUSTOM_SCRAPER
@@ -2404,7 +2405,7 @@ class BookDetailViewModel @Inject constructor(
         return baseItem.copy(
             title = metadata?.title ?: target.title,
             author = metadata?.author ?: target.author,
-            description = target.description.ifBlank { metadata?.description.orEmpty() },
+            description = LibrarySynopsisPolicy.preferForLibrary(metadata?.description, target.description),
             seriesName = metadata?.seriesName ?: target.seriesName,
             seriesNumber = metadata?.seriesNumber ?: target.seriesNumber,
             coverUrl = target.coverUrl ?: metadata?.coverUrl,
@@ -2431,11 +2432,12 @@ class BookDetailViewModel @Inject constructor(
             target.sourceId.ifBlank { target.remoteUrl.orEmpty().hashCode().toString() }
         }
         val torBoxSourceId = parseTorBoxSourceId(target.sourceId)
+        val description = LibrarySynopsisPolicy.preferForLibrary(metadata?.description, target.description)
 
         return baseItem.copy(
             title = metadata?.title ?: target.title,
             author = metadata?.author ?: target.author,
-            description = target.description.ifBlank { metadata?.description.orEmpty() },
+            description = description,
             seriesName = metadata?.seriesName ?: target.seriesName,
             seriesNumber = metadata?.seriesNumber ?: target.seriesNumber,
             coverUrl = target.coverUrl ?: metadata?.coverUrl,
@@ -2467,11 +2469,13 @@ class BookDetailViewModel @Inject constructor(
 
     private suspend fun upsertLibraryItem(item: LibraryItemEntity): Long {
         val existing = libraryRepository.findBySource(item.source.name, item.sourceId)
+        val description = LibrarySynopsisPolicy.preferForLibrary(existing?.description, item.description)
+        val toPersist = item.copy(description = description)
         return if (existing != null) {
-            libraryRepository.update(item.copy(id = existing.id))
+            libraryRepository.update(toPersist.copy(id = existing.id))
             existing.id
         } else {
-            libraryRepository.insert(item.copy(id = 0L))
+            libraryRepository.insert(toPersist.copy(id = 0L))
         }
     }
 
