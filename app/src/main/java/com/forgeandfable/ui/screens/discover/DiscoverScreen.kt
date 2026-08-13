@@ -310,7 +310,7 @@ fun DiscoverScreen(
                     )
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        contentPadding = DiscoverRailContentPadding,
                     ) {
                         items(uiState.recentlyViewed, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(104.dp)) {
@@ -368,7 +368,7 @@ fun DiscoverScreen(
                 } else if (landing.popular.isNotEmpty()) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        contentPadding = DiscoverRailContentPadding,
                     ) {
                         items(landing.popular, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(128.dp)) {
@@ -404,7 +404,7 @@ fun DiscoverScreen(
                 } else if (landing.highlyRated.isNotEmpty()) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        contentPadding = DiscoverRailContentPadding,
                     ) {
                         items(landing.highlyRated, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(128.dp)) {
@@ -440,7 +440,7 @@ fun DiscoverScreen(
                 } else if (landing.newReleases.isNotEmpty()) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        contentPadding = DiscoverRailContentPadding,
                     ) {
                         items(landing.newReleases, key = { it.discoverListKey() }) { item ->
                             Box(Modifier.width(128.dp)) {
@@ -467,6 +467,12 @@ fun DiscoverScreen(
 
 /** Covers shown in the feature card before the rest collapse into a +N tile. */
 private const val FEATURE_CARD_COVERS = 3
+
+/**
+ * Horizontal inset plus a little vertical slack so LazyRow's clip-to-bounds
+ * cannot shave the author line that sits under each cover.
+ */
+private val DiscoverRailContentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)
 
 @Composable
 private fun DiscoverFeatureCard(
@@ -590,7 +596,7 @@ private fun DiscoverCarouselSection(
     } else {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp),
+            contentPadding = DiscoverRailContentPadding,
         ) {
             items(items, key = { it.discoverListKey() }) { item ->
                 Box(Modifier.width(128.dp)) {
@@ -615,7 +621,7 @@ private fun CoverShimmerRow(
 ) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = DiscoverRailContentPadding,
     ) {
         items(count) {
             ForgeShimmerPlaceholder(
