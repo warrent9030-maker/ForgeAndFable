@@ -22,6 +22,7 @@ class AppDatabaseMigrationTest {
     private val databaseName = "migration-v20-to-latest"
     private val v23DatabaseName = "migration-v23-to-v24"
     private val v24DatabaseName = "migration-v24-to-v25"
+    private val v25DatabaseName = "migration-v25-to-v26"
 
     @get:Rule
     val helper = MigrationTestHelper(
@@ -40,6 +41,7 @@ class AppDatabaseMigrationTest {
         context.deleteDatabase(databaseName)
         context.deleteDatabase(v23DatabaseName)
         context.deleteDatabase(v24DatabaseName)
+        context.deleteDatabase(v25DatabaseName)
     }
 
     @Test
@@ -91,6 +93,7 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_22_23,
                 AppDatabase.MIGRATION_23_24,
                 AppDatabase.MIGRATION_24_25,
+                AppDatabase.MIGRATION_25_26,
             )
             .build()
 
@@ -289,6 +292,49 @@ class AppDatabaseMigrationTest {
             assertEquals("DOWNLOADING", cursor.getString(1))
             assertEquals(1, cursor.getInt(2))
             assertEquals(0f, cursor.getFloat(3), 0.0001f)
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrateV25ToV26_rebuildsLibraryItemsAndPreservesRows() {
+        helper.createDatabase(v25DatabaseName, 25).apply {
+            execSQL(
+                """INSERT INTO library_items (
+                    id, title, author, narrator, language, abridged, edition, description, genres,
+                    series_name, series_number, cover_url, media_type, format, source, source_id,
+                    file_size, duration_ms, page_count, added_at, last_opened_at, is_finished,
+                    remote_url, local_file_path, local_part_paths, local_part_durations_ms,
+                    torbox_audio_parts, torbox_torrent_id, torbox_file_id, real_debrid_torrent_id,
+                    real_debrid_file_id, download_status, download_error, download_progress,
+                    retry_count, download_cancellation_requested, audiobookDeliveryOverride
+                ) VALUES (
+                    71, 'v25 Book', 'v25 Author', 'v25 Narrator', 'en-US', 0, 'Third edition',
+                    'description', 'Sci-Fi', 'Series', 3.0, NULL, 'AUDIOBOOK', 'M4B', 'LOCAL',
+                    'v25-71', 8484, 3600000, 0, 1700000000000, NULL, 0, NULL, NULL, NULL, NULL,
+                    NULL, 123, 456, NULL, NULL, 'COMPLETED', NULL, 1.0, 0, 0, 'FORCE_STREAM'
+                )""".trimIndent(),
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            v25DatabaseName,
+            26,
+            true,
+            AppDatabase.MIGRATION_25_26,
+        )
+
+        migrated.query(
+            "SELECT title, author, download_status, download_progress, audiobookDeliveryOverride " +
+                "FROM library_items WHERE id = 71",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("v25 Book", cursor.getString(0))
+            assertEquals("v25 Author", cursor.getString(1))
+            assertEquals("COMPLETED", cursor.getString(2))
+            assertEquals(1.0f, cursor.getFloat(3), 0.0001f)
+            assertEquals("FORCE_STREAM", cursor.getString(4))
         }
         migrated.close()
     }

@@ -44,7 +44,7 @@ With a booted API 35+ emulator or connected device:
   --no-daemon --console=plain
 ```
 
-The migration tests use the exported Room schemas in `app/schemas/` and cover v20→v24 and v23→v24. The CI workflow runs this class in a dedicated API 35 emulator job.
+The migration tests use the exported Room schemas in `app/schemas/` and cover v20→v26, v23→v24, v24→v25, and v25→v26. The CI workflow runs this class in a dedicated API 35 emulator job.
 
 ## CI and release
 
