@@ -1,5 +1,7 @@
 package com.forgeandfable.data.remote
 
+import com.forgeandfable.domain.model.LibrarySynopsisPolicy
+
 /**
  * Chooses book synopsis text for Audible catalog products.
  * Merchandising copy (cast lists, Dolby/Audible promos) must never fill the synopsis.
@@ -33,6 +35,7 @@ object AudibleDescriptionPolicy {
         val trimmed = description.trim()
         if (trimmed.isEmpty()) return null
         if (isMerchandisingCopy(trimmed)) return null
+        if (LibrarySynopsisPolicy.isSourceMetadata(trimmed)) return null
         return trimmed
     }
 }

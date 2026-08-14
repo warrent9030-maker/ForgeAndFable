@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -159,9 +160,25 @@ private fun SearchHistory(history: List<String>, onSelect: (String) -> Unit, onR
 }
 
 @Composable
-fun SearchResultCard(title: String, author: String, coverUrl: String?, badge: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(SurfaceContainer)) {
+fun SearchResultCard(
+    title: String,
+    author: String,
+    coverUrl: String?,
+    badge: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Clip the cover only. Rounding the whole column cuts Inter's painted
+    // glyphs — even letters without descenders — and LazyRow then clips the
+    // same overflow again because the author line sat flush with the card edge.
+    Column(modifier.clickable(onClick = onClick)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(SurfaceContainer),
+        ) {
             ForgeCoverImage(
                 url = coverUrl,
                 fallbackEmoji = "📖",
@@ -169,11 +186,49 @@ fun SearchResultCard(title: String, author: String, coverUrl: String?, badge: St
                 modifier = Modifier.fillMaxSize(),
                 shape = RoundedCornerShape(12.dp),
             )
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(80.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Background.copy(alpha = .9f)))))
-            if (badge != null) Text(badge, style = MaterialTheme.typography.labelSmall, color = Primary, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(80.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Background.copy(alpha = .9f)),
+                        ),
+                    ),
+            )
+            if (badge != null) {
+                Text(
+                    badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Primary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                )
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(title, style = MaterialTheme.typography.labelLarge, color = OnSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(author, style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = OnSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = author,
+            style = MaterialTheme.typography.bodySmall.copy(
+                lineHeight = 22.sp,
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.None,
+                ),
+            ),
+            color = OnSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 1.dp, bottom = 4.dp),
+        )
     }
 }

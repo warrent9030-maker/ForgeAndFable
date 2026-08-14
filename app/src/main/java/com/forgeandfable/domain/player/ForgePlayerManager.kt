@@ -449,7 +449,15 @@ class ForgePlayerManager @Inject constructor(
             }
             currentCoroutineContext().ensureActive()
             if (!streamRefreshSession.ownsGeneration(pending.generation)) return@withContext
-            ensurePlaybackService()
+            // Only when playback is actually starting. startForegroundService
+            // obliges the service to call startForeground within seconds, and
+            // MediaLibraryService only posts its notification once the player
+            // is playing — so starting it for a restored-but-paused session
+            // (see restorePersistedPlayback) had the system kill the process
+            // with ForegroundServiceDidNotStartInTimeException about ten
+            // seconds after every cold start. play() starts the service when
+            // the user actually presses play.
+            if (pending.playWhenReady) ensurePlaybackService()
             _playbackState.value = PlaybackState(
                 isPlaying = pending.playWhenReady,
                 currentTitle = pending.title,
@@ -581,10 +589,20 @@ class ForgePlayerManager @Inject constructor(
             if (resumeJob?.isActive == true) return
             val applyResumeRewind = shouldApplyResumeRewind
             shouldApplyResumeRewind = false
+            val restartFromStart = FinishedPlaybackRestartPolicy
+                .shouldRestartFromStart(exoPlayer.playbackState)
             resumeJob = scope.launch {
                 val rewindMs = if (applyResumeRewind) resolveResumeRewindMs() else 0L
                 withContext(Dispatchers.Main.immediate) {
-                    if (!exoPlayer.isPlaying && rewindMs > 0L) {
+                    // A player parked at the end ignores play() and stays
+                    // ENDED, so it never becomes playing, the notification is
+                    // never posted, and the foreground service started below
+                    // takes the process down with it. Seeking back to the start
+                    // is both the fix and what pressing play on a finished book
+                    // should do.
+                    if (restartFromStart) {
+                        seekToBookPosition(0L)
+                    } else if (!exoPlayer.isPlaying && rewindMs > 0L) {
                         val target = (currentBookPositionMs() - rewindMs).coerceAtLeast(0L)
                         seekToBookPosition(target)
                     }
@@ -1192,6 +1210,18 @@ class ForgePlayerManager @Inject constructor(
             sleepTimerChapterTargetIndex = -1,
             sleepTimerIsFading = false,
         )
+    }
+
+    /**
+     * Whether pressing play should restart the book rather than resume it.
+     *
+     * Split out from [play] so the end-of-book case is testable without an
+     * ExoPlayer: it is the case that crashed the app, and it is easy to
+     * reintroduce.
+     */
+    internal object FinishedPlaybackRestartPolicy {
+        fun shouldRestartFromStart(playbackState: Int): Boolean =
+            playbackState == Player.STATE_ENDED
     }
 
     private fun ensurePlaybackService() {

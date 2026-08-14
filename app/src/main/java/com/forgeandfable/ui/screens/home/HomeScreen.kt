@@ -1,6 +1,7 @@
 package com.forgeandfable.ui.screens.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -23,18 +25,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -42,24 +50,35 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.dao.LibraryWithProgress
+import com.forgeandfable.data.local.entity.CollectionEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeEmptyState
-import com.forgeandfable.ui.components.ForgeTopAppBar
+import com.forgeandfable.ui.components.ForgeSectionHeader
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.ForgeAndFableTheme
+import com.forgeandfable.ui.theme.OnPrimary
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
+import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.PrimaryFixed
+import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
+import com.forgeandfable.ui.theme.WhiteOverlay10
+import com.forgeandfable.ui.theme.WhiteOverlay5
+import java.util.Calendar
 
 /**
  * Home — activity overview only.
  *
  * Purpose: resume and glance (recently played / added / downloads).
  * Browse, shelves, and inbox live on the Library tab.
+ *
+ * The top recently-played entry is promoted out of the list into a hero card;
+ * the remainder stay as compact rows underneath.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +88,7 @@ fun HomeScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToSearch: () -> Unit,
     onNavigateToDiscover: () -> Unit,
+    onNavigateToLibrary: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -80,10 +100,9 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                ForgeTopAppBar(
-                    title = "Home",
-                    onSettingsClick = onNavigateToSettings,
+                HomeGreetingHeader(
                     onSearchClick = onNavigateToSearch,
+                    onSettingsClick = onNavigateToSettings,
                 )
 
                 if (uiState.isLoading) {
@@ -110,25 +129,35 @@ fun HomeScreen(
                             onAction = onNavigateToDiscover,
                         )
                     } else {
-                        Spacer(Modifier.height(12.dp))
+                        val recentlyPlayed = uiState.allItems.recentlyPlayed(limit = 8)
 
-                        HomeRecentlyPlayedSection(
-                            items = uiState.allItems.recentlyPlayed(limit = 8),
+                        HomeContinueSection(
+                            items = recentlyPlayed,
                             onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
                             onPlayClick = { item -> viewModel.playItem(item) },
                             streamStartingItemId = uiState.streamStartingItemId,
                         )
 
-                        Spacer(Modifier.height(24.dp))
+                        if (uiState.collections.isNotEmpty()) {
+                            Spacer(Modifier.height(20.dp))
+                            HomeShelfChips(
+                                collections = uiState.collections,
+                                onShelfClick = onNavigateToLibrary,
+                            )
+                        }
+
+                        Spacer(Modifier.height(20.dp))
 
                         HomeRailSection(
-                            title = "Recently Added",
+                            title = "Recently added",
                             items = uiState.allItems.recentlyAdded(limit = 8),
                             emptyMessage = "New imports and downloads show up here.",
+                            actionLabel = "See all",
+                            onAction = onNavigateToLibrary,
                             onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
                         )
 
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(20.dp))
 
                         HomeActiveDownloadsSection(
                             items = uiState.allItems.activeDownloads(limit = 8),
@@ -141,66 +170,129 @@ fun HomeScreen(
     }
 }
 
+// ─── Greeting header ─────────────────────────────────────────────
+
+/**
+ * Replaces the plain "Home" title with a time-of-day greeting and circular
+ * actions. There is no stored user name, so the greeting stands alone rather
+ * than inventing a profile field.
+ */
 @Composable
-fun HomeRecentlyPlayedSection(
+fun HomeGreetingHeader(
+    onSearchClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    hourOfDay: Int = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) },
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Background)
+            .statusBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(21.dp))
+                .background(Brush.linearGradient(listOf(PrimaryContainer, SurfaceContainerHighest)))
+                .border(1.dp, Primary.copy(alpha = 0.55f), RoundedCornerShape(21.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                tint = OnPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = greetingForHour(hourOfDay),
+                style = MaterialTheme.typography.labelSmall,
+                color = OnSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Welcome back",
+                style = MaterialTheme.typography.headlineSmall,
+                color = OnSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        HomeCircleIconButton(Icons.Filled.Search, "Search", onSearchClick)
+        Spacer(Modifier.width(8.dp))
+        HomeCircleIconButton(Icons.Filled.Settings, "Settings", onSettingsClick)
+    }
+}
+
+internal fun greetingForHour(hourOfDay: Int): String = when (hourOfDay) {
+    in 0..4 -> "Good night"
+    in 5..11 -> "Good morning"
+    in 12..17 -> "Good afternoon"
+    else -> "Good evening"
+}
+
+@Composable
+private fun HomeCircleIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(SurfaceContainerHigh)
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = OnSurface, modifier = Modifier.size(18.dp))
+    }
+}
+
+// ─── Continue listening ──────────────────────────────────────────
+
+@Composable
+fun HomeContinueSection(
     items: List<LibraryWithProgress>,
     onItemClick: (LibraryItemEntity) -> Unit,
     onPlayClick: (LibraryItemEntity) -> Unit = {},
     streamStartingItemId: Long? = null,
 ) {
-    SectionHeader("Recently Played")
     if (items.isEmpty()) {
+        ForgeSectionHeader("Continue")
         CompactEmptyHint("Open a book or audiobook and it will appear here.")
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.forEach { entry ->
-            RecentlyPlayedRow(
-                entry = entry,
-                isStarting = streamStartingItemId == entry.item.id,
-                onClick = { onItemClick(entry.item) },
-                onPlayClick = { onPlayClick(entry.item) },
-            )
-        }
-    }
-}
 
-@Composable
-fun HomeRailSection(
-    title: String,
-    items: List<LibraryWithProgress>,
-    emptyMessage: String,
-    onItemClick: (LibraryItemEntity) -> Unit,
-) {
-    SectionHeader(title)
-    if (items.isEmpty()) {
-        CompactEmptyHint(emptyMessage)
-        return
-    }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(items, key = { it.item.id }) { entry ->
-            Column(
-                modifier = Modifier
-                    .width(96.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onItemClick(entry.item) }
-                    .semantics { contentDescription = "Open ${entry.item.title}" },
-            ) {
-                ForgeCoverImage(
-                    url = entry.item.coverUrl,
-                    fallbackLabel = entry.item.title,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.68f)
-                        .clip(RoundedCornerShape(10.dp)),
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    entry.item.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OnSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+    val hero = items.first()
+    HomeContinueHeroCard(
+        entry = hero,
+        isStarting = streamStartingItemId == hero.item.id,
+        onClick = { onItemClick(hero.item) },
+        onPlayClick = { onPlayClick(hero.item) },
+    )
+
+    val rest = items.drop(1)
+    if (rest.isNotEmpty()) {
+        Spacer(Modifier.height(20.dp))
+        ForgeSectionHeader("Recently played")
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            rest.forEach { entry ->
+                RecentlyPlayedRow(
+                    entry = entry,
+                    isStarting = streamStartingItemId == entry.item.id,
+                    onClick = { onItemClick(entry.item) },
+                    onPlayClick = { onPlayClick(entry.item) },
                 )
             }
         }
@@ -208,29 +300,252 @@ fun HomeRailSection(
 }
 
 @Composable
+private fun HomeContinueHeroCard(
+    entry: LibraryWithProgress,
+    isStarting: Boolean,
+    onClick: () -> Unit,
+    onPlayClick: () -> Unit,
+) {
+    val progress = (entry.progress?.progress ?: 0.0).toFloat().coerceIn(0f, 1f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(SurfaceContainerHighest, SurfaceContainerHigh, SurfaceContainerLow),
+                ),
+            )
+            .background(Brush.horizontalGradient(listOf(Color.Transparent, Primary.copy(alpha = 0.10f))))
+            .border(1.dp, Primary.copy(alpha = 0.18f), RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .padding(18.dp)
+            .semantics { contentDescription = "Continue ${entry.item.title}" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ForgeCoverImage(
+            url = entry.item.coverUrl,
+            fallbackLabel = entry.item.title,
+            modifier = Modifier
+                .width(82.dp)
+                .aspectRatio(0.68f)
+                .clip(RoundedCornerShape(12.dp)),
+        )
+
+        Spacer(Modifier.width(16.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "CONTINUE LISTENING",
+                style = MaterialTheme.typography.labelSmall,
+                color = Primary,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                entry.item.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = OnSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                entry.item.author.ifBlank { "Unknown author" },
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Brush.linearGradient(listOf(PrimaryFixed, PrimaryContainer)))
+                        .clickable(enabled = !isStarting, onClick = onPlayClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = if (isStarting) "Starting" else "Play ${entry.item.title}",
+                        tint = OnPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = Primary,
+                        trackColor = WhiteOverlay10,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "${(progress * 100).toInt()}% complete",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OnSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ─── Shelf chips ─────────────────────────────────────────────────
+
+@Composable
+fun HomeShelfChips(
+    collections: List<CollectionEntity>,
+    onShelfClick: () -> Unit,
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        items(collections.take(8), key = { it.id }) { collection ->
+            Row(
+                modifier = Modifier
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(SurfaceContainerHigh)
+                    .border(1.dp, WhiteOverlay5, RoundedCornerShape(999.dp))
+                    .clickable(onClick = onShelfClick)
+                    .padding(horizontal = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    collection.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+// ─── Rails & downloads ───────────────────────────────────────────
+
+@Composable
+fun HomeRailSection(
+    title: String,
+    items: List<LibraryWithProgress>,
+    emptyMessage: String,
+    onItemClick: (LibraryItemEntity) -> Unit,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    ForgeSectionHeader(title, actionLabel = actionLabel, onAction = onAction)
+    if (items.isEmpty()) {
+        CompactEmptyHint(emptyMessage)
+        return
+    }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        items(items, key = { it.item.id }) { entry ->
+            // The card is not clipped as a whole: a rounded clip across the
+            // text block shaves the first glyph off the last line. Only the
+            // cover is clipped; the caption keeps square bounds.
+            Column(
+                modifier = Modifier
+                    .width(118.dp)
+                    .clickable { onItemClick(entry.item) }
+                    .semantics { contentDescription = "Open ${entry.item.title}" },
+            ) {
+                Box {
+                    ForgeCoverImage(
+                        url = entry.item.coverUrl,
+                        fallbackLabel = entry.item.title,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.68f)
+                            .clip(RoundedCornerShape(14.dp)),
+                    )
+                    val badge = railBadgeFor(entry)
+                    if (badge != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(9.dp)
+                                .size(22.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(Background.copy(alpha = 0.72f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(badge, contentDescription = null, tint = Primary, modifier = Modifier.size(12.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(9.dp))
+                Text(
+                    entry.item.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OnSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    entry.item.author.ifBlank { "Unknown author" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OnSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Play badge for started titles, download badge for queued ones; nothing otherwise. */
+private fun railBadgeFor(entry: LibraryWithProgress): ImageVector? = when {
+    (entry.progress?.progress ?: 0.0) > 0.0 -> Icons.Filled.PlayArrow
+    entry.item.downloadStatus in ActiveDownloadStatuses -> Icons.Filled.Download
+    else -> null
+}
+
+private val ActiveDownloadStatuses = setOf(
+    DownloadStatus.QUEUED,
+    DownloadStatus.WAITING,
+    DownloadStatus.READY,
+    DownloadStatus.DOWNLOADING,
+)
+
+@Composable
 fun HomeActiveDownloadsSection(
     items: List<LibraryWithProgress>,
     onItemClick: (LibraryItemEntity) -> Unit,
 ) {
-    SectionHeader("Active Downloads")
+    ForgeSectionHeader("Downloading")
     if (items.isEmpty()) {
         CompactEmptyHint("Downloads in progress will appear here.")
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         items.forEach { entry ->
+            val percent = downloadPercentOrNull(entry.item)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceContainerLow)
+                    .border(1.dp, WhiteOverlay5, RoundedCornerShape(16.dp))
                     .clickable { onItemClick(entry.item) }
-                    .padding(vertical = 6.dp),
+                    .padding(11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ForgeCoverImage(
                     url = entry.item.coverUrl,
                     fallbackLabel = entry.item.title,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -241,18 +556,41 @@ fun HomeActiveDownloadsSection(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (percent == null) {
+                        Text(
+                            downloadStatusLabel(entry.item.downloadStatus),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Primary,
+                        )
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { entry.item.downloadProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = Primary,
+                            trackColor = WhiteOverlay10,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                if (percent != null) {
                     Text(
-                        downloadStatusLabel(entry.item.downloadStatus),
+                        "$percent%",
                         style = MaterialTheme.typography.labelSmall,
                         color = Primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                } else {
+                    Icon(
+                        Icons.Filled.Download,
+                        contentDescription = null,
+                        tint = Primary,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                Icon(
-                    Icons.Filled.Download,
-                    contentDescription = null,
-                    tint = Primary,
-                    modifier = Modifier.size(18.dp),
-                )
             }
         }
     }
@@ -269,7 +607,7 @@ private fun RecentlyPlayedRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 6.dp)
             .semantics { contentDescription = "Open ${entry.item.title}" },
@@ -278,7 +616,7 @@ private fun RecentlyPlayedRow(
         ForgeCoverImage(
             url = entry.item.coverUrl,
             fallbackLabel = entry.item.title,
-            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)),
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -329,17 +667,6 @@ private fun RecentlyPlayedRow(
 }
 
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleMedium,
-        color = OnSurface,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(bottom = 8.dp),
-    )
-}
-
-@Composable
 private fun CompactEmptyHint(message: String) {
     Text(
         message,
@@ -357,18 +684,26 @@ private fun downloadStatusLabel(status: DownloadStatus): String = when (status) 
     else -> status.name.lowercase().replaceFirstChar { it.titlecase() }
 }
 
-@Preview(name = "Home empty recently played", showBackground = true, backgroundColor = 0xFF0B0B0A)
+@Preview(name = "Home empty sections", showBackground = true, backgroundColor = 0xFF0B0B0A)
 @Composable
-private fun HomeRecentlyPlayedEmptyPreview() {
+private fun HomeEmptySectionsPreview() {
     ForgeAndFableTheme {
-        androidx.compose.foundation.layout.Column(
+        Column(
             Modifier
                 .background(Background)
-                .padding(16.dp),
+                .padding(20.dp),
         ) {
-            HomeRecentlyPlayedSection(items = emptyList(), onItemClick = {})
+            HomeContinueSection(items = emptyList(), onItemClick = {})
             Spacer(Modifier.height(12.dp))
             HomeActiveDownloadsSection(items = emptyList(), onItemClick = {})
         }
+    }
+}
+
+@Preview(name = "Home greeting header", showBackground = true, backgroundColor = 0xFF0B0B0A)
+@Composable
+private fun HomeGreetingHeaderPreview() {
+    ForgeAndFableTheme {
+        HomeGreetingHeader(onSearchClick = {}, onSettingsClick = {}, hourOfDay = 19)
     }
 }

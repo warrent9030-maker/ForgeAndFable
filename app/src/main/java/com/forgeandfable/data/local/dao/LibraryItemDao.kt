@@ -22,6 +22,10 @@ interface LibraryItemDao {
     @Query("SELECT * FROM library_items WHERE id = :id")
     suspend fun getById(id: Long): LibraryItemEntity?
 
+    /** Reactive single-item read; emits as background workers mutate the row. */
+    @Query("SELECT * FROM library_items WHERE id = :id")
+    fun observeById(id: Long): Flow<LibraryItemEntity?>
+
     @Query("SELECT * FROM library_items")
     suspend fun getAllSync(): List<LibraryItemEntity>
 
@@ -110,7 +114,7 @@ interface LibraryItemDao {
     @Query("DELETE FROM library_items WHERE id = :id")
     suspend fun deleteById(id: Long)
 
-    @Query("UPDATE library_items SET download_status = 'NONE', download_error = 'Cancelled', download_cancellation_requested = 1 WHERE id = :itemId AND download_status IN ('QUEUED','WAITING','READY','DOWNLOADING','FAILED')")
+    @Query("UPDATE library_items SET download_status = 'NONE', download_error = 'Cancelled', download_cancellation_requested = 1, download_progress = 0 WHERE id = :itemId AND download_status IN ('QUEUED','WAITING','READY','DOWNLOADING','FAILED')")
     suspend fun requestDownloadCancellation(itemId: Long): Int
 
     @Query("SELECT download_cancellation_requested FROM library_items WHERE id = :itemId")
@@ -119,17 +123,24 @@ interface LibraryItemDao {
     @Query("UPDATE library_items SET download_status = :status, download_error = :error, download_cancellation_requested = 0 WHERE id = :itemId")
     suspend fun clearDownloadCancellation(itemId: Long, status: String, error: String?): Int
 
-    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, download_error = NULL, retry_count = 0, download_cancellation_requested = 0 WHERE id = :itemId")
+    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, download_error = NULL, retry_count = 0, download_cancellation_requested = 0, download_progress = 0 WHERE id = :itemId")
     suspend fun clearDownloadStateForItem(itemId: Long)
 
-    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, torbox_audio_parts = :remoteAudioParts, download_error = NULL, retry_count = 0 WHERE id = :itemId")
+    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, torbox_audio_parts = :remoteAudioParts, download_error = NULL, retry_count = 0, download_progress = 0 WHERE id = :itemId")
     suspend fun repairMissingDownloadState(itemId: Long, remoteAudioParts: String?)
 
-    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, download_error = NULL, retry_count = 0 WHERE download_status = 'DOWNLOADED'")
+    @Query("UPDATE library_items SET download_status = 'NONE', local_file_path = NULL, local_part_paths = NULL, local_part_durations_ms = NULL, download_error = NULL, retry_count = 0, download_progress = 0 WHERE download_status = 'DOWNLOADED'")
     suspend fun clearAllDownloadStates()
 
     @Query("UPDATE library_items SET audiobookDeliveryOverride = :value WHERE id = :itemId")
     suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?)
+
+    /**
+     * Targeted progress write used by the transfer worker. Deliberately narrow:
+     * a full entity update would race the status writes happening around it.
+     */
+    @Query("UPDATE library_items SET download_progress = :progress WHERE id = :itemId")
+    suspend fun updateDownloadProgress(itemId: Long, progress: Float)
 
     // ── Progress (convenience, embedded in item queries) ──
 

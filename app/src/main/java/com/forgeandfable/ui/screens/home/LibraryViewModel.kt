@@ -37,6 +37,7 @@ import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.LibrarySelectionState
+import com.forgeandfable.domain.model.LibrarySynopsisPolicy
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.SnackbarController
@@ -926,7 +927,7 @@ class LibraryViewModel @Inject constructor(
 
     private suspend fun enrichMetadataIfNeeded(item: LibraryItemEntity): LibraryItemEntity {
         val needsCover = item.coverUrl.isNullOrBlank()
-        val needsDescription = item.description.isBlank()
+        val needsDescription = LibrarySynopsisPolicy.needsEnrichment(item.description)
         if (!needsCover && !needsDescription) return item
 
         val audibleMatch = audibleRepository.search(item.title, item.author, "us")

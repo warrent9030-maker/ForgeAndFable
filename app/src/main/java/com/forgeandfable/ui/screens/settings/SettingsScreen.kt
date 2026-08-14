@@ -4,7 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
@@ -92,652 +99,542 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToStats: (() -> Unit)? = null,
+    onNavigateToSources: () -> Unit = {},
+    onOpenSection: (SettingsSection) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val scrollState = rememberScrollState()
-    val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
-        viewModel.importFiles(uris)
-    }
-    val launchImportPicker = {
-        importLauncher.launch(
-            arrayOf(
-                "application/epub+zip",
-                "application/pdf",
-                "audio/*",
-                "application/octet-stream",
-            ),
-        )
-    }
-    val createBackupLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/gzip"),
-    ) { uri ->
-        if (uri != null) viewModel.createBackup(uri)
-    }
-    val restoreBackupLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) viewModel.restoreBackup(uri)
-    }
-
-    LaunchedEffect(uiState.saveSuccess) {
-        if (uiState.saveSuccess) {
-            kotlinx.coroutines.delay(2000)
-            viewModel.clearSaveConfirmation()
-        }
-    }
 
     LaunchedEffect(Unit) {
         viewModel.scanStorage()
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Background)) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    SettingsScaffold(title = "Settings", onNavigateBack = onNavigateBack) {
+        SettingsIdentityHeader(
+            titleCount = uiState.storageState.downloadedItemCount,
+            onOpenStats = onNavigateToStats,
+        )
 
-            // ── Top bar ─────────────────────────────────────────
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .background(SurfaceDim.copy(alpha = 0.8f))
-                    .padding(horizontal = 16.dp)
-                    .height(56.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { onNavigateBack() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "Settings",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Primary,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-
-            // ── Scrollable sections ─────────────────────────────
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 16.dp, bottom = 32.dp),
-            ) {
-
-                if (onNavigateToStats != null) {
-                    SectionHeader("Listening")
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SurfaceContainerLow)
-                            .clickable(onClick = onNavigateToStats)
-                            .padding(16.dp)
-                            .semantics {
-                                contentDescription = "Open listening stats"
-                                role = Role.Button
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Listening stats",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = OnSurface,
-                            )
-                            Text(
-                                "Streaks, time listened, and reading goals",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = OnSurfaceVariant,
-                            )
-                        }
-                        Text("Open", style = MaterialTheme.typography.labelMedium, color = Primary)
-                    }
-                    Spacer(Modifier.height(20.dp))
-                }
-
-                // ── Section: TorBox ─────────────────────────────
-                SectionHeader("TorBox Integration")
-
-                // API Key
-                Text(
-                    "API Key",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OnSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-                var torBoxKeyVisible by remember { mutableStateOf(false) }
-                OutlinedTextField(
-                    value = uiState.torBoxApiKey,
-                    onValueChange = { viewModel.updateApiKey(it) },
-                    placeholder = {
-                        Text("Enter your TorBox API key", color = OnSurface.copy(alpha = 0.65f))
-                    },
-                    visualTransformation = if (torBoxKeyVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        ApiKeyRevealToggle(
-                            visible = torBoxKeyVisible,
-                            onToggle = { torBoxKeyVisible = !torBoxKeyVisible },
-                        )
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Next,
-                    ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Primary,
-                        unfocusedBorderColor = SurfaceContainerHighest,
-                        cursorColor = Primary,
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // Enabled toggle
-                ToggleSetting(
-                    label = "Enable TorBox",
-                    subtitle = "Use TorBox for magnet and hosted source downloads",
-                    checked = uiState.torBoxEnabled,
-                    onCheckedChange = { viewModel.toggleTorBox(it) },
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Button(
-                    onClick = { viewModel.testTorBoxConnection() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    enabled = !uiState.isTestingTorBoxConnection && !uiState.isSaving,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SurfaceContainerHigh,
-                        contentColor = Primary,
-                        disabledContainerColor = SurfaceContainerHighest,
-                        disabledContentColor = OnSurfaceVariant,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Text(
-                        if (uiState.isTestingTorBoxConnection) "Testing…" else "Test TorBox Connection",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                uiState.torBoxConnectionMessage?.let { message ->
-                    Spacer(Modifier.height(10.dp))
-                    ConnectionFeedback(
-                        message = message,
-                        isError = uiState.torBoxConnectionError,
-                    )
-                }
-
-                Spacer(Modifier.height(24.dp))
-
-                SectionHeader("Real-Debrid")
-
-                Text(
-                    "Real-Debrid API token",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OnSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-                var realDebridKeyVisible by remember { mutableStateOf(false) }
-                OutlinedTextField(
-                    value = uiState.realDebridApiKey,
-                    onValueChange = { viewModel.updateRealDebridApiKey(it) },
-                    placeholder = {
-                        Text("Enter your Real-Debrid API token", color = OnSurface.copy(alpha = 0.65f))
-                    },
-                    visualTransformation = if (realDebridKeyVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        ApiKeyRevealToggle(
-                            visible = realDebridKeyVisible,
-                            onToggle = { realDebridKeyVisible = !realDebridKeyVisible },
-                        )
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Next,
-                    ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Primary,
-                        unfocusedBorderColor = SurfaceContainerHighest,
-                        cursorColor = Primary,
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                ToggleSetting(
-                    label = "Enable Real-Debrid",
-                    subtitle = "Use Real-Debrid for magnet and hosted source downloads",
-                    checked = uiState.realDebridEnabled,
-                    onCheckedChange = { viewModel.toggleRealDebrid(it) },
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Button(
-                    onClick = { viewModel.testRealDebridConnection() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    enabled = !uiState.isTestingRealDebridConnection && !uiState.isSaving,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SurfaceContainerHigh,
-                        contentColor = Primary,
-                        disabledContainerColor = SurfaceContainerHighest,
-                        disabledContentColor = OnSurfaceVariant,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Text(
-                        if (uiState.isTestingRealDebridConnection) "Testing..." else "Test Real-Debrid",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                uiState.realDebridConnectionMessage?.let { message ->
-                    Spacer(Modifier.height(10.dp))
-                    ConnectionFeedback(
-                        message = message,
-                        isError = uiState.realDebridConnectionError,
-                    )
-                }
-
-                Spacer(Modifier.height(24.dp))
-
-                // ── Section: Playback ───────────────────────────
-                SectionHeader("Playback")
-
-                Text(
-                    text = "Default speed: ${PlaybackUx.formatSpeed(uiState.playbackSpeed)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OnSurfaceVariant,
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PlaybackUx.audiobookSpeeds.forEach { speed ->
-                        val selected = kotlin.math.abs(speed - uiState.playbackSpeed) < 0.001f
-                        Button(
-                            onClick = { viewModel.updatePlaybackSpeed(speed) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selected) Primary else SurfaceContainerHighest,
-                                contentColor = if (selected) OnSurface else OnSurfaceVariant,
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = ButtonDefaults.ContentPadding,
-                        ) {
-                            Text(PlaybackUx.formatSpeed(speed), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                PlaybackIntervalSetting(
-                    label = "Rewind button",
-                    selectedSeconds = uiState.rewindSeconds,
-                    onSelect = viewModel::updateRewindSeconds,
-                )
-
-                Spacer(Modifier.height(16.dp))
-
-                PlaybackIntervalSetting(
-                    label = "Forward button",
-                    selectedSeconds = uiState.forwardSeconds,
-                    onSelect = viewModel::updateForwardSeconds,
-                )
-
-                Spacer(Modifier.height(16.dp))
-
-                Text(
-                    text = "Rewind after pause: ${ResumeRewindResolver.label(uiState.resumeRewindSeconds)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OnSurfaceVariant,
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ResumeRewindResolver.allowedSeconds.forEach { seconds ->
-                        val selected = seconds == uiState.resumeRewindSeconds
-                        Button(
-                            onClick = { viewModel.updateResumeRewindSeconds(seconds) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selected) Primary else SurfaceContainerHighest,
-                                contentColor = if (selected) OnSurface else OnSurfaceVariant,
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = ButtonDefaults.ContentPadding,
-                        ) {
-                            Text(
-                                ResumeRewindResolver.label(seconds),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                ToggleSetting(
-                    label = "Loudness normalization",
-                    subtitle = "Boost quiet audio for consistent volume across books",
-                    checked = uiState.loudnessNormalizationEnabled,
-                    onCheckedChange = { viewModel.toggleLoudnessNormalization(it) },
-                )
-
-                Spacer(Modifier.height(16.dp))
-
-                // Shake to reset sleep timer
-                ToggleSetting(
-                    label = "Shake to reset sleep timer",
-                    subtitle = if (uiState.shakeResetEnabled)
-                        "Active ${String.format(Locale.US, "%02d:00", uiState.shakeResetWindowStart)} – " +
-                            String.format(Locale.US, "%02d:00", uiState.shakeResetWindowEnd)
-                    else
-                        "Shake your device to restart the sleep timer",
-                    checked = uiState.shakeResetEnabled,
-                    onCheckedChange = { viewModel.toggleShakeReset(it) },
-                )
-
-                if (uiState.shakeResetEnabled) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            "Window",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = OnSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        HourPicker(
-                            label = "From",
-                            selectedHour = uiState.shakeResetWindowStart,
-                            onHourSelected = { viewModel.setShakeWindowStart(it) },
-                        )
-                        Text("–", color = OnSurfaceVariant)
-                        HourPicker(
-                            label = "To",
-                            selectedHour = uiState.shakeResetWindowEnd,
-                            onHourSelected = { viewModel.setShakeWindowEnd(it) },
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                ToggleSetting(
-                    label = "Fade out at chapter end",
-                    subtitle = "Gradually lower volume instead of stopping instantly when sleep timer reaches end of chapter",
-                    checked = uiState.fadeOutAtChapterEnd,
-                    onCheckedChange = viewModel::toggleFadeOutAtChapterEnd,
-                )
-
-                Spacer(Modifier.height(24.dp))
-
-                // ── Section: Reading ────────────────────────────
-                SectionHeader("Reading")
-
-                // Font size
-                Text(
-                    text = "Font Size: ${uiState.fontSize}sp",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OnSurfaceVariant,
-                )
-                Slider(
-                    value = uiState.fontSize.toFloat(),
-                    onValueChange = { viewModel.updateFontSize(it.toInt()) },
-                    valueRange = 12f..24f,
-                    steps = 12,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Primary,
-                        activeTrackColor = Primary,
-                        inactiveTrackColor = SurfaceContainerHighest,
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // Font family picker (simplified)
-                Text(
-                    "Font Family",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OnSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("Inter", "Literata", "System").forEach { font ->
-                        val isSelected = font == uiState.fontFamily
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (isSelected) PrimaryContainer else SurfaceContainer
-                                )
-                                .clickable { viewModel.updateFontFamily(font) }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                font,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isSelected) SurfaceDim else OnSurface,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(24.dp))
-
-                ReadingGoalsSection(
-                    uiState = uiState,
-                    onDailyPages = viewModel::updateDailyPageGoal,
-                    onDailyMinutes = viewModel::updateDailyMinutesGoal,
-                    onWeeklyPages = viewModel::updateWeeklyPageGoal,
-                    onWeeklyMinutes = viewModel::updateWeeklyMinutesGoal,
-                    onSuggestDefaults = viewModel::suggestGoalDefaults,
-                )
-
-                Spacer(Modifier.height(24.dp))
-
-                KindleEmailSection(
-                    email = uiState.kindleEmail,
-                    error = uiState.kindleEmailError,
-                    onEmailChange = viewModel::updateKindleEmail,
-                )
-
-                Spacer(Modifier.height(24.dp))
-
-                // ── Section: Downloads ──────────────────────────
-                SectionHeader("Downloads")
-
-                ToggleSetting(
-                    label = "Allow mobile data downloads",
-                    subtitle = "When off, automatic downloads wait for WiFi. Manual downloads still work.",
-                    checked = uiState.allowMobileDataDownloads,
-                    onCheckedChange = { viewModel.toggleAllowMobileDataDownloads(it) },
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                AudiobookDeliveryPreferenceSetting(
-                    selectedPreference = uiState.audiobookDeliveryPreference,
-                    onSelect = viewModel::updateAudiobookDeliveryPreference,
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Button(
-                    onClick = launchImportPicker,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    enabled = !uiState.isImporting && !uiState.isSaving,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SurfaceContainerHigh,
-                        contentColor = Primary,
-                        disabledContainerColor = SurfaceContainerHighest,
-                        disabledContentColor = OnSurfaceVariant,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.FolderOpen,
-                        contentDescription = "Import files",
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (uiState.isImporting) "Importing..." else "Import local files",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                SettingsImportStatus(
-                    uiState = uiState,
-                    onDismiss = viewModel::clearImportSummary,
-                )
-
-                Spacer(Modifier.height(24.dp))
-
-                StorageSection(
-                    storage = uiState.storageState,
-                    onScan = viewModel::scanStorage,
-                    onClearAll = viewModel::showClearAllConfirmation,
-                    onClearSingle = viewModel::clearSingleDownload,
-                    onRepairAll = viewModel::showRepairAllConfirmation,
-                    onRepairSingle = viewModel::repairMissingDownloadRecord,
-                )
-
-                Spacer(Modifier.height(24.dp))
-
-                BackupSection(
-                    backup = uiState.backupState,
-                    onCreateBackup = {
-                        createBackupLauncher.launch(viewModel.defaultBackupFileName())
-                    },
-                    onRestoreBackup = {
-                        restoreBackupLauncher.launch(arrayOf("application/gzip", "application/octet-stream", "*/*"))
-                    },
-                    onDismissMessage = viewModel::clearBackupMessage,
-                )
-
-                Spacer(Modifier.height(32.dp))
-
-                // ── Save button ─────────────────────────────────
-                Button(
-                    onClick = { viewModel.saveSettings() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    enabled = !uiState.isSaving &&
-                        !uiState.isTestingTorBoxConnection &&
-                        !uiState.isTestingRealDebridConnection,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PrimaryContainer,
-                        contentColor = SurfaceDim,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(
-                        if (uiState.isSaving) "Saving…" else "Save Settings",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = "Version ${com.forgeandfable.BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
-        // ── Save success snackbar ───────────────────────────────
-        if (uiState.saveSuccess) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(16.dp),
-            ) {
-                Snackbar(
-                    modifier = Modifier.padding(bottom = 64.dp),
-                    containerColor = SurfaceContainer,
-                    contentColor = Primary,
-                ) {
-                    Text("✓ Settings saved successfully")
-                }
-            }
-        }
-
-        if (uiState.storageState.showRepairAllConfirmation) {
-            RepairMissingDownloadsDialog(
-                storage = uiState.storageState,
-                onDismiss = viewModel::dismissRepairAllConfirmation,
-                onConfirm = viewModel::repairMissingDownloadRecords,
+        SettingsGroupHeader("Content")
+        SettingsCard {
+            SettingsRow(
+                icon = Icons.Filled.AutoStories,
+                title = "Sources & providers",
+                subtitle = "TorBox, Real-Debrid, custom scrapers",
+                tag = activeProviderTag(uiState),
+                onClick = onNavigateToSources,
+            )
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.Filled.Download,
+                title = "Downloads & storage",
+                subtitle = storageSummary(uiState),
+                onClick = { onOpenSection(SettingsSection.DOWNLOADS) },
+            )
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.Filled.Email,
+                title = "Send to Kindle",
+                subtitle = uiState.kindleEmail.ifBlank { "No address set" },
+                onClick = { onOpenSection(SettingsSection.KINDLE) },
             )
         }
 
-        if (uiState.storageState.showClearAllConfirmation) {
-            ClearAllDownloadsDialog(
-                storage = uiState.storageState,
-                onDismiss = viewModel::dismissClearAllConfirmation,
-                onConfirm = viewModel::clearAllDownloads,
+        SettingsGroupHeader("Experience")
+        SettingsCard {
+            SettingsRow(
+                icon = Icons.Filled.Headphones,
+                title = "Playback",
+                subtitle = playbackSummary(uiState),
+                onClick = { onOpenSection(SettingsSection.PLAYBACK) },
+            )
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.AutoMirrored.Filled.MenuBook,
+                title = "Reading",
+                subtitle = readingSummary(uiState),
+                onClick = { onOpenSection(SettingsSection.READING) },
+            )
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.Filled.Flag,
+                title = "Reading goals",
+                subtitle = goalsSummary(uiState),
+                onClick = { onOpenSection(SettingsSection.GOALS) },
+            )
+        }
+
+        SettingsGroupHeader("Data")
+        SettingsCard {
+            SettingsRow(
+                icon = Icons.Filled.Refresh,
+                title = "Backup & restore",
+                subtitle = backupSummary(uiState),
+                onClick = { onOpenSection(SettingsSection.BACKUP) },
+            )
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.Filled.Security,
+                title = "Privacy",
+                subtitle = "What backups include and omit",
+                onClick = { onOpenSection(SettingsSection.PRIVACY) },
+            )
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = "Version ${com.forgeandfable.BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** The hub's sub-screens; the route layer maps these to destinations. */
+enum class SettingsSection { PLAYBACK, READING, GOALS, DOWNLOADS, KINDLE, BACKUP, PRIVACY }
+
+
+
+/** TorBox credentials, toggle and connection test. */
+@Composable
+internal fun TorBoxProviderSection(
+    uiState: SettingsUiState,
+    viewModel: SettingsViewModel,
+) {
+    // ── Section: TorBox ─────────────────────────────
+    SectionHeader("TorBox Integration")
+
+    // API Key
+    Text(
+        "API Key",
+        style = MaterialTheme.typography.labelMedium,
+        color = OnSurfaceVariant,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+    var torBoxKeyVisible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = uiState.torBoxApiKey,
+        onValueChange = { viewModel.updateApiKey(it) },
+        placeholder = {
+            Text("Enter your TorBox API key", color = OnSurface.copy(alpha = 0.65f))
+        },
+        visualTransformation = if (torBoxKeyVisible) {
+            VisualTransformation.None
+        } else {
+            PasswordVisualTransformation()
+        },
+        trailingIcon = {
+            ApiKeyRevealToggle(
+                visible = torBoxKeyVisible,
+                onToggle = { torBoxKeyVisible = !torBoxKeyVisible },
+            )
+        },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            imeAction = ImeAction.Next,
+        ),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Primary,
+            unfocusedBorderColor = SurfaceContainerHighest,
+            cursorColor = Primary,
+        ),
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    // Enabled toggle
+    ToggleSetting(
+        label = "Enable TorBox",
+        subtitle = "Use TorBox for magnet and hosted source downloads",
+        checked = uiState.torBoxEnabled,
+        onCheckedChange = { viewModel.toggleTorBox(it) },
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    Button(
+        onClick = { viewModel.testTorBoxConnection() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        enabled = !uiState.isTestingTorBoxConnection && !uiState.isSaving,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = SurfaceContainerHigh,
+            contentColor = Primary,
+            disabledContainerColor = SurfaceContainerHighest,
+            disabledContentColor = OnSurfaceVariant,
+        ),
+        shape = RoundedCornerShape(10.dp),
+    ) {
+        Text(
+            if (uiState.isTestingTorBoxConnection) "Testing…" else "Test TorBox Connection",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+
+    uiState.torBoxConnectionMessage?.let { message ->
+        Spacer(Modifier.height(10.dp))
+        ConnectionFeedback(
+            message = message,
+            isError = uiState.torBoxConnectionError,
+        )
+    }
+}
+
+/** Real-Debrid credentials, toggle and connection test. */
+@Composable
+internal fun RealDebridProviderSection(
+    uiState: SettingsUiState,
+    viewModel: SettingsViewModel,
+) {
+    SectionHeader("Real-Debrid")
+
+    Text(
+        "Real-Debrid API token",
+        style = MaterialTheme.typography.labelMedium,
+        color = OnSurfaceVariant,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+    var realDebridKeyVisible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = uiState.realDebridApiKey,
+        onValueChange = { viewModel.updateRealDebridApiKey(it) },
+        placeholder = {
+            Text("Enter your Real-Debrid API token", color = OnSurface.copy(alpha = 0.65f))
+        },
+        visualTransformation = if (realDebridKeyVisible) {
+            VisualTransformation.None
+        } else {
+            PasswordVisualTransformation()
+        },
+        trailingIcon = {
+            ApiKeyRevealToggle(
+                visible = realDebridKeyVisible,
+                onToggle = { realDebridKeyVisible = !realDebridKeyVisible },
+            )
+        },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            imeAction = ImeAction.Next,
+        ),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Primary,
+            unfocusedBorderColor = SurfaceContainerHighest,
+            cursorColor = Primary,
+        ),
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    ToggleSetting(
+        label = "Enable Real-Debrid",
+        subtitle = "Use Real-Debrid for magnet and hosted source downloads",
+        checked = uiState.realDebridEnabled,
+        onCheckedChange = { viewModel.toggleRealDebrid(it) },
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    Button(
+        onClick = { viewModel.testRealDebridConnection() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        enabled = !uiState.isTestingRealDebridConnection && !uiState.isSaving,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = SurfaceContainerHigh,
+            contentColor = Primary,
+            disabledContainerColor = SurfaceContainerHighest,
+            disabledContentColor = OnSurfaceVariant,
+        ),
+        shape = RoundedCornerShape(10.dp),
+    ) {
+        Text(
+            if (uiState.isTestingRealDebridConnection) "Testing..." else "Test Real-Debrid",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+
+    uiState.realDebridConnectionMessage?.let { message ->
+        Spacer(Modifier.height(10.dp))
+        ConnectionFeedback(
+            message = message,
+            isError = uiState.realDebridConnectionError,
+        )
+    }
+}
+
+@Composable
+internal fun PlaybackSettingsSection(
+    uiState: SettingsUiState,
+    viewModel: SettingsViewModel,
+) {
+
+    Text(
+        text = "Default speed: ${PlaybackUx.formatSpeed(uiState.playbackSpeed)}",
+        style = MaterialTheme.typography.labelMedium,
+        color = OnSurfaceVariant,
+    )
+    // Wraps rather than scrolling sideways: eleven speeds and five intervals
+    // do not fit a phone row, and the presets past the edge read as clipping.
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PlaybackUx.audiobookSpeeds.forEach { speed ->
+            val selected = kotlin.math.abs(speed - uiState.playbackSpeed) < 0.001f
+            Button(
+                onClick = { viewModel.updatePlaybackSpeed(speed) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (selected) Primary else SurfaceContainerHighest,
+                    contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                ),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = ButtonDefaults.ContentPadding,
+            ) {
+                Text(PlaybackUx.formatSpeed(speed), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+
+    Spacer(Modifier.height(16.dp))
+
+    PlaybackIntervalSetting(
+        label = "Rewind button",
+        selectedSeconds = uiState.rewindSeconds,
+        onSelect = viewModel::updateRewindSeconds,
+    )
+
+    Spacer(Modifier.height(16.dp))
+
+    PlaybackIntervalSetting(
+        label = "Forward button",
+        selectedSeconds = uiState.forwardSeconds,
+        onSelect = viewModel::updateForwardSeconds,
+    )
+
+    Spacer(Modifier.height(16.dp))
+
+    Text(
+        text = "Rewind after pause: ${ResumeRewindResolver.label(uiState.resumeRewindSeconds)}",
+        style = MaterialTheme.typography.labelMedium,
+        color = OnSurfaceVariant,
+    )
+    // Wraps rather than scrolling sideways: eleven speeds and five intervals
+    // do not fit a phone row, and the presets past the edge read as clipping.
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ResumeRewindResolver.allowedSeconds.forEach { seconds ->
+            val selected = seconds == uiState.resumeRewindSeconds
+            Button(
+                onClick = { viewModel.updateResumeRewindSeconds(seconds) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (selected) Primary else SurfaceContainerHighest,
+                    contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                ),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = ButtonDefaults.ContentPadding,
+            ) {
+                Text(
+                    ResumeRewindResolver.label(seconds),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+
+    ToggleSetting(
+        label = "Loudness normalization",
+        subtitle = "Boost quiet audio for consistent volume across books",
+        checked = uiState.loudnessNormalizationEnabled,
+        onCheckedChange = { viewModel.toggleLoudnessNormalization(it) },
+    )
+
+    Spacer(Modifier.height(16.dp))
+
+    // Shake to reset sleep timer
+    ToggleSetting(
+        label = "Shake to reset sleep timer",
+        subtitle = if (uiState.shakeResetEnabled)
+            "Active ${String.format(Locale.US, "%02d:00", uiState.shakeResetWindowStart)} – " +
+                String.format(Locale.US, "%02d:00", uiState.shakeResetWindowEnd)
+        else
+            "Shake your device to restart the sleep timer",
+        checked = uiState.shakeResetEnabled,
+        onCheckedChange = { viewModel.toggleShakeReset(it) },
+    )
+
+    if (uiState.shakeResetEnabled) {
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "Window",
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            HourPicker(
+                label = "From",
+                selectedHour = uiState.shakeResetWindowStart,
+                onHourSelected = { viewModel.setShakeWindowStart(it) },
+            )
+            Text("–", color = OnSurfaceVariant)
+            HourPicker(
+                label = "To",
+                selectedHour = uiState.shakeResetWindowEnd,
+                onHourSelected = { viewModel.setShakeWindowEnd(it) },
             )
         }
     }
+
+    Spacer(Modifier.height(12.dp))
+
+    ToggleSetting(
+        label = "Fade out at chapter end",
+        subtitle = "Gradually lower volume instead of stopping instantly when sleep timer reaches end of chapter",
+        checked = uiState.fadeOutAtChapterEnd,
+        onCheckedChange = viewModel::toggleFadeOutAtChapterEnd,
+    )
+}
+
+@Composable
+internal fun ReadingSettingsSection(
+    uiState: SettingsUiState,
+    viewModel: SettingsViewModel,
+) {
+
+    // Font size
+    Text(
+        text = "Font Size: ${uiState.fontSize}sp",
+        style = MaterialTheme.typography.labelMedium,
+        color = OnSurfaceVariant,
+    )
+    Slider(
+        value = uiState.fontSize.toFloat(),
+        onValueChange = { viewModel.updateFontSize(it.toInt()) },
+        valueRange = 12f..24f,
+        steps = 12,
+        modifier = Modifier.fillMaxWidth(),
+        colors = SliderDefaults.colors(
+            thumbColor = Primary,
+            activeTrackColor = Primary,
+            inactiveTrackColor = SurfaceContainerHighest,
+        ),
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    // Font family picker (simplified)
+    Text(
+        "Font Family",
+        style = MaterialTheme.typography.labelMedium,
+        color = OnSurfaceVariant,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf("Inter", "Literata", "System").forEach { font ->
+            val isSelected = font == uiState.fontFamily
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (isSelected) PrimaryContainer else SurfaceContainer
+                    )
+                    .clickable { viewModel.updateFontFamily(font) }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    font,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isSelected) SurfaceDim else OnSurface,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DownloadsSettingsSection(
+    uiState: SettingsUiState,
+    viewModel: SettingsViewModel,
+    onImportFiles: () -> Unit,
+) {
+
+    ToggleSetting(
+        label = "Allow mobile data downloads",
+        subtitle = "When off, automatic downloads wait for WiFi. Manual downloads still work.",
+        checked = uiState.allowMobileDataDownloads,
+        onCheckedChange = { viewModel.toggleAllowMobileDataDownloads(it) },
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    AudiobookDeliveryPreferenceSetting(
+        selectedPreference = uiState.audiobookDeliveryPreference,
+        onSelect = viewModel::updateAudiobookDeliveryPreference,
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    Button(
+        onClick = onImportFiles,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        enabled = !uiState.isImporting && !uiState.isSaving,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = SurfaceContainerHigh,
+            contentColor = Primary,
+            disabledContainerColor = SurfaceContainerHighest,
+            disabledContentColor = OnSurfaceVariant,
+        ),
+        shape = RoundedCornerShape(10.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.FolderOpen,
+            contentDescription = "Import files",
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (uiState.isImporting) "Importing..." else "Import local files",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+
+    SettingsImportStatus(
+        uiState = uiState,
+        onDismiss = viewModel::clearImportSummary,
+    )
 }
 
 @Composable
@@ -755,7 +652,7 @@ private fun ApiKeyRevealToggle(
 }
 
 @Composable
-private fun ReadingGoalsSection(
+internal fun ReadingGoalsSection(
     uiState: SettingsUiState,
     onDailyPages: (String) -> Unit,
     onDailyMinutes: (String) -> Unit,
@@ -763,7 +660,6 @@ private fun ReadingGoalsSection(
     onWeeklyMinutes: (String) -> Unit,
     onSuggestDefaults: () -> Unit,
 ) {
-    SectionHeader("Reading Goals")
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -847,13 +743,12 @@ private fun GoalTextField(
 }
 
 @Composable
-private fun BackupSection(
+internal fun BackupSection(
     backup: BackupState,
     onCreateBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
     onDismissMessage: () -> Unit,
 ) {
-    SectionHeader("Backup & Restore")
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -949,7 +844,7 @@ private fun formatBackupTimestamp(timestamp: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(timestamp))
 
 @Composable
-private fun StorageSection(
+internal fun StorageSection(
     storage: StorageState,
     onScan: () -> Unit,
     onClearAll: () -> Unit,
@@ -1150,7 +1045,7 @@ private fun StorageItemRow(
 }
 
 @Composable
-private fun RepairMissingDownloadsDialog(
+internal fun RepairMissingDownloadsDialog(
     storage: StorageState,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
@@ -1166,7 +1061,7 @@ private fun RepairMissingDownloadsDialog(
 }
 
 @Composable
-private fun ClearAllDownloadsDialog(
+internal fun ClearAllDownloadsDialog(
     storage: StorageState,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
@@ -1207,7 +1102,7 @@ private fun ClearAllDownloadsDialog(
 }
 
 @Composable
-private fun SettingsImportStatus(
+internal fun SettingsImportStatus(
     uiState: SettingsUiState,
     onDismiss: () -> Unit,
 ) {
@@ -1268,7 +1163,7 @@ private fun SettingsImportStatus(
 }
 
 @Composable
-private fun ConnectionFeedback(
+internal fun ConnectionFeedback(
     message: String,
     isError: Boolean,
 ) {
@@ -1299,12 +1194,14 @@ private fun AudiobookDeliveryPreferenceSetting(
         style = MaterialTheme.typography.labelMedium,
         color = OnSurfaceVariant,
     )
-    Row(
+    // Wraps rather than scrolling sideways: eleven speeds and five intervals
+    // do not fit a phone row, and the presets past the edge read as clipping.
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .padding(top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         listOf(
             AudiobookDeliveryPreference.STREAM_FIRST to "Stream first",
@@ -1341,12 +1238,14 @@ private fun PlaybackIntervalSetting(
         style = MaterialTheme.typography.labelMedium,
         color = OnSurfaceVariant,
     )
-    Row(
+    // Wraps rather than scrolling sideways: eleven speeds and five intervals
+    // do not fit a phone row, and the presets past the edge read as clipping.
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .padding(top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PlaybackControlPolicy.allowedSeconds.forEach { seconds ->
             val selected = selectedSeconds == seconds
@@ -1433,7 +1332,7 @@ private fun ToggleSetting(
 }
 
 @Composable
-private fun KindleEmailSection(
+internal fun KindleEmailSection(
     email: String,
     error: String?,
     onEmailChange: (String) -> Unit,

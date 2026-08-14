@@ -44,6 +44,10 @@ class LibraryRepository(
     suspend fun getAllItems(): List<LibraryItemEntity> =
         libraryItemDao.getAllSync()
 
+    /** Reactive single-item read; emits as background workers mutate the row. */
+    fun observeById(itemId: Long): Flow<LibraryItemEntity?> =
+        libraryItemDao.observeById(itemId)
+
     fun observeInProgress(): Flow<List<LibraryItemEntity>> =
         libraryItemDao.observeInProgress()
 
@@ -98,6 +102,10 @@ class LibraryRepository(
 
     suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) =
         libraryItemDao.updateAudiobookDeliveryOverride(itemId, value)
+
+    /** Durable transfer progress, 0f..1f. See [LibraryItemEntity.downloadProgress]. */
+    suspend fun updateDownloadProgress(itemId: Long, progress: Float) =
+        libraryItemDao.updateDownloadProgress(itemId, progress.coerceIn(0f, 1f))
 
     suspend fun updateMetadata(
         id: Long,
@@ -286,6 +294,9 @@ class LibraryRepository(
 
     fun observeLastActive(): Flow<ProgressEntity?> =
         progressDao.observeLastActive()
+
+    fun observeProgress(itemId: Long): Flow<ProgressEntity?> =
+        progressDao.observeByItemId(itemId)
 
     suspend fun getProgress(itemId: Long): ProgressEntity? =
         progressDao.getByItemId(itemId)

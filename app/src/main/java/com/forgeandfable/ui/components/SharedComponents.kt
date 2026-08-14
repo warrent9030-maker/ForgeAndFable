@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -63,13 +65,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.OnPrimary
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
+import com.forgeandfable.ui.theme.PrimaryFixed
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.SurfaceContainer
+import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceContainerLow
 import com.forgeandfable.ui.theme.WhiteOverlay10
@@ -105,13 +110,27 @@ fun ForgeEmptyState(
             modifier = Modifier.padding(top = 4.dp),
         )
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(18.dp))
+            // Matches the restyled primary action: 16dp radius and the brass
+            // gradient, rather than the old flat 8dp container.
             Button(
                 onClick = onAction,
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryContainer, contentColor = Background),
-                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.Transparent,
+                    contentColor = OnPrimary,
+                ),
+                shape = RoundedCornerShape(16.dp),
+                elevation = null,
+                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.linearGradient(listOf(PrimaryFixed, PrimaryContainer))),
             ) {
-                Text(actionLabel, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    actionLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }
@@ -162,30 +181,33 @@ fun ForgeBottomNavBar(
     modifier: Modifier = Modifier,
     inboxBadgeCount: Int = 0,
 ) {
-    // Soft selected state: primary tint on icon/label + slim top hairline.
-    // Previous gold pill+border was too heavy beside the mini-player.
+    // Floating pill: the bar no longer spans the full width, it sits inset over
+    // the content with a scrim fading up so scrolled items don't collide with it.
+    // Selected state is a tinted capsule behind the icon.
     //
     // navigationBarsPadding: MainActivity's Scaffold zeroes contentWindowInsets,
     // so the chrome owns its own inset handling — mirroring ForgeTopAppBar's
     // statusBars handling.
     //
     // inboxBadgeCount: chip on Library when debrid inbox has pending items.
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(Background.copy(alpha = 0.97f)),
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Background.copy(alpha = 0.92f), Background),
+                ),
+            )
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(WhiteOverlay5),
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .height(NavPillHeight)
+                .clip(RoundedCornerShape(NavPillRadius))
+                .background(SurfaceContainer.copy(alpha = 0.94f))
+                .border(1.dp, WhiteOverlay10, RoundedCornerShape(NavPillRadius)),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -202,6 +224,9 @@ fun ForgeBottomNavBar(
     }
 }
 
+private val NavPillHeight = 64.dp
+private val NavPillRadius = 26.dp
+
 @Composable
 private fun ForgeBottomNavItem(
     destination: BottomNavDestination,
@@ -209,40 +234,39 @@ private fun ForgeBottomNavItem(
     onClick: () -> Unit,
     badgeCount: Int = 0,
 ) {
-    val iconColor = if (isSelected) Primary else OnSurfaceVariant
-    val textColor = if (isSelected) OnSurface else OnSurfaceVariant
+    val contentColor = if (isSelected) Primary else OnSurfaceVariant
     Column(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
             .selectable(
                 selected = isSelected,
                 onClick = onClick,
                 role = Role.Tab,
             )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Box(
             modifier = Modifier
-                .height(3.dp)
-                .width(18.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(if (isSelected) Primary else Color.Transparent),
-        )
-        Box {
+                .width(46.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (isSelected) Primary.copy(alpha = 0.13f) else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 imageVector = destination.icon,
                 contentDescription = destination.label,
-                tint = iconColor,
-                modifier = Modifier.size(22.dp),
+                tint = contentColor,
+                modifier = Modifier.size(21.dp),
             )
             if (badgeCount > 0) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 6.dp, y = (-4).dp)
+                        .offset(x = (-4).dp, y = 1.dp)
                         .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Primary)
@@ -261,11 +285,88 @@ private fun ForgeBottomNavItem(
         Text(
             text = destination.label,
             style = MaterialTheme.typography.labelSmall,
-            color = textColor,
+            color = contentColor,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+// ─── Section Header (serif, shared across restyled screens) ──────
+
+@Composable
+fun ForgeSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            // headlineSmall is 20sp, which shouted next to the rails. 18/24
+            // keeps the Literata voice without dominating the section.
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontSize = 18.sp,
+                lineHeight = 24.sp,
+            ),
+            color = OnSurface,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (actionLabel != null && onAction != null) {
+            Text(
+                text = actionLabel.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = Primary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+// ─── Circular icon button (shared chrome affordance) ─────────────
+
+/**
+ * The round chrome button used by the restyled screens' headers.
+ *
+ * 44dp so the touch target stands on its own without
+ * [minimumInteractiveComponentSize] padding the layout out.
+ */
+@Composable
+fun ForgeCircleIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = OnSurface,
+    background: Color = SurfaceContainerHigh,
+) {
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(background)
+            .border(1.dp, WhiteOverlay5, RoundedCornerShape(22.dp))
+            .clickable(onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(19.dp),
         )
     }
 }

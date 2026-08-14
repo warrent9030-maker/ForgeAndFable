@@ -51,5 +51,10 @@ class AudibleDescriptionPolicyTest {
         )
         assertTrue(AudibleDescriptionPolicy.isMerchandisingCopy("Starring A as B and C as D"))
         assertFalse(AudibleDescriptionPolicy.isMerchandisingCopy("Harry returns for his second year."))
+        assertNull(
+            AudibleDescriptionPolicy.displayableSynopsis(
+                "40 seeders • Posted 2026-06-25T00:00:00.000Z",
+            ),
+        )
     }
 }

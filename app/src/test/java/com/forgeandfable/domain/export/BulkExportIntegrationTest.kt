@@ -501,6 +501,7 @@ class BulkExportIntegrationTest {
         private val store = mutableMapOf<Long, LibraryItemEntity>()
 
         override suspend fun getById(id: Long): LibraryItemEntity? = store[id]
+        override fun observeById(id: Long) = throw NotImplementedError()
         override suspend fun getAllSync(): List<LibraryItemEntity> = store.values.toList()
         override suspend fun insert(item: LibraryItemEntity): Long { store[item.id] = item; return item.id }
         override suspend fun insertAll(items: List<LibraryItemEntity>) { items.forEach { store[it.id] = it } }
@@ -538,6 +539,10 @@ class BulkExportIntegrationTest {
         override suspend fun clearDownloadStateForItem(itemId: Long) = Unit
         override suspend fun repairMissingDownloadState(itemId: Long, remoteAudioParts: String?) = Unit
         override suspend fun clearAllDownloadStates() = Unit
+        override suspend fun updateDownloadProgress(itemId: Long, progress: Float) {
+            store[itemId]?.let { store[itemId] = it.copy(downloadProgress = progress) }
+        }
+
         override suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) {
             store[itemId]?.let { store[itemId] = it.copy(audiobookDeliveryOverride = value) }
         }

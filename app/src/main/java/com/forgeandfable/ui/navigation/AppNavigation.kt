@@ -19,6 +19,14 @@ import com.forgeandfable.ui.screens.home.LibraryScreen
 import com.forgeandfable.ui.screens.home.LibraryViewModel
 import com.forgeandfable.ui.screens.sources.SourcesScreen
 import com.forgeandfable.ui.screens.sources.SourcesViewModel
+import com.forgeandfable.ui.screens.settings.BackupSettingsScreen
+import com.forgeandfable.ui.screens.settings.DownloadsSettingsScreen
+import com.forgeandfable.ui.screens.settings.KindleSettingsScreen
+import com.forgeandfable.ui.screens.settings.PlaybackSettingsScreen
+import com.forgeandfable.ui.screens.settings.PrivacySettingsScreen
+import com.forgeandfable.ui.screens.settings.ReadingGoalsSettingsScreen
+import com.forgeandfable.ui.screens.settings.ReadingSettingsScreen
+import com.forgeandfable.ui.screens.settings.SettingsSection
 import com.forgeandfable.ui.screens.settings.SettingsScreen
 import com.forgeandfable.ui.screens.settings.SettingsViewModel
 import com.forgeandfable.ui.screens.reader.ReaderScreen
@@ -48,6 +56,13 @@ object Routes {
     const val SOURCES = "sources"
     const val STATS = "stats"
     const val SETTINGS = "settings"
+    const val SETTINGS_PLAYBACK = "settings/playback"
+    const val SETTINGS_READING = "settings/reading"
+    const val SETTINGS_GOALS = "settings/goals"
+    const val SETTINGS_DOWNLOADS = "settings/downloads"
+    const val SETTINGS_KINDLE = "settings/kindle"
+    const val SETTINGS_BACKUP = "settings/backup"
+    const val SETTINGS_PRIVACY = "settings/privacy"
     const val SEARCH = "search"
     const val PLAYER = "player"
     const val TORBOX_QUEUE = "torbox_queue"
@@ -97,6 +112,7 @@ fun AppNavigation(
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                 onNavigateToDiscover = { navController.navigateToBottomTab(Routes.DISCOVER) },
+                onNavigateToLibrary = { navController.navigateToBottomTab(Routes.LIBRARY) },
             )
         }
 
@@ -174,7 +190,52 @@ fun AppNavigation(
                 viewModel = settingsViewModel,
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToStats = { navController.navigate(Routes.STATS) },
+                onNavigateToSources = { navController.navigate(Routes.SOURCES) },
+                onOpenSection = { section ->
+                    navController.navigate(settingsSectionRoute(section))
+                },
             )
+        }
+
+        // ── Settings sub-screens ────────────────────────────────
+        composable(Routes.SETTINGS_PLAYBACK) {
+            PlaybackSettingsScreen(
+                viewModel = hiltViewModel(),
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.SETTINGS_READING) {
+            ReadingSettingsScreen(
+                viewModel = hiltViewModel(),
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.SETTINGS_GOALS) {
+            ReadingGoalsSettingsScreen(
+                viewModel = hiltViewModel(),
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.SETTINGS_DOWNLOADS) {
+            DownloadsSettingsScreen(
+                viewModel = hiltViewModel(),
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.SETTINGS_KINDLE) {
+            KindleSettingsScreen(
+                viewModel = hiltViewModel(),
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.SETTINGS_BACKUP) {
+            BackupSettingsScreen(
+                viewModel = hiltViewModel(),
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.SETTINGS_PRIVACY) {
+            PrivacySettingsScreen(onNavigateBack = { navController.popBackStack() })
         }
 
         // ── Search ──────────────────────────────────────────────
@@ -254,4 +315,15 @@ fun AppNavigation(
             )
         }
     }
+}
+
+/** Maps a settings hub row to its destination. */
+private fun settingsSectionRoute(section: SettingsSection): String = when (section) {
+    SettingsSection.PLAYBACK -> Routes.SETTINGS_PLAYBACK
+    SettingsSection.READING -> Routes.SETTINGS_READING
+    SettingsSection.GOALS -> Routes.SETTINGS_GOALS
+    SettingsSection.DOWNLOADS -> Routes.SETTINGS_DOWNLOADS
+    SettingsSection.KINDLE -> Routes.SETTINGS_KINDLE
+    SettingsSection.BACKUP -> Routes.SETTINGS_BACKUP
+    SettingsSection.PRIVACY -> Routes.SETTINGS_PRIVACY
 }

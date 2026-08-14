@@ -37,6 +37,7 @@ import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.LibrarySynopsisPolicy
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.RealDebridSourceIdentity
@@ -44,6 +45,7 @@ import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
+import com.forgeandfable.domain.download.DownloadProgressDisplay
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.RemoteAudioUrlPolicy
 import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
@@ -75,6 +77,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -289,6 +293,9 @@ data class BookDetailUiState(
     val realDebridEnabled: Boolean = false,
     /** Persisted chapter count for the loaded audiobook; 0 if none detected. */
     val chapterCount: Int = 0,
+    /** Saved listening/reading position, 0f..1f; null when never opened. */
+    val readingProgress: Float? = null,
+    val isCompleted: Boolean = false,
     val pendingDownloadConfirmation: LibraryItemEntity? = null,
     val pendingDownloadIsRetry: Boolean = false,
 )
@@ -340,6 +347,10 @@ class BookDetailViewModel @Inject constructor(
     private var streamJob: Job? = null
     private var streamGeneration = 0L
     private var overrideWriteJob: Job? = null
+
+    /** Held so a re-load doesn't stack a second collector on the same row. */
+    private var downloadStateJob: Job? = null
+    private var progressJob: Job? = null
     private var overrideWriteGeneration = 0L
 
     init {
@@ -386,6 +397,8 @@ class BookDetailViewModel @Inject constructor(
                     deliveryOverride = parseDeliveryOverride(item.audiobookDeliveryOverride),
                 )
                 observeChapterCount(item.id)
+                observeDownloadState(item.id)
+                observeReadingProgress(item.id)
                 autoResumeDownload(item, manual = false)
                 searchSources(item, targetMediaType)
                 return@launch
@@ -408,6 +421,8 @@ class BookDetailViewModel @Inject constructor(
                 )
                 if (savedPendingItem != null) {
                     observeChapterCount(savedPendingItem.id)
+                    observeDownloadState(savedPendingItem.id)
+                    observeReadingProgress(savedPendingItem.id)
                     autoResumeDownload(savedPendingItem, manual = false)
                 }
                 searchSources(savedPendingItem ?: pendingItem, targetMediaType)
@@ -839,7 +854,7 @@ class BookDetailViewModel @Inject constructor(
 
     private suspend fun enrichSavedLibraryMetadata(item: LibraryItemEntity): LibraryItemEntity {
         val needsCover = item.coverUrl.isNullOrBlank()
-        val needsDescription = item.description.isBlank()
+        val needsDescription = LibrarySynopsisPolicy.needsEnrichment(item.description)
         if (!needsCover && !needsDescription) return item
 
         val audibleResult = audibleRepository
@@ -1918,6 +1933,9 @@ class BookDetailViewModel @Inject constructor(
         markMatchingSource(queued)
         val settings = userSettingsDao.get()
         DebridDownloadRetryWorker.enqueueItem(appContext, queued.id, settings?.allowMobileDataDownloads == true)
+        // The row may have only just been created (download straight from a
+        // search result), so this is the first point its progress is observable.
+        observeDownloadState(queued.id)
         _uiState.value = _uiState.value.copy(
             item = _uiState.value.item?.mergeDownloadState(queued),
             sourceAddingId = queued.sourceId,
@@ -1987,6 +2005,23 @@ class BookDetailViewModel @Inject constructor(
      * state. A cheap pre-play signal that chapter detection succeeded for both
      * single- and multi-file audiobooks.
      */
+    /**
+     * Read-only mirror of the shared progress row, so the primary action can say
+     * how far in you are. Nothing here writes progress — playback and the reader
+     * remain its only authors.
+     */
+    private fun observeReadingProgress(itemId: Long) {
+        progressJob?.cancel()
+        progressJob = viewModelScope.launch {
+            libraryRepository.observeProgress(itemId).collect { progress ->
+                _uiState.value = _uiState.value.copy(
+                    readingProgress = progress?.progress?.toFloat()?.coerceIn(0f, 1f),
+                    isCompleted = progress?.isCompleted == true,
+                )
+            }
+        }
+    }
+
     private fun observeChapterCount(itemId: Long) {
         viewModelScope.launch {
             chapterRepository.observe(itemId).collect { chapters ->
@@ -1994,6 +2029,43 @@ class BookDetailViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * Mirror the transfer worker's durable download state onto this screen.
+     *
+     * The item is otherwise loaded once via [LibraryRepository.getById], so a
+     * download running in the background never moved the panel off 0%. Only the
+     * download-owned fields are merged — [mergeDownloadState] deliberately
+     * leaves title/author/cover alone so an in-flight metadata edit isn't
+     * clobbered by a progress tick.
+     */
+    private fun observeDownloadState(itemId: Long) {
+        downloadStateJob?.cancel()
+        downloadStateJob = viewModelScope.launch {
+            libraryRepository.observeById(itemId)
+                .filterNotNull()
+                .distinctUntilChanged { old, new ->
+                    old.downloadStatus == new.downloadStatus &&
+                        old.downloadProgress == new.downloadProgress &&
+                        old.downloadError == new.downloadError &&
+                        old.localFilePath == new.localFilePath &&
+                        old.localPartPaths == new.localPartPaths
+                }
+                .collect { stored ->
+                    _uiState.update { state ->
+                        val current = state.item ?: return@update state
+                        state.copy(
+                            item = current.mergeDownloadState(stored),
+                            downloadProgress = activeDownloadProgress(stored),
+                        )
+                    }
+                }
+        }
+    }
+
+    /** Shared with Home so both screens agree; see [DownloadProgressDisplay]. */
+    private fun activeDownloadProgress(item: LibraryItemEntity): Float? =
+        DownloadProgressDisplay.fractionOrNull(item.downloadStatus, item.downloadProgress)
 
     private suspend fun downloadDirectRealDebridLink(item: LibraryItemEntity, remote: String) {
         queueTransfer(item.copy(remoteUrl = remote))
@@ -2282,7 +2354,7 @@ class BookDetailViewModel @Inject constructor(
                 .getOrNull()
                 ?.firstOrNull()
                 ?.coverUrl
-        val description = target.description.ifBlank { metadata?.description.orEmpty() }
+        val description = LibrarySynopsisPolicy.preferForLibrary(metadata?.description, target.description)
         val baseItem = existing ?: savedMetadata ?: target
         val identitySource = identitySourceOverride
             ?: if (existing == null && savedMetadata != null) savedMetadata.source else ContentSource.CUSTOM_SCRAPER
@@ -2333,7 +2405,7 @@ class BookDetailViewModel @Inject constructor(
         return baseItem.copy(
             title = metadata?.title ?: target.title,
             author = metadata?.author ?: target.author,
-            description = target.description.ifBlank { metadata?.description.orEmpty() },
+            description = LibrarySynopsisPolicy.preferForLibrary(metadata?.description, target.description),
             seriesName = metadata?.seriesName ?: target.seriesName,
             seriesNumber = metadata?.seriesNumber ?: target.seriesNumber,
             coverUrl = target.coverUrl ?: metadata?.coverUrl,
@@ -2360,11 +2432,12 @@ class BookDetailViewModel @Inject constructor(
             target.sourceId.ifBlank { target.remoteUrl.orEmpty().hashCode().toString() }
         }
         val torBoxSourceId = parseTorBoxSourceId(target.sourceId)
+        val description = LibrarySynopsisPolicy.preferForLibrary(metadata?.description, target.description)
 
         return baseItem.copy(
             title = metadata?.title ?: target.title,
             author = metadata?.author ?: target.author,
-            description = target.description.ifBlank { metadata?.description.orEmpty() },
+            description = description,
             seriesName = metadata?.seriesName ?: target.seriesName,
             seriesNumber = metadata?.seriesNumber ?: target.seriesNumber,
             coverUrl = target.coverUrl ?: metadata?.coverUrl,
@@ -2396,11 +2469,13 @@ class BookDetailViewModel @Inject constructor(
 
     private suspend fun upsertLibraryItem(item: LibraryItemEntity): Long {
         val existing = libraryRepository.findBySource(item.source.name, item.sourceId)
+        val description = LibrarySynopsisPolicy.preferForLibrary(existing?.description, item.description)
+        val toPersist = item.copy(description = description)
         return if (existing != null) {
-            libraryRepository.update(item.copy(id = existing.id))
+            libraryRepository.update(toPersist.copy(id = existing.id))
             existing.id
         } else {
-            libraryRepository.insert(item.copy(id = 0L))
+            libraryRepository.insert(toPersist.copy(id = 0L))
         }
     }
 
@@ -2439,6 +2514,7 @@ class BookDetailViewModel @Inject constructor(
             realDebridFileId = download.realDebridFileId,
             downloadStatus = download.downloadStatus,
             downloadError = download.downloadError,
+            downloadProgress = download.downloadProgress,
         )
 
     private fun markMatchingSource(savedItem: LibraryItemEntity) {
