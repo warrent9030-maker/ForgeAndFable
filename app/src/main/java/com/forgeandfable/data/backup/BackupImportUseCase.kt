@@ -101,13 +101,17 @@ class BackupImportUseCase @Inject constructor(
                 imported++
                 if (dto.hasRedownloadableSource()) redownloadableIds += newId
             } else {
-                // The backup DTO never carries local-file/download-state fields (they're
-                // intentionally excluded from backups), so on a merge we must preserve those
-                // from the existing row rather than let toEntity() null them out — otherwise
-                // restoring onto a library that already has this book wipes its downloaded file.
+                // The backup DTO never carries real local-file/download-state fields (they're
+                // intentionally excluded from backups — BackupSanitizer also nulls every
+                // part.localPath inside torBoxAudioParts), so on a merge we must preserve all
+                // of them from the existing row rather than let toEntity() null them out —
+                // otherwise restoring onto a library that already has this book wipes its
+                // downloaded file(s), including per-part paths for multi-part downloads.
                 val mergedEntity = dto.toEntity(id = match.id).copy(
                     localFilePath = match.localFilePath,
                     localPartPaths = match.localPartPaths,
+                    localPartDurationsMs = match.localPartDurationsMs,
+                    torBoxAudioParts = match.torBoxAudioParts,
                     downloadStatus = match.downloadStatus,
                     downloadError = match.downloadError,
                 )

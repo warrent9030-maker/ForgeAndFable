@@ -71,7 +71,10 @@ class BackupImportUseCaseTest {
                 format = MediaFormat.M4B,
                 source = ContentSource.TORBOX,
                 sourceId = "tb-1",
-                localFilePath = "/storage/books/existing.m4b",
+                localFilePath = "/storage/books/existing-part1.m4b",
+                localPartPaths = "[\"/storage/books/existing-part1.m4b\",\"/storage/books/existing-part2.m4b\"]",
+                localPartDurationsMs = "[1000,2000]",
+                torBoxAudioParts = "[{\"id\":11,\"localPath\":\"/storage/books/existing-part1.m4b\"}]",
                 downloadStatus = DownloadStatus.DOWNLOADED,
             ),
         )
@@ -88,6 +91,9 @@ class BackupImportUseCaseTest {
                     sourceId = "tb-1",
                     torBoxTorrentId = 555,
                     torBoxFileId = 777,
+                    // Mirrors what a real restore payload looks like: BackupSanitizer strips
+                    // every part.localPath before this ever reaches importPayload.
+                    torBoxAudioParts = "[{\"id\":11,\"localPath\":null}]",
                 ),
             ),
         )
@@ -96,7 +102,16 @@ class BackupImportUseCaseTest {
 
         val merged = db.libraryItemDao().getAllSync().single { it.id == existingId }
         assertEquals("Reconciled Title", merged.title)
-        assertEquals("/storage/books/existing.m4b", merged.localFilePath)
+        assertEquals("/storage/books/existing-part1.m4b", merged.localFilePath)
+        assertEquals(
+            "[\"/storage/books/existing-part1.m4b\",\"/storage/books/existing-part2.m4b\"]",
+            merged.localPartPaths,
+        )
+        assertEquals("[1000,2000]", merged.localPartDurationsMs)
+        assertEquals(
+            "[{\"id\":11,\"localPath\":\"/storage/books/existing-part1.m4b\"}]",
+            merged.torBoxAudioParts,
+        )
         assertEquals(DownloadStatus.DOWNLOADED, merged.downloadStatus)
         assertEquals(1, summary.mergedItems)
         assertEquals(0, summary.importedItems)
