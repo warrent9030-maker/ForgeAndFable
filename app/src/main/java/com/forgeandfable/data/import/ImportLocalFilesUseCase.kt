@@ -46,7 +46,7 @@ class ImportLocalFilesUseCase @Inject constructor(
                     // discarding the file the user just re-imported.
                     runCatching {
                         db.withTransaction {
-                            libraryRepository.update(existing.repairedWith(imported))
+                            libraryRepository.update(repairLibraryItem(existing, imported))
                             persistChapters(existing.id, imported)
                         }
                     }.fold(
@@ -131,19 +131,19 @@ class ImportLocalFilesUseCase @Inject constructor(
                 ?.let(TorBoxAudioParts::encodeLocalDurations),
             downloadStatus = DownloadStatus.DOWNLOADED,
         )
-
-    /** Re-attaches freshly copied file(s) to a fileless stub, keeping the stub's id/history intact. */
-    private fun LibraryItemEntity.repairedWith(imported: ImportedLibraryItem): LibraryItemEntity =
-        copy(
-            fileSize = imported.sizeBytes,
-            durationMs = imported.totalDurationMs.takeIf { it > 0L } ?: durationMs,
-            localFilePath = imported.copiedPaths.firstOrNull(),
-            localPartPaths = imported.copiedPaths.takeIf { it.size > 1 }?.let(TorBoxAudioParts::encodeLocalPaths),
-            localPartDurationsMs = imported.perFileMetadata
-                .takeIf { it.size > 1 }
-                ?.map { meta -> meta.durationMs.coerceAtLeast(0L) }
-                ?.let(TorBoxAudioParts::encodeLocalDurations),
-            downloadStatus = DownloadStatus.DOWNLOADED,
-            downloadError = null,
-        )
 }
+
+/** Re-attaches freshly copied file(s) to a fileless stub, keeping the stub's id/history intact. */
+internal fun repairLibraryItem(existing: LibraryItemEntity, imported: ImportedLibraryItem): LibraryItemEntity =
+    existing.copy(
+        fileSize = imported.sizeBytes,
+        durationMs = imported.totalDurationMs.takeIf { it > 0L } ?: existing.durationMs,
+        localFilePath = imported.copiedPaths.firstOrNull(),
+        localPartPaths = imported.copiedPaths.takeIf { it.size > 1 }?.let(TorBoxAudioParts::encodeLocalPaths),
+        localPartDurationsMs = imported.perFileMetadata
+            .takeIf { it.size > 1 }
+            ?.map { meta -> meta.durationMs.coerceAtLeast(0L) }
+            ?.let(TorBoxAudioParts::encodeLocalDurations),
+        downloadStatus = DownloadStatus.DOWNLOADED,
+        downloadError = null,
+    )

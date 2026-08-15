@@ -80,7 +80,7 @@ class BackupImportUseCase @Inject constructor(
         emit(summary)
     }
 
-    private suspend fun importPayload(payload: BackupPayloadDto): BackupImportSummary {
+    internal suspend fun importPayload(payload: BackupPayloadDto): BackupImportSummary {
         val existing = libraryItemDao.getAllSync().toMutableList()
         val idMap = mutableMapOf<Long, Long>()
         val redownloadableIds = mutableListOf<Long>()
@@ -130,8 +130,9 @@ class BackupImportUseCase @Inject constructor(
 
         payload.userSettings?.let { userSettingsDao.upsert(it.toEntity()) }
 
+        val existingScraperConfigs = scraperConfigDao.getAllSync()
         payload.scraperConfigs.forEach { dto ->
-            val existingConfig = scraperConfigDao.getByName(dto.name)
+            val existingConfig = BackupConflictResolver.findScraperMatch(dto, existingScraperConfigs)
             if (existingConfig == null) {
                 scraperConfigDao.insert(dto.toEntity(id = 0L))
             } else {
