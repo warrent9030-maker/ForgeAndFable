@@ -20,6 +20,8 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.storage.StorageManager
+import com.forgeandfable.domain.download.DebridDownloadRetryWorker
+import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.data.storage.DownloadRecordFileState
 import com.forgeandfable.data.storage.classifyDownloadRecordFiles
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
@@ -724,6 +726,24 @@ class SettingsViewModel @Inject constructor(
                         ),
                     )
                     scanStorage()
+                    if (summary.redownloadableItemIds.isNotEmpty()) {
+                        val allowMobileData = userSettingsDao.get()?.allowMobileDataDownloads == true
+                        summary.redownloadableItemIds.forEach { itemId ->
+                            // The worker only picks up rows already in a pending download
+                            // state (QUEUED/WAITING/READY/DOWNLOADING); restored rows land as
+                            // NONE, so without this update enqueueItem is a silent no-op.
+                            libraryRepository.getById(itemId)?.let { item ->
+                                libraryRepository.update(
+                                    item.copy(
+                                        downloadStatus = DownloadStatus.QUEUED,
+                                        downloadError = null,
+                                        downloadCancellationRequested = false,
+                                    ),
+                                )
+                            }
+                            DebridDownloadRetryWorker.enqueueItem(appContext, itemId, allowMobileData)
+                        }
+                    }
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(

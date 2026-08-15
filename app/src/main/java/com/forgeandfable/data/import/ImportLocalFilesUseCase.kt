@@ -39,8 +39,27 @@ class ImportLocalFilesUseCase @Inject constructor(
             onProgress(if (result.items.isEmpty()) 1f else index.toFloat() / result.items.size)
             val existing = libraryRepository.findBySource(ContentSource.LOCAL.name, imported.sourceId)
             if (existing != null) {
-                duplicateCount++
-                imported.copiedPaths.forEach { path -> File(path).delete() }
+                if (existing.localFilePath == null) {
+                    // Same content hash as an item already in the library, but that item has no
+                    // file on disk — most likely a stub left behind by a backup restore (backups
+                    // never include local files). Repair it in place instead of silently
+                    // discarding the file the user just re-imported.
+                    runCatching {
+                        db.withTransaction {
+                            libraryRepository.update(repairLibraryItem(existing, imported))
+                            persistChapters(existing.id, imported)
+                        }
+                    }.fold(
+                        onSuccess = { importedCount++ },
+                        onFailure = { error ->
+                            imported.copiedPaths.forEach { path -> File(path).delete() }
+                            failures += "${imported.title}: ${error.message ?: "could not repair existing entry"}"
+                        },
+                    )
+                } else {
+                    duplicateCount++
+                    imported.copiedPaths.forEach { path -> File(path).delete() }
+                }
                 return@forEachIndexed
             }
 
@@ -105,11 +124,32 @@ class ImportLocalFilesUseCase @Inject constructor(
             fileSize = sizeBytes,
             durationMs = totalDurationMs.takeIf { it > 0L } ?: 0L,
             localFilePath = copiedPaths.firstOrNull(),
-            localPartPaths = copiedPaths.takeIf { it.size > 1 }?.let(TorBoxAudioParts::encodeLocalPaths),
-            localPartDurationsMs = perFileMetadata
-                .takeIf { it.size > 1 }
-                ?.map { meta -> meta.durationMs.coerceAtLeast(0L) }
-                ?.let(TorBoxAudioParts::encodeLocalDurations),
+            localPartPaths = encodeLocalPartPaths(),
+            localPartDurationsMs = encodeLocalPartDurationsMs(),
             downloadStatus = DownloadStatus.DOWNLOADED,
         )
 }
+
+// Shared by ImportLocalFilesUseCase.toEntity() (fresh insert) and repairLibraryItem() (repairing
+// a fileless stub) so both call sites produce the same on-disk representation for the same
+// input — the two paths are supposed to be indistinguishable, so the encoding rules live in one
+// place instead of two copies that could silently drift apart.
+internal fun ImportedLibraryItem.encodeLocalPartPaths(): String? =
+    copiedPaths.takeIf { it.size > 1 }?.let(TorBoxAudioParts::encodeLocalPaths)
+
+internal fun ImportedLibraryItem.encodeLocalPartDurationsMs(): String? =
+    perFileMetadata.takeIf { it.size > 1 }
+        ?.map { meta -> meta.durationMs.coerceAtLeast(0L) }
+        ?.let(TorBoxAudioParts::encodeLocalDurations)
+
+/** Re-attaches freshly copied file(s) to a fileless stub, keeping the stub's id/history intact. */
+internal fun repairLibraryItem(existing: LibraryItemEntity, imported: ImportedLibraryItem): LibraryItemEntity =
+    existing.copy(
+        fileSize = imported.sizeBytes,
+        durationMs = imported.totalDurationMs.takeIf { it > 0L } ?: existing.durationMs,
+        localFilePath = imported.copiedPaths.firstOrNull(),
+        localPartPaths = imported.encodeLocalPartPaths(),
+        localPartDurationsMs = imported.encodeLocalPartDurationsMs(),
+        downloadStatus = DownloadStatus.DOWNLOADED,
+        downloadError = null,
+    )

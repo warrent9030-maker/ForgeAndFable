@@ -805,10 +805,18 @@ internal fun BackupSection(
         backup.importSummary?.let { summary ->
             Spacer(Modifier.height(8.dp))
             Text(
-                "${summary.importedItems} imported · ${summary.mergedItems} merged · ${summary.needingRedownload} need re-download",
+                "${summary.importedItems} imported · ${summary.mergedItems} merged · ${summary.needingRedownload} queued for re-download",
                 style = MaterialTheme.typography.bodySmall,
                 color = OnSurfaceVariant,
             )
+            if (summary.warnings.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    summary.warnings.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Error,
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
