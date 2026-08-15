@@ -199,4 +199,9 @@ data class BackupImportSummary(
     val needingRedownload: Int = 0,
     val listeningSessions: Int = 0,
     val warnings: List<String> = emptyList(),
+    // Library item ids that have a TorBox/Real-Debrid provider id but no local file after this
+    // restore (either newly inserted, or merged into an existing stub) — these are queued for
+    // automatic redownload right after import. Local-only items are never included: they have
+    // no remote source to redownload from.
+    val redownloadableItemIds: List<Long> = emptyList(),
 )

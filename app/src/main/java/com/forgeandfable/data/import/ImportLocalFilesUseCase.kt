@@ -39,8 +39,27 @@ class ImportLocalFilesUseCase @Inject constructor(
             onProgress(if (result.items.isEmpty()) 1f else index.toFloat() / result.items.size)
             val existing = libraryRepository.findBySource(ContentSource.LOCAL.name, imported.sourceId)
             if (existing != null) {
-                duplicateCount++
-                imported.copiedPaths.forEach { path -> File(path).delete() }
+                if (existing.localFilePath == null) {
+                    // Same content hash as an item already in the library, but that item has no
+                    // file on disk — most likely a stub left behind by a backup restore (backups
+                    // never include local files). Repair it in place instead of silently
+                    // discarding the file the user just re-imported.
+                    runCatching {
+                        db.withTransaction {
+                            libraryRepository.update(existing.repairedWith(imported))
+                            persistChapters(existing.id, imported)
+                        }
+                    }.fold(
+                        onSuccess = { importedCount++ },
+                        onFailure = { error ->
+                            imported.copiedPaths.forEach { path -> File(path).delete() }
+                            failures += "${imported.title}: ${error.message ?: "could not repair existing entry"}"
+                        },
+                    )
+                } else {
+                    duplicateCount++
+                    imported.copiedPaths.forEach { path -> File(path).delete() }
+                }
                 return@forEachIndexed
             }
 
@@ -111,5 +130,20 @@ class ImportLocalFilesUseCase @Inject constructor(
                 ?.map { meta -> meta.durationMs.coerceAtLeast(0L) }
                 ?.let(TorBoxAudioParts::encodeLocalDurations),
             downloadStatus = DownloadStatus.DOWNLOADED,
+        )
+
+    /** Re-attaches freshly copied file(s) to a fileless stub, keeping the stub's id/history intact. */
+    private fun LibraryItemEntity.repairedWith(imported: ImportedLibraryItem): LibraryItemEntity =
+        copy(
+            fileSize = imported.sizeBytes,
+            durationMs = imported.totalDurationMs.takeIf { it > 0L } ?: durationMs,
+            localFilePath = imported.copiedPaths.firstOrNull(),
+            localPartPaths = imported.copiedPaths.takeIf { it.size > 1 }?.let(TorBoxAudioParts::encodeLocalPaths),
+            localPartDurationsMs = imported.perFileMetadata
+                .takeIf { it.size > 1 }
+                ?.map { meta -> meta.durationMs.coerceAtLeast(0L) }
+                ?.let(TorBoxAudioParts::encodeLocalDurations),
+            downloadStatus = DownloadStatus.DOWNLOADED,
+            downloadError = null,
         )
 }

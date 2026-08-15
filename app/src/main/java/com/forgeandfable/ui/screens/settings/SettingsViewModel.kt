@@ -20,6 +20,7 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.storage.StorageManager
+import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.data.storage.DownloadRecordFileState
 import com.forgeandfable.data.storage.classifyDownloadRecordFiles
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
@@ -724,6 +725,12 @@ class SettingsViewModel @Inject constructor(
                         ),
                     )
                     scanStorage()
+                    if (summary.redownloadableItemIds.isNotEmpty()) {
+                        val allowMobileData = userSettingsDao.get()?.allowMobileDataDownloads == true
+                        summary.redownloadableItemIds.forEach { itemId ->
+                            DebridDownloadRetryWorker.enqueueItem(appContext, itemId, allowMobileData)
+                        }
+                    }
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(

@@ -83,25 +83,45 @@ class BackupImportUseCase @Inject constructor(
     private suspend fun importPayload(payload: BackupPayloadDto): BackupImportSummary {
         val existing = libraryItemDao.getAllSync().toMutableList()
         val idMap = mutableMapOf<Long, Long>()
+        val redownloadableIds = mutableListOf<Long>()
+        val skipped = mutableMapOf<String, Int>()
+        fun recordSkip(kind: String) {
+            skipped[kind] = (skipped[kind] ?: 0) + 1
+        }
         var imported = 0
         var merged = 0
 
         payload.libraryItems.forEach { dto ->
             val match = BackupConflictResolver.findMatch(dto, existing)
             if (match == null) {
-                val newId = libraryItemDao.insert(dto.toEntity(id = 0L))
+                val entity = dto.toEntity(id = 0L)
+                val newId = libraryItemDao.insert(entity)
                 idMap[dto.id] = newId
-                existing += dto.toEntity(id = newId)
+                existing += entity.copy(id = newId)
                 imported++
+                if (dto.hasRedownloadableSource()) redownloadableIds += newId
             } else {
-                libraryItemDao.update(dto.toEntity(id = match.id))
+                // The backup DTO never carries local-file/download-state fields (they're
+                // intentionally excluded from backups), so on a merge we must preserve those
+                // from the existing row rather than let toEntity() null them out — otherwise
+                // restoring onto a library that already has this book wipes its downloaded file.
+                val mergedEntity = dto.toEntity(id = match.id).copy(
+                    localFilePath = match.localFilePath,
+                    localPartPaths = match.localPartPaths,
+                    downloadStatus = match.downloadStatus,
+                    downloadError = match.downloadError,
+                )
+                libraryItemDao.update(mergedEntity)
                 idMap[dto.id] = match.id
                 merged++
+                if (match.localFilePath == null && dto.hasRedownloadableSource()) {
+                    redownloadableIds += match.id
+                }
             }
         }
 
         payload.progress.forEach { dto ->
-            val newItemId = idMap[dto.libraryItemId] ?: return@forEach
+            val newItemId = idMap[dto.libraryItemId] ?: run { recordSkip("progress entries"); return@forEach }
             val existingProgress = progressDao.getByItemId(newItemId)
             if (BackupConflictResolver.shouldUseBackupProgress(dto, existingProgress?.lastUpdatedAt)) {
                 progressDao.upsert(dto.toEntity(libraryItemId = newItemId))
@@ -120,7 +140,7 @@ class BackupImportUseCase @Inject constructor(
         }
 
         payload.playbackSpeedOverrides.forEach { dto ->
-            val newItemId = idMap[dto.libraryItemId] ?: return@forEach
+            val newItemId = idMap[dto.libraryItemId] ?: run { recordSkip("playback speed overrides"); return@forEach }
             playbackSpeedOverrideDao.upsert(
                 libraryItemId = newItemId,
                 playbackSpeed = dto.playbackSpeed,
@@ -129,12 +149,12 @@ class BackupImportUseCase @Inject constructor(
         }
 
         payload.bookmarks.forEach { dto ->
-            val newItemId = idMap[dto.libraryItemId] ?: return@forEach
+            val newItemId = idMap[dto.libraryItemId] ?: run { recordSkip("bookmarks"); return@forEach }
             bookmarkDao.insertBookmark(dto.toEntity(libraryItemId = newItemId))
         }
 
         payload.highlights.forEach { dto ->
-            val newItemId = idMap[dto.libraryItemId] ?: return@forEach
+            val newItemId = idMap[dto.libraryItemId] ?: run { recordSkip("highlights"); return@forEach }
             bookmarkDao.insertHighlight(dto.toEntity(libraryItemId = newItemId))
         }
 
@@ -153,18 +173,18 @@ class BackupImportUseCase @Inject constructor(
             collectionMap[dto.id] = id
         }
         payload.collectionItems.forEach { ref ->
-            val collectionId = collectionMap[ref.collectionId] ?: return@forEach
-            val itemId = idMap[ref.libraryItemId] ?: return@forEach
+            val collectionId = collectionMap[ref.collectionId] ?: run { recordSkip("collection entries"); return@forEach }
+            val itemId = idMap[ref.libraryItemId] ?: run { recordSkip("collection entries"); return@forEach }
             collectionDao.addItem(CollectionItemCrossRef(collectionId, itemId, ref.addedAt.takeIf { it > 0L } ?: System.currentTimeMillis()))
         }
         payload.chapters.groupBy { it.libraryItemId }.forEach { (oldId, chapters) ->
-            val itemId = idMap[oldId] ?: return@forEach
+            val itemId = idMap[oldId] ?: run { recordSkip("chapter sets"); return@forEach }
             chapterDao.replaceForItem(itemId, chapters.sortedWith(compareBy<ChapterBackupDto> { it.chapterIndex }.thenBy { it.startMs }).map {
                 ChapterEntity(0L, itemId, it.chapterIndex, it.title, it.startMs, it.endMs, it.sourcePartIndex, it.sourceOffsetMs)
             })
         }
         payload.listeningSessions.forEach { session ->
-            val itemId = idMap[session.libraryItemId] ?: return@forEach
+            val itemId = idMap[session.libraryItemId] ?: run { recordSkip("listening sessions"); return@forEach }
             if (listeningSessionDao.countIdentical(itemId, session.startedAt, session.durationMs) == 0) {
                 listeningSessionDao.insert(ListeningSessionEntity(0L, itemId, session.startedAt, session.durationMs))
             }
@@ -173,10 +193,15 @@ class BackupImportUseCase @Inject constructor(
         return BackupImportSummary(
             importedItems = imported,
             mergedItems = merged,
-            needingRedownload = imported + merged,
+            needingRedownload = redownloadableIds.size,
             listeningSessions = payload.listeningSessions.count { idMap.containsKey(it.libraryItemId) },
+            warnings = skipped.map { (kind, count) -> "$count $kind skipped (unmatched item)" },
+            redownloadableItemIds = redownloadableIds,
         )
     }
+
+    private fun LibraryItemBackupDto.hasRedownloadableSource(): Boolean =
+        torBoxTorrentId != null || torBoxFileId != null || realDebridTorrentId != null || realDebridFileId != null
 
     private fun LibraryItemBackupDto.toEntity(id: Long): LibraryItemEntity =
         LibraryItemEntity(
