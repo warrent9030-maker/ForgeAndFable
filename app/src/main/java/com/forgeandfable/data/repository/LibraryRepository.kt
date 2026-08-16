@@ -116,6 +116,8 @@ class LibraryRepository(
         language: String,
         abridged: Boolean?,
         edition: String,
+        releaseDate: String?,
+        coverUrl: String?,
         seriesName: String,
         seriesNumber: Double?,
     ) = libraryItemDao.updateMetadata(
@@ -127,6 +129,8 @@ class LibraryRepository(
         language = language,
         abridged = abridged,
         edition = edition,
+        releaseDate = releaseDate,
+        coverUrl = coverUrl,
         seriesName = seriesName,
         seriesNumber = seriesNumber,
     )

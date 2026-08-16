@@ -6,6 +6,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.scraper.ScraperConfigSecurity
 import kotlinx.serialization.encodeToString
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -92,6 +93,55 @@ class BackupSanitizerTest {
                 .contains("baseUrl"),
         )
     }
+
+    @Test
+    fun locallyImportedArtworkIsStrippedButRemoteCoversSurvive() {
+        val payload = BackupPayloadDto(
+            libraryItems = listOf(
+                localItem(id = 1L, coverUrl = "file:///data/user/0/app/files/artwork/cover-1.jpg"),
+                localItem(id = 2L, coverUrl = "https://example.test/cover.jpg"),
+            ),
+        )
+
+        val sanitized = BackupSanitizer.sanitizePayload(payload)
+
+        // The bytes are not in the payload and the path would not resolve on
+        // another device, so the local pick is dropped rather than exported.
+        assertNull(sanitized.libraryItems.single { it.id == 1L }.coverUrl)
+        assertEquals(
+            "https://example.test/cover.jpg",
+            sanitized.libraryItems.single { it.id == 2L }.coverUrl,
+        )
+        assertFalse(BackupJsonCodec.json.encodeToString(sanitized).contains("/files/artwork/"))
+    }
+
+    @Test
+    fun releaseDateSurvivesSanitising() {
+        val payload = BackupPayloadDto(
+            libraryItems = listOf(localItem(id = 3L, releaseDate = "2019-03-14")),
+        )
+
+        assertEquals(
+            "2019-03-14",
+            BackupSanitizer.sanitizePayload(payload).libraryItems.single().releaseDate,
+        )
+    }
+
+    private fun localItem(
+        id: Long,
+        coverUrl: String? = null,
+        releaseDate: String? = null,
+    ) = LibraryItemBackupDto(
+        id = id,
+        title = "Book",
+        author = "Author",
+        mediaType = "EBOOK",
+        format = "EPUB",
+        source = ContentSource.LOCAL.name,
+        sourceId = "local-$id",
+        coverUrl = coverUrl,
+        releaseDate = releaseDate,
+    )
 
     private fun providerItem(
         source: ContentSource,

@@ -1,6 +1,7 @@
 package com.forgeandfable.data.backup
 
 import com.forgeandfable.data.repository.DebridAudioParts
+import com.forgeandfable.domain.metadata.ArtworkCandidates
 import com.forgeandfable.domain.model.RealDebridSourceIdentity
 import com.forgeandfable.domain.scraper.ScraperConfigSecurity
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
@@ -35,6 +36,12 @@ object BackupSanitizer {
         return item.copy(
             remoteUrl = if (providerManaged) null else SensitiveDataRedactor.retainBackupSafeUrl(item.remoteUrl),
             torBoxAudioParts = safeParts,
+            // A cover the user picked from the device is stored as a file:// URI
+            // into this app's private storage. That is a local filesystem path,
+            // which backups do not carry, and it would not resolve on a restore
+            // anyway — the bytes are not in the payload. Drop it and let the item
+            // fall back to its provider cover.
+            coverUrl = item.coverUrl?.takeUnless { ArtworkCandidates.isLocal(it) },
         )
     }
 

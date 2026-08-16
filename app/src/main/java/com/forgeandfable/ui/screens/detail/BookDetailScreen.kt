@@ -1,5 +1,7 @@
 package com.forgeandfable.ui.screens.detail
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -69,6 +72,10 @@ import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
 import com.forgeandfable.domain.player.CachedDebridStreamPolicy
 import com.forgeandfable.domain.player.PlaybackUx
+import com.forgeandfable.domain.metadata.ArtworkCandidate
+import com.forgeandfable.domain.metadata.ArtworkCandidates
+import com.forgeandfable.domain.metadata.ArtworkOrigin
+import com.forgeandfable.domain.metadata.ReleaseDateFormat
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeSectionHeader
 import com.forgeandfable.ui.components.MiniPlayer
@@ -82,6 +89,7 @@ import com.forgeandfable.ui.theme.OnError
 import com.forgeandfable.ui.theme.OnPrimary
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
+import com.forgeandfable.ui.theme.Outline
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.PrimaryFixed
@@ -115,6 +123,13 @@ fun BookDetailScreen(
 
     val scrollState = rememberScrollState()
     val washTint by rememberCoverWashColor(uiState.item?.coverUrl)
+
+    // OpenDocument rather than the photo picker: covers are as likely to sit in
+    // Downloads or on an SD card as in the gallery. The returned grant is
+    // one-shot, so the view model copies the bytes before the dialog closes.
+    val artworkPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) viewModel.pickArtwork(uri) }
 
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
         // Sampled from the cover art, behind the header. Sits under the fixed
@@ -232,6 +247,9 @@ fun BookDetailScreen(
                         add(item.format.name)
                         item.language.takeIf(String::isNotBlank)?.let(::add)
                         item.edition.takeIf(String::isNotBlank)?.let(::add)
+                        // Shown at whatever precision is known, so a year-only
+                        // date reads as "1979" rather than an invented 1 January.
+                        ReleaseDateFormat.display(item.releaseDate)?.let(::add)
                         item.abridged?.let { add(if (it) "Abridged" else "Unabridged") }
                         if (item.mediaType == MediaType.AUDIOBOOK && item.durationMs > 0) {
                             add(formatDuration(item.durationMs))
@@ -567,6 +585,9 @@ fun BookDetailScreen(
                 form = form,
                 error = uiState.metadataEditError,
                 isSaving = uiState.isSavingMetadata,
+                artworkCandidates = uiState.artworkCandidates,
+                isImportingArtwork = uiState.isImportingArtwork,
+                onPickArtwork = { artworkPicker.launch(arrayOf("image/*")) },
                 onFormChange = viewModel::updateMetadataDraft,
                 onDismiss = viewModel::dismissMetadataEditor,
                 onSave = viewModel::saveMetadata,
@@ -945,6 +966,9 @@ private fun MetadataEditDialog(
     form: MetadataEditForm,
     error: String?,
     isSaving: Boolean,
+    artworkCandidates: List<ArtworkCandidate>,
+    isImportingArtwork: Boolean,
+    onPickArtwork: () -> Unit,
     onFormChange: (MetadataEditForm) -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
@@ -953,7 +977,20 @@ private fun MetadataEditDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit Metadata") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // The form is taller than a dialog on most phones, so it scrolls
+            // inside the dialog rather than pushing the buttons off screen.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                ArtworkPicker(
+                    selectedUrl = form.coverUrl,
+                    candidates = artworkCandidates,
+                    enabled = !isSaving,
+                    isImporting = isImportingArtwork,
+                    onSelect = { onFormChange(form.copy(coverUrl = it)) },
+                    onPickFile = onPickArtwork,
+                )
                 OutlinedTextField(
                     value = form.title,
                     onValueChange = { onFormChange(form.copy(title = it)) },
@@ -987,6 +1024,18 @@ private fun MetadataEditDialog(
                     value = form.edition,
                     onValueChange = { onFormChange(form.copy(edition = it)) },
                     label = { Text("Edition") }, singleLine = true, enabled = !isSaving, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = form.releaseDate,
+                    onValueChange = { onFormChange(form.copy(releaseDate = it)) },
+                    label = { Text("Release date") },
+                    placeholder = { Text("2019, 2019-03, or 2019-03-14") },
+                    supportingText = {
+                        Text("A year alone is fine when that is all you know.")
+                    },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { onFormChange(form.copy(abridged = null)) }) { Text("Unknown") }
@@ -1056,6 +1105,125 @@ private fun MetadataEditDialog(
             }
         },
     )
+}
+
+/**
+ * Cover selection: the artwork already known for this book as a strip of
+ * thumbnails, plus an escape hatch for a pasted URL or an image on the device.
+ *
+ * The strip is populated from the same provider search the detail screen already
+ * runs, so choosing a better cover usually needs one tap and no typing. It fills
+ * in as those searches land, which is why an empty strip is not an error state.
+ */
+@Composable
+private fun ArtworkPicker(
+    selectedUrl: String,
+    candidates: List<ArtworkCandidate>,
+    enabled: Boolean,
+    isImporting: Boolean,
+    onSelect: (String) -> Unit,
+    onPickFile: () -> Unit,
+) {
+    val isLocalSelection = ArtworkCandidates.isLocal(selectedUrl)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Artwork",
+            style = MaterialTheme.typography.labelLarge,
+            color = OnSurfaceVariant,
+        )
+
+        if (candidates.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+            ) {
+                candidates.forEach { candidate ->
+                    ArtworkThumbnail(
+                        candidate = candidate,
+                        isSelected = candidate.url == selectedUrl,
+                        enabled = enabled,
+                        onClick = { onSelect(candidate.url) },
+                    )
+                }
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onPickFile, enabled = enabled && !isImporting) {
+                Text(if (isImporting) "Importing…" else "Choose image…")
+            }
+            if (selectedUrl.isNotBlank()) {
+                TextButton(onClick = { onSelect("") }, enabled = enabled) {
+                    Text("Remove")
+                }
+            }
+        }
+
+        if (isLocalSelection) {
+            Text(
+                text = "Using an image from this device. It stays on this device — " +
+                    "backups keep the metadata but not the picture.",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        } else {
+            OutlinedTextField(
+                value = selectedUrl,
+                onValueChange = onSelect,
+                label = { Text("Cover image URL") },
+                singleLine = true,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtworkThumbnail(
+    candidate: ArtworkCandidate,
+    isSelected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(6.dp)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        ForgeCoverImage(
+            url = candidate.url,
+            fallbackLabel = candidate.label.orEmpty(),
+            shape = shape,
+            modifier = Modifier
+                .size(width = 56.dp, height = 84.dp)
+                .border(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) Primary else Outline,
+                    shape = shape,
+                )
+                .clickable(enabled = enabled, onClick = onClick),
+        )
+        Text(
+            text = when (candidate.origin) {
+                ArtworkOrigin.CURRENT -> "Current"
+                ArtworkOrigin.LOCAL_FILE -> "This device"
+                ArtworkOrigin.CUSTOM_URL -> "Custom"
+                ArtworkOrigin.PROVIDER -> candidate.label.orEmpty()
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isSelected) Primary else OnSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier.width(56.dp),
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 @Composable

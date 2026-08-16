@@ -45,7 +45,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ListeningPositionHistoryEntity::class,
         BulkExportJobEntity::class,
     ],
-    version = 26,
+    version = 27,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -71,7 +71,7 @@ abstract class AppDatabase : RoomDatabase() {
          * database was on 25, so backups were being labelled with a version
          * that was not theirs.
          */
-        const val VERSION = 26
+        const val VERSION = 27
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -539,6 +539,20 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX IF NOT EXISTS `index_library_items_source_source_id` " +
                         "ON `library_items` (`source`, `source_id`)",
                 )
+            }
+        }
+
+        /**
+         * Adds the user-editable publication date.
+         *
+         * The column is added bare, with no `DEFAULT` clause, because SQLite does
+         * not record an added column's default in `PRAGMA table_info`; the
+         * matching entity field therefore declares no `defaultValue` either. See
+         * MIGRATION_25_26 for what happens when the two disagree.
+         */
+        val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `library_items` ADD COLUMN `release_date` TEXT")
             }
         }
     }

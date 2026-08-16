@@ -279,6 +279,8 @@ class BulkExportApiTest {
             language: String,
             abridged: Boolean?,
             edition: String,
+            releaseDate: String?,
+            coverUrl: String?,
             seriesName: String,
             seriesNumber: Double?,
         ) = throw NotImplementedError()

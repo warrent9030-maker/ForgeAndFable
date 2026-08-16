@@ -25,20 +25,22 @@ Forge & Fable is a local-first Android audiobook and ebook app built with Kotlin
 | Playback | `domain/player/`, `ui/screens/player/` |
 | Readers | `domain/epub/`, `domain/pdf/`, `domain/mobi/`, `ui/screens/reader/` |
 | Kindle export | `domain/export/`, `ui/screens/kindle/` |
+| Metadata editing and artwork | `domain/metadata/`, `data/storage/ArtworkStore.kt`, `ui/screens/detail/MetadataEditForm.kt` |
 | Tests | `app/src/test/`, `app/src/androidTest/` |
 
 ## Non-negotiable boundaries
 
 - Keep the app local-first. Do not add accounts, a backend, analytics, or telemetry.
 - Use JDK 17. See `BUILD.md` for the Android SDK and exact commands.
-- Room is schema version 24. Add and register named migrations, update exported schemas, and extend `AppDatabaseMigrationTest.kt`; never add destructive fallback.
+- Room is schema version 27. Add and register named migrations, keep `AppDatabase.VERSION` in step with the `@Database` version, update exported schemas, and extend `AppDatabaseMigrationTest.kt`; never add destructive fallback.
 - `23->24` adds global `STREAM_FIRST` audiobook delivery preference and nullable per-book override.
+- `26->27` adds `library_items.release_date`. A column added by a bare `ALTER TABLE` must not declare a `defaultValue` on its entity field, or upgraded and fresh databases disagree.
 - Persist durable provider identities and file IDs. TorBox/Real-Debrid resolved URLs and multipart `downloadUrl` values are transient.
 - Manual backups must pass through `BackupSanitizer`; they omit credentials, signed provider URLs, multipart download URLs, and local filesystem paths.
 - Scraper API-key, bearer, and basic credentials belong in the Keystore-backed `EncryptedScraperSecretStore`, not `ScraperConfigEntity.configJson`. Legacy inline credentials must migrate or fail closed for re-entry.
 - Hold `DebridDownloadLocks`, preserve durable cancellation markers, use the bounded download retry policy, and establish foreground execution before long-running downloads.
 - Release playback requires HTTPS for remote streams. Debug-only cleartext is limited by `RemoteAudioUrlPolicy` to loopback/emulator hosts; local filesystem playback remains supported.
-- FileProvider sharing is limited to managed `downloads/` and `imports/` paths and remains `exported=false` with URI grants.
+- FileProvider sharing is limited to managed `downloads/` and `imports/` paths and remains `exported=false` with URI grants. `filesDir/artwork/` holds device-picked covers and stays outside that boundary.
 - Never log, hardcode, or include real credentials. Redact provider errors and query credentials.
 
 ## Scoped rules

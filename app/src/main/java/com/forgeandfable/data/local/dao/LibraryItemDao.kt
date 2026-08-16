@@ -91,6 +91,8 @@ interface LibraryItemDao {
             language = :language,
             abridged = :abridged,
             edition = :edition,
+            release_date = :releaseDate,
+            cover_url = :coverUrl,
             series_name = :seriesName,
             series_number = :seriesNumber
         WHERE id = :id
@@ -104,6 +106,8 @@ interface LibraryItemDao {
         language: String,
         abridged: Boolean?,
         edition: String,
+        releaseDate: String?,
+        coverUrl: String?,
         seriesName: String,
         seriesNumber: Double?,
     )

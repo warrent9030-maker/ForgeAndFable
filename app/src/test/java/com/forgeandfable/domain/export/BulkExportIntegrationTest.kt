@@ -528,6 +528,8 @@ class BulkExportIntegrationTest {
             language: String,
             abridged: Boolean?,
             edition: String,
+            releaseDate: String?,
+            coverUrl: String?,
             seriesName: String,
             seriesNumber: Double?,
         ) = Unit
