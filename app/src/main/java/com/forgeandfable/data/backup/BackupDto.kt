@@ -80,6 +80,7 @@ data class LibraryItemBackupDto(
     val language: String = "",
     val abridged: Boolean? = null,
     val edition: String = "",
+    val releaseDate: String? = null,
     val seriesName: String = "",
     val seriesNumber: Double? = null,
     val coverUrl: String? = null,

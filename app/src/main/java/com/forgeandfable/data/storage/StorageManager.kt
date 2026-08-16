@@ -12,9 +12,21 @@ object ManagedStorageRoots {
     const val DOWNLOADS = "downloads"
     const val IMPORTS = "imports"
 
+    /**
+     * Cover images the user picked from the device, copied here so the choice
+     * survives the one-shot read grant on the picker's `content://` URI.
+     *
+     * Intentionally absent from `file_paths.xml`: unlike `downloads/` and
+     * `imports/`, nothing shares artwork outward, so it stays outside the
+     * FileProvider boundary.
+     */
+    const val ARTWORK = "artwork"
+
     fun downloads(filesDir: File): File = File(filesDir, DOWNLOADS)
 
     fun imports(filesDir: File): File = File(filesDir, IMPORTS)
+
+    fun artwork(filesDir: File): File = File(filesDir, ARTWORK)
 }
 
 @Singleton

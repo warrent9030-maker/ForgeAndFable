@@ -23,6 +23,7 @@ class AppDatabaseMigrationTest {
     private val v23DatabaseName = "migration-v23-to-v24"
     private val v24DatabaseName = "migration-v24-to-v25"
     private val v25DatabaseName = "migration-v25-to-v26"
+    private val v26DatabaseName = "migration-v26-to-v27"
 
     @get:Rule
     val helper = MigrationTestHelper(
@@ -42,6 +43,7 @@ class AppDatabaseMigrationTest {
         context.deleteDatabase(v23DatabaseName)
         context.deleteDatabase(v24DatabaseName)
         context.deleteDatabase(v25DatabaseName)
+        context.deleteDatabase(v26DatabaseName)
     }
 
     @Test
@@ -94,6 +96,7 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_23_24,
                 AppDatabase.MIGRATION_24_25,
                 AppDatabase.MIGRATION_25_26,
+                AppDatabase.MIGRATION_26_27,
             )
             .build()
 
@@ -335,6 +338,51 @@ class AppDatabaseMigrationTest {
             assertEquals("COMPLETED", cursor.getString(2))
             assertEquals(1.0f, cursor.getFloat(3), 0.0001f)
             assertEquals("FORCE_STREAM", cursor.getString(4))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrateV26ToV27_addsReleaseDateWithoutDisturbingExistingRows() {
+        helper.createDatabase(v26DatabaseName, 26).apply {
+            execSQL(
+                """INSERT INTO library_items (
+                    id, title, author, narrator, language, abridged, edition, description, genres,
+                    series_name, series_number, cover_url, media_type, format, source, source_id,
+                    file_size, duration_ms, page_count, added_at, last_opened_at, is_finished,
+                    remote_url, local_file_path, local_part_paths, local_part_durations_ms,
+                    torbox_audio_parts, torbox_torrent_id, torbox_file_id, real_debrid_torrent_id,
+                    real_debrid_file_id, download_status, download_error, download_progress,
+                    retry_count, download_cancellation_requested, audiobookDeliveryOverride
+                ) VALUES (
+                    83, 'v26 Book', 'v26 Author', 'v26 Narrator', 'en-GB', 0, 'First edition',
+                    'description', 'Fantasy', 'Series', 1.0, 'https://example.test/cover.jpg',
+                    'EBOOK', 'EPUB', 'LOCAL', 'v26-83', 4242, 0, 310, 1700000000000, NULL, 0,
+                    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'COMPLETED', NULL,
+                    1.0, 0, 0, NULL
+                )""".trimIndent(),
+            )
+            close()
+        }
+
+        // runMigrationsAndValidate compares the migrated database against the
+        // exported v27 schema, so a release_date declared with a defaultValue the
+        // bare ALTER TABLE cannot produce would fail here rather than in the field.
+        val migrated = helper.runMigrationsAndValidate(
+            v26DatabaseName,
+            27,
+            true,
+            AppDatabase.MIGRATION_26_27,
+        )
+
+        migrated.query(
+            "SELECT title, cover_url, release_date FROM library_items WHERE id = 83",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("v26 Book", cursor.getString(0))
+            assertEquals("https://example.test/cover.jpg", cursor.getString(1))
+            // Existing books have no known publication date until one is entered.
+            assertTrue(cursor.isNull(2))
         }
         migrated.close()
     }

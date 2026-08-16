@@ -109,4 +109,98 @@ class MetadataEditMapperTest {
         assertFalse(result.isValid)
         assertEquals("Series number must be a positive number.", result.error)
     }
+
+    @Test
+    fun fromItemMapsReleaseDateAndCover() {
+        val form = MetadataEditMapper.fromItem(
+            LibraryItemEntity(
+                title = "Title",
+                author = "Author",
+                releaseDate = "2019-03-14",
+                coverUrl = "https://example.test/cover.jpg",
+                mediaType = MediaType.EBOOK,
+                format = MediaFormat.EPUB,
+                source = ContentSource.OPEN_LIBRARY,
+            ),
+        )
+
+        assertEquals("2019-03-14", form.releaseDate)
+        assertEquals("https://example.test/cover.jpg", form.coverUrl)
+    }
+
+    @Test
+    fun fromItemLeavesUnknownReleaseDateAndCoverBlank() {
+        val form = MetadataEditMapper.fromItem(
+            LibraryItemEntity(
+                title = "Title",
+                author = "Author",
+                mediaType = MediaType.EBOOK,
+                format = MediaFormat.EPUB,
+                source = ContentSource.OPEN_LIBRARY,
+            ),
+        )
+
+        assertEquals("", form.releaseDate)
+        assertEquals("", form.coverUrl)
+    }
+
+    @Test
+    fun validateNormalisesATypedReleaseDate() {
+        val result = MetadataEditMapper.validate(
+            MetadataEditForm(title = "Book", author = "Author", releaseDate = "14 March 2019"),
+        )
+
+        assertTrue(result.isValid)
+        assertEquals("2019-03-14", result.metadata?.releaseDate)
+    }
+
+    @Test
+    fun validateAcceptsAYearAlone() {
+        val result = MetadataEditMapper.validate(
+            MetadataEditForm(title = "Book", author = "Author", releaseDate = "1979"),
+        )
+
+        assertTrue(result.isValid)
+        assertEquals("1979", result.metadata?.releaseDate)
+    }
+
+    @Test
+    fun validateTreatsABlankReleaseDateAsUnknown() {
+        val result = MetadataEditMapper.validate(
+            MetadataEditForm(title = "Book", author = "Author", releaseDate = "   "),
+        )
+
+        assertTrue(result.isValid)
+        assertNull(result.metadata?.releaseDate)
+    }
+
+    @Test
+    fun validateRejectsAnUnreadableReleaseDate() {
+        val result = MetadataEditMapper.validate(
+            MetadataEditForm(title = "Book", author = "Author", releaseDate = "sometime"),
+        )
+
+        assertFalse(result.isValid)
+        assertEquals(
+            "Release date must be a year, or a date such as 2019-03-14.",
+            result.error,
+        )
+    }
+
+    @Test
+    fun validateTrimsCoverUrlAndTreatsBlankAsNoCover() {
+        val selected = MetadataEditMapper.validate(
+            MetadataEditForm(
+                title = "Book",
+                author = "Author",
+                coverUrl = "  https://example.test/cover.jpg  ",
+            ),
+        )
+        assertEquals("https://example.test/cover.jpg", selected.metadata?.coverUrl)
+
+        val removed = MetadataEditMapper.validate(
+            MetadataEditForm(title = "Book", author = "Author", coverUrl = "  "),
+        )
+        assertNull(removed.metadata?.coverUrl)
+    }
 }

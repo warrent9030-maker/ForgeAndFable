@@ -218,6 +218,7 @@ class BackupImportUseCase @Inject constructor(
             language = language,
             abridged = abridged,
             edition = edition,
+            releaseDate = releaseDate,
             seriesName = seriesName,
             seriesNumber = seriesNumber,
             coverUrl = coverUrl,

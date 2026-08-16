@@ -123,4 +123,23 @@ data class LibraryItemEntity(
 
     @ColumnInfo(name = "audiobookDeliveryOverride", defaultValue = "NULL")
     val audiobookDeliveryOverride: String? = null,
+
+    /**
+     * Publication date of *this* edition, held as a partial ISO-8601 string:
+     * `YYYY`, `YYYY-MM`, or `YYYY-MM-DD`. Providers disagree about how much of a
+     * date they know — Audible gives a full day, Open Library often only a year —
+     * so the stored precision is whatever the source or the user supplied rather
+     * than a timestamp padded with invented months and days. Null when unknown.
+     *
+     * See [com.forgeandfable.domain.metadata.ReleaseDateFormat] for parsing,
+     * normalisation, and display.
+     *
+     * Deliberately declared without a `defaultValue`: the v27 migration adds the
+     * column with a bare `ALTER TABLE … ADD COLUMN`, which SQLite does not record
+     * in `PRAGMA table_info`. Declaring a default here would make upgraded and
+     * fresh databases disagree, the way `audiobookDeliveryOverride` did before
+     * MIGRATION_25_26.
+     */
+    @ColumnInfo(name = "release_date")
+    val releaseDate: String? = null,
 )

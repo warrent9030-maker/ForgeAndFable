@@ -2,6 +2,10 @@ package com.forgeandfable.ui.screens.detail
 
 import com.forgeandfable.BuildConfig
 import android.content.Context
+import android.net.Uri
+import com.forgeandfable.data.storage.ArtworkStore
+import com.forgeandfable.domain.metadata.ArtworkCandidate
+import com.forgeandfable.domain.metadata.ArtworkCandidates
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.download.AppStorageDownloader
@@ -92,6 +96,21 @@ data class SourceResult(
     val items: List<LibraryItemEntity>,
     val error: String? = null,
 )
+
+/**
+ * Artwork the editor can offer for this book: whatever is on the item now,
+ * followed by the covers the source search turned up, in the order they were
+ * ranked. Recomputed as sources arrive, so the picker fills in while it is open.
+ */
+val BookDetailUiState.artworkCandidates: List<ArtworkCandidate>
+    get() = ArtworkCandidates.build(
+        currentUrl = item?.coverUrl,
+        providerUrls = sources.flatMap { result ->
+            result.items.mapNotNull { source ->
+                source.coverUrl?.takeIf(String::isNotBlank)?.let { it to result.scraperName }
+            }
+        },
+    )
 
 enum class AudiobookPrimarySourceAction { STREAM, DOWNLOAD }
 enum class AudiobookStreamFailureAction { RETRY_STREAM, DOWNLOAD_THIS_SOURCE, CHOOSE_ANOTHER_VERSION }
@@ -276,6 +295,12 @@ data class BookDetailUiState(
     val metadataEditForm: MetadataEditForm? = null,
     val metadataEditError: String? = null,
     val isSavingMetadata: Boolean = false,
+    /**
+     * Local covers imported while the editor has been open. Only the one the
+     * user finally saves is kept; see `BookDetailViewModel.pruneImportedArtwork`.
+     */
+    val metadataImportedArtwork: List<String> = emptyList(),
+    val isImportingArtwork: Boolean = false,
     val sources: List<SourceResult> = emptyList(),
     val sourcesLoading: Boolean = false,
     val sourceAddingId: String? = null,
@@ -336,6 +361,7 @@ class BookDetailViewModel @Inject constructor(
     private val chapterRepository: ChapterRepository,
     private val selectedItemHolder: SelectedItemHolder,
     private val snackbarController: SnackbarController,
+    private val artworkStore: ArtworkStore,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -744,10 +770,62 @@ class BookDetailViewModel @Inject constructor(
 
     fun dismissMetadataEditor() {
         if (_uiState.value.isSavingMetadata) return
+        val imported = _uiState.value.metadataImportedArtwork
         _uiState.value = _uiState.value.copy(
             metadataEditForm = null,
             metadataEditError = null,
+            metadataImportedArtwork = emptyList(),
         )
+        // Cancelling discards the picks, so the copies they made must go too.
+        pruneImportedArtwork(imported, keep = _uiState.value.item?.coverUrl)
+    }
+
+    /**
+     * Copies a picked image into managed storage and selects it in the open
+     * editor. The draft is only updated if the editor is still open by the time
+     * the copy finishes, so a dismissal mid-import does not resurrect the dialog.
+     */
+    fun pickArtwork(uri: Uri) {
+        val itemId = _uiState.value.item?.id ?: return
+        if (_uiState.value.metadataEditForm == null) return
+
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isImportingArtwork = true)
+            val imported = artworkStore.import(itemId, uri)
+            val state = _uiState.value
+            val form = state.metadataEditForm
+            if (imported == null) {
+                _uiState.value = state.copy(
+                    isImportingArtwork = false,
+                    metadataEditError = "That image could not be read, or is larger than 8 MB.",
+                )
+                return@launch
+            }
+            if (form == null) {
+                artworkStore.deleteLocal(imported)
+                _uiState.value = state.copy(isImportingArtwork = false)
+                return@launch
+            }
+            _uiState.value = state.copy(
+                metadataEditForm = form.copy(coverUrl = imported),
+                metadataEditError = null,
+                metadataImportedArtwork = state.metadataImportedArtwork + imported,
+                isImportingArtwork = false,
+            )
+        }
+    }
+
+    /**
+     * Deletes every imported cover in [candidates] except [keep], which is the
+     * one the item ended up pointing at. Remote URLs are ignored by the store,
+     * so passing a provider cover as [keep] is safe.
+     */
+    private fun pruneImportedArtwork(candidates: List<String>, keep: String?) {
+        val doomed = candidates.filter { it != keep }
+        if (doomed.isEmpty()) return
+        viewModelScope.launch {
+            doomed.forEach { artworkStore.deleteLocal(it) }
+        }
     }
 
     fun updateMetadataDraft(form: MetadataEditForm) {
@@ -783,6 +861,8 @@ class BookDetailViewModel @Inject constructor(
                 description = metadata.description,
                 seriesName = metadata.seriesName,
                 seriesNumber = metadata.seriesNumber,
+                releaseDate = metadata.releaseDate,
+                coverUrl = metadata.coverUrl,
             )
 
             if (updated.id > 0L) {
@@ -795,16 +875,29 @@ class BookDetailViewModel @Inject constructor(
                     language = updated.language,
                     abridged = updated.abridged,
                     edition = updated.edition,
+                    releaseDate = updated.releaseDate,
+                    coverUrl = updated.coverUrl,
                     seriesName = updated.seriesName,
                     seriesNumber = updated.seriesNumber,
                 )
             }
 
+            // Every local copy made in this editor session except the one now on
+            // the item, plus the item's previous local cover if it was replaced.
+            val importedArtwork = _uiState.value.metadataImportedArtwork
+            val supersededArtwork = currentItem.coverUrl
+                ?.takeIf { ArtworkCandidates.isLocal(it) && it != updated.coverUrl }
+
             _uiState.value = _uiState.value.copy(
                 item = updated,
                 metadataEditForm = null,
                 metadataEditError = null,
+                metadataImportedArtwork = emptyList(),
                 isSavingMetadata = false,
+            )
+            pruneImportedArtwork(
+                importedArtwork + listOfNotNull(supersededArtwork),
+                keep = updated.coverUrl,
             )
             searchSources(updated)
         }
