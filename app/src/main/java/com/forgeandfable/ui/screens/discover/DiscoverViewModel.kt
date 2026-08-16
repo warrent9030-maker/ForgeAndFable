@@ -14,8 +14,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -27,6 +27,7 @@ data class DiscoverUiState(
     val searchResults: List<LibraryItemEntity> = emptyList(),
     val searchLoading: Boolean = false,
     val searchError: String? = null,
+    val searchProviders: List<CatalogProviderStatus> = emptyList(),
     val addedItemId: String? = null,       // flash feedback
     val selectedItemId: Long? = null,      // for navigation to detail
     val recentlyViewed: List<LibraryItemEntity> = emptyList(),
@@ -243,6 +244,7 @@ class DiscoverViewModel @Inject constructor(
                 searchResults = emptyList(),
                 searchLoading = false,
                 searchError = null,
+                searchProviders = emptyList(),
             )
             null
         } else {
@@ -428,78 +430,128 @@ class DiscoverViewModel @Inject constructor(
                 searchResults = emptyList(),
                 searchLoading = false,
                 searchError = null,
+                searchProviders = emptyList(),
             )
             return
+        }
+        val filter = _uiState.value.searchMediaFilter
+        val providers = when (filter) {
+            SearchMediaFilter.AUDIOBOOKS ->
+                CatalogSearchProgress.start(listOf(CatalogSearchProgress.AUDIBLE))
+            SearchMediaFilter.EBOOKS -> CatalogSearchProgress.start(
+                listOf(CatalogSearchProgress.GOOGLE_BOOKS, CatalogSearchProgress.OPEN_LIBRARY),
+            )
         }
         _uiState.value = _uiState.value.copy(
             searchLoading = true,
             searchError = null,
+            searchProviders = providers,
+            searchResults = emptyList(),
         )
-        val results = mutableListOf<LibraryItemEntity>()
-        val filter = _uiState.value.searchMediaFilter
-        if (filter == SearchMediaFilter.AUDIOBOOKS) {
-            audibleRepository.search(query).fold(
-                onSuccess = { items -> results.addAll(items) },
-                onFailure = { error ->
-                    _uiState.value = _uiState.value.copy(
-                        searchResults = emptyList(),
-                        searchLoading = false,
-                        searchError = "Audible search failed: ${error.message ?: "search failed"}",
+        coroutineScope {
+            if (filter == SearchMediaFilter.AUDIOBOOKS) {
+                launch {
+                    audibleRepository.search(query).fold(
+                        onSuccess = { items ->
+                            publishCatalogResult(
+                                query = query,
+                                filter = filter,
+                                name = CatalogSearchProgress.AUDIBLE,
+                                items = items,
+                            )
+                        },
+                        onFailure = { error ->
+                            publishCatalogFailure(
+                                query = query,
+                                filter = filter,
+                                name = CatalogSearchProgress.AUDIBLE,
+                                error = error.message ?: "search failed",
+                            )
+                        },
                     )
-                    return
-                },
+                }
+            }
+            if (filter == SearchMediaFilter.EBOOKS) {
+                launch {
+                    googleBooksRepository.search(query).fold(
+                        onSuccess = { items ->
+                            publishCatalogResult(
+                                query = query,
+                                filter = filter,
+                                name = CatalogSearchProgress.GOOGLE_BOOKS,
+                                items = items,
+                            )
+                        },
+                        onFailure = { error ->
+                            publishCatalogFailure(
+                                query = query,
+                                filter = filter,
+                                name = CatalogSearchProgress.GOOGLE_BOOKS,
+                                error = error.message ?: "search failed",
+                            )
+                        },
+                    )
+                }
+                launch {
+                    openLibraryRepository.search(query).fold(
+                        onSuccess = { items ->
+                            publishCatalogResult(
+                                query = query,
+                                filter = filter,
+                                name = CatalogSearchProgress.OPEN_LIBRARY,
+                                items = items,
+                            )
+                        },
+                        onFailure = { error ->
+                            publishCatalogFailure(
+                                query = query,
+                                filter = filter,
+                                name = CatalogSearchProgress.OPEN_LIBRARY,
+                                error = error.message ?: "search failed",
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun publishCatalogResult(
+        query: String,
+        filter: SearchMediaFilter,
+        name: String,
+        items: List<LibraryItemEntity>,
+    ) {
+        publishCatalog(query, filter) { providers ->
+            CatalogSearchProgress.succeed(providers, name, items)
+        }
+    }
+
+    private fun publishCatalogFailure(
+        query: String,
+        filter: SearchMediaFilter,
+        name: String,
+        error: String,
+    ) {
+        publishCatalog(query, filter) { providers ->
+            CatalogSearchProgress.fail(providers, name, error)
+        }
+    }
+
+    private fun publishCatalog(
+        query: String,
+        filter: SearchMediaFilter,
+        updateProviders: (List<CatalogProviderStatus>) -> List<CatalogProviderStatus>,
+    ) {
+        _uiState.update { state ->
+            val providers = updateProviders(state.searchProviders)
+            state.copy(
+                searchProviders = providers,
+                searchResults = CatalogSearchProgress.visibleResults(query, filter, providers),
+                searchLoading = CatalogSearchProgress.isSearching(providers),
+                searchError = CatalogSearchProgress.errorMessage(filter, providers),
             )
         }
-        if (filter == SearchMediaFilter.EBOOKS) {
-            // These are independent catalogues. Run them together so ebook
-            // search latency is the slower request, not the sum of both.
-            val (googleBooksResult, openLibraryResult) = coroutineScope {
-                val googleBooks = async { googleBooksRepository.search(query) }
-                val openLibrary = async { openLibraryRepository.search(query) }
-                googleBooks.await() to openLibrary.await()
-            }
-            var googleBooksFailed = false
-            var openLibraryFailed = false
-            val googleBooksItems = googleBooksResult.fold(
-                onSuccess = { items -> items },
-                onFailure = {
-                    googleBooksFailed = true
-                    emptyList()
-                },
-            )
-            val openLibraryItems = openLibraryResult.fold(
-                onSuccess = { items -> items },
-                onFailure = {
-                    openLibraryFailed = true
-                    emptyList()
-                },
-            )
-            results.addAll(
-                DiscoverEbookResultMerger.merge(
-                    googleBooks = googleBooksItems,
-                    openLibrary = openLibraryItems,
-                ),
-            )
-            if (results.isEmpty() && googleBooksFailed && openLibraryFailed) {
-                _uiState.value = _uiState.value.copy(
-                    searchResults = emptyList(),
-                    searchLoading = false,
-                    searchError = "Ebook search failed.",
-                )
-                return
-            }
-        }
-
-        val deduped = DiscoverSearchRanker.rank(
-            query = query,
-            items = DiscoverResultDeduper.dedupe(results),
-        )
-
-        _uiState.value = _uiState.value.copy(
-            searchResults = deduped,
-            searchLoading = false,
-            searchError = if (deduped.isEmpty()) "No results found." else null,
-        )
     }
 
     /** Add a single search result to the library. */

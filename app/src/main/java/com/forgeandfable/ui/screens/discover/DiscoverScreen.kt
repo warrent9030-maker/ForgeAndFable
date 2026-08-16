@@ -221,14 +221,16 @@ fun DiscoverScreen(
                     )
                 }
 
-                if (uiState.searchLoading) {
+                CatalogSearchProgress.statusLine(uiState.searchProviders)?.let { status ->
                     Text(
-                        "Searching…",
+                        status,
                         style = MaterialTheme.typography.bodySmall,
                         color = OnSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     )
-                } else if (uiState.searchResults.isNotEmpty()) {
+                }
+
+                if (uiState.searchResults.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         "Search Results",
@@ -263,6 +265,7 @@ fun DiscoverScreen(
                 } else if (
                     uiState.searchQuery.isNotBlank() &&
                     uiState.searchResults.isEmpty() &&
+                    !uiState.searchLoading &&
                     uiState.searchError == null
                 ) {
                     ForgeEmptyState(

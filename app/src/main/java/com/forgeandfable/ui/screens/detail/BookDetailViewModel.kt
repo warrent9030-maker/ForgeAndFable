@@ -95,6 +95,7 @@ data class SourceResult(
     val scraperName: String,
     val items: List<LibraryItemEntity>,
     val error: String? = null,
+    val isLoading: Boolean = false,
 )
 
 /**
@@ -394,6 +395,7 @@ class BookDetailViewModel @Inject constructor(
     private var downloadStateJob: Job? = null
     private var progressJob: Job? = null
     private var linkedEditionsJob: Job? = null
+    private var sourceSearchJob: Job? = null
 
     /**
      * Row id of the item currently on screen, or null while the screen is showing
@@ -452,7 +454,7 @@ class BookDetailViewModel @Inject constructor(
                 observeReadingProgress(item.id)
                 observeLinkedEditions(item.id)
                 autoResumeDownload(item, manual = false)
-                searchSourcesUnlessSettled(item, targetMediaType)
+                startSourceSearch(item, targetMediaType)
                 return@launch
             }
 
@@ -479,7 +481,7 @@ class BookDetailViewModel @Inject constructor(
                     observeLinkedEditions(savedPendingItem.id)
                     autoResumeDownload(savedPendingItem, manual = false)
                 }
-                searchSourcesUnlessSettled(savedPendingItem ?: pendingItem, targetMediaType)
+                startSourceSearch(savedPendingItem ?: pendingItem, targetMediaType)
                 return@launch
             }
 
@@ -503,42 +505,56 @@ class BookDetailViewModel @Inject constructor(
      * search would be asked for, so the providers are left alone until the user
      * asks for other versions through [findOtherSources].
      */
-    private suspend fun searchSourcesUnlessSettled(
+    private fun startSourceSearch(
         item: LibraryItemEntity,
         targetMediaType: MediaType = item.mediaType,
     ) {
-        val settled = SettledSourcePolicy.reason(item)
-        if (settled != null) {
-            _uiState.value = _uiState.value.copy(
-                sources = emptyList(),
-                sourcesLoading = false,
-                settledSource = settled,
-            )
-            return
+        sourceSearchJob?.cancel()
+        sourceSearchJob = viewModelScope.launch {
+            val settled = SettledSourcePolicy.reason(item)
+            if (settled != null) {
+                _uiState.value = _uiState.value.copy(
+                    sources = emptyList(),
+                    sourcesLoading = false,
+                    settledSource = settled,
+                )
+                return@launch
+            }
+            searchSources(item, targetMediaType)
         }
-        searchSources(item, targetMediaType)
     }
 
     /**
      * Run all active scrapers against this book's title + author
-     * to populate the Sources section.
+     * to populate the Sources section. Each scraper publishes its own row as
+     * soon as it finishes so a slow provider does not hide the others.
      */
     private suspend fun searchSources(item: LibraryItemEntity, targetMediaType: MediaType = item.mediaType) {
-        _uiState.value = _uiState.value.copy(sourcesLoading = true, settledSource = null)
-
+        _uiState.value = _uiState.value.copy(
+            sources = emptyList(),
+            sourcesLoading = true,
+            settledSource = null,
+        )
         val activeScrapers = scraperConfigRepository.observeActive().first()
+        _uiState.value = _uiState.value.copy(
+            sources = SourceSearchProgress.placeholders(activeScrapers.map { it.name }),
+            sourcesLoading = activeScrapers.isNotEmpty(),
+            settledSource = null,
+        )
+        if (activeScrapers.isEmpty()) return
+
         val query = listOfNotNull(
             item.title,
             item.author.takeIf { it.isNotBlank() },
         ).joinToString(" ")
 
-        val sourceResults = coroutineScope {
-            activeScrapers.map { scraper ->
-                async {
+        coroutineScope {
+            activeScrapers.forEach { scraper ->
+                launch {
                     val result = withTimeoutOrNull(SCRAPER_SEARCH_TIMEOUT_MS) {
                         scraperEngine.search(scraper, query)
                     }
-                    result?.fold(
+                    val sourceResult = result?.fold(
                         onSuccess = { items ->
                             val filtered = items.filter { it.mediaType == targetMediaType }
                             SourceResult(
@@ -554,44 +570,44 @@ class BookDetailViewModel @Inject constructor(
                                 items = emptyList(),
                                 error = presented.message,
                             )
-                        }
+                        },
                     ) ?: SourceResult(
                         scraperName = scraper.name,
                         items = emptyList(),
                         error = "Search timed out. Try again later.",
                     )
+                    val hydrated = sourceResult.copy(
+                        items = sourceResult.items.map { sourceItem ->
+                            hydrateSourceItem(sourceItem)
+                        },
+                        isLoading = false,
+                    )
+                    _uiState.update { state ->
+                        val sources = SourceSearchProgress.complete(state.sources, hydrated)
+                        state.copy(
+                            sources = sources,
+                            sourcesLoading = SourceSearchProgress.isSearching(sources),
+                        )
+                    }
                 }
-            }.awaitAll()
+            }
         }
-
-        val hydratedSourceResults = sourceResults.map { sourceResult ->
-            sourceResult.copy(
-                items = sourceResult.items.map { sourceItem ->
-                    hydrateSourceItem(sourceItem)
-                },
-            )
-        }
-
-        _uiState.value = _uiState.value.copy(
-            sources = hydratedSourceResults.sortedWith(sourceResultComparator(item)),
-            sourcesLoading = false,
-        )
-        autoResumeDownloads(hydratedSourceResults)
-
+        autoResumeDownloads(_uiState.value.sources)
         viewModelScope.launch(Dispatchers.IO) {
-            enrichCoverArt(hydratedSourceResults)
+            enrichCoverArt(_uiState.value.sources)
         }
     }
 
     fun retrySourceSearch() {
         val item = _uiState.value.item ?: return
-        viewModelScope.launch {
+        sourceSearchJob?.cancel()
+        sourceSearchJob = viewModelScope.launch {
             searchSources(item)
         }
     }
 
     /**
-     * Run the search that [searchSourcesUnlessSettled] skipped, for when the
+     * Run the search that opening a settled book skipped, for when the
      * settled source is not the one the user wants after all.
      */
     fun findOtherSources() {
@@ -2877,11 +2893,6 @@ class BookDetailViewModel @Inject constructor(
             author == other.author &&
             remoteUrl == other.remoteUrl
     }
-
-    private fun sourceResultComparator(target: LibraryItemEntity): Comparator<SourceResult> =
-        compareByDescending<SourceResult> { sourceResult ->
-            sourceResult.items.firstOrNull()?.let { sourceMatchScore(target, it) } ?: Int.MIN_VALUE
-        }.thenBy { it.scraperName.lowercase() }
 
     private fun sourceItemComparator(target: LibraryItemEntity): Comparator<LibraryItemEntity> =
         compareByDescending<LibraryItemEntity> { sourceMatchScore(target, it) }
