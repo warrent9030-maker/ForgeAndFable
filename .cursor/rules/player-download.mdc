@@ -1,6 +1,6 @@
 ---
 description: Playback engine, debrid downloads, and related UI conventions
-globs: "**/domain/player/**","**/domain/download/**","**/data/download/**","**/ui/screens/player/**","**/DownloadSourcePolicy.kt","**/BookDetailViewModel.kt"
+globs: "**/domain/player/**","**/domain/download/**","**/data/download/**","**/ui/screens/player/**","**/DownloadSourcePolicy.kt","**/ui/screens/detail/BookDetail*.kt"
 alwaysApply: false
 ---
 
@@ -13,7 +13,7 @@ alwaysApply: false
 - Progress/history: `PlaybackProgressTracker.kt`, `LibraryRepository`, and listening-position DAOs.
 - URL policy/resolution: `RemoteAudioUrlPolicy.kt`, `DefaultAudiobookStreamResolver.kt`.
 - Downloads: `AppStorageDownloader`, policies in `data/download/`, and `DebridDownloadRetryWorker`.
-- Eligibility/enqueue: `DownloadSourcePolicy` and `BookDetailViewModel`.
+- Eligibility/enqueue: `DownloadSourcePolicy` and `BookDetailDownloadCoordinator`.
 
 ## Musts
 
