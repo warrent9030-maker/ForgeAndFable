@@ -4,8 +4,8 @@ This file lists work that is genuinely not complete. Implemented features belong
 
 ## Product polish
 
-- Add undo for deleting a custom scraper definition.
 - Add finer-grained loading indicators for individual catalogue/source providers.
+- Add chapter/page progress sync between an audiobook and ebook edition of the same title, so switching formats resumes at the equivalent position.
 - Add richer structured source-quality signals where a provider supplies reliable data.
 - Expand manual metadata editing for narrator, language, edition, release date, and artwork selection.
 - Improve queue-level pause/resume controls and notification actions while preserving cancellation semantics.

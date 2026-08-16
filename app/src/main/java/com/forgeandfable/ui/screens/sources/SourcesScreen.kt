@@ -107,11 +107,14 @@ fun SourcesScreen(
         }
     }
 
-    LaunchedEffect(uiState.successMessage, uiState.error, uiState.inputError, uiState.deletedProviderMessage) {
+    // `deletedProviderMessage` is excluded here: while a deletion is pending, the ViewModel
+    // owns its own undo-window timer and clears the message itself when that window commits
+    // or is undone, so its "Undo" affordance stays up for the full window rather than the
+    // fixed 4s given to ordinary status messages.
+    LaunchedEffect(uiState.successMessage, uiState.error, uiState.inputError) {
         if (uiState.successMessage != null ||
             uiState.error != null ||
-            uiState.inputError != null ||
-            uiState.deletedProviderMessage != null
+            uiState.inputError != null
         ) {
             kotlinx.coroutines.delay(4000)
             viewModel.clearMessages()
@@ -225,7 +228,16 @@ fun SourcesScreen(
 
                 SourcesFeedback(
                     error = uiState.error ?: uiState.inputError,
-                    success = uiState.successMessage ?: uiState.deletedProviderMessage,
+                    success = if (uiState.pendingDeleteProviderId != null) {
+                        uiState.deletedProviderMessage
+                    } else {
+                        uiState.successMessage
+                    },
+                    onUndoClick = if (uiState.pendingDeleteProviderId != null) {
+                        viewModel::undoDeleteProvider
+                    } else {
+                        null
+                    },
                 )
                 if (uiState.error != null ||
                     uiState.inputError != null ||
@@ -571,21 +583,34 @@ private fun RealDebridQueueCard(
 private fun SourcesFeedback(
     error: String?,
     success: String?,
+    onUndoClick: (() -> Unit)? = null,
 ) {
     val message = error ?: success ?: return
     val isError = error != null
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(if (isError) Error.copy(alpha = 0.14f) else SurfaceContainerLow)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 14.dp, end = if (onUndoClick != null) 4.dp else 14.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = message,
             style = MaterialTheme.typography.bodySmall,
             color = if (isError) Error else Primary,
+            modifier = Modifier.weight(1f),
         )
+        if (onUndoClick != null) {
+            TextButton(onClick = onUndoClick) {
+                Text(
+                    "Undo",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Primary,
+                )
+            }
+        }
     }
 }
 
