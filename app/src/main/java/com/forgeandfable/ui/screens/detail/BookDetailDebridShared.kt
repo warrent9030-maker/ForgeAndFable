@@ -24,6 +24,7 @@ import com.forgeandfable.domain.player.DebridStreamPreparePolicy
 import com.forgeandfable.domain.player.TORRENT_SOURCE_NEEDS_DOWNLOAD
 import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 // TorBox WebDL host resolution is asynchronous and commonly takes longer than a
 // minute. Keep the foreground flow alive for two minutes before relying solely on
@@ -143,14 +144,14 @@ internal suspend fun submitTorBoxTorrent(
     val torrentResult = torBoxRepository.submitTorrent(remote)
     val createResult = torrentResult.getOrNull()
     if (torrentResult.isFailure || createResult == null) {
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             sourceAddingId = null,
             sourceActionError = providerActionError(
                 torrentResult.exceptionOrNull(),
                 "Failed to queue torrent on TorBox",
             ),
             sourceActionMessage = null,
-        )
+        ) }
         return null
     }
     return createResult
@@ -165,14 +166,14 @@ internal suspend fun submitRealDebridMagnet(
     val result = realDebridRepository.addMagnet(remote)
     val createResult = result.getOrNull()
     if (result.isFailure || createResult == null) {
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             sourceAddingId = null,
             sourceActionError = providerActionError(
                 result.exceptionOrNull(),
                 "Failed to add magnet to Real-Debrid",
             ),
             sourceActionMessage = null,
-        )
+        ) }
         return null
     }
     return createResult

@@ -27,6 +27,7 @@ import com.forgeandfable.domain.player.DebridCacheProvider
 import com.forgeandfable.domain.player.DebridStreamPreparePolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Prepares a debrid-backed stream on the book detail screen: resolving which
@@ -55,9 +56,9 @@ internal class BookDetailDebridStreamCoordinator(
                 .cancelUniqueWork(DebridDownloadRetryWorker.workName(item.id))
         }
         markMatchingSource(uiState, cleared)
-        uiState.value = uiState.value.copy(
-            item = uiState.value.item?.mergeDownloadState(cleared),
-        )
+        uiState.update { it.copy(
+            item = it.item?.mergeDownloadState(cleared),
+        ) }
         return cleared
     }
 
@@ -88,7 +89,7 @@ internal class BookDetailDebridStreamCoordinator(
         val knownCached = hints.preferredProvider(state.torBoxEnabled, state.realDebridEnabled) != null ||
             liveTorBoxCached == true
 
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             sourceActionMessage = when (provider) {
                 DebridCacheProvider.TORBOX ->
                     if (knownCached) "Preparing TorBox cached stream..."
@@ -98,7 +99,7 @@ internal class BookDetailDebridStreamCoordinator(
                     else "Adding to Real-Debrid for streaming..."
             },
             sourceActionError = null,
-        )
+        ) }
 
         return when (provider) {
             DebridCacheProvider.TORBOX -> prepareTorBoxStream(source, allowLongWait = !knownCached)
@@ -127,8 +128,8 @@ internal class BookDetailDebridStreamCoordinator(
             downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
             downloadError = null,
         )
-        val newId = upsertLibraryItem(libraryRepository, current)
-        current = current.copy(id = newId)
+        // Keep the in-flight torrent in memory until files are Ready. Persisting
+        // here leaves a library row if the user cancels mid-poll.
         markMatchingSource(uiState, current)
 
         val attempts = if (allowLongWait) TORBOX_STREAM_POLL_ATTEMPTS else TORBOX_POLL_ATTEMPTS
@@ -143,11 +144,11 @@ internal class BookDetailDebridStreamCoordinator(
                 when (val readiness = torBoxRepository.readiness(torrent)) {
                     is TorBoxReadiness.Failed -> return null
                     is TorBoxReadiness.Waiting -> {
-                        uiState.value = uiState.value.copy(
+                        uiState.update { it.copy(
                             sourceActionMessage = readiness.status.ifBlank {
                                 "Waiting for TorBox to finish preparing..."
                             },
-                        )
+                        ) }
                     }
                     is TorBoxReadiness.Ready -> {
                         if (readiness.files.isEmpty()) return null
@@ -169,9 +170,7 @@ internal class BookDetailDebridStreamCoordinator(
                                     downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
                                     downloadError = null,
                                 )
-                                libraryRepository.update(ready)
-                                markMatchingSource(uiState, ready)
-                                ready
+                                persistReadyStreamItem(ready)
                             }
                             is DownloadContentSelection.GroupedAudio -> {
                                 val files = readiness.files.filter { it.id in selection.fileIds }
@@ -186,9 +185,7 @@ internal class BookDetailDebridStreamCoordinator(
                                     downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
                                     downloadError = null,
                                 )
-                                libraryRepository.update(ready)
-                                markMatchingSource(uiState, ready)
-                                ready
+                                persistReadyStreamItem(ready)
                             }
                             is DownloadContentSelection.Choose,
                             DownloadContentSelection.Incompatible -> null
@@ -196,9 +193,9 @@ internal class BookDetailDebridStreamCoordinator(
                     }
                 }
             } else {
-                uiState.value = uiState.value.copy(
+                uiState.update { it.copy(
                     sourceActionMessage = "Waiting for TorBox to accept the torrent...",
-                )
+                ) }
             }
             if (attempt < attempts - 1) delay(TORBOX_POLL_DELAY_MS)
         }
@@ -220,28 +217,26 @@ internal class BookDetailDebridStreamCoordinator(
             downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
             downloadError = null,
         )
-        val newId = upsertLibraryItem(libraryRepository, current)
-        current = current.copy(id = newId)
         markMatchingSource(uiState, current)
 
         val attempts = if (allowLongWait) REAL_DEBRID_STREAM_POLL_ATTEMPTS else REAL_DEBRID_POLL_ATTEMPTS
         repeat(attempts) { attempt ->
             val torrentResult = realDebridRepository.fetchTorrent(createResult.torrentId)
             val torrent = torrentResult.getOrNull() ?: run {
-                uiState.value = uiState.value.copy(
+                uiState.update { it.copy(
                     sourceActionMessage = "Waiting for Real-Debrid to accept the torrent...",
-                )
+                ) }
                 if (attempt < attempts - 1) delay(REAL_DEBRID_POLL_DELAY_MS)
                 return@repeat
             }
             when (val readiness = realDebridRepository.readiness(torrent)) {
                 is RealDebridReadiness.Failed -> return null
                 is RealDebridReadiness.Waiting -> {
-                    uiState.value = uiState.value.copy(
+                    uiState.update { it.copy(
                         sourceActionMessage = readiness.status.ifBlank {
                             "Waiting for Real-Debrid to finish preparing..."
                         },
-                    )
+                    ) }
                 }
                 is RealDebridReadiness.Ready -> {
                     if (readiness.files.isEmpty()) return null
@@ -263,9 +258,7 @@ internal class BookDetailDebridStreamCoordinator(
                                 downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
                                 downloadError = null,
                             )
-                            libraryRepository.update(ready)
-                            markMatchingSource(uiState, ready)
-                            ready
+                            persistReadyStreamItem(ready)
                         }
                         is DownloadContentSelection.GroupedAudio -> {
                             val files = readiness.files.filter { it.id in selection.fileIds }
@@ -280,9 +273,7 @@ internal class BookDetailDebridStreamCoordinator(
                                 downloadStatus = DebridStreamPreparePolicy.persistedDownloadStatus,
                                 downloadError = null,
                             )
-                            libraryRepository.update(ready)
-                            markMatchingSource(uiState, ready)
-                            ready
+                            persistReadyStreamItem(ready)
                         }
                         is DownloadContentSelection.Choose,
                         DownloadContentSelection.Incompatible -> null
@@ -292,6 +283,14 @@ internal class BookDetailDebridStreamCoordinator(
             if (attempt < attempts - 1) delay(REAL_DEBRID_POLL_DELAY_MS)
         }
         return null
+    }
+
+    private suspend fun persistReadyStreamItem(ready: LibraryItemEntity): LibraryItemEntity {
+        check(DebridStreamPreparePolicy.shouldPersistPreparedStream(filesReady = true))
+        val newId = upsertLibraryItem(libraryRepository, ready)
+        val persisted = ready.copy(id = newId)
+        markMatchingSource(uiState, persisted)
+        return persisted
     }
 
     private companion object {

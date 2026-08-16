@@ -7,6 +7,7 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.player.DEBRID_STREAM_STILL_PREPARING
+import com.forgeandfable.domain.player.DebridStreamPreparePolicy
 import com.forgeandfable.domain.player.TORRENT_SOURCE_NEEDS_DOWNLOAD
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -24,6 +25,13 @@ class BookDetailDownloadCoordinatorPolicyTest {
     @After
     fun tearDownLocks() {
         DebridDownloadLocks.clear()
+    }
+
+    @Test
+    fun inFlightStreamPrepareIsNotAutoResumedOrPersisted() {
+        val preparing = item(id = 0L, downloadStatus = DownloadStatus.NONE)
+        assertFalse(BookDetailDownloadResumePolicy.shouldAttemptAutoResume(preparing, manual = false))
+        assertFalse(DebridStreamPreparePolicy.shouldPersistPreparedStream(filesReady = false))
     }
 
     @Test

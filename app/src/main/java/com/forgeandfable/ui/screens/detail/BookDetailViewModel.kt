@@ -11,9 +11,7 @@ import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.ChapterRepository
 import com.forgeandfable.data.repository.LibraryRepository
-import com.forgeandfable.data.repository.RealDebridDownloadableFile
 import com.forgeandfable.data.repository.RealDebridRepository
-import com.forgeandfable.data.repository.TorBoxDownloadableFile
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.storage.ArtworkStore
@@ -23,13 +21,11 @@ import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
-import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
 import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.AudiobookStreamResult
 import com.forgeandfable.domain.player.CachedDebridStreamPolicy
 import com.forgeandfable.domain.player.ForgePlayerManager
-import com.forgeandfable.domain.player.PlayerChapter
 import com.forgeandfable.domain.player.toUserMessage
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
@@ -120,18 +116,13 @@ class BookDetailViewModel @Inject constructor(
         audiobookPlaybackCoordinator.initialize()
     }
 
-    val effectiveDeliveryPreference: AudiobookDeliveryPreference
-        get() = AudiobookDeliveryPreferenceResolver.resolve(
-            global = _uiState.value.globalDeliveryPreference,
-            override = _uiState.value.deliveryOverride,
-        )
-
     /**
      * Load an existing library item by ID, then search active scrapers
      * for sources matching this book.
      */
     fun loadItem(itemId: Long) {
         viewModelScope.launch {
+            stopLoadedItemObservers()
             val settings = userSettingsDao.get()
             val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.normalize(
                 torBoxEnabled = settings?.torBoxEnabled == true,
@@ -153,11 +144,11 @@ class BookDetailViewModel @Inject constructor(
                 val mediaFilter = selectedItemHolder.searchMediaFilter
                 selectedItemHolder.searchMediaFilter = null // consume
                 val targetMediaType = parseTargetMediaType(mediaFilter) ?: item.mediaType
-                _uiState.value = _uiState.value.copy(
+                _uiState.update { it.copy(
                     item = item,
                     isLoading = false,
                     deliveryOverride = parseDeliveryOverride(item.audiobookDeliveryOverride),
-                )
+                ) }
                 observeLoadedItem(item.id)
                 downloadCoordinator.autoResumeDownload(item, manual = false)
                 searchSourcesUnlessSettled(item, targetMediaType)
@@ -172,13 +163,13 @@ class BookDetailViewModel @Inject constructor(
                 selectedItemHolder.searchMediaFilter = null // consume
                 val targetMediaType = parseTargetMediaType(mediaFilter) ?: pendingItem.mediaType
                 val savedPendingItem = findSavedLibraryItem(pendingItem)
-                _uiState.value = _uiState.value.copy(
+                _uiState.update { it.copy(
                     item = savedPendingItem ?: pendingItem,
                     isLoading = false,
                     deliveryOverride = parseDeliveryOverride(
                         (savedPendingItem ?: pendingItem).audiobookDeliveryOverride,
                     ),
-                )
+                ) }
                 if (savedPendingItem != null) {
                     observeLoadedItem(savedPendingItem.id)
                     downloadCoordinator.autoResumeDownload(savedPendingItem, manual = false)
@@ -188,7 +179,7 @@ class BookDetailViewModel @Inject constructor(
             }
 
             // 3. Nothing found
-            _uiState.value = _uiState.value.copy(isLoading = false)
+            _uiState.update { it.copy(isLoading = false) }
         }
     }
 
@@ -213,11 +204,11 @@ class BookDetailViewModel @Inject constructor(
     ) {
         val settled = SettledSourcePolicy.reason(item)
         if (settled != null) {
-            _uiState.value = _uiState.value.copy(
+            _uiState.update { it.copy(
                 sources = emptyList(),
                 sourcesLoading = false,
                 settledSource = settled,
-            )
+            ) }
             return
         }
         searchSources(item, targetMediaType)
@@ -228,7 +219,7 @@ class BookDetailViewModel @Inject constructor(
      * to populate the Sources section.
      */
     private suspend fun searchSources(item: LibraryItemEntity, targetMediaType: MediaType = item.mediaType) {
-        _uiState.value = _uiState.value.copy(sourcesLoading = true, settledSource = null)
+        _uiState.update { it.copy(sourcesLoading = true, settledSource = null) }
 
         val activeScrapers = scraperConfigRepository.observeActive().first()
         val query = listOfNotNull(
@@ -276,10 +267,10 @@ class BookDetailViewModel @Inject constructor(
             )
         }
 
-        _uiState.value = _uiState.value.copy(
+        _uiState.update { it.copy(
             sources = hydratedSourceResults.sortedWith(sourceResultComparator(item)),
             sourcesLoading = false,
-        )
+        ) }
         downloadCoordinator.autoResumeDownloads(hydratedSourceResults)
 
         viewModelScope.launch(Dispatchers.IO) {
@@ -300,10 +291,6 @@ class BookDetailViewModel @Inject constructor(
      */
     fun findOtherSources() {
         retrySourceSearch()
-    }
-
-    fun playDownloadedItem() {
-        streamRecommended()
     }
 
     fun streamRecommended() {
@@ -349,11 +336,11 @@ class BookDetailViewModel @Inject constructor(
             realDebridEnabled = state.realDebridEnabled,
         )?.candidate
         if (downloadable == null) {
-            _uiState.value = state.copy(
+            _uiState.update { it.copy(
                 streamResolvingSourceId = null,
                 failedStreamSource = item,
                 sourceActionError = AudiobookStreamResult.NoPlayableAudio.toUserMessage(),
-            )
+            ) }
             return
         }
 
@@ -435,11 +422,11 @@ class BookDetailViewModel @Inject constructor(
         val item = _uiState.value.item ?: return
         val previousValue = _uiState.value.deliveryOverride
         val updatedItem = item.copy(audiobookDeliveryOverride = value?.storageValue)
-        _uiState.value = _uiState.value.copy(
+        _uiState.update { it.copy(
             item = updatedItem,
             deliveryOverride = value,
             sourceActionError = null,
-        )
+        ) }
         if (item.id <= 0L) return
 
         val generation = ++overrideWriteGeneration
@@ -451,11 +438,11 @@ class BookDetailViewModel @Inject constructor(
                 throw cancellation
             } catch (_: Exception) {
                 if (generation == overrideWriteGeneration) {
-                    _uiState.value = _uiState.value.copy(
+                    _uiState.update { it.copy(
                         item = item.copy(audiobookDeliveryOverride = previousValue?.storageValue),
                         deliveryOverride = previousValue,
                         sourceActionError = "Unable to save audiobook delivery preference. Try again.",
-                    )
+                    ) }
                 }
             }
         }
@@ -468,48 +455,48 @@ class BookDetailViewModel @Inject constructor(
         val generation = ++streamGeneration
         streamJob?.cancel()
         streamJob = viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
+            _uiState.update { it.copy(
                 streamResolvingSourceId = operationKey,
                 failedStreamSource = null,
                 sourceActionError = null,
-            )
+            ) }
             try {
                 when (val result = play()) {
                     AudiobookPlaybackResult.Started -> if (generation == streamGeneration) {
-                        _uiState.value = _uiState.value.copy(
+                        _uiState.update { it.copy(
                             sourceActionMessage = null,
                             sourceActionError = null,
                             failedStreamSource = null,
-                        )
+                        ) }
                     }
                     is AudiobookPlaybackResult.DownloadRequired -> if (generation == streamGeneration) {
-                        _uiState.value = _uiState.value.copy(
+                        _uiState.update { it.copy(
                             failedStreamSource = result.source,
                             sourceActionMessage = null,
                             sourceActionError = "This audiobook is set to download/local first. Download it or choose Stream first.",
-                        )
+                        ) }
                     }
                     is AudiobookPlaybackResult.Failed -> if (generation == streamGeneration) {
                         val failedSource = findSourceByOperationKey(operationKey) ?: _uiState.value.item
-                        _uiState.value = _uiState.value.copy(
+                        _uiState.update { it.copy(
                             failedStreamSource = failedSource,
                             sourceActionMessage = null,
                             sourceActionError = streamErrorMessage(result.reason),
-                        )
+                        ) }
                     }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
                 if (generation == streamGeneration) {
-                    _uiState.value = _uiState.value.copy(
-                        failedStreamSource = findSourceByOperationKey(operationKey) ?: _uiState.value.item,
+                    _uiState.update { it.copy(
+                        failedStreamSource = findSourceByOperationKey(operationKey) ?: it.item,
                         sourceActionError = "Unable to start audiobook playback. Try again.",
-                    )
+                    ) }
                 }
             } finally {
                 if (generation == streamGeneration && _uiState.value.streamResolvingSourceId == operationKey) {
-                    _uiState.value = _uiState.value.copy(streamResolvingSourceId = null)
+                    _uiState.update { it.copy(streamResolvingSourceId = null) }
                 }
             }
         }
@@ -523,10 +510,6 @@ class BookDetailViewModel @Inject constructor(
 
     fun togglePlayPause() {
         playerManager.togglePlayPause()
-    }
-
-    fun seekBy(offsetMs: Long) {
-        playerManager.seekBy(offsetMs)
     }
 
     fun previousChapter() {
@@ -581,18 +564,18 @@ class BookDetailViewModel @Inject constructor(
 
             val enrichedItem = enrichSavedLibraryMetadata(savedItem)
 
-            _uiState.value = _uiState.value.copy(
+            _uiState.update { it.copy(
                 item = enrichedItem,
                 sourceActionMessage = null,
                 sourceActionError = null,
-            )
+            ) }
             if (existing == null) {
                 snackbarController.show("Added to library")
             }
             markMatchingSource(_uiState, enrichedItem)
             observeLoadedItem(enrichedItem.id)
             if (shouldAttemptDownload) {
-                _uiState.value = _uiState.value.copy(sourceActionMessage = "Starting download...")
+                _uiState.update { it.copy(sourceActionMessage = "Starting download...") }
                 downloadCoordinator.addSource(enrichedItem)
             }
         }
@@ -675,8 +658,6 @@ class BookDetailViewModel @Inject constructor(
 
     fun addSource(target: LibraryItemEntity) = downloadCoordinator.addSource(target)
 
-    fun chooseTorBoxFile(file: TorBoxDownloadableFile) = downloadCoordinator.chooseTorBoxFile(file)
-
     fun chooseDebridFile(file: DebridDownloadableFile) = downloadCoordinator.chooseDebridFile(file)
 
     fun retryPendingDownload() = downloadCoordinator.retryPendingDownload()
@@ -704,11 +685,18 @@ class BookDetailViewModel @Inject constructor(
         linkedEditionController.observe(itemId)
     }
 
+    private fun stopLoadedItemObservers() {
+        chapterCountJob?.cancel()
+        progressJob?.cancel()
+        downloadCoordinator.stopObserving()
+        linkedEditionController.stop()
+    }
+
     private fun observeChapterCount(itemId: Long) {
         chapterCountJob?.cancel()
         chapterCountJob = viewModelScope.launch {
             chapterRepository.observe(itemId).collect { chapters ->
-                _uiState.value = _uiState.value.copy(chapterCount = chapters.size)
+                _uiState.update { it.copy(chapterCount = chapters.size) }
             }
         }
     }
@@ -722,10 +710,10 @@ class BookDetailViewModel @Inject constructor(
         progressJob?.cancel()
         progressJob = viewModelScope.launch {
             libraryRepository.observeProgress(itemId).collect { progress ->
-                _uiState.value = _uiState.value.copy(
+                _uiState.update { it.copy(
                     readingProgress = progress?.progress?.toFloat()?.coerceIn(0f, 1f),
                     isCompleted = progress?.isCompleted == true,
-                )
+                ) }
             }
         }
     }

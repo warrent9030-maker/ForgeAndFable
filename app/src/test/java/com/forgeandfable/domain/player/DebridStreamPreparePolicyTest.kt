@@ -51,4 +51,10 @@ class DebridStreamPreparePolicyTest {
             ),
         )
     }
+
+    @Test
+    fun streamPreparePersistsTheLibraryRowOnlyAfterFilesAreReady() {
+        assertFalse(DebridStreamPreparePolicy.shouldPersistPreparedStream(filesReady = false))
+        assertTrue(DebridStreamPreparePolicy.shouldPersistPreparedStream(filesReady = true))
+    }
 }

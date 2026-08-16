@@ -7,6 +7,7 @@ import com.forgeandfable.data.storage.ArtworkStore
 import com.forgeandfable.domain.metadata.ArtworkCandidates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -24,20 +25,20 @@ internal class BookDetailMetadataEditor(
 ) {
     fun open() {
         val item = uiState.value.item ?: return
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             metadataEditForm = MetadataEditMapper.fromItem(item),
             metadataEditError = null,
-        )
+        ) }
     }
 
     fun dismiss() {
         if (uiState.value.isSavingMetadata) return
         val imported = uiState.value.metadataImportedArtwork
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             metadataEditForm = null,
             metadataEditError = null,
             metadataImportedArtwork = emptyList(),
-        )
+        ) }
         // Cancelling discards the picks, so the copies they made must go too.
         pruneImportedArtwork(imported, keep = uiState.value.item?.coverUrl)
     }
@@ -52,28 +53,28 @@ internal class BookDetailMetadataEditor(
         if (uiState.value.metadataEditForm == null) return
 
         scope.launch {
-            uiState.value = uiState.value.copy(isImportingArtwork = true)
+            uiState.update { it.copy(isImportingArtwork = true) }
             val imported = artworkStore.import(itemId, uri)
-            val state = uiState.value
-            val form = state.metadataEditForm
             if (imported == null) {
-                uiState.value = state.copy(
+                uiState.update { it.copy(
                     isImportingArtwork = false,
                     metadataEditError = "That image could not be read, or is larger than 8 MB.",
+                ) }
+                return@launch
+            }
+            uiState.update { current ->
+                val openForm = current.metadataEditForm
+                    ?: return@update current.copy(isImportingArtwork = false)
+                current.copy(
+                    metadataEditForm = openForm.copy(coverUrl = imported),
+                    metadataEditError = null,
+                    metadataImportedArtwork = current.metadataImportedArtwork + imported,
+                    isImportingArtwork = false,
                 )
-                return@launch
             }
-            if (form == null) {
+            if (uiState.value.metadataEditForm?.coverUrl != imported) {
                 artworkStore.deleteLocal(imported)
-                uiState.value = state.copy(isImportingArtwork = false)
-                return@launch
             }
-            uiState.value = state.copy(
-                metadataEditForm = form.copy(coverUrl = imported),
-                metadataEditError = null,
-                metadataImportedArtwork = state.metadataImportedArtwork + imported,
-                isImportingArtwork = false,
-            )
         }
     }
 
@@ -91,10 +92,10 @@ internal class BookDetailMetadataEditor(
     }
 
     fun updateDraft(form: MetadataEditForm) {
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             metadataEditForm = form,
             metadataEditError = null,
-        )
+        ) }
     }
 
     fun save() {
@@ -102,16 +103,16 @@ internal class BookDetailMetadataEditor(
         val validation = MetadataEditMapper.validate(form)
         val metadata = validation.metadata
         if (metadata == null) {
-            uiState.value = uiState.value.copy(metadataEditError = validation.error)
+            uiState.update { it.copy(metadataEditError = validation.error) }
             return
         }
 
         scope.launch {
             val currentItem = uiState.value.item ?: return@launch
-            uiState.value = uiState.value.copy(
+            uiState.update { it.copy(
                 isSavingMetadata = true,
                 metadataEditError = null,
-            )
+            ) }
 
             val updated = currentItem.copy(
                 title = metadata.title,
@@ -150,13 +151,13 @@ internal class BookDetailMetadataEditor(
             val supersededArtwork = currentItem.coverUrl
                 ?.takeIf { ArtworkCandidates.isLocal(it) && it != updated.coverUrl }
 
-            uiState.value = uiState.value.copy(
+            uiState.update { it.copy(
                 item = updated,
                 metadataEditForm = null,
                 metadataEditError = null,
                 metadataImportedArtwork = emptyList(),
                 isSavingMetadata = false,
-            )
+            ) }
             pruneImportedArtwork(
                 importedArtwork + listOfNotNull(supersededArtwork),
                 keep = updated.coverUrl,

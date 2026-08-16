@@ -26,4 +26,10 @@ object DebridStreamPreparePolicy {
         localFilePath: String?,
     ): Boolean =
         downloadStatus == DownloadStatus.READY && localFilePath.isNullOrBlank()
+
+    /**
+     * Persist the library row only once debrid files are Ready. Writing earlier
+     * leaves a torrent-backed row if stream prepare is cancelled mid-poll.
+     */
+    fun shouldPersistPreparedStream(filesReady: Boolean): Boolean = filesReady
 }

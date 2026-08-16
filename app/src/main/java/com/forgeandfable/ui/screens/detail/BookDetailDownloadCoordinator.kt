@@ -30,6 +30,7 @@ import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -75,10 +76,6 @@ internal class BookDetailDownloadCoordinator(
         }
     }
 
-    fun chooseTorBoxFile(file: TorBoxDownloadableFile) {
-        chooseDebridFile(file.toPendingFile())
-    }
-
     fun chooseDebridFile(file: DebridDownloadableFile) {
         scope.launch {
             val itemId = uiState.value.pendingLibraryItemId ?: return@launch
@@ -92,7 +89,6 @@ internal class BookDetailDownloadCoordinator(
                             item,
                             torBoxTorrentId,
                             file.toTorBoxFile(),
-                            TorBoxSourceType.fromSourceId(item.sourceId),
                         )
                     }
                     DownloadProvider.REAL_DEBRID -> transferQueuer.downloadRealDebridFile(item, torrentId, file.toRealDebridFile())
@@ -111,7 +107,7 @@ internal class BookDetailDownloadCoordinator(
                         resumeSavedDownload(savedItem, manual = true)
                     }
                     if (!acquired) {
-                        uiState.value = uiState.value.withDownloadAlreadyRunning()
+                        uiState.update { it.withDownloadAlreadyRunning() }
                     }
                 }
             } else {
@@ -125,10 +121,10 @@ internal class BookDetailDownloadCoordinator(
                 } else {
                     savedItem
                 }
-                uiState.value = uiState.value.copy(
+                uiState.update { it.copy(
                     sourceActionError = null,
                     sourceActionMessage = "Retrying download\u2026",
-                )
+                ) }
                 checkNetworkBeforeDownload(resetItem, isRetry = true) {
                     startAddSourceDownload(resetItem)
                 }
@@ -139,10 +135,10 @@ internal class BookDetailDownloadCoordinator(
     fun confirmPendingDownload() {
         val proceed = pendingDownloadProceed
         pendingDownloadProceed = null
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             pendingDownloadConfirmation = null,
             pendingDownloadIsRetry = false,
-        )
+        ) }
         proceed?.let { action ->
             scope.launch { action() }
         }
@@ -150,13 +146,15 @@ internal class BookDetailDownloadCoordinator(
 
     fun dismissPendingDownload() {
         pendingDownloadProceed = null
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             pendingDownloadConfirmation = null,
             pendingDownloadIsRetry = false,
-        )
+        ) }
     }
 
     fun observeDownloadState(itemId: Long) = transferQueuer.observeDownloadState(itemId)
+
+    fun stopObserving() = transferQueuer.stopObserving()
 
     fun autoResumeDownloads(sourceResults: List<SourceResult>) {
         sourceResults
@@ -194,10 +192,10 @@ internal class BookDetailDownloadCoordinator(
         proceed: suspend () -> Unit,
     ) {
         if (!downloadNetworkPolicy.hasInternetConnection()) {
-            uiState.value = uiState.value.copy(
+            uiState.update { it.copy(
                 sourceActionMessage = null,
                 sourceActionError = "No validated internet connection. Check your network and try again.",
-            )
+            ) }
             return
         }
         val allowMobileDataDownloads = userSettingsDao.get()?.allowMobileDataDownloads == true
@@ -206,10 +204,10 @@ internal class BookDetailDownloadCoordinator(
             return
         }
         pendingDownloadProceed = proceed
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             pendingDownloadConfirmation = item,
             pendingDownloadIsRetry = isRetry,
-        )
+        ) }
     }
 
     private suspend fun startAddSourceDownload(target: LibraryItemEntity) {
@@ -227,18 +225,18 @@ internal class BookDetailDownloadCoordinator(
             target.realDebridTorrentId == null &&
             !DownloadSourcePolicy.canDirectDownloadTorBoxSource(target)
         ) {
-            uiState.value = uiState.value.copy(
+            uiState.update { it.copy(
                 sourceActionError = "This source has no downloadable URL.",
                 sourceActionMessage = null,
-            )
+            ) }
             return
         }
 
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             sourceAddingId = target.sourceId,
             sourceActionError = null,
             sourceActionMessage = "Starting download...",
-        )
+        ) }
 
         val settings = userSettingsDao.get() ?: UserSettingsEntity()
         val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.normalize(
@@ -254,28 +252,28 @@ internal class BookDetailDownloadCoordinator(
         if (shouldUseRealDebrid) {
             startRealDebridSource(target, remote.orEmpty())
         } else if (realDebridEnabled) {
-            uiState.value = uiState.value.copy(
+            uiState.update { it.copy(
                 sourceAddingId = null,
                 downloadProgress = null,
                 sourceActionMessage = null,
                 sourceActionError = "Real-Debrid cannot download this source.",
-            )
+            ) }
         } else if (shouldUseTorBox || (torBoxEnabled && torBoxAddSourceType != null)) {
             startTorBoxSource(target, remote, torBoxAddSourceType)
         } else if (torBoxEnabled) {
-            uiState.value = uiState.value.copy(
+            uiState.update { it.copy(
                 sourceAddingId = null,
                 downloadProgress = null,
                 sourceActionMessage = null,
                 sourceActionError = "TorBox cannot download this source. Enable Real-Debrid in Settings to use this link.",
-            )
+            ) }
         } else {
-            uiState.value = uiState.value.copy(
+            uiState.update { it.copy(
                 sourceAddingId = null,
                 downloadProgress = null,
                 sourceActionMessage = null,
                 sourceActionError = "Choose a download provider in Settings before downloading.",
-            )
+            ) }
         }
     }
 
@@ -290,12 +288,12 @@ internal class BookDetailDownloadCoordinator(
                 transferQueuer.downloadDirectRealDebridLink(savedItem, savedItem.remoteUrl)
                 return
             }
-            uiState.value = uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(savedItem),
+            uiState.update { it.copy(
+                item = it.item?.mergeDownloadState(savedItem),
                 sourceAddingId = savedItem.sourceId,
                 sourceActionMessage = "Checking Real-Debrid",
                 sourceActionError = null,
-            )
+            ) }
             waitForRealDebridAndMaybeDownload(savedItem, manual)
             return
         }
@@ -303,8 +301,8 @@ internal class BookDetailDownloadCoordinator(
             transferQueuer.downloadDirectTorBoxSource(savedItem)
             return
         }
-        uiState.value = uiState.value.copy(
-            item = uiState.value.item?.mergeDownloadState(savedItem),
+        uiState.update { it.copy(
+            item = it.item?.mergeDownloadState(savedItem),
             sourceAddingId = savedItem.sourceId,
             sourceActionMessage = when (savedItem.downloadStatus) {
                 DownloadStatus.READY -> "Downloading to device"
@@ -312,7 +310,7 @@ internal class BookDetailDownloadCoordinator(
                 else -> "Checking TorBox"
             },
             sourceActionError = null,
-        )
+        ) }
         waitForTorBoxAndMaybeDownload(
             savedItem,
             TorBoxRepository.extractInfoHash(savedItem.remoteUrl.orEmpty()),
@@ -339,11 +337,11 @@ internal class BookDetailDownloadCoordinator(
             val newId = upsertLibraryItem(libraryRepository, queuedItem)
             val savedItem = queuedItem.copy(id = newId)
             markMatchingSource(uiState, savedItem)
-            uiState.value = uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(savedItem),
+            uiState.update { it.copy(
+                item = it.item?.mergeDownloadState(savedItem),
                 sourceActionMessage = "Checking TorBox",
                 sourceActionError = null,
-            )
+            ) }
             waitForTorBoxAndMaybeDownload(savedItem, fallbackHash = null, manual = true, sourceType = sourceType)
         } else if (DownloadSourcePolicy.canStartTorBoxDownload(remote)) {
             val remoteForTorBox = remote.orEmpty()
@@ -365,23 +363,23 @@ internal class BookDetailDownloadCoordinator(
             val savedItem = queuedItem.copy(id = newId)
             markMatchingSource(uiState, savedItem)
 
-            uiState.value = uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(savedItem),
+            uiState.update { it.copy(
+                item = it.item?.mergeDownloadState(savedItem),
                 sourceActionMessage = "Checking TorBox queue",
                 sourceActionError = null,
-            )
+            ) }
             waitForTorBoxAndMaybeDownload(savedItem, createResult.hash, manual = false)
         } else if (addSourceType == TorBoxSourceType.USENET || addSourceType == TorBoxSourceType.WEBDL) {
             val remoteForTorBox = remote.orEmpty()
             val createResult = submitTorBoxSource(addSourceType, remoteForTorBox, target.title) ?: return
             val itemId = createResult.torrentId
             if (itemId == null) {
-                uiState.value = uiState.value.copy(
+                uiState.update { it.copy(
                     sourceAddingId = null,
                     downloadProgress = null,
                     sourceActionMessage = null,
                     sourceActionError = "TorBox accepted the source but did not return a ${addSourceType.label} ID.",
-                )
+                ) }
                 return
             }
             val torBoxSourceId = addSourceType.sourceId(itemId)
@@ -404,19 +402,19 @@ internal class BookDetailDownloadCoordinator(
             val savedItem = queuedItem.copy(id = newId)
             markMatchingSource(uiState, savedItem)
 
-            uiState.value = uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(savedItem),
+            uiState.update { it.copy(
+                item = it.item?.mergeDownloadState(savedItem),
                 sourceActionMessage = "Checking TorBox ${addSourceType.label}",
                 sourceActionError = null,
-            )
+            ) }
             waitForTorBoxAndMaybeDownload(savedItem, fallbackHash = null, manual = false, sourceType = addSourceType)
         } else {
-            uiState.value = uiState.value.copy(
+            uiState.update { it.copy(
                 sourceAddingId = null,
                 downloadProgress = null,
                 sourceActionMessage = null,
                 sourceActionError = DownloadSourcePolicy.TORBOX_ONLY_ERROR,
-            )
+            ) }
         }
     }
 
@@ -432,14 +430,14 @@ internal class BookDetailDownloadCoordinator(
         }
         val createResult = sourceResult.getOrNull()
         if (sourceResult.isFailure || createResult == null) {
-            uiState.value = uiState.value.copy(
+            uiState.update { it.copy(
                 sourceAddingId = null,
                 sourceActionError = providerActionError(
                     sourceResult.exceptionOrNull(),
                     "Failed to queue ${sourceType.label} on TorBox",
                 ),
                 sourceActionMessage = null,
-            )
+            ) }
             return null
         }
         return createResult
@@ -509,7 +507,7 @@ internal class BookDetailDownloadCoordinator(
                             selectedFileId = currentItem.torBoxFileId,
                         )) {
                             is DownloadContentSelection.Single -> readiness.files.firstOrNull { it.id == selection.fileId }
-                                ?.let { transferQueuer.maybeDownloadTorBoxFile(currentItem, torrent.id, it, manual, sourceType) }
+                                ?.let { transferQueuer.maybeDownloadTorBoxFile(currentItem, torrent.id, it, manual) }
                             is DownloadContentSelection.GroupedAudio -> transferQueuer.maybeDownloadGroupedTorBoxAudioParts(
                                 item = currentItem,
                                 torrentId = torrent.id,
@@ -553,11 +551,11 @@ internal class BookDetailDownloadCoordinator(
     private suspend fun startRealDebridSource(target: LibraryItemEntity, remote: String) {
         val token = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).orEmpty()
         if (token.isBlank()) {
-            uiState.value = uiState.value.copy(
+            uiState.update { it.copy(
                 sourceAddingId = null,
                 sourceActionError = "Add your Real-Debrid API token in Settings before downloading.",
                 sourceActionMessage = null,
-            )
+            ) }
             return
         }
 
@@ -569,11 +567,11 @@ internal class BookDetailDownloadCoordinator(
             val newId = upsertLibraryItem(libraryRepository, prepared)
             val savedItem = prepared.copy(id = newId)
             markMatchingSource(uiState, savedItem)
-            uiState.value = uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(savedItem),
+            uiState.update { it.copy(
+                item = it.item?.mergeDownloadState(savedItem),
                 sourceActionMessage = "Checking Real-Debrid",
                 sourceActionError = null,
-            )
+            ) }
             waitForRealDebridAndMaybeDownload(savedItem, manual = true)
             return
         }
@@ -591,11 +589,11 @@ internal class BookDetailDownloadCoordinator(
             val newId = upsertLibraryItem(libraryRepository, queuedItem)
             val savedItem = queuedItem.copy(id = newId)
             markMatchingSource(uiState, savedItem)
-            uiState.value = uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(savedItem),
+            uiState.update { it.copy(
+                item = it.item?.mergeDownloadState(savedItem),
                 sourceActionMessage = "Checking Real-Debrid",
                 sourceActionError = null,
-            )
+            ) }
             waitForRealDebridAndMaybeDownload(savedItem, manual = false)
         } else {
             val prepared = prepareRealDebridLibraryItem(uiState, libraryRepository, audibleRepository, target, remote).copy(
@@ -698,14 +696,14 @@ internal class BookDetailDownloadCoordinator(
         files: List<TorBoxDownloadableFile>,
         compatibleIds: List<Int>,
     ) {
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             sourceAddingId = null,
             pendingFiles = files.filter { it.id in compatibleIds }.map { it.toPendingFile() },
             pendingLibraryItemId = item.id,
             pendingTorrentId = torrentId.toString(),
             sourceActionMessage = "Choose an audiobook file to download",
             sourceActionError = null,
-        )
+        ) }
     }
 
     private fun showRealDebridFileChoice(
@@ -714,14 +712,14 @@ internal class BookDetailDownloadCoordinator(
         files: List<RealDebridDownloadableFile>,
         compatibleIds: List<Int>,
     ) {
-        uiState.value = uiState.value.copy(
+        uiState.update { it.copy(
             sourceAddingId = null,
             pendingFiles = files.filter { it.id in compatibleIds }.map { it.toPendingFile() },
             pendingLibraryItemId = item.id,
             pendingTorrentId = torrentId,
             sourceActionMessage = "Choose an audiobook file to download",
             sourceActionError = null,
-        )
+        ) }
     }
 
     private suspend fun updateWaiting(item: LibraryItemEntity, message: String): LibraryItemEntity {
@@ -731,12 +729,12 @@ internal class BookDetailDownloadCoordinator(
         )
         libraryRepository.update(waiting)
         markMatchingSource(uiState, waiting)
-        uiState.value = uiState.value.copy(
-            item = uiState.value.item?.mergeDownloadState(waiting),
+        uiState.update { it.copy(
+            item = it.item?.mergeDownloadState(waiting),
             sourceAddingId = waiting.sourceId,
             sourceActionMessage = message,
             sourceActionError = null,
-        )
+        ) }
         transferQueuer.scheduleDebridRetry(waiting)
         return waiting
     }

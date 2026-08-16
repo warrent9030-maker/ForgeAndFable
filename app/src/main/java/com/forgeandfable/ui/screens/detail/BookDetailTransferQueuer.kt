@@ -14,7 +14,6 @@ import com.forgeandfable.data.repository.RealDebridDownloadableFile
 import com.forgeandfable.data.repository.TorBoxAudioPart
 import com.forgeandfable.data.repository.TorBoxAudioParts
 import com.forgeandfable.data.repository.TorBoxDownloadableFile
-import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.LibrarySynopsisPolicy
@@ -59,6 +58,11 @@ internal class BookDetailTransferQueuer(
         }
     }
 
+    fun stopObserving() {
+        downloadStateJob?.cancel()
+        downloadStateJob = null
+    }
+
     suspend fun downloadDirectTorBoxSource(item: LibraryItemEntity) {
         queueTransfer(prepareDirectTorBoxItem(item))
     }
@@ -90,7 +94,6 @@ internal class BookDetailTransferQueuer(
         item: LibraryItemEntity,
         torrentId: Int,
         file: TorBoxDownloadableFile,
-        sourceType: TorBoxSourceType = TorBoxSourceType.fromSourceId(item.sourceId),
     ) {
         queueTransfer(item.copy(
             torBoxTorrentId = torrentId,
@@ -120,7 +123,6 @@ internal class BookDetailTransferQueuer(
         torrentId: Int,
         file: TorBoxDownloadableFile,
         manual: Boolean,
-        sourceType: TorBoxSourceType = TorBoxSourceType.fromSourceId(item.sourceId),
     ) {
         if (!manual && !canAutoDownload()) {
             val ready = item.copy(
@@ -134,17 +136,17 @@ internal class BookDetailTransferQueuer(
             )
             libraryRepository.update(ready)
             markMatchingSource(uiState, ready)
-            uiState.value = uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(ready),
+            uiState.update { it.copy(
+                item = it.item?.mergeDownloadState(ready),
                 sourceAddingId = null,
                 downloadProgress = null,
                 sourceActionMessage = readyToDownloadMessage("TorBox"),
                 sourceActionError = null,
-            )
+            ) }
             return
         }
 
-        downloadTorBoxFile(item, torrentId, file, sourceType)
+        downloadTorBoxFile(item, torrentId, file)
     }
 
     suspend fun maybeDownloadGroupedTorBoxAudioParts(
@@ -168,13 +170,13 @@ internal class BookDetailTransferQueuer(
         markMatchingSource(uiState, ready)
 
         if (!manual && !canAutoDownload()) {
-            uiState.value = uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(ready),
+            uiState.update { it.copy(
+                item = it.item?.mergeDownloadState(ready),
                 sourceAddingId = null,
                 downloadProgress = null,
                 sourceActionMessage = readyToDownloadMessage("TorBox"),
                 sourceActionError = null,
-            )
+            ) }
             return
         }
 
@@ -190,8 +192,8 @@ internal class BookDetailTransferQueuer(
         )
         libraryRepository.update(downloading)
         markMatchingSource(uiState, downloading)
-        uiState.value = uiState.value.copy(
-            item = uiState.value.item?.mergeDownloadState(downloading),
+        uiState.update { it.copy(
+            item = it.item?.mergeDownloadState(downloading),
             sourceAddingId = downloading.sourceId,
             pendingFiles = emptyList(),
             pendingLibraryItemId = null,
@@ -199,7 +201,7 @@ internal class BookDetailTransferQueuer(
             downloadProgress = 0f,
             sourceActionMessage = "Downloading audiobook parts",
             sourceActionError = null,
-        )
+        ) }
         downloadGroupedTorBoxAudioParts(downloading, parts)
     }
 
@@ -221,13 +223,13 @@ internal class BookDetailTransferQueuer(
             )
             libraryRepository.update(ready)
             markMatchingSource(uiState, ready)
-            uiState.value = uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(ready),
+            uiState.update { it.copy(
+                item = it.item?.mergeDownloadState(ready),
                 sourceAddingId = null,
                 downloadProgress = null,
                 sourceActionMessage = readyToDownloadMessage("Real-Debrid"),
                 sourceActionError = null,
-            )
+            ) }
             return
         }
 
@@ -255,13 +257,13 @@ internal class BookDetailTransferQueuer(
         markMatchingSource(uiState, ready)
 
         if (!manual && !canAutoDownload()) {
-            uiState.value = uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(ready),
+            uiState.update { it.copy(
+                item = it.item?.mergeDownloadState(ready),
                 sourceAddingId = null,
                 downloadProgress = null,
                 sourceActionMessage = readyToDownloadMessage("Real-Debrid"),
                 sourceActionError = null,
-            )
+            ) }
             return
         }
 
@@ -303,22 +305,24 @@ internal class BookDetailTransferQueuer(
         if (eligibleForAutoRetry) {
             scheduleDebridRetry(failed)
         }
-        uiState.value = if (eligibleForAutoRetry) {
-            uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(failed),
-                sourceAddingId = null,
-                downloadProgress = null,
-                sourceActionMessage = "Download interrupted\u2014retrying automatically\u2026",
-                sourceActionError = null,
-            )
-        } else {
-            uiState.value.copy(
-                item = uiState.value.item?.mergeDownloadState(failed),
-                sourceAddingId = null,
-                downloadProgress = null,
-                sourceActionError = providerActionError(message),
-                sourceActionMessage = null,
-            )
+        uiState.update { current ->
+            if (eligibleForAutoRetry) {
+                current.copy(
+                    item = current.item?.mergeDownloadState(failed),
+                    sourceAddingId = null,
+                    downloadProgress = null,
+                    sourceActionMessage = "Download interrupted\u2014retrying automatically\u2026",
+                    sourceActionError = null,
+                )
+            } else {
+                current.copy(
+                    item = current.item?.mergeDownloadState(failed),
+                    sourceAddingId = null,
+                    downloadProgress = null,
+                    sourceActionError = providerActionError(message),
+                    sourceActionMessage = null,
+                )
+            }
         }
     }
 
@@ -348,7 +352,7 @@ internal class BookDetailTransferQueuer(
         // The row may have only just been created (download straight from a
         // search result), so this is the first point its progress is observable.
         observeDownloadState(queued.id)
-        uiState.value = uiState.value.withQueuedTransfer(queued)
+        uiState.update { it.withQueuedTransfer(queued) }
     }
 
     private suspend fun prepareDirectTorBoxItem(target: LibraryItemEntity): LibraryItemEntity {

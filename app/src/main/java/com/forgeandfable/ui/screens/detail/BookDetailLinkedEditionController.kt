@@ -42,6 +42,12 @@ internal class BookDetailLinkedEditionController(
         }
     }
 
+    fun stop() {
+        job?.cancel()
+        job = null
+        itemId = null
+    }
+
     fun openPicker() {
         val loadedItemId = itemId ?: return
         scope.launch {
