@@ -3,7 +3,9 @@
 Status after P0 engineering on 16 August 2026 (branch `cursor/closed-test-release-plan-f4db`).  
 Full findings: `docs/CLOSED_TEST_RELEASE_PLAN.md`.
 
-Legend: `[x]` done in this branch or already true in `main`. `[ ]` still an operator or manual step.
+Legend: `[x]` done in this branch, already true in `main`, or confirmed by the operator. `[ ]` still open.
+
+Play Console listing and questionnaires were confirmed set up on 16 August 2026. GitHub Pages is **not** live on this private repo (`has_pages: false`; `https://warrent9030-maker.github.io/ForgeAndFable/` returns 404). If Console already has a different public HTTPS policy URL, that is fine — do not use a private GitHub blob link.
 
 ---
 
@@ -49,16 +51,17 @@ On the **signed Play build** (not the GitHub debug APK):
 
 ## Must be configured in Play Console
 
-- [ ] Create app: name Forge & Fable, **Free**, Books & Reference (or equivalent)
-- [ ] Support email
-- [ ] Privacy policy URL (GitHub Pages, after it is live)
-- [ ] Short description (≤80) and full description (≤4000)
-- [ ] 512×512 icon, 1024×500 feature graphic, ≥2 **current-UI** phone screenshots
-- [ ] Content rating questionnaire
-- [ ] Target audience / Data safety (no ads, no AD_ID, on-device library, optional third-party network, encrypted credentials on device)
-- [ ] Foreground services: Media playback + Data sync
-- [ ] Play App Signing enrolled; first upload uses the new upload key
-- [ ] Closed testing track; tester emails or Google Group; opt-in link sent
+- [x] Create app: name Forge & Fable, **Free**, Books & Reference (or equivalent)
+- [x] Support email
+- [x] Privacy policy URL entered in Console (confirm it is a public HTTPS page, not a private GitHub file)
+- [x] Short description (≤80) and full description (≤4000)
+- [x] 512×512 icon, 1024×500 feature graphic, ≥2 **current-UI** phone screenshots
+- [x] Content rating questionnaire
+- [x] Target audience / Data safety (no ads, no AD_ID, on-device library, optional third-party network, encrypted credentials on device)
+- [x] Foreground services: Media playback + Data sync
+- [x] Play App Signing enrolled; first upload uses the new upload key
+- [ ] Closed testing track rolled out with the signed AAB
+- [ ] Tester emails or Google Group invited; opt-in link sent
 - [ ] Testers who will actually open and use the app (needed later for production access: 12 opted-in for 14 days on personal accounts created after 13 Nov 2023)
 
 ---
