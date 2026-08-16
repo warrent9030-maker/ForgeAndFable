@@ -2,6 +2,7 @@
 
 **Date:** 16 August 2026  
 **Audited commit:** `0cbcf3ee` (`main`)  
+**Goal:** Get a stable, installable, usable, safe build onto a Google Play closed testing track this week. Optimise for testers who will genuinely use the app, report bugs, and recommend it — not theoretical production perfection.  
 **P0 implementation:** done on this branch (signing wiring, privacy-policy Pages source, scraper redirect fail-closed, CI `bundleRelease`). Operator steps (upload keystore, enable Pages, Play Console) remain.
 
 This plan is an audit of the current repository. It is not a rewrite proposal. Items below are classified conservatively: normal technical debt is not P0.
