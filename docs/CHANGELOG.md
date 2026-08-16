@@ -1,3 +1,18 @@
+# Unreleased — settled sources on book detail
+
+## Changed
+
+- Opening a book that has already settled on a source no longer searches the scraper providers. A downloaded copy, or a stream previously started from a chosen source (the debrid transfer ids persisted on the row), is the answer that search would produce, so the detail screen opens straight onto it. The Sources section says why it was skipped and offers **Find Other Sources**, which runs the full search on demand.
+- A failed download is deliberately not treated as settled, so the alternatives come back automatically when a transfer breaks.
+- Play on a settled book goes through the playback coordinator with no ranked candidate list, which still prefers a local copy and falls back to the row's own stream handle.
+
+## Validation
+
+- New unit tests for the skip decision (`SettledSourcePolicyTest`), alongside the existing `DetailPrimaryActionPolicyTest` and `BookDetailLocalMediaTest`.
+- `testDebugUnitTest` passes on JDK 17.
+
+---
+
 # Unreleased — source management polish
 
 ## Added
