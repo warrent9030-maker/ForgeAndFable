@@ -4,7 +4,6 @@ This file lists work that is genuinely not complete. Implemented features belong
 
 ## Product polish
 
-- Add undo for deleting a custom scraper definition.
 - Add finer-grained loading indicators for individual catalogue/source providers.
 - Add richer structured source-quality signals where a provider supplies reliable data.
 - Expand manual metadata editing for narrator, language, edition, release date, and artwork selection.

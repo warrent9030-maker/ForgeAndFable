@@ -20,6 +20,7 @@ import com.forgeandfable.ui.screens.detail.SourceErrorPresenter
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,11 +42,25 @@ data class SourcesUiState(
     val inputError: String? = null,
     val successMessage: String? = null,
     val deletedProviderMessage: String? = null,
+    val pendingDeleteProviderId: Long? = null,
     val isAddingProvider: Boolean = false,
     val pendingProviderPreview: SourceImportPreview? = null,
     val isRefreshing: Boolean = false,
     val providerTestStates: Map<Long, SourceTestState> = emptyMap(),
 )
+
+/**
+ * Pure decision logic for the delete-undo window: a provider that is pending deletion
+ * stays in Room (and its scraper secret stays in the Keystore) until the window elapses,
+ * so it is only hidden from the visible list, never actually removed, while undoable.
+ */
+object PendingScraperDeletion {
+    fun visibleProviders(
+        allProviders: List<ScraperConfigEntity>,
+        pendingDeleteId: Long?,
+    ): List<ScraperConfigEntity> =
+        if (pendingDeleteId == null) allProviders else allProviders.filterNot { it.id == pendingDeleteId }
+}
 
 @HiltViewModel
 class SourcesViewModel @Inject constructor(
@@ -60,6 +75,8 @@ class SourcesViewModel @Inject constructor(
     val uiState: StateFlow<SourcesUiState> = _uiState.asStateFlow()
     private val autoRetestedProviderIds = mutableSetOf<Long>()
     private var autoRetestStarted = false
+    private var latestProviders: List<ScraperConfigEntity> = emptyList()
+    private var pendingDeleteJob: Job? = null
 
     init {
         // Load persisted settings
@@ -73,11 +90,16 @@ class SourcesViewModel @Inject constructor(
         // Observe scrapers
         viewModelScope.launch {
             scraperConfigRepository.observeAll().collect { providers ->
+                latestProviders = providers
+                val visible = PendingScraperDeletion.visibleProviders(
+                    providers,
+                    _uiState.value.pendingDeleteProviderId,
+                )
                 _uiState.value = _uiState.value.copy(
-                    providers = providers,
+                    providers = visible,
                     isLoading = false,
                 )
-                maybeAutoRetestErrorProviders(providers)
+                maybeAutoRetestErrorProviders(visible)
             }
         }
     }
@@ -271,25 +293,68 @@ class SourcesViewModel @Inject constructor(
         return bytes.toString(contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
     }
 
+    /**
+     * Soft-deletes a provider: it is hidden from the list immediately but stays in Room
+     * (and its scraper secret stays in the Keystore) until [UNDO_WINDOW_MS] elapses with
+     * no call to [undoDeleteProvider]. This keeps deletion reversible without ever having
+     * to reconstruct a removed Keystore-backed credential.
+     */
     fun deleteProvider(providerId: Long) {
-        viewModelScope.launch {
-            try {
-                val provider = scraperConfigRepository.getById(providerId)
-                scraperConfigRepository.delete(providerId)
-                val providerName = provider?.name ?: "Provider"
-                _uiState.value = _uiState.value.copy(
-                    providerTestStates = _uiState.value.providerTestStates - providerId,
-                    error = null,
-                    successMessage = null,
-                    deletedProviderMessage = "$providerName deleted",
-                )
-            } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    error = "Failed to delete provider",
-                    successMessage = null,
-                    deletedProviderMessage = null,
-                )
-            }
+        if (_uiState.value.pendingDeleteProviderId == providerId) return
+        val provider = latestProviders.firstOrNull { it.id == providerId } ?: return
+
+        // Only one deletion can be pending at a time; commit any earlier one now.
+        val previousPendingId = _uiState.value.pendingDeleteProviderId
+        pendingDeleteJob?.cancel()
+        if (previousPendingId != null) {
+            viewModelScope.launch { scraperConfigRepository.delete(previousPendingId) }
+        }
+
+        _uiState.value = _uiState.value.copy(
+            providers = PendingScraperDeletion.visibleProviders(latestProviders, providerId),
+            providerTestStates = _uiState.value.providerTestStates - providerId,
+            pendingDeleteProviderId = providerId,
+            error = null,
+            successMessage = null,
+            deletedProviderMessage = "${provider.name} deleted",
+        )
+        pendingDeleteJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(UNDO_WINDOW_MS)
+            commitPendingDelete(providerId)
+        }
+    }
+
+    /** Cancels a still-pending deletion and restores the provider to the visible list. */
+    fun undoDeleteProvider() {
+        if (_uiState.value.pendingDeleteProviderId == null) return
+        pendingDeleteJob?.cancel()
+        pendingDeleteJob = null
+        _uiState.value = _uiState.value.copy(
+            providers = PendingScraperDeletion.visibleProviders(latestProviders, null),
+            pendingDeleteProviderId = null,
+            deletedProviderMessage = null,
+        )
+    }
+
+    private suspend fun commitPendingDelete(providerId: Long) {
+        if (_uiState.value.pendingDeleteProviderId != providerId) return
+        val failed = runCatching { scraperConfigRepository.delete(providerId) }.isFailure
+        pendingDeleteJob = null
+        _uiState.value = if (failed) {
+            // Restore visibility so the user can see it and retry the delete.
+            _uiState.value.copy(
+                providers = PendingScraperDeletion.visibleProviders(latestProviders, null),
+                pendingDeleteProviderId = null,
+                deletedProviderMessage = null,
+                error = "Failed to delete provider",
+            )
+        } else {
+            // Leave `providers` as-is: it's already filtered, and the observeAll flow
+            // will emit the DB-confirmed list (without this provider) right behind this.
+            _uiState.value.copy(
+                pendingDeleteProviderId = null,
+                deletedProviderMessage = null,
+            )
         }
     }
 
@@ -428,5 +493,6 @@ class SourcesViewModel @Inject constructor(
     private companion object {
         const val SOURCE_TEST_QUERY = "test"
         const val REMOTE_IMPORT_TIMEOUT_SECONDS = 15L
+        const val UNDO_WINDOW_MS = 5000L
     }
 }
