@@ -304,6 +304,7 @@ fun BookDetailScreen(
                     onAction = onNavigateToSources,
                 )
 
+                val settledSource = uiState.settledSource
                 val hasSourceItems = uiState.sources.any { it.items.isNotEmpty() }
                 val failedSourceCount = uiState.sources.count { it.error != null }
                 val showAlternativeSources = remember(item.id) { mutableStateOf(false) }
@@ -313,6 +314,33 @@ fun BookDetailScreen(
                         "Searching sources…",
                         style = MaterialTheme.typography.bodySmall,
                         color = OnSurfaceVariant,
+                    )
+                } else if (settledSource != null) {
+                    // Kept even with no source list, so a stream-only book can still
+                    // be switched off "download first" when playback asks for a file.
+                    if (item.mediaType == MediaType.AUDIOBOOK) {
+                        DeliveryPreferenceSelector(
+                            globalPreference = uiState.globalDeliveryPreference,
+                            override = uiState.deliveryOverride,
+                            onSelect = viewModel::setDeliveryOverride,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Text(
+                        when (settledSource) {
+                            SettledSourceReason.LOCAL_COPY ->
+                                "Playing your downloaded copy. Sources weren't searched."
+                            SettledSourceReason.CHOSEN_STREAM ->
+                                "Using the source you already started. Sources weren't searched."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ActionButton(
+                        label = "Find Other Sources",
+                        enabled = true,
+                        onClick = viewModel::findOtherSources,
                     )
                 } else if (uiState.sources.isEmpty()) {
                     Text(

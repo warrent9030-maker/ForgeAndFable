@@ -278,6 +278,11 @@ data class BookDetailUiState(
     val isSavingMetadata: Boolean = false,
     val sources: List<SourceResult> = emptyList(),
     val sourcesLoading: Boolean = false,
+    /**
+     * Set when the source search was skipped because this book already plays
+     * from a settled source; null once the user asks for the other sources.
+     */
+    val settledSource: SettledSourceReason? = null,
     val sourceAddingId: String? = null,
     val pendingFiles: List<DebridDownloadableFile> = emptyList(),
     val pendingLibraryItemId: Long? = null,
@@ -400,7 +405,7 @@ class BookDetailViewModel @Inject constructor(
                 observeDownloadState(item.id)
                 observeReadingProgress(item.id)
                 autoResumeDownload(item, manual = false)
-                searchSources(item, targetMediaType)
+                searchSourcesUnlessSettled(item, targetMediaType)
                 return@launch
             }
 
@@ -425,7 +430,7 @@ class BookDetailViewModel @Inject constructor(
                     observeReadingProgress(savedPendingItem.id)
                     autoResumeDownload(savedPendingItem, manual = false)
                 }
-                searchSources(savedPendingItem ?: pendingItem, targetMediaType)
+                searchSourcesUnlessSettled(savedPendingItem ?: pendingItem, targetMediaType)
                 return@launch
             }
 
@@ -444,11 +449,33 @@ class BookDetailViewModel @Inject constructor(
         AudiobookDeliveryPreference.entries.firstOrNull { it.storageValue == value }
 
     /**
+     * Search only when this book has not settled on a source already. A
+     * downloaded copy, or a stream the user already started, is the answer the
+     * search would be asked for, so the providers are left alone until the user
+     * asks for other versions through [findOtherSources].
+     */
+    private suspend fun searchSourcesUnlessSettled(
+        item: LibraryItemEntity,
+        targetMediaType: MediaType = item.mediaType,
+    ) {
+        val settled = SettledSourcePolicy.reason(item)
+        if (settled != null) {
+            _uiState.value = _uiState.value.copy(
+                sources = emptyList(),
+                sourcesLoading = false,
+                settledSource = settled,
+            )
+            return
+        }
+        searchSources(item, targetMediaType)
+    }
+
+    /**
      * Run all active scrapers against this book's title + author
      * to populate the Sources section.
      */
     private suspend fun searchSources(item: LibraryItemEntity, targetMediaType: MediaType = item.mediaType) {
-        _uiState.value = _uiState.value.copy(sourcesLoading = true)
+        _uiState.value = _uiState.value.copy(sourcesLoading = true, settledSource = null)
 
         val activeScrapers = scraperConfigRepository.observeActive().first()
         val query = listOfNotNull(
@@ -514,6 +541,14 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Run the search that [searchSourcesUnlessSettled] skipped, for when the
+     * settled source is not the one the user wants after all.
+     */
+    fun findOtherSources() {
+        retrySourceSearch()
+    }
+
     fun playDownloadedItem() {
         streamRecommended()
     }
@@ -522,6 +557,19 @@ class BookDetailViewModel @Inject constructor(
         val state = _uiState.value
         val item = state.item ?: return
         if (item.mediaType != MediaType.AUDIOBOOK) return
+
+        // No source list to rank because the search was skipped: the row itself
+        // holds the settled source, and the coordinator already prefers a local
+        // copy over the stream handle attached to it.
+        if (state.settledSource != null && state.sources.isEmpty()) {
+            runStream(AudiobookSourceOperationIdentity.key(item)) {
+                val streamItem = clearReadyStatusForStream(item)
+                val chapterTitles = audibleRepository.fetchChaptersForItem(streamItem)
+                audiobookPlaybackCoordinator.playDefault(streamItem, emptyList(), chapterTitles)
+            }
+            return
+        }
+
         val candidates = AudiobookSourceActionPolicy.recommendedPlaybackCandidates(
             target = item,
             sources = state.sources,
