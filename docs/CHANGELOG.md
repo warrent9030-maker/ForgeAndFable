@@ -7,6 +7,7 @@
 ## Validation
 
 - Unit tests lock the user-facing outage vs authorization vs rate-limit copy (`SourceErrorPresenterTest`, `AudiobookStreamFailureMessagesTest`).
+- `testDebugUnitTest` (824 tests) and `lintDebug` pass on JDK 17.
 
 ---
 
