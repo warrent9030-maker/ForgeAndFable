@@ -11,6 +11,7 @@
 ## Validation
 
 - New unit tests for the pause-vs-cancel policy (`DownloadQueueControlPolicyTest`) plus coverage in recovery, progress display, Home queue membership, source labels, and detail primary actions.
+- `testDebugUnitTest` (843 tests) and `lintDebug` pass on JDK 17.
 
 ---
 
