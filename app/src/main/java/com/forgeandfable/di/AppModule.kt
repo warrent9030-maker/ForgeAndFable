@@ -299,6 +299,8 @@ object AppModule {
         ScraperEngine(
             publicOkHttpClient.newBuilder()
                 .dns(PublicOnlyDns())
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .build(),
             secretStore = secretStore,
         )
