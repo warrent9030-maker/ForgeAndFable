@@ -1,3 +1,16 @@
+# Unreleased — source management polish
+
+## Added
+
+- Undo for deleting a custom scraper definition: deleting a source hides it immediately with a 5-second **Undo** action, but the Room row and its Keystore-backed credential are only actually removed once that window elapses without an undo. Starting a new deletion while one is still pending commits the earlier one right away.
+
+## Validation
+
+- New unit tests for the visibility-filtering logic (`PendingScraperDeletionTest`).
+- `testDebugUnitTest`, `assembleDebug`, and `lintDebug` all pass on JDK 17 / Android SDK 36.
+
+---
+
 # Unreleased — UI / UX redesign
 
 ## Changed
