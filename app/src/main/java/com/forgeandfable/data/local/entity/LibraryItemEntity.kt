@@ -109,7 +109,9 @@ data class LibraryItemEntity(
      * Written by the transfer worker on the same throttle as the download
      * notification, and reset to 0f whenever a transfer ends (completed,
      * failed, or cancelled) so a stale bar never outlives its download.
-     * Meaningful only while [downloadStatus] is DOWNLOADING.
+     * Pause keeps this fraction so Home and the notification can still show
+     * how far the transfer got. Meaningful while [downloadStatus] is
+     * DOWNLOADING or PAUSED.
      */
     @ColumnInfo(name = "download_progress", defaultValue = "0")
     val downloadProgress: Float = 0f,

@@ -3,6 +3,7 @@ package com.forgeandfable.ui.screens.detail
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.ContentSource
+import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import org.junit.Assert.assertEquals
@@ -289,5 +290,19 @@ class DownloadSourcePolicyTest {
                 realDebridEnabled = true,
             ),
         )
+    }
+
+    @Test
+    fun pausedDownloadShowsResume() {
+        val item = LibraryItemEntity(
+            title = "Book",
+            author = "Author",
+            mediaType = MediaType.EBOOK,
+            format = MediaFormat.EPUB,
+            source = ContentSource.TORBOX,
+            downloadStatus = DownloadStatus.PAUSED,
+            torBoxTorrentId = 1,
+        )
+        assertEquals("Resume", DownloadSourcePolicy.actionLabel(item, isAdding = false))
     }
 }

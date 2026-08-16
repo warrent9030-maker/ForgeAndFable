@@ -50,6 +50,8 @@ import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.download.DownloadProgressDisplay
+import com.forgeandfable.domain.download.DownloadQueueControlPolicy
+import com.forgeandfable.domain.download.DownloadQueueController
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.RemoteAudioUrlPolicy
 import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
@@ -378,6 +380,7 @@ class BookDetailViewModel @Inject constructor(
     private val selectedItemHolder: SelectedItemHolder,
     private val snackbarController: SnackbarController,
     private val artworkStore: ArtworkStore,
+    private val downloadQueueController: DownloadQueueController,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -1152,6 +1155,23 @@ class BookDetailViewModel @Inject constructor(
     }
 
     private suspend fun startAddSourceDownload(target: LibraryItemEntity) {
+        if (
+            target.id > 0L &&
+            DownloadQueueControlPolicy.canResume(
+                status = target.downloadStatus,
+                cancellationRequested = target.downloadCancellationRequested,
+            )
+        ) {
+            downloadQueueController.resumeItem(target.id)
+            _uiState.value = _uiState.value.copy(
+                sourceAddingId = target.sourceId,
+                sourceActionMessage = "Download resumed",
+                sourceActionError = null,
+            )
+            observeDownloadState(target.id)
+            return
+        }
+
         if (target.shouldResumeDownload()) {
             runWithDownloadLock(target.id) {
                 resumeSavedDownload(target, manual = true)

@@ -52,6 +52,8 @@ class LibraryItemDisplayStateTest {
         assertEquals("Waiting", item(downloadStatus = DownloadStatus.QUEUED).downloadStateLabel())
         assertEquals("Waiting", item(downloadStatus = DownloadStatus.WAITING).libraryGridDownloadBadgeLabel())
         assertEquals("Downloading 42%", item(downloadStatus = DownloadStatus.DOWNLOADING).downloadStateLabel(0.42f))
+        assertEquals("Paused 42%", item(downloadStatus = DownloadStatus.PAUSED).downloadStateLabel(0.42f))
+        assertEquals("Paused", item(downloadStatus = DownloadStatus.PAUSED).libraryGridDownloadBadgeLabel())
         assertEquals("Ready to download", item(downloadStatus = DownloadStatus.READY).downloadStateLabel())
         assertEquals("Download failed", item(downloadStatus = DownloadStatus.FAILED).libraryGridDownloadBadgeLabel())
     }
@@ -100,6 +102,18 @@ class LibraryItemDisplayStateTest {
 
     @Test
     fun seriesDownloadBadgeStateFallsBackThroughReadyWaitingFailedAndNeutralStates() {
+        assertEquals(
+            LibrarySeriesDownloadBadgeKind.Downloading,
+            listOf(item(downloadStatus = DownloadStatus.PAUSED), item(downloadStatus = DownloadStatus.DOWNLOADING))
+                .librarySeriesDownloadBadgeState()
+                .kind,
+        )
+        assertEquals(
+            LibrarySeriesDownloadBadgeKind.Paused,
+            listOf(item(downloadStatus = DownloadStatus.FAILED), item(downloadStatus = DownloadStatus.PAUSED))
+                .librarySeriesDownloadBadgeState()
+                .kind,
+        )
         assertEquals(
             LibrarySeriesDownloadBadgeKind.Ready,
             listOf(item(downloadStatus = DownloadStatus.FAILED), item(downloadStatus = DownloadStatus.READY))

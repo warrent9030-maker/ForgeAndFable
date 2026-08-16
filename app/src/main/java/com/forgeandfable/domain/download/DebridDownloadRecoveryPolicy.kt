@@ -15,6 +15,8 @@ object DebridDownloadRecoveryPolicy {
     fun includeInBatchRecovery(
         mediaType: MediaType,
         downloadStatus: DownloadStatus,
-    ): Boolean =
-        !(mediaType == MediaType.AUDIOBOOK && downloadStatus == DownloadStatus.READY)
+    ): Boolean {
+        if (downloadStatus == DownloadStatus.PAUSED) return false
+        return !(mediaType == MediaType.AUDIOBOOK && downloadStatus == DownloadStatus.READY)
+    }
 }

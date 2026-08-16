@@ -49,7 +49,7 @@ This is the authoritative quick orientation for the current application. Read it
 
 - Provider APIs/mapping: `TorBoxRepository.kt`, `RealDebridRepository.kt`, `data/remote/`.
 - Durable identities: provider IDs and `TorBoxSourceIdentity`/`RealDebridSourceIdentity` metadata. Provider-resolved URLs are response data only.
-- Download worker: `domain/download/DebridDownloadRetryWorker.kt` with `DebridDownloadLocks`, cancellation markers, bounded retry, foreground promotion policy, and startup recovery.
+- Download worker: `domain/download/DebridDownloadRetryWorker.kt` with `DebridDownloadLocks`, cancellation markers, pause/resume via `DownloadQueueController`, bounded retry, foreground promotion policy, and startup recovery. Paused rows are skipped by batch recovery; cancel still persists its marker before WorkManager is asked to stop.
 - Storage/download safety: `data/download/AppStorageDownloader.kt`, `data/storage/ManagedStorageRoots.kt`, `DownloadRecordIntegrity.kt`, and `MultipartDownloadResumePolicy.kt`.
 - App-managed downloads are under `filesDir/downloads/`; transfers use temporary files and collision-safe finalisation. Multipart records retain file identity/local progress, not provider download URLs.
 - File sharing is limited by `res/xml/file_provider_paths.xml` to `filesDir/downloads/` and `filesDir/imports/`; the provider is not exported.

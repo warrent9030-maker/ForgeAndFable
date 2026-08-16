@@ -28,6 +28,11 @@ class DownloadPercentTest {
         }
     }
 
+    @Test fun pausedTransfersKeepTheirLastPercentage() {
+        assertEquals(64, downloadPercentOrNull(item(DownloadStatus.PAUSED, 0.6412f)))
+        assertNull(downloadPercentOrNull(item(DownloadStatus.PAUSED, 0f)))
+    }
+
     @Test fun completedAndIdleItemsReportNothingEvenWithStaleProgress() {
         assertNull(downloadPercentOrNull(item(DownloadStatus.DOWNLOADED, 1f)))
         assertNull(downloadPercentOrNull(item(DownloadStatus.NONE, 0.5f)))

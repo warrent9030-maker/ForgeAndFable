@@ -284,11 +284,14 @@ fun BookDetailScreen(
                             item.canOpenLocalMedia() && item.mediaType == MediaType.AUDIOBOOK ->
                                 viewModel.streamRecommended()
 
-                            item.mediaType == MediaType.AUDIOBOOK ->
-                                viewModel.streamRecommended()
-
                             item.canOpenLocalMedia() ->
                                 onNavigateToReader(item.id.takeIf { it > 0 } ?: itemId)
+
+                            item.downloadStatus == DownloadStatus.PAUSED ->
+                                viewModel.addSource(item)
+
+                            item.mediaType == MediaType.AUDIOBOOK ->
+                                viewModel.streamRecommended()
 
                             item.downloadStatus == DownloadStatus.FAILED ->
                                 viewModel.retryPendingDownload()
@@ -2091,6 +2094,14 @@ internal object DetailPrimaryActionPolicy {
                 icon = Icons.Filled.Download,
                 contentDescription = "Downloading",
                 enabled = false,
+                progress = progress ?: 0f,
+            )
+
+            item.downloadStatus == DownloadStatus.PAUSED -> DetailPrimaryActionState(
+                label = progress?.let { "Resume\n${it.formatPercent()}" } ?: "Resume",
+                icon = Icons.Filled.Download,
+                contentDescription = "Resume download",
+                enabled = true,
                 progress = progress ?: 0f,
             )
 

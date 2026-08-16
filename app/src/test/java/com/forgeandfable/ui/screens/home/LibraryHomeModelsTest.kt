@@ -27,9 +27,11 @@ class LibraryHomeModelsTest {
         val added = entry(1, addedAt = 10)
         val played = entry(2, lastOpenedAt = 20)
         val downloading = entry(3, status = DownloadStatus.DOWNLOADING)
+        val paused = entry(4, status = DownloadStatus.PAUSED, addedAt = 40)
         assertEquals(1, listOf(added, played, downloading).recentlyAdded().first().item.id)
         assertEquals(2, listOf(added, played, downloading).recentlyPlayed().single().item.id)
         assertEquals(3, listOf(added, played, downloading).activeDownloads().single().item.id)
+        assertEquals(listOf(4L, 3L), listOf(added, downloading, paused).activeDownloads().map { it.item.id })
     }
 
     private fun entry(id: Long, progress: Double? = null, completed: Boolean = false, addedAt: Long = id, lastOpenedAt: Long? = null, status: DownloadStatus = DownloadStatus.NONE) =

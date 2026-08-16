@@ -34,6 +34,7 @@ import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.data.remote.auth.DebridProviderKey
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
+import com.forgeandfable.domain.download.DownloadQueueController
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.LibrarySelectionState
@@ -243,6 +244,7 @@ class LibraryViewModel @Inject constructor(
     val playerManager: ForgePlayerManager,
     private val audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
     private val snackbarController: SnackbarController,
+    private val downloadQueueController: DownloadQueueController,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -324,6 +326,26 @@ class LibraryViewModel @Inject constructor(
         onNavigateToBookDetail: (Long) -> Unit,
     ) {
         onNavigateToBookDetail(item.id)
+    }
+
+    fun pauseDownload(itemId: Long) {
+        viewModelScope.launch { downloadQueueController.pauseItem(itemId) }
+    }
+
+    fun resumeDownload(itemId: Long) {
+        viewModelScope.launch { downloadQueueController.resumeItem(itemId) }
+    }
+
+    fun cancelDownload(itemId: Long) {
+        viewModelScope.launch { downloadQueueController.cancelItem(itemId) }
+    }
+
+    fun pauseAllDownloads() {
+        viewModelScope.launch { downloadQueueController.pauseAll() }
+    }
+
+    fun resumeAllDownloads() {
+        viewModelScope.launch { downloadQueueController.resumeAll() }
     }
 
     private val libraryPlaybackController = LibraryPlaybackController(

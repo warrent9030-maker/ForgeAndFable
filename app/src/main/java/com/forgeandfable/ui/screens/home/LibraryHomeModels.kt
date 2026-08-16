@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.download.DownloadProgressDisplay
-import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.download.DownloadQueueControlPolicy
 
 /** The persisted browse scope for the Library grid. */
 enum class LibraryFinishedFilter(val persistedValue: String, val label: String) {
@@ -40,7 +40,7 @@ fun List<LibraryWithProgress>.recentlyPlayed(limit: Int = 5): List<LibraryWithPr
         .take(limit)
 
 fun List<LibraryWithProgress>.activeDownloads(limit: Int = 5): List<LibraryWithProgress> =
-    filter { it.item.downloadStatus in setOf(DownloadStatus.QUEUED, DownloadStatus.WAITING, DownloadStatus.READY, DownloadStatus.DOWNLOADING) }
+    filter { DownloadQueueControlPolicy.isVisibleInQueue(it.item.downloadStatus) }
         .sortedByDescending { it.item.addedAt }
         .take(limit)
 

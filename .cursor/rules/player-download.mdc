@@ -19,7 +19,7 @@ alwaysApply: false
 
 - Multi-part books use book-wide position and aligned `partDurationsMs`; file position is not book position.
 - Use `AudiobookDeliveryPreferenceResolver` and `AudiobookDeliveryPlan` for stream-first/download-first decisions.
-- Hold `DebridDownloadLocks` around processing and preserve durable `downloadCancellationRequested` cancellation semantics.
+- Hold `DebridDownloadLocks` around processing and preserve durable `downloadCancellationRequested` cancellation semantics. Pause persists `PAUSED` first, never sets the cancellation marker, and is skipped by batch recovery.
 - Establish WorkManager foreground execution before long-running transfer work. `ForegroundPromotionPolicy` bounds foreground-promotion retries.
 - Use `DownloadAttemptPolicy` for the existing download retry budget and `AutoDownloadPolicy` for connectivity/mobile-data gating.
 - Store app-managed files under `filesDir/downloads/`; provider-resolved URLs are transient. Persist durable provider identities, and retain an original safe source link only when a direct one-shot flow has no provider identity. Backups still omit both.

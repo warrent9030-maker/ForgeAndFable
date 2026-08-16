@@ -1,3 +1,19 @@
+# Unreleased — download queue pause and resume
+
+## Added
+
+- Queue pause/resume on Home, book detail, and download notifications. Pause persists `PAUSED` without the cancellation marker, keeps completed multipart parts and the last progress fraction, and is skipped by cold-start batch recovery. Cancel still writes its durable marker before WorkManager is asked to stop, and cancel still wins if both happen.
+
+## Changed
+
+- Item notifications expose Pause or Resume next to Cancel. The summary notification can pause the whole active queue. Home's Downloading section has per-item controls and Pause all / Resume all.
+
+## Validation
+
+- New unit tests for the pause-vs-cancel policy (`DownloadQueueControlPolicyTest`) plus coverage in recovery, progress display, Home queue membership, source labels, and detail primary actions.
+
+---
+
 # Unreleased — settled sources on book detail
 
 ## Changed

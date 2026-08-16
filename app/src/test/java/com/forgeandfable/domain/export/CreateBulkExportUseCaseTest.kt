@@ -178,6 +178,7 @@ class CreateBulkExportUseCaseTest {
         override fun observeById(id: Long) = throw NotImplementedError()
         override suspend fun getAllSync() = throw NotImplementedError()
         override suspend fun getPendingDebridDownloads() = throw NotImplementedError()
+        override suspend fun getPausedDownloads() = throw NotImplementedError()
         override suspend fun getRetryableFailedDownloads(maxAttempts: Int) = throw NotImplementedError()
         override suspend fun getBySource(source: String, sourceId: String) = throw NotImplementedError()
         override fun search(query: String) = throw NotImplementedError()
@@ -208,6 +209,9 @@ class CreateBulkExportUseCaseTest {
         override suspend fun deleteById(id: Long) = throw NotImplementedError()
         override suspend fun requestDownloadCancellation(itemId: Long) = throw NotImplementedError()
         override suspend fun isDownloadCancellationRequested(itemId: Long) = throw NotImplementedError()
+        override suspend fun getDownloadStatus(itemId: Long) = throw NotImplementedError()
+        override suspend fun requestDownloadPause(itemId: Long) = throw NotImplementedError()
+        override suspend fun requestDownloadResume(itemId: Long) = throw NotImplementedError()
         override suspend fun clearDownloadCancellation(itemId: Long, status: String, error: String?) =
             throw NotImplementedError()
         override suspend fun clearDownloadStateForItem(itemId: Long) = throw NotImplementedError()

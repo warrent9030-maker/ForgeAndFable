@@ -39,6 +39,15 @@ interface LibraryItemDao {
 
     @Query("""
         SELECT * FROM library_items
+        WHERE (local_file_path IS NULL OR local_file_path = '')
+            AND download_status = 'PAUSED'
+            AND download_cancellation_requested = 0
+        ORDER BY added_at ASC
+    """)
+    suspend fun getPausedDownloads(): List<LibraryItemEntity>
+
+    @Query("""
+        SELECT * FROM library_items
         WHERE download_status = 'FAILED'
             AND retry_count < :maxAttempts
             AND (local_file_path IS NULL OR local_file_path = '')
@@ -70,7 +79,7 @@ interface LibraryItemDao {
     @Query("SELECT * FROM library_items WHERE download_status = 'DOWNLOADED' ORDER BY last_opened_at DESC, added_at DESC")
     suspend fun getDownloadedItems(): List<LibraryItemEntity>
 
-    @Query("SELECT COUNT(*) FROM library_items WHERE download_status IN ('QUEUED','WAITING','READY','DOWNLOADING')")
+    @Query("SELECT COUNT(*) FROM library_items WHERE download_status IN ('QUEUED','WAITING','READY','DOWNLOADING','PAUSED')")
     fun countActiveDownloads(): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -118,11 +127,35 @@ interface LibraryItemDao {
     @Query("DELETE FROM library_items WHERE id = :id")
     suspend fun deleteById(id: Long)
 
-    @Query("UPDATE library_items SET download_status = 'NONE', download_error = 'Cancelled', download_cancellation_requested = 1, download_progress = 0 WHERE id = :itemId AND download_status IN ('QUEUED','WAITING','READY','DOWNLOADING','FAILED')")
+    @Query("UPDATE library_items SET download_status = 'NONE', download_error = 'Cancelled', download_cancellation_requested = 1, download_progress = 0 WHERE id = :itemId AND download_status IN ('QUEUED','WAITING','READY','DOWNLOADING','PAUSED','FAILED')")
     suspend fun requestDownloadCancellation(itemId: Long): Int
 
     @Query("SELECT download_cancellation_requested FROM library_items WHERE id = :itemId")
     suspend fun isDownloadCancellationRequested(itemId: Long): Boolean?
+
+    @Query("SELECT download_status FROM library_items WHERE id = :itemId")
+    suspend fun getDownloadStatus(itemId: Long): String?
+
+    @Query("""
+        UPDATE library_items
+        SET download_status = 'PAUSED', download_error = 'Paused'
+        WHERE id = :itemId
+            AND download_cancellation_requested = 0
+            AND (
+                download_status IN ('QUEUED','WAITING','DOWNLOADING')
+                OR (download_status = 'READY' AND media_type != 'AUDIOBOOK')
+            )
+    """)
+    suspend fun requestDownloadPause(itemId: Long): Int
+
+    @Query("""
+        UPDATE library_items
+        SET download_status = 'QUEUED', download_error = NULL, download_cancellation_requested = 0
+        WHERE id = :itemId
+            AND download_status = 'PAUSED'
+            AND download_cancellation_requested = 0
+    """)
+    suspend fun requestDownloadResume(itemId: Long): Int
 
     @Query("UPDATE library_items SET download_status = :status, download_error = :error, download_cancellation_requested = 0 WHERE id = :itemId")
     suspend fun clearDownloadCancellation(itemId: Long, status: String, error: String?): Int
