@@ -36,4 +36,14 @@ object SourceSearchProgress {
             "Searching $pending more source${if (pending == 1) "" else "s"}…"
         }
     }
+
+    /**
+     * Keep a finished empty provider visible so the user can see it returned
+     * nothing. Hide a provider whose only hits were already shown as the
+     * recommended source.
+     */
+    fun shouldShowCard(source: SourceResult, visibleItemCount: Int): Boolean {
+        if (source.isLoading || source.error != null || visibleItemCount > 0) return true
+        return source.items.isEmpty()
+    }
 }

@@ -106,6 +106,24 @@ class SourceSearchProgressTest {
         assertNull(SourceSearchProgress.statusLine(emptyList()))
     }
 
+    @Test
+    fun finishedEmptyProviderStillShowsACard() {
+        val result = SourceResult("Best Search", items = emptyList(), isLoading = false)
+        assertTrue(SourceSearchProgress.shouldShowCard(result, visibleItemCount = 0))
+    }
+
+    @Test
+    fun providerWhoseOnlyHitIsTheRecommendationDoesNotShowAnEmptyCard() {
+        val result = SourceResult("Best Search", items = listOf(item("Dune")), isLoading = false)
+        assertFalse(SourceSearchProgress.shouldShowCard(result, visibleItemCount = 0))
+    }
+
+    @Test
+    fun loadingProviderShowsACardEvenWithNoItemsYet() {
+        val result = SourceResult("Best Search", items = emptyList(), isLoading = true)
+        assertTrue(SourceSearchProgress.shouldShowCard(result, visibleItemCount = 0))
+    }
+
     private fun item(title: String) = LibraryItemEntity(
         title = title,
         author = "Frank Herbert",

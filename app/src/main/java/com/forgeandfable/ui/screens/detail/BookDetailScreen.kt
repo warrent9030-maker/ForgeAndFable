@@ -1494,7 +1494,7 @@ private fun SourceResultCard(
     val dedupedItems = SourceResultDeduper.dedupe(source.items).filterNot { item ->
         excludedCandidate?.let { item.matchesSource(it) } == true
     }
-    if (dedupedItems.isEmpty() && source.error == null && !source.isLoading) return
+    if (!SourceSearchProgress.shouldShowCard(source, visibleItemCount = dedupedItems.size)) return
     val lowConfidenceItems = if (target == null) {
         emptyList()
     } else {

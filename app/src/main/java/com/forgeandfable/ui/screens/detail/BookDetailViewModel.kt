@@ -66,6 +66,8 @@ import com.forgeandfable.domain.player.PlayerChapter
 import com.forgeandfable.domain.player.TORRENT_SOURCE_NEEDS_DOWNLOAD
 import com.forgeandfable.domain.player.toUserMessage
 import com.forgeandfable.domain.scraper.ScraperEngine
+import com.forgeandfable.domain.search.isCurrentSearch
+import com.forgeandfable.domain.search.rethrowIfCancelled
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import androidx.work.WorkManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -396,6 +398,7 @@ class BookDetailViewModel @Inject constructor(
     private var progressJob: Job? = null
     private var linkedEditionsJob: Job? = null
     private var sourceSearchJob: Job? = null
+    private var sourceSearchGeneration = 0L
 
     /**
      * Row id of the item currently on screen, or null while the screen is showing
@@ -509,18 +512,26 @@ class BookDetailViewModel @Inject constructor(
         item: LibraryItemEntity,
         targetMediaType: MediaType = item.mediaType,
     ) {
-        sourceSearchJob?.cancel()
-        sourceSearchJob = viewModelScope.launch {
+        beginSourceSearch { generation ->
             val settled = SettledSourcePolicy.reason(item)
             if (settled != null) {
+                if (!isCurrentSearch(generation, sourceSearchGeneration)) return@beginSourceSearch
                 _uiState.value = _uiState.value.copy(
                     sources = emptyList(),
                     sourcesLoading = false,
                     settledSource = settled,
                 )
-                return@launch
+                return@beginSourceSearch
             }
-            searchSources(item, targetMediaType)
+            searchSources(item, targetMediaType, generation)
+        }
+    }
+
+    private fun beginSourceSearch(block: suspend (generation: Long) -> Unit) {
+        sourceSearchJob?.cancel()
+        val generation = ++sourceSearchGeneration
+        sourceSearchJob = viewModelScope.launch {
+            block(generation)
         }
     }
 
@@ -529,13 +540,19 @@ class BookDetailViewModel @Inject constructor(
      * to populate the Sources section. Each scraper publishes its own row as
      * soon as it finishes so a slow provider does not hide the others.
      */
-    private suspend fun searchSources(item: LibraryItemEntity, targetMediaType: MediaType = item.mediaType) {
+    private suspend fun searchSources(
+        item: LibraryItemEntity,
+        targetMediaType: MediaType = item.mediaType,
+        generation: Long,
+    ) {
+        if (!isCurrentSearch(generation, sourceSearchGeneration)) return
         _uiState.value = _uiState.value.copy(
             sources = emptyList(),
             sourcesLoading = true,
             settledSource = null,
         )
         val activeScrapers = scraperConfigRepository.observeActive().first()
+        if (!isCurrentSearch(generation, sourceSearchGeneration)) return
         _uiState.value = _uiState.value.copy(
             sources = SourceSearchProgress.placeholders(activeScrapers.map { it.name }),
             sourcesLoading = activeScrapers.isNotEmpty(),
@@ -554,6 +571,8 @@ class BookDetailViewModel @Inject constructor(
                     val result = withTimeoutOrNull(SCRAPER_SEARCH_TIMEOUT_MS) {
                         scraperEngine.search(scraper, query)
                     }
+                    result?.rethrowIfCancelled()
+                    if (!isCurrentSearch(generation, sourceSearchGeneration)) return@launch
                     val sourceResult = result?.fold(
                         onSuccess = { items ->
                             val filtered = items.filter { it.mediaType == targetMediaType }
@@ -582,6 +601,7 @@ class BookDetailViewModel @Inject constructor(
                         },
                         isLoading = false,
                     )
+                    if (!isCurrentSearch(generation, sourceSearchGeneration)) return@launch
                     _uiState.update { state ->
                         val sources = SourceSearchProgress.complete(state.sources, hydrated)
                         state.copy(
@@ -592,17 +612,18 @@ class BookDetailViewModel @Inject constructor(
                 }
             }
         }
+        if (!isCurrentSearch(generation, sourceSearchGeneration)) return
         autoResumeDownloads(_uiState.value.sources)
         viewModelScope.launch(Dispatchers.IO) {
+            if (!isCurrentSearch(generation, sourceSearchGeneration)) return@launch
             enrichCoverArt(_uiState.value.sources)
         }
     }
 
     fun retrySourceSearch() {
         val item = _uiState.value.item ?: return
-        sourceSearchJob?.cancel()
-        sourceSearchJob = viewModelScope.launch {
-            searchSources(item)
+        beginSourceSearch { generation ->
+            searchSources(item, generation = generation)
         }
     }
 
@@ -986,7 +1007,9 @@ class BookDetailViewModel @Inject constructor(
                 importedArtwork + listOfNotNull(supersededArtwork),
                 keep = updated.coverUrl,
             )
-            searchSources(updated)
+            beginSourceSearch { generation ->
+                searchSources(updated, generation = generation)
+            }
         }
     }
 

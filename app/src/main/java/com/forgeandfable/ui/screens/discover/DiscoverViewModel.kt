@@ -10,6 +10,8 @@ import com.forgeandfable.data.repository.GoogleBooksRepository
 import com.forgeandfable.domain.model.SelectedItemHolder
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.OpenLibraryRepository
+import com.forgeandfable.domain.search.isCurrentSearch
+import com.forgeandfable.domain.search.rethrowIfCancelled
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -80,6 +82,7 @@ class DiscoverViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(DiscoverUiState())
     val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
     private var searchJob: Job? = null
+    private var searchGeneration = 0L
 
     init {
         // Load popular first so Discover has useful content before secondary rows.
@@ -238,21 +241,17 @@ class DiscoverViewModel @Inject constructor(
     /** Update the search query without triggering a search. */
     fun onSearchQueryChanged(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
-        searchJob?.cancel()
-        searchJob = if (query.length < 3) {
+        if (query.length < 3) {
+            invalidateCatalogSearch()
             _uiState.value = _uiState.value.copy(
                 searchResults = emptyList(),
                 searchLoading = false,
                 searchError = null,
                 searchProviders = emptyList(),
             )
-            null
-        } else {
-            viewModelScope.launch {
-                delay(450)
-                searchCatalogs(query)
-            }
+            return
         }
+        startCatalogSearch(query, debounce = true)
     }
 
     fun onSearchMediaFilterChanged(filter: SearchMediaFilter) {
@@ -264,9 +263,10 @@ class DiscoverViewModel @Inject constructor(
             highlyRatedError = null,
         )
         val query = _uiState.value.searchQuery
-        searchJob?.cancel()
         if (query.length >= 3) {
-            searchJob = viewModelScope.launch { searchCatalogs(query) }
+            startCatalogSearch(query)
+        } else {
+            invalidateCatalogSearch()
         }
         // If browsing a genre, re-trigger browse with the new filter
         _uiState.value.selectedGenre?.let { genre ->
@@ -419,12 +419,27 @@ class DiscoverViewModel @Inject constructor(
 
     /** Submit the current search query — triggers search on Enter. */
     fun submitSearch() {
+        startCatalogSearch(_uiState.value.searchQuery)
+    }
+
+    private fun invalidateCatalogSearch() {
         searchJob?.cancel()
-        searchJob = viewModelScope.launch { searchCatalogs(_uiState.value.searchQuery) }
+        searchGeneration++
+        searchJob = null
+    }
+
+    private fun startCatalogSearch(query: String, debounce: Boolean = false) {
+        invalidateCatalogSearch()
+        val generation = searchGeneration
+        searchJob = viewModelScope.launch {
+            if (debounce) delay(450)
+            searchCatalogs(query, generation)
+        }
     }
 
     /** Search via Audible and OpenLibrary only. Scraper lookup happens on book detail pages. */
-    private suspend fun searchCatalogs(query: String) {
+    private suspend fun searchCatalogs(query: String, generation: Long) {
+        if (!isCurrentSearch(generation, searchGeneration)) return
         if (query.length < 3) {
             _uiState.value = _uiState.value.copy(
                 searchResults = emptyList(),
@@ -451,13 +466,16 @@ class DiscoverViewModel @Inject constructor(
         coroutineScope {
             if (filter == SearchMediaFilter.AUDIOBOOKS) {
                 launch {
-                    audibleRepository.search(query).fold(
+                    val result = audibleRepository.search(query)
+                    result.rethrowIfCancelled()
+                    result.fold(
                         onSuccess = { items ->
                             publishCatalogResult(
                                 query = query,
                                 filter = filter,
                                 name = CatalogSearchProgress.AUDIBLE,
                                 items = items,
+                                generation = generation,
                             )
                         },
                         onFailure = { error ->
@@ -466,6 +484,7 @@ class DiscoverViewModel @Inject constructor(
                                 filter = filter,
                                 name = CatalogSearchProgress.AUDIBLE,
                                 error = error.message ?: "search failed",
+                                generation = generation,
                             )
                         },
                     )
@@ -473,13 +492,16 @@ class DiscoverViewModel @Inject constructor(
             }
             if (filter == SearchMediaFilter.EBOOKS) {
                 launch {
-                    googleBooksRepository.search(query).fold(
+                    val result = googleBooksRepository.search(query)
+                    result.rethrowIfCancelled()
+                    result.fold(
                         onSuccess = { items ->
                             publishCatalogResult(
                                 query = query,
                                 filter = filter,
                                 name = CatalogSearchProgress.GOOGLE_BOOKS,
                                 items = items,
+                                generation = generation,
                             )
                         },
                         onFailure = { error ->
@@ -488,18 +510,22 @@ class DiscoverViewModel @Inject constructor(
                                 filter = filter,
                                 name = CatalogSearchProgress.GOOGLE_BOOKS,
                                 error = error.message ?: "search failed",
+                                generation = generation,
                             )
                         },
                     )
                 }
                 launch {
-                    openLibraryRepository.search(query).fold(
+                    val result = openLibraryRepository.search(query)
+                    result.rethrowIfCancelled()
+                    result.fold(
                         onSuccess = { items ->
                             publishCatalogResult(
                                 query = query,
                                 filter = filter,
                                 name = CatalogSearchProgress.OPEN_LIBRARY,
                                 items = items,
+                                generation = generation,
                             )
                         },
                         onFailure = { error ->
@@ -508,6 +534,7 @@ class DiscoverViewModel @Inject constructor(
                                 filter = filter,
                                 name = CatalogSearchProgress.OPEN_LIBRARY,
                                 error = error.message ?: "search failed",
+                                generation = generation,
                             )
                         },
                     )
@@ -521,8 +548,9 @@ class DiscoverViewModel @Inject constructor(
         filter: SearchMediaFilter,
         name: String,
         items: List<LibraryItemEntity>,
+        generation: Long,
     ) {
-        publishCatalog(query, filter) { providers ->
+        publishCatalog(query, filter, generation) { providers ->
             CatalogSearchProgress.succeed(providers, name, items)
         }
     }
@@ -532,8 +560,9 @@ class DiscoverViewModel @Inject constructor(
         filter: SearchMediaFilter,
         name: String,
         error: String,
+        generation: Long,
     ) {
-        publishCatalog(query, filter) { providers ->
+        publishCatalog(query, filter, generation) { providers ->
             CatalogSearchProgress.fail(providers, name, error)
         }
     }
@@ -541,8 +570,10 @@ class DiscoverViewModel @Inject constructor(
     private fun publishCatalog(
         query: String,
         filter: SearchMediaFilter,
+        generation: Long,
         updateProviders: (List<CatalogProviderStatus>) -> List<CatalogProviderStatus>,
     ) {
+        if (!isCurrentSearch(generation, searchGeneration)) return
         _uiState.update { state ->
             val providers = updateProviders(state.searchProviders)
             state.copy(
@@ -609,9 +640,10 @@ class DiscoverViewModel @Inject constructor(
             loadEbookFeeds()
             loadHighlyRatedFeeds()
             loadPersonalization()
-            searchJob?.cancel()
             if (_uiState.value.searchQuery.length >= 3) {
-                searchCatalogs(_uiState.value.searchQuery)
+                startCatalogSearch(_uiState.value.searchQuery)
+            } else {
+                invalidateCatalogSearch()
             }
             _uiState.value.selectedGenre?.let { genre ->
                 browseGenre(genre, reset = true)

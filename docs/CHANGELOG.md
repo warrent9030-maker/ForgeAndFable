@@ -4,6 +4,8 @@
 
 - Book detail source search no longer waits for the slowest scraper before showing anything. Each configured source gets its own searching/results/error card as that provider finishes, with a remaining-count status line while others are still in flight.
 - Discover search names the catalogues still loading (Audible, Google Books, Open Library). Ebook results from Google Books can appear before Open Library finishes; Open Library hits are held until Google Books returns so the existing clutter filter does not flash.
+- A cancelled search no longer publishes into the next query: repository `runCatching` cancellation is rethrown, and both screens drop stale generations.
+- A scraper that returns no matches keeps its card with **0 results**, instead of disappearing.
 
 ## Validation
 
