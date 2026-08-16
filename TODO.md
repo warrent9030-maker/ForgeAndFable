@@ -5,7 +5,6 @@ This file lists work that is genuinely not complete. Implemented features belong
 ## Product polish
 
 - Add finer-grained loading indicators for individual catalogue/source providers.
-- Add chapter/page progress sync between an audiobook and ebook edition of the same title, so switching formats resumes at the equivalent position.
 - Add richer structured source-quality signals where a provider supplies reliable data.
 - Improve queue-level pause/resume controls and notification actions while preserving cancellation semantics.
 

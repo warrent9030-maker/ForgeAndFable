@@ -113,6 +113,7 @@ fun BookDetailScreen(
     onNavigateToSources: () -> Unit,
     onNavigateToAuthor: (String) -> Unit,
     onNavigateToNarrator: (String) -> Unit,
+    onNavigateToBook: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val playerState by viewModel.playbackState.collectAsStateWithLifecycle()
@@ -311,6 +312,19 @@ fun BookDetailScreen(
                     ForgeSectionHeader(title = "Synopsis")
                     ExpandableSynopsis(synopsis = synopsis)
                 }
+                Spacer(Modifier.height(24.dp))
+            }
+
+            // ── Other editions ─────────────────────────────────
+            // Only meaningful once the book is a real library row, since a link
+            // is one row pointing at another.
+            if (item.isSavedInLibrary()) {
+                EditionsSection(
+                    linkedEditions = uiState.linkedEditions,
+                    onOpenEdition = onNavigateToBook,
+                    onUnlink = viewModel::unlinkEdition,
+                    onLinkClick = viewModel::openEditionPicker,
+                )
                 Spacer(Modifier.height(24.dp))
             }
 
@@ -615,6 +629,14 @@ fun BookDetailScreen(
                 },
             )
         }
+
+        if (uiState.isEditionPickerOpen) {
+            EditionPickerDialog(
+                candidates = uiState.editionCandidates,
+                onSelect = viewModel::linkEdition,
+                onDismiss = viewModel::dismissEditionPicker,
+            )
+        }
     }
 }
 
@@ -853,6 +875,155 @@ private fun SquareIconButton(
  * Collapsed synopsis with a More affordance. The affordance only appears when
  * the text actually overflows, so short blurbs don't grow a dead control.
  */
+/**
+ * The other editions of this work, and how far each one has got.
+ *
+ * Linked editions share a position, so this doubles as the hand-off: tapping one
+ * opens it already sitting at the equivalent point in the other format.
+ */
+@Composable
+private fun EditionsSection(
+    linkedEditions: List<LinkedEdition>,
+    onOpenEdition: (Long) -> Unit,
+    onUnlink: (Long) -> Unit,
+    onLinkClick: () -> Unit,
+) {
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        ForgeSectionHeader(
+            title = "Other editions",
+            actionLabel = if (linkedEditions.isEmpty()) "Link" else null,
+            onAction = if (linkedEditions.isEmpty()) onLinkClick else null,
+        )
+        if (linkedEditions.isEmpty()) {
+            Text(
+                "Link the ebook or audiobook edition of this title to keep your place " +
+                    "in both — switching format resumes at the equivalent point.",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant.copy(alpha = 0.6f),
+            )
+        } else {
+            linkedEditions.forEach { edition ->
+                LinkedEditionRow(
+                    edition = edition,
+                    onOpen = { onOpenEdition(edition.item.id) },
+                    onUnlink = { onUnlink(edition.item.id) },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkedEditionRow(
+    edition: LinkedEdition,
+    onOpen: () -> Unit,
+    onUnlink: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainer)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ForgeCoverImage(
+            url = edition.item.coverUrl,
+            fallbackLabel = edition.item.title,
+            shape = RoundedCornerShape(6.dp),
+            modifier = Modifier
+                .width(40.dp)
+                .aspectRatio(2f / 3f),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = when (edition.item.mediaType) {
+                    MediaType.AUDIOBOOK -> "Audiobook edition"
+                    MediaType.EBOOK -> "Ebook edition"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = OnSurface,
+            )
+            Text(
+                text = if (edition.progress > 0f) {
+                    "${edition.progress.formatPercent()} in · ${edition.item.title}"
+                } else {
+                    edition.item.title
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        TextButton(onClick = onUnlink) { Text("Unlink") }
+    }
+}
+
+@Composable
+private fun EditionPickerDialog(
+    candidates: List<LibraryItemEntity>,
+    onSelect: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Link an edition") },
+        text = {
+            if (candidates.isEmpty()) {
+                Text(
+                    "No unlinked books of the other format are in your library yet. " +
+                        "Add the ebook or audiobook edition first, then link it here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            } else {
+                // Ordered by the repository so likely title matches come first;
+                // the rest stay reachable because our title matching is crude.
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    candidates.forEach { candidate ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(role = Role.Button) { onSelect(candidate.id) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                        ) {
+                            Text(
+                                text = candidate.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = OnSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = listOfNotNull(
+                                    candidate.author.takeIf { it.isNotBlank() },
+                                    when (candidate.mediaType) {
+                                        MediaType.AUDIOBOOK -> "Audiobook"
+                                        MediaType.EBOOK -> "Ebook"
+                                    },
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
 @Composable
 private fun ExpandableSynopsis(synopsis: String) {
     var expanded by rememberSaveable(synopsis) { mutableStateOf(false) }

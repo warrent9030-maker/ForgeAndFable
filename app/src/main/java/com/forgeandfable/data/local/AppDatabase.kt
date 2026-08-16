@@ -45,7 +45,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ListeningPositionHistoryEntity::class,
         BulkExportJobEntity::class,
     ],
-    version = 27,
+    version = 28,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -71,7 +71,7 @@ abstract class AppDatabase : RoomDatabase() {
          * database was on 25, so backups were being labelled with a version
          * that was not theirs.
          */
-        const val VERSION = 27
+        const val VERSION = 28
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -553,6 +553,25 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_26_27 = object : Migration(26, 27) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `library_items` ADD COLUMN `release_date` TEXT")
+            }
+        }
+
+        /**
+         * Links editions of the same work so position can be mirrored between them.
+         *
+         * Both columns are added bare, with no `DEFAULT` clause, because SQLite
+         * does not record an added column's default in `PRAGMA table_info`; the
+         * matching entity fields therefore declare no `defaultValue` either. See
+         * MIGRATION_25_26 for what happens when the two disagree.
+         */
+        val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `library_items` ADD COLUMN `edition_group_id` TEXT")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_library_items_edition_group_id` " +
+                        "ON `library_items` (`edition_group_id`)",
+                )
+                db.execSQL("ALTER TABLE `progress` ADD COLUMN `mirrored_from_item_id` INTEGER")
             }
         }
     }

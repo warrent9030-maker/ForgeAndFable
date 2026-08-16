@@ -280,6 +280,7 @@ fun AppNavigation(
                 onNavigateToSources = { navController.navigateToBottomTab(Routes.SOURCES) },
                 onNavigateToAuthor = { name -> navController.navigate(Routes.personDetailRoute("author", name)) },
                 onNavigateToNarrator = { name -> navController.navigate(Routes.personDetailRoute("narrator", name)) },
+                onNavigateToBook = { id -> navController.navigate(Routes.bookDetailRoute(id)) },
             )
         }
 

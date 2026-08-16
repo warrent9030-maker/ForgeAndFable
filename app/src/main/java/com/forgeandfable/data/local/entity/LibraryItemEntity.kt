@@ -14,6 +14,7 @@ import com.forgeandfable.domain.model.MediaType
     indices = [
         Index(value = ["title", "author"]),
         Index(value = ["source", "source_id"], unique = true),
+        Index(value = ["edition_group_id"]),
     ],
 )
 data class LibraryItemEntity(
@@ -142,4 +143,19 @@ data class LibraryItemEntity(
      */
     @ColumnInfo(name = "release_date")
     val releaseDate: String? = null,
+
+    /**
+     * Opaque id shared by every edition of the same work, or null when this item
+     * stands alone. Two items carrying the same group id (an audiobook and its
+     * ebook, say) mirror reading position to each other; see
+     * [com.forgeandfable.domain.edition.EditionProgressMapper].
+     *
+     * Deliberately declared without a `defaultValue`: the v28 migration adds the
+     * column with a bare `ALTER TABLE … ADD COLUMN`, which SQLite does not record
+     * in `PRAGMA table_info`. Declaring a default here would make upgraded and
+     * fresh databases disagree, the way `audiobookDeliveryOverride` did before
+     * MIGRATION_25_26.
+     */
+    @ColumnInfo(name = "edition_group_id")
+    val editionGroupId: String? = null,
 )

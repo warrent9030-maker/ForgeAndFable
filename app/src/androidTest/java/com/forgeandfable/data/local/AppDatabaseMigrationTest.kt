@@ -24,6 +24,7 @@ class AppDatabaseMigrationTest {
     private val v24DatabaseName = "migration-v24-to-v25"
     private val v25DatabaseName = "migration-v25-to-v26"
     private val v26DatabaseName = "migration-v26-to-v27"
+    private val v27DatabaseName = "migration-v27-to-v28"
 
     @get:Rule
     val helper = MigrationTestHelper(
@@ -44,6 +45,7 @@ class AppDatabaseMigrationTest {
         context.deleteDatabase(v24DatabaseName)
         context.deleteDatabase(v25DatabaseName)
         context.deleteDatabase(v26DatabaseName)
+        context.deleteDatabase(v27DatabaseName)
     }
 
     @Test
@@ -97,6 +99,7 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_24_25,
                 AppDatabase.MIGRATION_25_26,
                 AppDatabase.MIGRATION_26_27,
+                AppDatabase.MIGRATION_27_28,
             )
             .build()
 
@@ -382,6 +385,61 @@ class AppDatabaseMigrationTest {
             assertEquals("v26 Book", cursor.getString(0))
             assertEquals("https://example.test/cover.jpg", cursor.getString(1))
             // Existing books have no known publication date until one is entered.
+            assertTrue(cursor.isNull(2))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrateV27ToV28_addsNullEditionLinkColumnsWithoutTouchingRows() {
+        helper.createDatabase(v27DatabaseName, 27).apply {
+            execSQL(
+                """INSERT INTO library_items (
+                    id, title, author, narrator, language, abridged, edition, description, genres,
+                    series_name, series_number, cover_url, media_type, format, source, source_id,
+                    file_size, duration_ms, page_count, added_at, last_opened_at, is_finished,
+                    remote_url, local_file_path, local_part_paths, local_part_durations_ms,
+                    torbox_audio_parts, torbox_torrent_id, torbox_file_id, real_debrid_torrent_id,
+                    real_debrid_file_id, download_status, download_error, download_progress,
+                    retry_count, download_cancellation_requested, audiobookDeliveryOverride
+                ) VALUES (
+                    81, 'v27 Book', 'v27 Author', '', 'en-US', 0, '', 'description', 'Fantasy',
+                    '', NULL, NULL, 'AUDIOBOOK', 'M4B', 'LOCAL', 'v27-81', 100, 3600000, 0,
+                    1700000000000, NULL, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                    'NONE', NULL, 0, 0, 0, NULL
+                )""".trimIndent(),
+            )
+            execSQL(
+                """INSERT INTO progress (
+                    id, library_item_id, progress, current_chapter, chapter_index,
+                    current_page, position_ms, last_updated_at, is_completed
+                ) VALUES (9, 81, 0.4, 'Chapter Two', 1, 0, 1440000, 1700000020000, 0)""".trimIndent(),
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            v27DatabaseName,
+            28,
+            true,
+            AppDatabase.MIGRATION_27_28,
+        )
+
+        // Existing books start unlinked, and an existing position is first-hand:
+        // both new columns must come across NULL rather than fabricating a link.
+        migrated.query(
+            "SELECT title, edition_group_id FROM library_items WHERE id = 81",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("v27 Book", cursor.getString(0))
+            assertTrue(cursor.isNull(1))
+        }
+        migrated.query(
+            "SELECT progress, position_ms, mirrored_from_item_id FROM progress WHERE library_item_id = 81",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0.4f, cursor.getFloat(0), 0.0001f)
+            assertEquals(1440000L, cursor.getLong(1))
             assertTrue(cursor.isNull(2))
         }
         migrated.close()

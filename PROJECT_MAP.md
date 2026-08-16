@@ -13,12 +13,13 @@ This is the authoritative quick orientation for the current application. Read it
 
 ## Database and local state
 
-- Database: `data/local/AppDatabase.kt`, file `forge_and_fable.db`, schema version **27**.
-- Explicit migrations run from `1→2` through `26→27`; there is no destructive fallback.
+- Database: `data/local/AppDatabase.kt`, file `forge_and_fable.db`, schema version **28**.
+- Explicit migrations run from `1→2` through `27→28`; there is no destructive fallback.
 - `AppDatabase.VERSION` must track the `@Database` version: it stamps exported backups and gates imports.
 - `23→24` adds global `audiobookDeliveryPreference` (default `STREAM_FIRST`) and per-book `audiobookDeliveryOverride` (default `NULL`).
 - `25→26` rebuilds `library_items` so upgraded and fresh databases agree on column defaults.
 - `26→27` adds `library_items.release_date`, a user-editable publication date held as a partial ISO-8601 string (`YYYY`, `YYYY-MM`, or `YYYY-MM-DD`). Columns added by a bare `ALTER TABLE` must not declare a `defaultValue` on the entity, because SQLite does not record one in `PRAGMA table_info`.
+- `27→28` adds `library_items.edition_group_id` (indexed) and `progress.mirrored_from_item_id`, which link editions of the same work and mark a position mirrored from the other edition. Added by bare `ALTER TABLE`, so neither declares a `defaultValue` on the entity.
 - Exported schemas are in `app/schemas/com.forgeandfable.data.local.AppDatabase/`.
 - Core entities include library items, progress, chapters, collections, bookmarks/highlights, listening sessions/history, scraper configs, user settings, playback-speed overrides, and bulk export jobs.
 - DAOs are in `data/local/dao/`; repositories and use cases enforce write boundaries.
@@ -65,7 +66,7 @@ This is the authoritative quick orientation for the current application. Read it
 ## Testing
 
 - Unit tests: `app/src/test/`.
-- Instrumentation tests: `app/src/androidTest/`, especially `AppDatabaseMigrationTest.kt` for v20→latest, v23→v24, v24→v25, v25→v26, and v26→v27.
+- Instrumentation tests: `app/src/androidTest/`, especially `AppDatabaseMigrationTest.kt` for v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28.
 - The full CI check keeps unit tests, lint, debug build, release lint/build/R8, OSV, and Gitleaks. A separate API 35 emulator job makes Room migration tests mandatory.
 
 ## GitHub/release status

@@ -47,4 +47,20 @@ data class ProgressEntity(
 
     @ColumnInfo(name = "is_completed")
     val isCompleted: Boolean = false,
+
+    /**
+     * Set to the id of the linked edition this row was mirrored from, and null
+     * once the user actually reads or listens to *this* item.
+     *
+     * A mirrored row carries a trustworthy [progress] fraction but only a
+     * best-effort [positionMs]/[currentPage]/[chapterIndex], because the writer
+     * does not always know the target's page count or chapter layout. Consumers
+     * that do know it — the reader, once the book is parsed — should recompute
+     * the concrete position from [progress] while this is non-null.
+     *
+     * Declared without a `defaultValue` to match the bare `ALTER TABLE … ADD
+     * COLUMN` used by the v28 migration.
+     */
+    @ColumnInfo(name = "mirrored_from_item_id")
+    val mirroredFromItemId: Long? = null,
 )

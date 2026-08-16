@@ -8,6 +8,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.export.BulkExportJobQueue
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -215,6 +216,21 @@ class CreateBulkExportUseCaseTest {
         override suspend fun clearAllDownloadStates() = throw NotImplementedError()
         override suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) =
             throw NotImplementedError()
+
+        override suspend fun getEditionGroupPeers(groupId: String, excludeId: Long): List<LibraryItemEntity> =
+            emptyList()
+
+        override fun observeEditionGroupPeers(
+            groupId: String,
+            excludeId: Long,
+        ): Flow<List<LibraryItemEntity>> = throw NotImplementedError()
+
+        override suspend fun countEditionGroup(groupId: String): Int = 0
+
+        override suspend fun updateEditionGroup(itemId: Long, groupId: String?) = Unit
+
+        override suspend fun getEditionLinkCandidates(mediaType: String): List<LibraryItemEntity> =
+            emptyList()
 
         override suspend fun updateDownloadProgress(itemId: Long, progress: Float) =
             throw NotImplementedError()

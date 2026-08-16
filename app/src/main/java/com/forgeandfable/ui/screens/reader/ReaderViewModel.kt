@@ -205,10 +205,14 @@ class ReaderViewModel @Inject constructor(
     ) {
         epubSession = parsed
         val settings = userSettingsDao.get() ?: UserSettingsEntity()
-        val chapterIndex = ReaderNavigation.clampChapter(
-            progress?.chapterIndex ?: 0,
-            parsed.chapters.size,
-        )
+        // A mirrored position carries a trustworthy fraction but a chapter index
+        // written without knowledge of this book's spine, so derive the chapter
+        // from the fraction instead of believing the stored index.
+        val chapterIndex = if (progress?.mirroredFromItemId != null) {
+            ReaderNavigation.chapterForProgress(progress.progress, parsed.chapters.size)
+        } else {
+            ReaderNavigation.clampChapter(progress?.chapterIndex ?: 0, parsed.chapters.size)
+        }
         val chapter = parsed.chapters[chapterIndex]
         _uiState.value = _uiState.value.copy(
             chapterIndex = chapterIndex,
@@ -252,6 +256,10 @@ class ReaderViewModel @Inject constructor(
             path = path,
             requestedPage = progress?.currentPage?.takeIf { it > 0 } ?: 1,
             initial = true,
+            // A mirrored row may have been written before this PDF's page count
+            // was known, so keep the fraction to re-derive the page once the
+            // document reports its true length.
+            derivedFromProgress = progress?.progress?.takeIf { progress.mirroredFromItemId != null },
         )
     }
 
@@ -259,11 +267,23 @@ class ReaderViewModel @Inject constructor(
         path: String,
         requestedPage: Int,
         initial: Boolean = false,
+        derivedFromProgress: Double? = null,
     ) {
         runCatching {
             pdfPageRenderer.renderPage(path, requestedPage)
         }.fold(
             onSuccess = { page ->
+                // The first render is what tells us how many pages the document
+                // has. Only now can a mirrored fraction be turned into a page,
+                // so jump there before publishing state or saving progress —
+                // otherwise the save below would overwrite the mirror with page 1.
+                if (derivedFromProgress != null) {
+                    val target = PdfPaging.pageForProgress(derivedFromProgress, page.totalPages)
+                    if (target != page.pageNumber) {
+                        renderPdfPage(path, target, initial)
+                        return@fold
+                    }
+                }
                 _uiState.value = _uiState.value.copy(
                     chapterTitle = "Page ${page.pageNumber}",
                     chapterContent = "",

@@ -328,6 +328,17 @@ data class BookDetailUiState(
     val isCompleted: Boolean = false,
     val pendingDownloadConfirmation: LibraryItemEntity? = null,
     val pendingDownloadIsRetry: Boolean = false,
+    /** Other editions of this work whose position is kept in step with this one. */
+    val linkedEditions: List<LinkedEdition> = emptyList(),
+    /** Unlinked items of the opposite media type, offered when the link picker is open. */
+    val editionCandidates: List<LibraryItemEntity> = emptyList(),
+    val isEditionPickerOpen: Boolean = false,
+)
+
+/** A linked edition plus the position it currently resumes at. */
+data class LinkedEdition(
+    val item: LibraryItemEntity,
+    val progress: Float,
 )
 
 enum class DownloadProvider { TORBOX, REAL_DEBRID }
@@ -382,6 +393,14 @@ class BookDetailViewModel @Inject constructor(
     /** Held so a re-load doesn't stack a second collector on the same row. */
     private var downloadStateJob: Job? = null
     private var progressJob: Job? = null
+    private var linkedEditionsJob: Job? = null
+
+    /**
+     * Row id of the item currently on screen, or null while the screen is showing
+     * a search result that has not been saved to the library yet. Edition links
+     * are rows pointing at rows, so they can only be offered once there is one.
+     */
+    private var loadedItemId: Long? = null
     private var overrideWriteGeneration = 0L
 
     init {
@@ -427,9 +446,11 @@ class BookDetailViewModel @Inject constructor(
                     isLoading = false,
                     deliveryOverride = parseDeliveryOverride(item.audiobookDeliveryOverride),
                 )
+                loadedItemId = item.id
                 observeChapterCount(item.id)
                 observeDownloadState(item.id)
                 observeReadingProgress(item.id)
+                observeLinkedEditions(item.id)
                 autoResumeDownload(item, manual = false)
                 searchSourcesUnlessSettled(item, targetMediaType)
                 return@launch
@@ -451,9 +472,11 @@ class BookDetailViewModel @Inject constructor(
                     ),
                 )
                 if (savedPendingItem != null) {
+                    loadedItemId = savedPendingItem.id
                     observeChapterCount(savedPendingItem.id)
                     observeDownloadState(savedPendingItem.id)
                     observeReadingProgress(savedPendingItem.id)
+                    observeLinkedEditions(savedPendingItem.id)
                     autoResumeDownload(savedPendingItem, manual = false)
                 }
                 searchSourcesUnlessSettled(savedPendingItem ?: pendingItem, targetMediaType)
@@ -2160,6 +2183,61 @@ class BookDetailViewModel @Inject constructor(
                     isCompleted = progress?.isCompleted == true,
                 )
             }
+        }
+    }
+
+    // ── Linked editions ──────────────────────────────────────────
+
+    /**
+     * Track the other editions of this work and how far each one has got, so the
+     * screen can offer to pick up in the other format at the equivalent point.
+     */
+    private fun observeLinkedEditions(itemId: Long) {
+        linkedEditionsJob?.cancel()
+        linkedEditionsJob = viewModelScope.launch {
+            libraryRepository.observeLinkedEditions(itemId).collect { editions ->
+                val withProgress = editions.map { edition ->
+                    LinkedEdition(
+                        item = edition,
+                        progress = libraryRepository.getProgress(edition.id)
+                            ?.progress?.toFloat()?.coerceIn(0f, 1f) ?: 0f,
+                    )
+                }
+                _uiState.update { it.copy(linkedEditions = withProgress) }
+            }
+        }
+    }
+
+    fun openEditionPicker() {
+        val itemId = loadedItemId ?: return
+        viewModelScope.launch {
+            val candidates = libraryRepository.editionLinkCandidates(itemId)
+            _uiState.update { it.copy(editionCandidates = candidates, isEditionPickerOpen = true) }
+        }
+    }
+
+    fun dismissEditionPicker() {
+        _uiState.update { it.copy(isEditionPickerOpen = false, editionCandidates = emptyList()) }
+    }
+
+    fun linkEdition(otherItemId: Long) {
+        val itemId = loadedItemId ?: return
+        viewModelScope.launch {
+            libraryRepository.linkEditions(itemId, otherItemId)
+            _uiState.update {
+                it.copy(
+                    isEditionPickerOpen = false,
+                    editionCandidates = emptyList(),
+                    sourceActionMessage = "Editions linked — position will stay in sync",
+                )
+            }
+        }
+    }
+
+    fun unlinkEdition(otherItemId: Long) {
+        viewModelScope.launch {
+            libraryRepository.unlinkEdition(otherItemId)
+            _uiState.update { it.copy(sourceActionMessage = "Edition unlinked") }
         }
     }
 
