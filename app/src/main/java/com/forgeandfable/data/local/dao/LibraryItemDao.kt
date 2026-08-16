@@ -139,6 +139,28 @@ interface LibraryItemDao {
     @Query("UPDATE library_items SET audiobookDeliveryOverride = :value WHERE id = :itemId")
     suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?)
 
+    // ── Linked editions ──────────────────────────────────────────
+
+    @Query("SELECT * FROM library_items WHERE edition_group_id = :groupId AND id != :excludeId")
+    suspend fun getEditionGroupPeers(groupId: String, excludeId: Long): List<LibraryItemEntity>
+
+    @Query("SELECT * FROM library_items WHERE edition_group_id = :groupId AND id != :excludeId")
+    fun observeEditionGroupPeers(groupId: String, excludeId: Long): Flow<List<LibraryItemEntity>>
+
+    @Query("SELECT COUNT(*) FROM library_items WHERE edition_group_id = :groupId")
+    suspend fun countEditionGroup(groupId: String): Int
+
+    @Query("UPDATE library_items SET edition_group_id = :groupId WHERE id = :itemId")
+    suspend fun updateEditionGroup(itemId: Long, groupId: String?)
+
+    /** Candidates for linking: the other media type, not already in a group. */
+    @Query("""
+        SELECT * FROM library_items
+        WHERE media_type != :mediaType AND edition_group_id IS NULL
+        ORDER BY title
+    """)
+    suspend fun getEditionLinkCandidates(mediaType: String): List<LibraryItemEntity>
+
     /**
      * Targeted progress write used by the transfer worker. Deliberately narrow:
      * a full entity update would race the status writes happening around it.

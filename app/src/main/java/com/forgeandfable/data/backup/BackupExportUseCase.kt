@@ -126,6 +126,7 @@ class BackupExportUseCase @Inject constructor(
             realDebridTorrentId = realDebridTorrentId,
             realDebridFileId = realDebridFileId,
             audiobookDeliveryOverride = audiobookDeliveryOverride,
+            editionGroupId = editionGroupId,
         )
 
     private fun ProgressEntity.toBackupDto(): ProgressBackupDto =
@@ -139,6 +140,7 @@ class BackupExportUseCase @Inject constructor(
             positionMs = positionMs,
             lastUpdatedAt = lastUpdatedAt,
             isCompleted = isCompleted,
+            mirroredFromItemId = mirroredFromItemId,
         )
 
     private fun UserSettingsEntity.toBackupDto(): UserSettingsBackupDto =

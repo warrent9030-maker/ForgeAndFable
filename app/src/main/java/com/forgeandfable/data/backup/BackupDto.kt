@@ -102,6 +102,8 @@ data class LibraryItemBackupDto(
     val realDebridTorrentId: String? = null,
     val realDebridFileId: Int? = null,
     val audiobookDeliveryOverride: String? = null,
+    /** Opaque id shared by linked editions of the same work; carries no user data. */
+    val editionGroupId: String? = null,
 )
 
 @Serializable
@@ -115,6 +117,8 @@ data class ProgressBackupDto(
     val positionMs: Long = 0L,
     val lastUpdatedAt: Long = 0L,
     val isCompleted: Boolean = false,
+    /** Backup-local id of the edition this position was mirrored from, remapped on import. */
+    val mirroredFromItemId: Long? = null,
 )
 
 @Serializable

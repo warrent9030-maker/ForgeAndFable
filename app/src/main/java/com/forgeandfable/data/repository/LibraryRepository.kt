@@ -1,5 +1,6 @@
 package com.forgeandfable.data.repository
 
+import com.forgeandfable.data.local.dao.ChapterDao
 import com.forgeandfable.data.local.dao.CollectionDao
 import com.forgeandfable.data.local.dao.BookmarkDao
 import com.forgeandfable.data.local.dao.LibraryItemDao
@@ -13,6 +14,7 @@ import com.forgeandfable.data.local.entity.HighlightEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.ListeningPositionHistoryEntity
+import com.forgeandfable.domain.edition.EditionProgressMapper
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.LibraryItem
 import com.forgeandfable.domain.model.MediaFormat
@@ -21,7 +23,11 @@ import com.forgeandfable.domain.model.RealDebridSourceIdentity
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.security.SensitiveDataRedactor
 import com.forgeandfable.domain.model.Progress
+import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /**
@@ -34,6 +40,7 @@ class LibraryRepository(
     private val collectionDao: CollectionDao,
     private val bookmarkDao: BookmarkDao,
     private val listeningPositionHistoryDao: ListeningPositionHistoryDao,
+    private val chapterDao: ChapterDao,
 ) {
 
     // ── Library items ────────────────────────────────────────────
@@ -326,16 +333,107 @@ class LibraryRepository(
             currentChapter = currentChapter,
             lastUpdatedAt = System.currentTimeMillis(),
             isCompleted = progress >= 1.0,
+            // This is a first-hand position, so it supersedes any mirror that
+            // an edition peer previously wrote here.
+            mirroredFromItemId = null,
         )
         progressDao.upsert(entity)
-        libraryItemDao.getById(itemId)?.let { item ->
+        val item = libraryItemDao.getById(itemId)
+        item?.let {
             libraryItemDao.update(
-                item.copy(
+                it.copy(
                     lastOpenedAt = System.currentTimeMillis(),
                     isFinished = progress >= 1.0,
                 ).sanitizeProviderData(),
             )
         }
+        item?.editionGroupId?.let { mirrorProgressToEditions(entity, it, itemId) }
+    }
+
+    // ── Linked editions ──────────────────────────────────────────
+
+    /**
+     * Pushes a freshly saved position onto every other edition of the same work.
+     *
+     * Mirrored rows are written straight to the DAO rather than back through
+     * [saveProgress], which both avoids a fan-out loop and keeps `lastOpenedAt`
+     * pinned to the edition the user actually opened.
+     */
+    private suspend fun mirrorProgressToEditions(
+        source: ProgressEntity,
+        groupId: String,
+        sourceItemId: Long,
+    ) {
+        libraryItemDao.getEditionGroupPeers(groupId, sourceItemId).forEach { peer ->
+            progressDao.upsert(
+                EditionProgressMapper.mirroredProgress(
+                    source = source,
+                    target = peer,
+                    existing = progressDao.getByItemId(peer.id),
+                    targetChapters = chapterDao.getForItem(peer.id),
+                ),
+            )
+        }
+    }
+
+    /** The other editions linked to [itemId], if any. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeLinkedEditions(itemId: Long): Flow<List<LibraryItemEntity>> =
+        libraryItemDao.observeById(itemId).flatMapLatest { item ->
+            val groupId = item?.editionGroupId
+            if (groupId == null) flowOf(emptyList())
+            else libraryItemDao.observeEditionGroupPeers(groupId, itemId)
+        }
+
+    /**
+     * Links [itemId] and [otherItemId] as editions of one work and immediately
+     * mirrors whichever side has the more recent position, so the link takes
+     * effect without waiting for the next read.
+     *
+     * If either item already belongs to a group, that group absorbs the other.
+     */
+    suspend fun linkEditions(itemId: Long, otherItemId: Long) {
+        if (itemId == otherItemId) return
+        val item = libraryItemDao.getById(itemId) ?: return
+        val other = libraryItemDao.getById(otherItemId) ?: return
+        val groupId = item.editionGroupId ?: other.editionGroupId ?: UUID.randomUUID().toString()
+        if (item.editionGroupId != groupId) libraryItemDao.updateEditionGroup(itemId, groupId)
+        if (other.editionGroupId != groupId) libraryItemDao.updateEditionGroup(otherItemId, groupId)
+
+        val itemProgress = progressDao.getByItemId(itemId)
+        val otherProgress = progressDao.getByItemId(otherItemId)
+        val newest = listOfNotNull(itemProgress, otherProgress)
+            .filter { it.mirroredFromItemId == null }
+            .maxByOrNull { it.lastUpdatedAt }
+            ?: return
+        mirrorProgressToEditions(newest, groupId, newest.libraryItemId)
+    }
+
+    /**
+     * Removes [itemId] from its edition group, leaving its own position intact.
+     *
+     * A group of one is meaningless, so the last remaining peer is unlinked too.
+     */
+    suspend fun unlinkEdition(itemId: Long) {
+        val groupId = libraryItemDao.getById(itemId)?.editionGroupId ?: return
+        libraryItemDao.updateEditionGroup(itemId, null)
+        val remaining = libraryItemDao.getEditionGroupPeers(groupId, itemId)
+        if (remaining.size == 1) libraryItemDao.updateEditionGroup(remaining.first().id, null)
+    }
+
+    /**
+     * Unlinked items of the opposite media type, best matches first.
+     *
+     * Titles that normalise to the same work key are surfaced at the top as
+     * suggestions; the rest follow so the user can link an edition our
+     * normalisation was too crude to spot.
+     */
+    suspend fun editionLinkCandidates(itemId: Long): List<LibraryItemEntity> {
+        val item = libraryItemDao.getById(itemId) ?: return emptyList()
+        val key = EditionProgressMapper.workKey(item.title, item.author)
+        return libraryItemDao.getEditionLinkCandidates(item.mediaType.name)
+            .filter { it.id != itemId }
+            .sortedByDescending { EditionProgressMapper.workKey(it.title, it.author) == key }
     }
 
     suspend fun getListeningPositionHistory(itemId: Long, limit: Int = 20): List<ListeningPositionHistoryEntity> =

@@ -114,6 +114,9 @@ class BackupImportUseCase @Inject constructor(
                     torBoxAudioParts = match.torBoxAudioParts,
                     downloadStatus = match.downloadStatus,
                     downloadError = match.downloadError,
+                    // A link the user made on this device outlives a restore that
+                    // simply has nothing to say about editions.
+                    editionGroupId = dto.editionGroupId ?: match.editionGroupId,
                 )
                 libraryItemDao.update(mergedEntity)
                 idMap[dto.id] = match.id
@@ -128,7 +131,16 @@ class BackupImportUseCase @Inject constructor(
             val newItemId = idMap[dto.libraryItemId] ?: run { recordSkip("progress entries"); return@forEach }
             val existingProgress = progressDao.getByItemId(newItemId)
             if (BackupConflictResolver.shouldUseBackupProgress(dto, existingProgress?.lastUpdatedAt)) {
-                progressDao.upsert(dto.toEntity(libraryItemId = newItemId))
+                // The mirror marker points at another library item, so it has to
+                // be remapped like any other id. If that edition did not come
+                // across, drop the marker: an unresolvable one would make the
+                // reader re-derive a position against a link that no longer exists.
+                progressDao.upsert(
+                    dto.toEntity(
+                        libraryItemId = newItemId,
+                        mirroredFrom = dto.mirroredFromItemId?.let { idMap[it] },
+                    ),
+                )
             }
         }
 
@@ -244,11 +256,15 @@ class BackupImportUseCase @Inject constructor(
             realDebridTorrentId = realDebridTorrentId,
             realDebridFileId = realDebridFileId,
             audiobookDeliveryOverride = normalizeAudiobookDeliveryOverride(audiobookDeliveryOverride),
+            editionGroupId = editionGroupId,
             downloadStatus = DownloadStatus.NONE,
             downloadError = null,
         )
 
-    private fun ProgressBackupDto.toEntity(libraryItemId: Long): ProgressEntity =
+    private fun ProgressBackupDto.toEntity(
+        libraryItemId: Long,
+        mirroredFrom: Long? = null,
+    ): ProgressEntity =
         ProgressEntity(
             libraryItemId = libraryItemId,
             progress = progress,
@@ -258,6 +274,7 @@ class BackupImportUseCase @Inject constructor(
             positionMs = positionMs,
             lastUpdatedAt = lastUpdatedAt,
             isCompleted = isCompleted,
+            mirroredFromItemId = mirroredFrom,
         )
 
     private fun BookmarkBackupDto.toEntity(libraryItemId: Long): BookmarkEntity =

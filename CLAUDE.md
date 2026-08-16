@@ -67,7 +67,7 @@ app/src/main/java/com/forgeandfable/
 │
 ├── data/                       # Persistence + networking
 │   ├── local/
-│   │   ├── AppDatabase.kt      # Room DB (schema v24)
+│   │   ├── AppDatabase.kt      # Room DB (schema v28)
 │   │   ├── dao/                # Data Access Objects
 │   │   │   ├── LibraryItemDao.kt
 │   │   │   ├── ProgressDao.kt
@@ -143,7 +143,7 @@ app/src/main/java/com/forgeandfable/
 
 ---
 
-## Database Schema (v24)
+## Database Schema (v28)
 
 **Single source of truth**: All UI state comes from Room flows. Network operations write to Room first, then UI reacts.
 
@@ -151,8 +151,8 @@ app/src/main/java/com/forgeandfable/
 
 | Table | Role | Key Fields |
 |-------|------|-----------|
-| `library_items` | Books & audiobooks metadata | `id`, `title`, `author`, `source`, `sourceId` (unique), `mediaType`, `format`, `localPath`, `remoteUrl` |
-| `progress` | Shared playback/reading position | `libraryItemId` (FK), `progress` (0.0–1.0), `positionMs`, `currentPage`, `isCompleted` |
+| `library_items` | Books & audiobooks metadata | `id`, `title`, `author`, `source`, `sourceId` (unique), `mediaType`, `format`, `localPath`, `remoteUrl`, `releaseDate`, `editionGroupId` |
+| `progress` | Shared playback/reading position | `libraryItemId` (FK), `progress` (0.0–1.0), `positionMs`, `currentPage`, `isCompleted`, `mirroredFromItemId` |
 | `chapters` | Audio chapters from M4B/MP3/EPUB | `libraryItemId` (FK), `startTime`, `title`, `duration` |
 | `bookmarks` | Ebook page markers | `libraryItemId` (FK), `pageNumber`, `timestamp` |
 | `highlights` | Text selections from ebooks | `libraryItemId` (FK), `text`, `location`, `timestamp` |
@@ -179,7 +179,7 @@ app/src/main/java/com/forgeandfable/
 |-------|------|
 | `bulk_export_jobs` | Async Kindle export tracking (status, progress, result) |
 
-**Migrations**: Explicit v1→v2 through v23→v24. No destructive fallback. Schema snapshots in `app/schemas/`.
+**Migrations**: Explicit v1→v2 through v27→v28. No destructive fallback. Schema snapshots in `app/schemas/`.
 
 ---
 
@@ -348,7 +348,7 @@ EncryptedScraperSecretStore
 - **`SourcesViewModel`** — Scraper/provider management
 
 ### Database & Persistence
-- **`AppDatabase.kt`** — Room DB class (v24, all entities, migrations 1→24)
+- **`AppDatabase.kt`** — Room DB class (v28, all entities, migrations 1→28)
 - **`LibraryItemDao.kt`** — Books/audiobooks CRUD + reactive flows
 - **`ProgressDao.kt`** — Progress tracking, last-active resolution
 - **`ScraperConfigDao.kt`** — Scraper config management
@@ -407,12 +407,12 @@ EncryptedScraperSecretStore
 
 ### Testing Strategy
 - **Unit tests**: `app/src/test/` — mock-based, no live APIs or provider accounts
-- **Instrumentation tests**: `app/src/androidTest/` — esp. Room migration tests (v20→v24, v23→v24)
+- **Instrumentation tests**: `app/src/androidTest/` — esp. Room migration tests (v20→latest, v23→v24, v25→v26, v26→v27, v27→v28)
 - **CI**: `.github/workflows/build.yml` — unit tests, lint, debug build, release build, OSV, Gitleaks
 
 ### Schemas & Migrations
 - Room schema snapshots: `app/schemas/com.forgeandfable.data.local.AppDatabase/`
-- Migrations: Explicit v1→2→...→24; no destructive fallback
+- Migrations: Explicit v1→2→...→27; no destructive fallback
 
 ---
 
