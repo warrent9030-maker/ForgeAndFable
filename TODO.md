@@ -12,7 +12,6 @@ This file lists work that is genuinely not complete. Implemented features belong
 
 - Add broader device coverage for Media3 service restoration, WorkManager recovery, notification actions, FileProvider sharing, and reader flows.
 - Add a protected production signing/distribution workflow; current release APKs are unsigned and CI publishes a debug alpha build.
-- Review and document support/incident handling for third-party provider outages.
 
 ## Boundaries
 

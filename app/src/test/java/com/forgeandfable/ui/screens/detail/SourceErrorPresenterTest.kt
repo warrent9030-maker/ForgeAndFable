@@ -47,6 +47,33 @@ class SourceErrorPresenterTest {
     }
 
     @Test
+    fun fiveHundredIsAProviderOutageNotAnAuthFailure() {
+        val presented = SourceErrorPresenter.present("HTTP 503 Service Unavailable")
+        assertEquals(SourceErrorCategory.PROVIDER_UNAVAILABLE, presented.category)
+        assertEquals(
+            "Source provider is temporarily unavailable. Try again later.",
+            presented.message,
+        )
+    }
+
+    @Test
+    fun unauthorizedIsCredentialsNotAnOutage() {
+        val presented = SourceErrorPresenter.present("HTTP 401 Unauthorized")
+        assertEquals(SourceErrorCategory.AUTHORIZATION, presented.category)
+        assertEquals(
+            "Source authorization failed. Check the provider settings.",
+            presented.message,
+        )
+    }
+
+    @Test
+    fun rateLimitAsksTheUserToWait() {
+        val presented = SourceErrorPresenter.present("HTTP 429 retry-after: 30")
+        assertEquals(SourceErrorCategory.RATE_LIMITED, presented.category)
+        assertEquals("Source is rate-limited. Try again in 30 seconds.", presented.message)
+    }
+
+    @Test
     fun stillShowsPlainUserFacingMessages() {
         // A benign sentence that happens to contain a number must NOT be hidden.
         assertEquals(false, SourceErrorPresenter.shouldHideRawPrimary("Found 200 results"))

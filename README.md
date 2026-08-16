@@ -31,6 +31,7 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Release
 - [PROJECT_MAP.md](PROJECT_MAP.md) — authoritative current architecture and source orientation.
 - [BUILD.md](BUILD.md) — reproducible local and CI commands.
 - [docs/privacy-policy.md](docs/privacy-policy.md) — current data and privacy behaviour.
+- [docs/provider-outages.md](docs/provider-outages.md) — support/incident handling when TorBox, Real-Debrid, catalogues, or scrapers are down.
 - [TODO.md](TODO.md) — genuinely deferred work.
 - [CODEX_AUDIT.md](CODEX_AUDIT.md) — dated historical audit; do not use it as the architecture source of truth.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — broad reference with historical sections; current details are maintained in `PROJECT_MAP.md`.

@@ -62,6 +62,7 @@ This is the authoritative quick orientation for the current application. Read it
 - Scraper credentials: `data/remote/auth/EncryptedScraperSecretStore.kt`.
 - Android backup/device-transfer rules exclude both encrypted stores, databases, downloads, and backup files.
 - Current data handling is documented in `docs/privacy-policy.md`.
+- Third-party outage triage is documented in `docs/provider-outages.md`. The app has no status backend; local library and already-downloaded files stay available.
 
 ## Testing
 
