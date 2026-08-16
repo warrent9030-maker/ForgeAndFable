@@ -109,8 +109,7 @@ class BookDetailDownloadCoordinatorPolicyTest {
             id = 0L,
             sourceId = "magnet-1",
             downloadStatus = DownloadStatus.READY,
-            downloadError = "stale",
-        ).copy(downloadCancellationRequested = true)
+        ).copy(downloadError = "stale", downloadCancellationRequested = true)
         val queued = queuedTransferCopy(source, persistedId = 99L)
         assertEquals(99L, queued.id)
         assertEquals(DownloadStatus.QUEUED, queued.downloadStatus)
@@ -119,7 +118,7 @@ class BookDetailDownloadCoordinatorPolicyTest {
 
         val uiState = MutableStateFlow(
             BookDetailUiState(
-                item = source.copy(id = 3L, title = "On screen"),
+                item = source.copy(title = "On screen"),
                 pendingFiles = listOf(
                     DebridDownloadableFile(
                         provider = DownloadProvider.TORBOX,
@@ -166,10 +165,8 @@ class BookDetailDownloadCoordinatorPolicyTest {
                 stored.copy(downloadProgress = 0.5f),
             ),
         )
-        assertSame(
-            BookDetailUiState(),
-            applyObservedDownload(BookDetailUiState(), stored),
-        )
+        val empty = BookDetailUiState()
+        assertSame(empty, applyObservedDownload(empty, stored))
     }
 
     @Test
