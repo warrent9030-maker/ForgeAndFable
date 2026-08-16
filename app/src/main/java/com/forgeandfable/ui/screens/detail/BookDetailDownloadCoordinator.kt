@@ -105,16 +105,13 @@ internal class BookDetailDownloadCoordinator(
         scope.launch {
             val stateItem = uiState.value.item ?: return@launch
             val savedItem = stateItem.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: stateItem
-            if (savedItem.shouldResumeDownload()) {
+            if (BookDetailDownloadResumePolicy.shouldResumeDownload(savedItem)) {
                 checkNetworkBeforeDownload(savedItem, isRetry = false) {
                     val acquired = runWithDownloadLock(savedItem.id) {
                         resumeSavedDownload(savedItem, manual = true)
                     }
                     if (!acquired) {
-                        uiState.value = uiState.value.copy(
-                            sourceActionError = null,
-                            sourceActionMessage = "Download is already running\u2014give it a moment\u2026",
-                        )
+                        uiState.value = uiState.value.withDownloadAlreadyRunning()
                     }
                 }
             } else {
@@ -169,17 +166,10 @@ internal class BookDetailDownloadCoordinator(
     }
 
     fun autoResumeDownload(item: LibraryItemEntity, manual: Boolean) {
-        // Stream prepare used to leave audiobooks as READY; auto-resuming that
-        // status starts a full device download the user never requested. Explicit
-        // Add & Download still resumes READY via startAddSourceDownload(manual).
-        if (
-            !manual &&
-            item.mediaType == MediaType.AUDIOBOOK &&
-            item.downloadStatus == DownloadStatus.READY
-        ) {
+        if (!BookDetailDownloadResumePolicy.shouldAttemptAutoResume(item, manual)) {
             return
         }
-        if (!item.shouldResumeDownload() || item.id <= 0L || !autoResumingItemIds.add(item.id)) {
+        if (!autoResumingItemIds.add(item.id)) {
             return
         }
         scope.launch {
@@ -223,7 +213,7 @@ internal class BookDetailDownloadCoordinator(
     }
 
     private suspend fun startAddSourceDownload(target: LibraryItemEntity) {
-        if (target.shouldResumeDownload()) {
+        if (BookDetailDownloadResumePolicy.shouldResumeDownload(target)) {
             runWithDownloadLock(target.id) {
                 resumeSavedDownload(target, manual = true)
             }
@@ -291,7 +281,7 @@ internal class BookDetailDownloadCoordinator(
 
     private suspend fun resumeSavedDownload(item: LibraryItemEntity, manual: Boolean) {
         val savedItem = item.id.takeIf { it > 0 }?.let { libraryRepository.getById(it) } ?: item
-        if (!savedItem.shouldResumeDownload()) return
+        if (!BookDetailDownloadResumePolicy.shouldResumeDownload(savedItem)) return
         if (savedItem.realDebridTorrentId != null || savedItem.source == ContentSource.REAL_DEBRID) {
             if (savedItem.realDebridTorrentId.isNullOrBlank() &&
                 !DownloadSourcePolicy.isMagnetUrl(savedItem.remoteUrl) &&
@@ -442,10 +432,12 @@ internal class BookDetailDownloadCoordinator(
         }
         val createResult = sourceResult.getOrNull()
         if (sourceResult.isFailure || createResult == null) {
-            val error = sourceResult.exceptionOrNull()
             uiState.value = uiState.value.copy(
                 sourceAddingId = null,
-                sourceActionError = error?.message ?: "Failed to queue ${sourceType.label} on TorBox",
+                sourceActionError = providerActionError(
+                    sourceResult.exceptionOrNull(),
+                    "Failed to queue ${sourceType.label} on TorBox",
+                ),
                 sourceActionMessage = null,
             )
             return null
@@ -523,7 +515,6 @@ internal class BookDetailDownloadCoordinator(
                                 torrentId = torrent.id,
                                 files = readiness.files.filter { it.id in selection.fileIds },
                                 manual = manual,
-                                sourceType = sourceType,
                             )
                             is DownloadContentSelection.Choose -> showTorBoxFileChoice(currentItem, torrent.id, readiness.files, selection.fileIds)
                             DownloadContentSelection.Incompatible -> transferQueuer.markDownloadFailed(
@@ -545,17 +536,15 @@ internal class BookDetailDownloadCoordinator(
         val hash = fallbackHash ?: TorBoxRepository.extractInfoHash(currentItem.remoteUrl.orEmpty())
         val stillQueued = torBoxRepository.isQueued(sourceType, torrentId, hash).getOrDefault(false)
         if (stillQueued) {
-            val waiting = updateWaiting(
+            updateWaiting(
                 currentItem,
                 "TorBox is preparing this download. This will continue automatically.",
             )
-            transferQueuer.scheduleDebridRetry(waiting)
         } else {
-            val waiting = updateWaiting(
+            updateWaiting(
                 currentItem,
                 "TorBox accepted this request and is preparing it. This will continue automatically.",
             )
-            transferQueuer.scheduleDebridRetry(waiting)
         }
     }
 
@@ -635,7 +624,13 @@ internal class BookDetailDownloadCoordinator(
             val torrentResult = realDebridRepository.fetchTorrent(torrentId)
             val torrent = torrentResult.getOrNull()
             if (torrentResult.isFailure) {
-                transferQueuer.markDownloadFailed(currentItem, torrentResult.exceptionOrNull()?.message ?: "Failed to check Real-Debrid")
+                transferQueuer.markDownloadFailed(
+                    currentItem,
+                    providerActionError(
+                        torrentResult.exceptionOrNull(),
+                        "Failed to check Real-Debrid",
+                    ),
+                )
                 return
             }
             if (torrent == null) {
@@ -689,22 +684,10 @@ internal class BookDetailDownloadCoordinator(
             }
         }
 
-        val waiting = updateWaiting(
+        updateWaiting(
             currentItem,
             "Real-Debrid is preparing this download. This will continue automatically.",
         )
-        transferQueuer.scheduleDebridRetry(waiting)
-    }
-
-    /** Runs [block] while holding the per-item download lock. Returns false (and does nothing) if the lock is already held, so a Retry tap made while the background worker is mid-flight isn't silently swallowed. */
-    private suspend fun runWithDownloadLock(itemId: Long, block: suspend () -> Unit): Boolean {
-        if (!DebridDownloadLocks.tryAcquire(itemId)) return false
-        try {
-            block()
-        } finally {
-            DebridDownloadLocks.release(itemId)
-        }
-        return true
     }
 
     // ── File choice + waiting ──────────────────────────────────
@@ -789,11 +772,6 @@ internal class BookDetailDownloadCoordinator(
             realDebridFileId = target.realDebridFileId,
         )
     }
-
-    private fun LibraryItemEntity.shouldResumeDownload(): Boolean =
-        localFilePath.isNullOrBlank() &&
-            downloadStatus in resumableDownloadStatuses &&
-            (DownloadSourcePolicy.canStartTorBoxDownload(this) || DownloadSourcePolicy.canStartRealDebridDownload(this))
 
     // ── Pending-file conversions ────────────────────────────────
 

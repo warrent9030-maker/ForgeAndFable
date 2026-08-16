@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.detail
 
+import com.forgeandfable.data.download.DebridDownloadLocks
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.DebridAudioPart
@@ -12,11 +13,16 @@ import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxCreateResult
 import com.forgeandfable.data.repository.TorBoxDownloadableFile
 import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.domain.download.DownloadProgressDisplay
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.LibrarySynopsisPolicy
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.player.DEBRID_STREAM_STILL_PREPARING
+import com.forgeandfable.domain.player.DebridStreamPreparePolicy
+import com.forgeandfable.domain.player.TORRENT_SOURCE_NEEDS_DOWNLOAD
+import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.coroutines.flow.MutableStateFlow
 
 // TorBox WebDL host resolution is asynchronous and commonly takes longer than a
@@ -35,6 +41,99 @@ internal val resumableDownloadStatuses = setOf(
     DownloadStatus.DOWNLOADING,
 )
 
+internal const val DOWNLOAD_ALREADY_RUNNING_MESSAGE =
+    "Download is already running\u2014give it a moment\u2026"
+
+internal const val DOWNLOAD_QUEUED_MESSAGE = "Download queued"
+
+/** Redact credentials in a provider error before it reaches UI or Room. */
+internal fun providerActionError(error: Throwable?, fallback: String): String =
+    SensitiveDataRedactor.redactMessage(error?.message)?.takeIf { it.isNotBlank() } ?: fallback
+
+internal fun providerActionError(message: String): String =
+    SensitiveDataRedactor.redactMessage(message)?.takeIf { it.isNotBlank() } ?: message
+
+internal fun debridStreamFailureMessage(
+    torBoxEnabled: Boolean,
+    realDebridEnabled: Boolean,
+): String = if (!torBoxEnabled && !realDebridEnabled) {
+    TORRENT_SOURCE_NEEDS_DOWNLOAD
+} else {
+    DEBRID_STREAM_STILL_PREPARING
+}
+
+/**
+ * Runs [block] while holding the per-item download lock. Returns false (and
+ * does nothing) if the lock is already held, so a Retry tap made while the
+ * background worker is mid-flight isn't silently swallowed.
+ */
+internal suspend fun runWithDownloadLock(itemId: Long, block: suspend () -> Unit): Boolean {
+    if (!DebridDownloadLocks.tryAcquire(itemId)) return false
+    try {
+        block()
+    } finally {
+        DebridDownloadLocks.release(itemId)
+    }
+    return true
+}
+
+internal fun BookDetailUiState.withDownloadAlreadyRunning(): BookDetailUiState =
+    copy(sourceActionError = null, sourceActionMessage = DOWNLOAD_ALREADY_RUNNING_MESSAGE)
+
+internal fun itemClearedForStream(item: LibraryItemEntity): LibraryItemEntity? {
+    if (!DebridStreamPreparePolicy.shouldClearReadyForStream(item.downloadStatus, item.localFilePath)) {
+        return null
+    }
+    return item.copy(
+        downloadStatus = DownloadStatus.NONE,
+        downloadError = null,
+    )
+}
+
+internal fun queuedTransferCopy(item: LibraryItemEntity, persistedId: Long): LibraryItemEntity =
+    item.copy(
+        id = persistedId,
+        downloadStatus = DownloadStatus.QUEUED,
+        downloadError = null,
+        downloadCancellationRequested = false,
+    )
+
+internal fun BookDetailUiState.withQueuedTransfer(queued: LibraryItemEntity): BookDetailUiState =
+    copy(
+        item = item?.mergeDownloadState(queued),
+        sourceAddingId = queued.sourceId,
+        downloadProgress = null,
+        sourceActionMessage = DOWNLOAD_QUEUED_MESSAGE,
+        sourceActionError = null,
+        pendingFiles = emptyList(),
+        pendingLibraryItemId = null,
+        pendingTorrentId = null,
+    )
+
+internal fun downloadObservationUnchanged(
+    old: LibraryItemEntity,
+    new: LibraryItemEntity,
+): Boolean =
+    old.downloadStatus == new.downloadStatus &&
+        old.downloadProgress == new.downloadProgress &&
+        old.downloadError == new.downloadError &&
+        old.localFilePath == new.localFilePath &&
+        old.localPartPaths == new.localPartPaths
+
+internal fun applyObservedDownload(
+    state: BookDetailUiState,
+    stored: LibraryItemEntity,
+): BookDetailUiState {
+    val current = state.item ?: return state
+    return state.copy(
+        item = current.mergeDownloadState(stored),
+        downloadProgress = DownloadProgressDisplay.fractionOrNull(
+            stored.downloadStatus,
+            stored.downloadProgress,
+        ),
+    )
+}
+
 /** Submit a torrent to TorBox, surfacing failures on the shared UI state. */
 internal suspend fun submitTorBoxTorrent(
     uiState: MutableStateFlow<BookDetailUiState>,
@@ -44,10 +143,12 @@ internal suspend fun submitTorBoxTorrent(
     val torrentResult = torBoxRepository.submitTorrent(remote)
     val createResult = torrentResult.getOrNull()
     if (torrentResult.isFailure || createResult == null) {
-        val error = torrentResult.exceptionOrNull()
         uiState.value = uiState.value.copy(
             sourceAddingId = null,
-            sourceActionError = error?.message ?: "Failed to queue torrent on TorBox",
+            sourceActionError = providerActionError(
+                torrentResult.exceptionOrNull(),
+                "Failed to queue torrent on TorBox",
+            ),
             sourceActionMessage = null,
         )
         return null
@@ -66,7 +167,10 @@ internal suspend fun submitRealDebridMagnet(
     if (result.isFailure || createResult == null) {
         uiState.value = uiState.value.copy(
             sourceAddingId = null,
-            sourceActionError = result.exceptionOrNull()?.message ?: "Failed to add magnet to Real-Debrid",
+            sourceActionError = providerActionError(
+                result.exceptionOrNull(),
+                "Failed to add magnet to Real-Debrid",
+            ),
             sourceActionMessage = null,
         )
         return null

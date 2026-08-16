@@ -113,13 +113,7 @@ class BookDetailViewModel @Inject constructor(
     private var streamGeneration = 0L
     private var overrideWriteJob: Job? = null
     private var progressJob: Job? = null
-
-    /**
-     * Row id of the item currently on screen, or null while the screen is showing
-     * a search result that has not been saved to the library yet. Edition links
-     * are rows pointing at rows, so they can only be offered once there is one.
-     */
-    private var loadedItemId: Long? = null
+    private var chapterCountJob: Job? = null
     private var overrideWriteGeneration = 0L
 
     init {
@@ -164,11 +158,7 @@ class BookDetailViewModel @Inject constructor(
                     isLoading = false,
                     deliveryOverride = parseDeliveryOverride(item.audiobookDeliveryOverride),
                 )
-                loadedItemId = item.id
-                observeChapterCount(item.id)
-                downloadCoordinator.observeDownloadState(item.id)
-                observeReadingProgress(item.id)
-                linkedEditionController.observe(item.id)
+                observeLoadedItem(item.id)
                 downloadCoordinator.autoResumeDownload(item, manual = false)
                 searchSourcesUnlessSettled(item, targetMediaType)
                 return@launch
@@ -190,11 +180,7 @@ class BookDetailViewModel @Inject constructor(
                     ),
                 )
                 if (savedPendingItem != null) {
-                    loadedItemId = savedPendingItem.id
-                    observeChapterCount(savedPendingItem.id)
-                    downloadCoordinator.observeDownloadState(savedPendingItem.id)
-                    observeReadingProgress(savedPendingItem.id)
-                    linkedEditionController.observe(savedPendingItem.id)
+                    observeLoadedItem(savedPendingItem.id)
                     downloadCoordinator.autoResumeDownload(savedPendingItem, manual = false)
                 }
                 searchSourcesUnlessSettled(savedPendingItem ?: pendingItem, targetMediaType)
@@ -383,7 +369,7 @@ class BookDetailViewModel @Inject constructor(
             } else {
                 AudiobookPlaybackResult.Failed(
                     AudiobookStreamResult.ResolutionFailed(
-                        streamCoordinator.debridStreamFailureMessage(downloadable),
+                        streamCoordinator.debridStreamFailureMessage(),
                     ),
                 )
             }
@@ -414,7 +400,7 @@ class BookDetailViewModel @Inject constructor(
                 AudiobookPlaybackResult.Failed(
                     AudiobookStreamResult.ResolutionFailed(
                         if (DownloadSourcePolicy.isMagnetUrl(exact.remoteUrl)) {
-                            streamCoordinator.debridStreamFailureMessage(exact)
+                            streamCoordinator.debridStreamFailureMessage()
                         } else {
                             "This source cannot be streamed. Use Add & Download instead."
                         },
@@ -604,6 +590,7 @@ class BookDetailViewModel @Inject constructor(
                 snackbarController.show("Added to library")
             }
             markMatchingSource(_uiState, enrichedItem)
+            observeLoadedItem(enrichedItem.id)
             if (shouldAttemptDownload) {
                 _uiState.value = _uiState.value.copy(sourceActionMessage = "Starting download...")
                 downloadCoordinator.addSource(enrichedItem)
@@ -710,8 +697,16 @@ class BookDetailViewModel @Inject constructor(
 
     // ── Observers ──────────────────────────────────────────────
 
+    private fun observeLoadedItem(itemId: Long) {
+        observeChapterCount(itemId)
+        downloadCoordinator.observeDownloadState(itemId)
+        observeReadingProgress(itemId)
+        linkedEditionController.observe(itemId)
+    }
+
     private fun observeChapterCount(itemId: Long) {
-        viewModelScope.launch {
+        chapterCountJob?.cancel()
+        chapterCountJob = viewModelScope.launch {
             chapterRepository.observe(itemId).collect { chapters ->
                 _uiState.value = _uiState.value.copy(chapterCount = chapters.size)
             }

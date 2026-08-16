@@ -19,15 +19,12 @@ import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.model.ContentSource
-import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.RealDebridSourceIdentity
 import com.forgeandfable.domain.player.CachedDebridStreamPolicy
-import com.forgeandfable.domain.player.DEBRID_STREAM_STILL_PREPARING
 import com.forgeandfable.domain.player.DebridCacheHints
 import com.forgeandfable.domain.player.DebridCacheProvider
 import com.forgeandfable.domain.player.DebridStreamPreparePolicy
-import com.forgeandfable.domain.player.TORRENT_SOURCE_NEEDS_DOWNLOAD
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -51,13 +48,7 @@ internal class BookDetailDebridStreamCoordinator(
      * worker will treat the title as a pending device download.
      */
     suspend fun clearReadyStatusForStream(item: LibraryItemEntity): LibraryItemEntity {
-        if (!DebridStreamPreparePolicy.shouldClearReadyForStream(item.downloadStatus, item.localFilePath)) {
-            return item
-        }
-        val cleared = item.copy(
-            downloadStatus = DownloadStatus.NONE,
-            downloadError = null,
-        )
+        val cleared = itemClearedForStream(item) ?: return item
         if (item.id > 0L) {
             libraryRepository.update(cleared)
             WorkManager.getInstance(appContext)
@@ -115,14 +106,9 @@ internal class BookDetailDebridStreamCoordinator(
         }
     }
 
-    fun debridStreamFailureMessage(source: LibraryItemEntity): String {
+    fun debridStreamFailureMessage(): String {
         val state = uiState.value
-        return when {
-            !state.torBoxEnabled && !state.realDebridEnabled -> TORRENT_SOURCE_NEEDS_DOWNLOAD
-            source.torBoxTorrentId != null || !source.realDebridTorrentId.isNullOrBlank() ->
-                DEBRID_STREAM_STILL_PREPARING
-            else -> DEBRID_STREAM_STILL_PREPARING
-        }
+        return debridStreamFailureMessage(state.torBoxEnabled, state.realDebridEnabled)
     }
 
     private suspend fun prepareTorBoxStream(

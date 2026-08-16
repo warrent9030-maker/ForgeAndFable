@@ -16,7 +16,6 @@ import com.forgeandfable.data.repository.TorBoxAudioParts
 import com.forgeandfable.data.repository.TorBoxDownloadableFile
 import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
-import com.forgeandfable.domain.download.DownloadProgressDisplay
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.LibrarySynopsisPolicy
 import com.forgeandfable.domain.model.MediaType
@@ -53,21 +52,9 @@ internal class BookDetailTransferQueuer(
         downloadStateJob = scope.launch {
             libraryRepository.observeById(itemId)
                 .filterNotNull()
-                .distinctUntilChanged { old, new ->
-                    old.downloadStatus == new.downloadStatus &&
-                        old.downloadProgress == new.downloadProgress &&
-                        old.downloadError == new.downloadError &&
-                        old.localFilePath == new.localFilePath &&
-                        old.localPartPaths == new.localPartPaths
-                }
+                .distinctUntilChanged(::downloadObservationUnchanged)
                 .collect { stored ->
-                    uiState.update { state ->
-                        val current = state.item ?: return@update state
-                        state.copy(
-                            item = current.mergeDownloadState(stored),
-                            downloadProgress = activeDownloadProgress(stored),
-                        )
-                    }
+                    uiState.update { applyObservedDownload(it, stored) }
                 }
         }
     }
@@ -79,8 +66,6 @@ internal class BookDetailTransferQueuer(
     suspend fun downloadGroupedTorBoxAudioParts(
         savedItem: LibraryItemEntity,
         parts: List<TorBoxAudioPart>,
-        token: String,
-        sourceType: TorBoxSourceType,
     ) {
         queueTransfer(savedItem.copy(torBoxAudioParts = TorBoxAudioParts.encode(parts)))
     }
@@ -167,7 +152,6 @@ internal class BookDetailTransferQueuer(
         torrentId: Int,
         files: List<TorBoxDownloadableFile>,
         manual: Boolean,
-        sourceType: TorBoxSourceType = TorBoxSourceType.fromSourceId(item.sourceId),
     ) {
         val parts = files.toTorBoxDebridAudioParts(DebridAudioProvider.TORBOX)
         val ready = item.copy(
@@ -216,7 +200,7 @@ internal class BookDetailTransferQueuer(
             sourceActionMessage = "Downloading audiobook parts",
             sourceActionError = null,
         )
-        downloadGroupedTorBoxAudioParts(downloading, parts, token, sourceType)
+        downloadGroupedTorBoxAudioParts(downloading, parts)
     }
 
     suspend fun maybeDownloadRealDebridFile(
@@ -308,7 +292,7 @@ internal class BookDetailTransferQueuer(
         )
         val failed = item.copy(
             downloadStatus = DownloadStatus.FAILED,
-            downloadError = message,
+            downloadError = providerActionError(message),
         )
         libraryRepository.update(failed)
         markMatchingSource(uiState, failed)
@@ -332,7 +316,7 @@ internal class BookDetailTransferQueuer(
                 item = uiState.value.item?.mergeDownloadState(failed),
                 sourceAddingId = null,
                 downloadProgress = null,
-                sourceActionError = message,
+                sourceActionError = providerActionError(message),
                 sourceActionMessage = null,
             )
         }
@@ -350,38 +334,21 @@ internal class BookDetailTransferQueuer(
         )
     }
 
-    /** Shared with Home so both screens agree; see [DownloadProgressDisplay]. */
-    private fun activeDownloadProgress(item: LibraryItemEntity): Float? =
-        DownloadProgressDisplay.fractionOrNull(item.downloadStatus, item.downloadProgress)
-
     private suspend fun queueTransfer(item: LibraryItemEntity) {
-        val id = upsertLibraryItem(libraryRepository, item.copy(
-            downloadStatus = DownloadStatus.QUEUED,
-            downloadError = null,
-            downloadCancellationRequested = false,
-        ))
-        val queued = item.copy(
-            id = id,
+        val upserted = item.copy(
             downloadStatus = DownloadStatus.QUEUED,
             downloadError = null,
             downloadCancellationRequested = false,
         )
+        val id = upsertLibraryItem(libraryRepository, upserted)
+        val queued = queuedTransferCopy(item, id)
         markMatchingSource(uiState, queued)
         val settings = userSettingsDao.get()
         DebridDownloadRetryWorker.enqueueItem(appContext, queued.id, settings?.allowMobileDataDownloads == true)
         // The row may have only just been created (download straight from a
         // search result), so this is the first point its progress is observable.
         observeDownloadState(queued.id)
-        uiState.value = uiState.value.copy(
-            item = uiState.value.item?.mergeDownloadState(queued),
-            sourceAddingId = queued.sourceId,
-            downloadProgress = null,
-            sourceActionMessage = "Download queued",
-            sourceActionError = null,
-            pendingFiles = emptyList(),
-            pendingLibraryItemId = null,
-            pendingTorrentId = null,
-        )
+        uiState.value = uiState.value.withQueuedTransfer(queued)
     }
 
     private suspend fun prepareDirectTorBoxItem(target: LibraryItemEntity): LibraryItemEntity {
