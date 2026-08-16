@@ -1,6 +1,7 @@
 package com.forgeandfable.ui.screens.detail
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.keepingSourceQuality
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.search.BookSearchRanking
@@ -43,10 +44,10 @@ object SourceResultDeduper {
         BookSearchRanking.normalize(title) + "|" + format.name
 
     private fun qualityScore(item: LibraryItemEntity): Int {
-        // If the upstream populated qualityScore it'd be on the entity; we don't have
-        // it on LibraryItemEntity, so use a stable proxy: prefer known-size + audiobook
-        // ordering, since the ranker already pushes audiobooks up the list.
         var score = 0
+        item.sourceQuality?.let { quality ->
+            score += 1_000 + quality.compareKey()
+        }
         if (item.fileSize > 0L) score += 1
         if (item.mediaType == MediaType.AUDIOBOOK) score += 1
         return score
@@ -62,7 +63,7 @@ object SourceResultDeduper {
             val key = canonicalKey(item.title, item.format)
             val existing = byKey[key]
             byKey[key] = if (existing == null) {
-                item.copy(title = canonicalTitle(item.title))
+                item.copy(title = canonicalTitle(item.title)).keepingSourceQuality(item)
             } else {
                 pickBetter(existing, item)
             }

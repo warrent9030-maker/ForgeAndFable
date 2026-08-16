@@ -32,6 +32,7 @@ object SourceTrustMapper {
         if (candidate.downloadStatus == DownloadStatus.READY || candidate.downloadStatus == DownloadStatus.DOWNLOADED) score += 20
         score += DebridCacheHints.fromDescription(candidate.description)
             .cacheScoreBoost(torBoxEnabled = torBoxEnabled, realDebridEnabled = realDebridEnabled)
+        score += candidate.sourceQuality?.rankingBoost() ?: 0
         if (candidate.author.equals("Unknown", ignoreCase = true)) score -= 25
         if (candidate.title.contains("collection", ignoreCase = true)) score -= 20
         if (candidate.title.contains("complete", ignoreCase = true) && !target.title.contains("complete", ignoreCase = true)) score -= 10

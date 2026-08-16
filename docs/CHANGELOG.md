@@ -1,3 +1,16 @@
+# Unreleased — structured source quality
+
+## Added
+
+- Scraper `qualityScore` / `qualityTier` mappings are kept as structured search-hit data, not only mixed into the description blob. They stay off Room and backups: a saved library row does not pretend it still knows the provider score.
+- Source ranking, duplicate collapsing, the recommended-source summary, and source-card detail lines use that signal when a provider actually supplied it. Title match still outranks quality.
+
+## Validation
+
+- New unit tests for parse/rank/display (`SourceQualityTest`) plus coverage in `SourceTrustMapperTest`, `SourceResultDeduperTest`, `SourceRecommendationPolicyTest`, and `ScraperEngineTest`.
+
+---
+
 # Unreleased — settled sources on book detail
 
 ## Changed

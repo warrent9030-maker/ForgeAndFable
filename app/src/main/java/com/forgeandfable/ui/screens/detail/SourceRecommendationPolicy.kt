@@ -87,6 +87,7 @@ object SourceRecommendationPolicy {
             }
             if (candidate.format.name != "UNKNOWN") add(candidate.format.name)
             if (candidate.fileSize > 0L) add("file size available")
+            candidate.sourceQuality?.displayLabel()?.let(::add)
             hints.labels()
                 .filter { it != DebridCacheHints.NOT_CACHED_LABEL }
                 .filter { label ->

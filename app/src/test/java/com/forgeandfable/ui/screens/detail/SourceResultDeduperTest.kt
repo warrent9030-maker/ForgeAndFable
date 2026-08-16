@@ -1,9 +1,11 @@
 package com.forgeandfable.ui.screens.detail
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.withSourceQuality
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.search.SourceQuality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -69,6 +71,37 @@ class SourceResultDeduperTest {
 
         assertEquals(1, deduped.size)
         assertEquals("large", deduped[0].sourceId)
+    }
+
+    @Test
+    fun prefersProviderQualityOverALargerFile() {
+        val items = listOf(
+            item(title = "Dune", sourceId = "large-low", size = 500_000_000).withSourceQuality(
+                SourceQuality.parse(scoreRaw = "20", tierRaw = "CAM"),
+            ),
+            item(title = "Dune", sourceId = "small-hq", size = 5_000_000).withSourceQuality(
+                SourceQuality.parse(scoreRaw = "96", tierRaw = "HQ"),
+            ),
+        )
+
+        val deduped = SourceResultDeduper.dedupe(items)
+
+        assertEquals(1, deduped.size)
+        assertEquals("small-hq", deduped[0].sourceId)
+    }
+
+    @Test
+    fun canonicalTitleCopyKeepsProviderQuality() {
+        val items = listOf(
+            item(title = "dune", sourceId = "a").withSourceQuality(
+                SourceQuality.parse(scoreRaw = "84", tierRaw = "Standard"),
+            ),
+        )
+
+        val deduped = SourceResultDeduper.dedupe(items)
+
+        assertEquals("Dune", deduped.single().title)
+        assertEquals("Standard · 84", deduped.single().sourceQuality?.displayLabel())
     }
 
     @Test

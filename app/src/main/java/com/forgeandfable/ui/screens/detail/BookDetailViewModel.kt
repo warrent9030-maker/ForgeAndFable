@@ -19,6 +19,7 @@ import com.forgeandfable.data.download.DownloadNetworkPolicy
 import com.forgeandfable.data.download.MultipartDownloadResumePolicy
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.keepingSourceQuality
 import com.forgeandfable.data.remote.auth.DebridProviderKey
 import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.data.repository.AudibleRepository
@@ -1083,7 +1084,7 @@ class BookDetailViewModel @Inject constructor(
                                         sourceResult.copy(
                                             items = sourceResult.items.map { item ->
                                                 if (item.matchesSourceItem(sourceItem) && item.coverUrl.isNullOrBlank()) {
-                                                    item.copy(coverUrl = coverUrl)
+                                                    item.copy(coverUrl = coverUrl).keepingSourceQuality(item)
                                                 } else {
                                                     item
                                                 }
@@ -2734,7 +2735,7 @@ class BookDetailViewModel @Inject constructor(
             downloadStatus = download.downloadStatus,
             downloadError = download.downloadError,
             downloadProgress = download.downloadProgress,
-        )
+        ).keepingSourceQuality(this)
 
     private fun markMatchingSource(savedItem: LibraryItemEntity) {
         _uiState.update { state ->
