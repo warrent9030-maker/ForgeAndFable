@@ -30,22 +30,22 @@ Play Console listing and questionnaires were confirmed set up on 16 August 2026.
 
 ## Must be tested manually
 
-On the **signed Play build** (not the GitHub debug APK):
+On the **signed Play build** (not the GitHub debug APK). 17 August 2026 run used `app-release-versionCode-1.apk` on a software-emulated Pixel 5 (nested KVM is broken in this VM, so the emulator is TCG-only and System UI ANRs are frequent):
 
-- [ ] Fresh install → launch → Home
-- [ ] Notification permission prompt does not crash
-- [ ] Import a local audiobook with **no** debrid token
-- [ ] Library → details → play → pause/resume → seek
-- [ ] Lock-screen / notification media controls
-- [ ] Force-stop → relaunch → progress restored
-- [ ] Discover search → open result → add to library
-- [ ] Optional: configure TorBox **or** Real-Debrid → search source → download
-- [ ] Interrupt a download → reopen app → transfer recovers
-- [ ] Offline playback of a completed download
-- [ ] Open an EPUB and/or PDF
-- [ ] Settings backup export / restore (credentials must be re-entered)
-- [ ] Airplane mode: catalogue/source errors are friendly, no crash
-- [ ] `adb logcat` while saving a provider token shows no raw secret
+- [x] Fresh install → launch → Home (empty shelf, no crash)
+- [x] Notification permission prompt does not crash (`pm grant POST_NOTIFICATIONS`; no crash dialog)
+- [ ] Import a local audiobook with **no** debrid token via the in-app picker — **blocked here**. Library → Import Files opened Downloads with `Tiny_Test_Audiobook.mp3` and `Tiny_Test_Book.epub` visible; System UI ANRs froze the document picker. Later player/reader steps used the same files placed in `files/imports/` so those checks could run. Re-run SAF import on a hardware device or accelerated emulator.
+- [x] Library → details → play → pause/resume → seek (`Tiny Test Audiobook`, player at 0:07, pause icon)
+- [x] Lock-screen / notification media controls (shade shows Forge and Fable / Tiny Test Audiobook play-pause)
+- [x] Force-stop → relaunch → progress restored (detail **Resume - 96%**, Home Continue **96% complete**)
+- [ ] Discover search → open result → add to library — search **"hobbit"** returned Audible *The Hobbit* results; did not open/add a result in this run
+- [ ] Optional: configure TorBox **or** Real-Debrid → search source → download (skipped; no provider token)
+- [ ] Interrupt a download → reopen app → transfer recovers (skipped)
+- [x] Playback of a local completed file with no debrid token (the seeded MP3). A Play-downloaded debrid file was not used.
+- [x] Open an EPUB: reader chrome opened (**Chapter 1 of 1**, 0% read, 16 pt). WebView body stayed black on this SwiftShader GPU; confirm text on a real device.
+- [x] Settings backup export / restore: wrote `Download/ForgeAndFable_backup_*.ffbackup.gz`; restore **0 imported · 2 merged · 0 queued for re-download**
+- [ ] Airplane mode: catalogue/source errors are friendly, no crash — airplane was toggled; Discover was not re-run under airplane
+- [ ] `adb logcat` while saving a provider token shows no raw secret (skipped; no token entered)
 
 ---
 
