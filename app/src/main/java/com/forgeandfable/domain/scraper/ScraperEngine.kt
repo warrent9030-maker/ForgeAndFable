@@ -183,7 +183,7 @@ class ScraperEngine(
 
             val body = response.body?.safeString(ScraperRequestPolicy.MAX_RESPONSE_BYTES)
                 ?: throw Exception("Empty response body")
-            val rootJson = json.parseToJsonElement(body)
+            val rootJson = ScraperJsonBody.parse(body, json)
 
             val items = resolveJsonPath(rootJson, endpoint.responseMapping.itemsPath)?.let {
                 it.jsonArray
