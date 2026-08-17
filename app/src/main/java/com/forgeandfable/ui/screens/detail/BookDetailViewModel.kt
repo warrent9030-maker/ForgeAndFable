@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.download.DownloadNetworkPolicy
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.keepingSourceQuality
 import com.forgeandfable.data.remote.auth.TokenProvider
 import com.forgeandfable.data.repository.AudibleRepository
 import com.forgeandfable.data.repository.ChapterRepository
@@ -678,7 +679,7 @@ class BookDetailViewModel @Inject constructor(
                                         sourceResult.copy(
                                             items = sourceResult.items.map { item ->
                                                 if (item.matchesSourceItem(sourceItem) && item.coverUrl.isNullOrBlank()) {
-                                                    item.copy(coverUrl = coverUrl)
+                                                    item.copy(coverUrl = coverUrl).keepingSourceQuality(item)
                                                 } else {
                                                     item
                                                 }

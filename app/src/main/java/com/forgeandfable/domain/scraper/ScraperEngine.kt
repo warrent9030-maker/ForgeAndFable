@@ -2,11 +2,13 @@ package com.forgeandfable.domain.scraper
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
+import com.forgeandfable.data.local.entity.withSourceQuality
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.player.DebridCacheHints
+import com.forgeandfable.domain.search.SourceQuality
 import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -428,6 +430,10 @@ class ScraperEngine(
         val fileSize = mapping.fileSizePath?.let { resolveStringPath(obj, it)?.toLongOrNull() } ?: 0L
         val sourceDetails = buildSourceDetails(obj, mapping)
         val itemDescription = description.ifBlank { sourceDetails }
+        val sourceQuality = SourceQuality.parse(
+            scoreRaw = mapping.qualityScorePath?.let { resolveDisplayPath(obj, it) },
+            tierRaw = mapping.qualityTierPath?.let { resolveDisplayPath(obj, it) },
+        )
 
         return LibraryItemEntity(
             title = title,
@@ -442,7 +448,7 @@ class ScraperEngine(
             durationMs = duration,
             pageCount = pages,
             remoteUrl = mediaUrl ?: coverUrl,
-        )
+        ).withSourceQuality(sourceQuality)
     }
 
     private fun buildSourceDetails(

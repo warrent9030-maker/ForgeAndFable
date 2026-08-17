@@ -1940,8 +1940,8 @@ private fun sourceDetailLines(item: LibraryItemEntity, @Suppress("UNUSED_PARAMET
     val parts = mutableListOf<String>()
     // Format (MP3, EPUB, etc.)
     if (item.format.name != "UNKNOWN") parts += item.format.name
-    // File size
     item.fileSize.takeIf { it > 0L }?.let { parts += formatFileSize(it) }
+    item.sourceQuality?.displayLabel()?.let { parts += it }
     // Seeders — extracted from raw title since no structured field exists
     extractSeedsFromTitle(item.title)?.let { parts += it }
     // Indexer label extracted from raw title (e.g. "Tcsv", "Knaben")
