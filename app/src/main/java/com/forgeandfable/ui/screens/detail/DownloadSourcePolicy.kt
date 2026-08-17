@@ -78,6 +78,7 @@ object DownloadSourcePolicy {
         return when {
             item.downloadStatus == DownloadStatus.DOWNLOADED -> "Ready"
             item.downloadStatus == DownloadStatus.FAILED -> "Retry"
+            item.downloadStatus == DownloadStatus.PAUSED -> "Resume"
             item.downloadStatus == DownloadStatus.WAITING ||
                 item.downloadStatus == DownloadStatus.QUEUED -> "Waiting"
             item.downloadStatus == DownloadStatus.DOWNLOADING -> "Resume"

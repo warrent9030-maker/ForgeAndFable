@@ -25,6 +25,11 @@ class DownloadProgressDisplayTest {
         }
     }
 
+    @Test fun pausedKeepsTheLastHonestFraction() {
+        assertEquals(0.42f, DownloadProgressDisplay.fractionOrNull(DownloadStatus.PAUSED, 0.42f)!!, 0.0001f)
+        assertNull(DownloadProgressDisplay.fractionOrNull(DownloadStatus.PAUSED, 0f))
+    }
+
     @Test fun terminalStatusesIgnoreStaleProgress() {
         assertNull(DownloadProgressDisplay.fractionOrNull(DownloadStatus.DOWNLOADED, 1f))
         assertNull(DownloadProgressDisplay.fractionOrNull(DownloadStatus.FAILED, 0.8f))

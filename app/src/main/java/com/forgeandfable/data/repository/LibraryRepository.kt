@@ -16,6 +16,7 @@ import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.entity.ListeningPositionHistoryEntity
 import com.forgeandfable.domain.edition.EditionProgressMapper
 import com.forgeandfable.domain.model.ContentSource
+import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.LibraryItem
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
@@ -95,6 +96,9 @@ class LibraryRepository(
     suspend fun getPendingDebridDownloads(): List<LibraryItemEntity> =
         libraryItemDao.getPendingDebridDownloads()
 
+    suspend fun getPausedDownloads(): List<LibraryItemEntity> =
+        libraryItemDao.getPausedDownloads()
+
     suspend fun getRetryableFailedDownloads(maxAttempts: Int): List<LibraryItemEntity> =
         libraryItemDao.getRetryableFailedDownloads(maxAttempts)
 
@@ -150,6 +154,15 @@ class LibraryRepository(
 
     suspend fun isDownloadCancellationRequested(itemId: Long): Boolean =
         libraryItemDao.isDownloadCancellationRequested(itemId) == true
+
+    suspend fun isDownloadPauseRequested(itemId: Long): Boolean =
+        libraryItemDao.getDownloadStatus(itemId) == DownloadStatus.PAUSED.name
+
+    suspend fun requestDownloadPause(itemId: Long): Boolean =
+        libraryItemDao.requestDownloadPause(itemId) > 0
+
+    suspend fun requestDownloadResume(itemId: Long): Boolean =
+        libraryItemDao.requestDownloadResume(itemId) > 0
 
     suspend fun clearDownloadCancellation(itemId: Long, status: String, error: String?): Boolean =
         libraryItemDao.clearDownloadCancellation(itemId, status, error) > 0

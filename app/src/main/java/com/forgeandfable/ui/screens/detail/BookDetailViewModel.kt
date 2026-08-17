@@ -31,6 +31,7 @@ import com.forgeandfable.domain.player.toUserMessage
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.domain.search.isCurrentSearch
 import com.forgeandfable.domain.search.rethrowIfCancelled
+import com.forgeandfable.domain.download.DownloadQueueController
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -66,6 +67,7 @@ class BookDetailViewModel @Inject constructor(
     private val selectedItemHolder: SelectedItemHolder,
     private val snackbarController: SnackbarController,
     private val artworkStore: ArtworkStore,
+    private val downloadQueueController: DownloadQueueController,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -94,6 +96,7 @@ class BookDetailViewModel @Inject constructor(
         userSettingsDao = userSettingsDao,
         downloadNetworkPolicy = downloadNetworkPolicy,
         appContext = appContext,
+        downloadQueueController = downloadQueueController,
     )
     private val metadataEditor = BookDetailMetadataEditor(
         scope = viewModelScope,

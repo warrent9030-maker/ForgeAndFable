@@ -1,3 +1,15 @@
+# Unreleased — download queue pause and resume
+
+## Added
+
+- Pause and resume for the debrid download queue, including Home controls and notification actions. Pause is a durable hold: it does not set the cancellation marker, keeps completed multipart parts, and is not picked up by batch recovery. Cancel still wins if both markers are present.
+
+## Validation
+
+- Unit tests cover pause/resume policy (`DownloadQueueControlPolicyTest`) plus display, recovery, and primary-action coverage.
+
+---
+
 # Unreleased — structured source quality
 
 ## Added

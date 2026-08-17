@@ -42,4 +42,20 @@ class DebridDownloadRecoveryPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun `batch recovery never resumes a user-paused row`() {
+        assertFalse(
+            DebridDownloadRecoveryPolicy.includeInBatchRecovery(
+                mediaType = MediaType.EBOOK,
+                downloadStatus = DownloadStatus.PAUSED,
+            ),
+        )
+        assertFalse(
+            DebridDownloadRecoveryPolicy.includeInBatchRecovery(
+                mediaType = MediaType.AUDIOBOOK,
+                downloadStatus = DownloadStatus.PAUSED,
+            ),
+        )
+    }
 }

@@ -23,7 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -52,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.dao.LibraryWithProgress
 import com.forgeandfable.data.local.entity.CollectionEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.domain.download.DownloadQueueControlPolicy
+import com.forgeandfable.domain.download.DownloadQueueItem
+import com.forgeandfable.domain.download.DownloadQueueLevelAction
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeEmptyState
@@ -162,6 +167,11 @@ fun HomeScreen(
                         HomeActiveDownloadsSection(
                             items = uiState.allItems.activeDownloads(limit = 8),
                             onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
+                            onPause = viewModel::pauseDownload,
+                            onResume = viewModel::resumeDownload,
+                            onCancel = viewModel::cancelDownload,
+                            onPauseAll = viewModel::pauseAllDownloads,
+                            onResumeAll = viewModel::resumeAllDownloads,
                         )
                     }
                 }
@@ -517,14 +527,41 @@ private val ActiveDownloadStatuses = setOf(
     DownloadStatus.WAITING,
     DownloadStatus.READY,
     DownloadStatus.DOWNLOADING,
+    DownloadStatus.PAUSED,
 )
 
 @Composable
 fun HomeActiveDownloadsSection(
     items: List<LibraryWithProgress>,
     onItemClick: (LibraryItemEntity) -> Unit,
+    onPause: (Long) -> Unit = {},
+    onResume: (Long) -> Unit = {},
+    onCancel: (Long) -> Unit = {},
+    onPauseAll: () -> Unit = {},
+    onResumeAll: () -> Unit = {},
 ) {
-    ForgeSectionHeader("Downloading")
+    val queueAction = DownloadQueueControlPolicy.queueLevelAction(
+        items.map {
+            DownloadQueueItem(
+                mediaType = it.item.mediaType,
+                status = it.item.downloadStatus,
+                cancellationRequested = it.item.downloadCancellationRequested,
+            )
+        },
+    )
+    ForgeSectionHeader(
+        title = "Downloading",
+        actionLabel = when (queueAction) {
+            DownloadQueueLevelAction.PAUSE_ALL -> "Pause all"
+            DownloadQueueLevelAction.RESUME_ALL -> "Resume all"
+            null -> null
+        },
+        onAction = when (queueAction) {
+            DownloadQueueLevelAction.PAUSE_ALL -> onPauseAll
+            DownloadQueueLevelAction.RESUME_ALL -> onResumeAll
+            null -> null
+        },
+    )
     if (items.isEmpty()) {
         CompactEmptyHint("Downloads in progress will appear here.")
         return
@@ -532,67 +569,119 @@ fun HomeActiveDownloadsSection(
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         items.forEach { entry ->
             val percent = downloadPercentOrNull(entry.item)
+            val canPause = DownloadQueueControlPolicy.canPause(
+                mediaType = entry.item.mediaType,
+                status = entry.item.downloadStatus,
+                cancellationRequested = entry.item.downloadCancellationRequested,
+            )
+            val canResume = DownloadQueueControlPolicy.canResume(
+                status = entry.item.downloadStatus,
+                cancellationRequested = entry.item.downloadCancellationRequested,
+            )
+            val canCancel = DownloadQueueControlPolicy.canCancel(entry.item.downloadStatus)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(SurfaceContainerLow)
                     .border(1.dp, WhiteOverlay5, RoundedCornerShape(16.dp))
-                    .clickable { onItemClick(entry.item) }
-                    .padding(11.dp),
+                    .padding(start = 11.dp, top = 11.dp, bottom = 11.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ForgeCoverImage(
-                    url = entry.item.coverUrl,
-                    fallbackLabel = entry.item.title,
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        entry.item.title,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = OnSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onItemClick(entry.item) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ForgeCoverImage(
+                        url = entry.item.coverUrl,
+                        fallbackLabel = entry.item.title,
+                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
                     )
-                    if (percent == null) {
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            downloadStatusLabel(entry.item.downloadStatus),
+                            entry.item.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = OnSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (percent == null) {
+                            Text(
+                                downloadStatusLabel(entry.item.downloadStatus),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Primary,
+                            )
+                        } else {
+                            Spacer(Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { entry.item.downloadProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(999.dp)),
+                                color = Primary,
+                                trackColor = WhiteOverlay10,
+                            )
+                        }
+                    }
+                    if (percent != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "$percent%",
                             style = MaterialTheme.typography.labelSmall,
                             color = Primary,
-                        )
-                    } else {
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { entry.item.downloadProgress.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(999.dp)),
-                            color = Primary,
-                            trackColor = WhiteOverlay10,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
-                Spacer(Modifier.width(10.dp))
-                if (percent != null) {
-                    Text(
-                        "$percent%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Primary,
-                        fontWeight = FontWeight.Bold,
+                if (canPause) {
+                    QueueIconButton(
+                        icon = Icons.Filled.Pause,
+                        contentDescription = "Pause ${entry.item.title}",
+                        onClick = { onPause(entry.item.id) },
                     )
-                } else {
-                    Icon(
-                        Icons.Filled.Download,
-                        contentDescription = null,
-                        tint = Primary,
-                        modifier = Modifier.size(18.dp),
+                } else if (canResume) {
+                    QueueIconButton(
+                        icon = Icons.Filled.PlayArrow,
+                        contentDescription = "Resume ${entry.item.title}",
+                        onClick = { onResume(entry.item.id) },
+                    )
+                }
+                if (canCancel) {
+                    QueueIconButton(
+                        icon = Icons.Filled.Close,
+                        contentDescription = "Cancel ${entry.item.title}",
+                        onClick = { onCancel(entry.item.id) },
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QueueIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = Primary,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -681,6 +770,7 @@ private fun downloadStatusLabel(status: DownloadStatus): String = when (status) 
     DownloadStatus.WAITING -> "Waiting"
     DownloadStatus.READY -> "Ready"
     DownloadStatus.DOWNLOADING -> "Downloading"
+    DownloadStatus.PAUSED -> "Paused"
     else -> status.name.lowercase().replaceFirstChar { it.titlecase() }
 }
 

@@ -11,6 +11,7 @@ data class DownloadProgressState(
     val speedBytesPerSec: Long = 0L,
     val etaSeconds: Long = -1L,
     val isCancelled: Boolean = false,
+    val isPaused: Boolean = false,
 ) {
     val hasKnownSize: Boolean = totalBytes > 0L && bytesRead >= 0L
 

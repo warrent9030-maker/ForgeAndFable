@@ -17,6 +17,9 @@ fun LibraryItemEntity.downloadStateLabel(progress: Float? = null): String =
         downloadStatus == DownloadStatus.DOWNLOADING && progress != null ->
             "Downloading ${progress.formatPercent()}"
         downloadStatus == DownloadStatus.DOWNLOADING -> "Downloading"
+        downloadStatus == DownloadStatus.PAUSED && progress != null ->
+            "Paused ${progress.formatPercent()}"
+        downloadStatus == DownloadStatus.PAUSED -> "Paused"
         downloadStatus == DownloadStatus.READY -> "Ready to download"
         downloadStatus == DownloadStatus.WAITING ||
             downloadStatus == DownloadStatus.QUEUED -> "Waiting"
@@ -28,6 +31,7 @@ fun LibraryItemEntity.libraryGridDownloadBadgeLabel(): String =
     when {
         isDownloadedToDevice() -> "Downloaded"
         downloadStatus == DownloadStatus.DOWNLOADING -> "Downloading"
+        downloadStatus == DownloadStatus.PAUSED -> "Paused"
         downloadStatus == DownloadStatus.READY -> "Ready"
         downloadStatus == DownloadStatus.WAITING ||
             downloadStatus == DownloadStatus.QUEUED -> "Waiting"
@@ -39,6 +43,7 @@ enum class LibrarySeriesDownloadBadgeKind {
     Downloaded,
     Partial,
     Downloading,
+    Paused,
     Ready,
     Waiting,
     Failed,
@@ -84,12 +89,14 @@ fun List<LibraryItemEntity>.librarySeriesDownloadBadgeState(): LibrarySeriesDown
     }
 
     val highestPriorityItem = firstOrNull { it.downloadStatus == DownloadStatus.DOWNLOADING }
+        ?: firstOrNull { it.downloadStatus == DownloadStatus.PAUSED }
         ?: firstOrNull { it.downloadStatus == DownloadStatus.READY }
         ?: firstOrNull { it.downloadStatus == DownloadStatus.WAITING || it.downloadStatus == DownloadStatus.QUEUED }
         ?: firstOrNull { it.downloadStatus == DownloadStatus.FAILED }
 
     val kind = when (highestPriorityItem?.downloadStatus) {
         DownloadStatus.DOWNLOADING -> LibrarySeriesDownloadBadgeKind.Downloading
+        DownloadStatus.PAUSED -> LibrarySeriesDownloadBadgeKind.Paused
         DownloadStatus.READY -> LibrarySeriesDownloadBadgeKind.Ready
         DownloadStatus.WAITING,
         DownloadStatus.QUEUED -> LibrarySeriesDownloadBadgeKind.Waiting
