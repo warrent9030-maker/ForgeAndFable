@@ -1,9 +1,11 @@
 package com.forgeandfable.ui.screens.detail
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.withSourceQuality
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.search.SourceQuality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -116,6 +118,23 @@ class SourceRecommendationPolicyTest {
         )
 
         assertSame(rankedWinner, recommendation?.candidate)
+    }
+
+    @Test
+    fun summaryIncludesProviderQualityWhenPresent() {
+        val target = item("Dune", "Frank Herbert", remote = "magnet:?xt=urn:btih:target")
+        val candidate = item("Dune", "Frank Herbert", remote = "magnet:?xt=urn:btih:hq").withSourceQuality(
+            SourceQuality.parse(scoreRaw = "96", tierRaw = "HQ"),
+        )
+
+        val recommendation = SourceRecommendationPolicy.recommend(
+            target = target,
+            sources = listOf(SourceResult("Scraper", listOf(candidate))),
+            torBoxEnabled = true,
+            realDebridEnabled = false,
+        )
+
+        assertTrue(recommendation?.summary?.contains("HQ · 96") == true)
     }
 
     private fun item(title: String, author: String, remote: String? = null): LibraryItemEntity =

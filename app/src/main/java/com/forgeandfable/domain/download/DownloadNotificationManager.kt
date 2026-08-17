@@ -16,10 +16,12 @@ import androidx.core.content.ContextCompat
 import androidx.work.ForegroundInfo
 import com.forgeandfable.MainActivity
 import com.forgeandfable.R
+import com.forgeandfable.data.local.entity.LibraryItemEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.roundToLong
 
 @Singleton
 class DownloadNotificationManager @Inject constructor(
@@ -43,7 +45,7 @@ class DownloadNotificationManager @Inject constructor(
         val title = if (count == 1) "Downloading 1 item" else "Downloading $count items"
         val text = activeDownloads.joinToString(limit = 3) { it.title }
             .ifBlank { "Preparing downloads" }
-        return NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(title)
             .setContentText(text)
@@ -57,7 +59,9 @@ class DownloadNotificationManager @Inject constructor(
             .setOngoing(activeDownloads.isNotEmpty())
             .setOnlyAlertOnce(true)
             .setContentIntent(openLibraryIntent())
-            .build()
+        DownloadQueueControlPolicy.summaryNotificationActions(hasPausableItems = activeDownloads.isNotEmpty())
+            .forEach { action -> builder.addAction(notificationAction(action)) }
+        return builder.build()
     }
 
     fun buildItemNotification(state: DownloadProgressState): Notification {
@@ -67,22 +71,16 @@ class DownloadNotificationManager @Inject constructor(
             .setContentText(progressText(state))
             .setSubText("Forge & Fable")
             .setGroup(GROUP_KEY)
-            .setOngoing(!state.isCancelled)
+            .setOngoing(!state.isCancelled && !state.isPaused)
             .setOnlyAlertOnce(true)
             .setContentIntent(openLibraryIntent())
-            .addAction(
-                0,
-                "Cancel",
-                PendingIntent.getBroadcast(
-                    context,
-                    state.itemId.toInt(),
-                    DownloadCancelReceiver.cancelIntent(context, state.itemId),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
+        DownloadQueueControlPolicy.itemNotificationActions(
+            isPaused = state.isPaused,
+            isCancelled = state.isCancelled,
+        ).forEach { action -> builder.addAction(notificationAction(action, state.itemId)) }
         if (state.hasKnownSize) {
             builder.setProgress(100, (state.progress.coerceIn(0f, 1f) * 100).toInt(), false)
-        } else {
+        } else if (!state.isPaused) {
             builder.setProgress(0, 0, true)
         }
         return builder.build()
@@ -121,6 +119,26 @@ class DownloadNotificationManager @Inject constructor(
         }
     }
 
+    fun notifyPaused(item: LibraryItemEntity) {
+        val progress = item.downloadProgress.coerceIn(0f, 1f)
+        val totalBytes = item.fileSize.takeIf { it > 0L } ?: -1L
+        val bytesRead = if (totalBytes > 0L) {
+            (totalBytes * progress).roundToLong().coerceIn(0L, totalBytes)
+        } else {
+            -1L
+        }
+        notifyItem(
+            DownloadProgressState(
+                itemId = item.id,
+                title = item.title,
+                progress = progress,
+                bytesRead = bytesRead,
+                totalBytes = totalBytes,
+                isPaused = true,
+            ),
+        )
+    }
+
     fun cancelItem(itemId: Long) {
         NotificationManagerCompat.from(context).cancel(notificationId(itemId))
     }
@@ -154,7 +172,48 @@ class DownloadNotificationManager @Inject constructor(
         )
     }
 
+    private fun notificationAction(
+        action: DownloadNotificationAction,
+        itemId: Long = 0L,
+    ): NotificationCompat.Action {
+        val (title, intent, requestCode) = when (action) {
+            DownloadNotificationAction.PAUSE -> Triple(
+                "Pause",
+                DownloadCancelReceiver.pauseIntent(context, itemId),
+                300_000 + (itemId % 100_000).toInt(),
+            )
+            DownloadNotificationAction.RESUME -> Triple(
+                "Resume",
+                DownloadCancelReceiver.resumeIntent(context, itemId),
+                400_000 + (itemId % 100_000).toInt(),
+            )
+            DownloadNotificationAction.CANCEL -> Triple(
+                "Cancel",
+                DownloadCancelReceiver.cancelIntent(context, itemId),
+                200_000 + (itemId % 100_000).toInt(),
+            )
+            DownloadNotificationAction.PAUSE_ALL -> Triple(
+                "Pause all",
+                DownloadCancelReceiver.pauseAllIntent(context),
+                500_000,
+            )
+        }
+        return NotificationCompat.Action(
+            0,
+            title,
+            PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ),
+        )
+    }
+
     private fun progressText(state: DownloadProgressState): String {
+        if (state.isPaused) {
+            return if (state.progress > 0f) "Paused · ${formatPercent(state.progress)}" else "Paused"
+        }
         if (!state.hasKnownSize) return "Preparing download..."
         val speed = if (state.speedBytesPerSec > 0L) "${formatBytes(state.speedBytesPerSec)}/s" else "Calculating..."
         val eta = if (state.etaSeconds >= 0L) "ETA ${formatDuration(state.etaSeconds)}" else "ETA calculating"

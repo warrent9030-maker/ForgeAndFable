@@ -56,6 +56,17 @@ class DetailPrimaryActionPolicyTest {
     }
 
     @Test
+    fun `paused download shows enabled Resume with last progress`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.PAUSED),
+            progress = 0.4f,
+        )
+        assertEquals("Resume\n40%", state.label)
+        assertTrue(state.enabled)
+        assertEquals(0.4f, state.progress)
+    }
+
+    @Test
     fun `ebook without local file is not forced to Play`() {
         val state = DetailPrimaryActionPolicy.resolve(
             item(DownloadStatus.NONE, mediaType = MediaType.EBOOK, format = MediaFormat.EPUB),

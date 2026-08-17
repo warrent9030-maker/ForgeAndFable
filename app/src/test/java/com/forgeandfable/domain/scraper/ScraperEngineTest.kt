@@ -410,6 +410,8 @@ class ScraperEngineTest {
         assertTrue(item.description.contains("1.5 GB"))
         assertTrue(item.description.contains("Posted 2026-05-28"))
         assertTrue(item.description.contains("MP3"))
+        assertEquals(84, item.sourceQuality?.score)
+        assertEquals("Standard", item.sourceQuality?.tier)
     }
 
     @Test

@@ -61,6 +61,7 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
         // A foreground transfer can be interrupted without running coroutine cleanup when
         // Android kills the process. On every cold start, remove hidden partial files and
         // enqueue the durable worker so QUEUED/WAITING/READY/DOWNLOADING rows resume.
+        // User-paused rows stay PAUSED until an explicit resume.
         recoveryScope.launch {
             // Move any legacy inline scraper credentials into encrypted storage before
             // scheduled sync can read the definitions. Failures are represented on the

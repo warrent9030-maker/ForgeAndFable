@@ -284,11 +284,14 @@ fun BookDetailScreen(
                             item.canOpenLocalMedia() && item.mediaType == MediaType.AUDIOBOOK ->
                                 viewModel.streamRecommended()
 
-                            item.mediaType == MediaType.AUDIOBOOK ->
-                                viewModel.streamRecommended()
-
                             item.canOpenLocalMedia() ->
                                 onNavigateToReader(item.id.takeIf { it > 0 } ?: itemId)
+
+                            item.downloadStatus == DownloadStatus.PAUSED ->
+                                viewModel.addSource(item)
+
+                            item.mediaType == MediaType.AUDIOBOOK ->
+                                viewModel.streamRecommended()
 
                             item.downloadStatus == DownloadStatus.FAILED ->
                                 viewModel.retryPendingDownload()
@@ -340,14 +343,9 @@ fun BookDetailScreen(
                 val hasSourceItems = uiState.sources.any { it.items.isNotEmpty() }
                 val failedSourceCount = uiState.sources.count { it.error != null }
                 val showAlternativeSources = remember(item.id) { mutableStateOf(false) }
+                val searchStatus = SourceSearchProgress.statusLine(uiState.sources)
 
-                if (uiState.sourcesLoading) {
-                    Text(
-                        "Searching sources…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = OnSurfaceVariant,
-                    )
-                } else if (settledSource != null) {
+                if (settledSource != null) {
                     // Kept even with no source list, so a stream-only book can still
                     // be switched off "download first" when playback asks for a file.
                     if (item.mediaType == MediaType.AUDIOBOOK) {
@@ -373,6 +371,12 @@ fun BookDetailScreen(
                         label = "Find Other Sources",
                         enabled = true,
                         onClick = viewModel::findOtherSources,
+                    )
+                } else if (uiState.sources.isEmpty() && uiState.sourcesLoading) {
+                    Text(
+                        "Searching sources…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
                     )
                 } else if (uiState.sources.isEmpty()) {
                     Text(
@@ -453,7 +457,15 @@ fun BookDetailScreen(
                             Spacer(Modifier.height(8.dp))
                         }
                     }
-                    if (failedSourceCount > 0) {
+                    searchStatus?.let { status ->
+                        Text(
+                            status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (failedSourceCount > 0 && !uiState.sourcesLoading) {
                         SourceFailureSummary(
                             failedCount = failedSourceCount,
                             allFailed = !hasSourceItems,
@@ -1485,7 +1497,7 @@ private fun SourceResultCard(
     val dedupedItems = SourceResultDeduper.dedupe(source.items).filterNot { item ->
         excludedCandidate?.let { item.matchesSource(it) } == true
     }
-    if (dedupedItems.isEmpty() && source.error == null) return
+    if (!SourceSearchProgress.shouldShowCard(source, visibleItemCount = dedupedItems.size)) return
     val lowConfidenceItems = if (target == null) {
         emptyList()
     } else {
@@ -1520,16 +1532,31 @@ private fun SourceResultCard(
                     .weight(1f)
                     .padding(end = 12.dp),
             )
-            Text(
-                text = if (source.error != null) "Error" else "${dedupedItems.size} results",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (source.error != null) Error else Primary,
-                maxLines = 1,
-                textAlign = TextAlign.End,
-            )
+            if (source.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Primary,
+                )
+            } else {
+                Text(
+                    text = if (source.error != null) "Error" else "${dedupedItems.size} results",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (source.error != null) Error else Primary,
+                    maxLines = 1,
+                    textAlign = TextAlign.End,
+                )
+            }
         }
 
-        if (source.error != null) {
+        if (source.isLoading) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Searching…",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        } else if (source.error != null) {
             Spacer(Modifier.height(8.dp))
             Text(
                 text = SourceErrorPresenter.safePrimaryMessage(raw = source.error, fallback = source.error),
@@ -1916,8 +1943,8 @@ private fun sourceDetailLines(item: LibraryItemEntity, @Suppress("UNUSED_PARAMET
     val parts = mutableListOf<String>()
     // Format (MP3, EPUB, etc.)
     if (item.format.name != "UNKNOWN") parts += item.format.name
-    // File size
     item.fileSize.takeIf { it > 0L }?.let { parts += formatFileSize(it) }
+    item.sourceQuality?.displayLabel()?.let { parts += it }
     // Seeders — extracted from raw title since no structured field exists
     extractSeedsFromTitle(item.title)?.let { parts += it }
     // Indexer label extracted from raw title (e.g. "Tcsv", "Knaben")
@@ -2091,6 +2118,14 @@ internal object DetailPrimaryActionPolicy {
                 icon = Icons.Filled.Download,
                 contentDescription = "Downloading",
                 enabled = false,
+                progress = progress ?: 0f,
+            )
+
+            item.downloadStatus == DownloadStatus.PAUSED -> DetailPrimaryActionState(
+                label = progress?.let { "Resume\n${it.formatPercent()}" } ?: "Resume",
+                icon = Icons.Filled.Download,
+                contentDescription = "Resume download",
+                enabled = true,
                 progress = progress ?: 0f,
             )
 

@@ -2,6 +2,7 @@ package com.forgeandfable.ui.screens.detail
 
 import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.keepingSourceQuality
 import com.forgeandfable.data.repository.DebridAudioParts
 import com.forgeandfable.data.repository.DebridAudioProvider
 import com.forgeandfable.domain.metadata.ArtworkCandidate
@@ -28,6 +29,7 @@ data class SourceResult(
     val scraperName: String,
     val items: List<LibraryItemEntity>,
     val error: String? = null,
+    val isLoading: Boolean = false,
 )
 
 /**
@@ -313,7 +315,7 @@ internal fun LibraryItemEntity.mergeDownloadState(download: LibraryItemEntity): 
         downloadStatus = download.downloadStatus,
         downloadError = download.downloadError,
         downloadProgress = download.downloadProgress,
-    )
+    ).keepingSourceQuality(this)
 
 /** Stable library identity for an item, falling back to remote URL or name hash. */
 internal fun libraryIdentitySourceId(item: LibraryItemEntity): String =

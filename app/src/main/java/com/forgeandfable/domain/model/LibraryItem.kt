@@ -52,6 +52,7 @@ enum class DownloadStatus {
     WAITING,
     READY,
     DOWNLOADING,
+    PAUSED,
     DOWNLOADED,
     FAILED,
 }

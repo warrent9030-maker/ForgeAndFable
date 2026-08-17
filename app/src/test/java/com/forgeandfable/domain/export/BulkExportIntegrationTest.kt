@@ -515,6 +515,7 @@ class BulkExportIntegrationTest {
         override suspend fun getDownloadedItems() = throw NotImplementedError()
         override fun countActiveDownloads() = throw NotImplementedError()
         override suspend fun getPendingDebridDownloads() = throw NotImplementedError()
+        override suspend fun getPausedDownloads() = emptyList<LibraryItemEntity>()
         override suspend fun getRetryableFailedDownloads(maxAttempts: Int) = throw NotImplementedError()
         override suspend fun getBySource(source: String, sourceId: String) = throw NotImplementedError()
         override fun search(query: String) = throw NotImplementedError()
@@ -538,6 +539,9 @@ class BulkExportIntegrationTest {
         override suspend fun deleteById(id: Long) { store.remove(id) }
         override suspend fun requestDownloadCancellation(itemId: Long) = 0
         override suspend fun isDownloadCancellationRequested(itemId: Long): Boolean? = false
+        override suspend fun getDownloadStatus(itemId: Long): String? = store[itemId]?.downloadStatus?.name
+        override suspend fun requestDownloadPause(itemId: Long) = 0
+        override suspend fun requestDownloadResume(itemId: Long) = 0
         override suspend fun clearDownloadCancellation(itemId: Long, status: String, error: String?) = 0
         override suspend fun clearDownloadStateForItem(itemId: Long) = Unit
         override suspend fun repairMissingDownloadState(itemId: Long, remoteAudioParts: String?) = Unit

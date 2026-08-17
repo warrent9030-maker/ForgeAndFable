@@ -2314,6 +2314,7 @@ private fun LibrarySeriesDownloadIndicator(
         LibrarySeriesDownloadBadgeKind.Downloaded -> Primary
         LibrarySeriesDownloadBadgeKind.Partial -> Primary
         LibrarySeriesDownloadBadgeKind.Downloading -> PrimaryContainer
+        LibrarySeriesDownloadBadgeKind.Paused -> PrimaryContainer
         LibrarySeriesDownloadBadgeKind.Ready -> OnSurfaceVariant
         LibrarySeriesDownloadBadgeKind.Waiting -> SurfaceContainerHighest
         LibrarySeriesDownloadBadgeKind.Failed -> MaterialTheme.colorScheme.error

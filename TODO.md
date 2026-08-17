@@ -2,12 +2,6 @@
 
 This file lists work that is genuinely not complete. Implemented features belong in the current source map and changelog, not in this list.
 
-## Product polish
-
-- Add finer-grained loading indicators for individual catalogue/source providers.
-- Add richer structured source-quality signals where a provider supplies reliable data.
-- Improve queue-level pause/resume controls and notification actions while preserving cancellation semantics.
-
 ## Validation and operations
 
 - Add broader device coverage for Media3 service restoration, WorkManager recovery, notification actions, FileProvider sharing, and reader flows.

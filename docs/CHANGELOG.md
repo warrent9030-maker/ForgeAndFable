@@ -1,3 +1,40 @@
+# Unreleased — download queue pause and resume
+
+## Added
+
+- Pause and resume for the debrid download queue, including Home controls and notification actions. Pause is a durable hold: it does not set the cancellation marker, keeps completed multipart parts, and is not picked up by batch recovery. Cancel still wins if both markers are present.
+
+## Validation
+
+- Unit tests cover pause/resume policy (`DownloadQueueControlPolicyTest`) plus display, recovery, and primary-action coverage.
+
+---
+
+# Unreleased — structured source quality
+
+## Added
+
+- Scraper `qualityScore` / `qualityTier` mappings are kept as structured search-hit data, not only mixed into the description blob. They stay off Room and backups: a saved library row does not pretend it still knows the provider score.
+- Source ranking, duplicate collapsing, the recommended-source summary, and source-card detail lines use that signal when a provider actually supplied it. Title match still outranks quality.
+
+## Validation
+
+- New unit tests for parse/rank/display (`SourceQualityTest`) plus coverage in `SourceTrustMapperTest`, `SourceResultDeduperTest`, `SourceRecommendationPolicyTest`, and `ScraperEngineTest`.
+
+---
+
+# Unreleased — per-provider search loading
+
+## Changed
+
+- Book detail and Discover search now fill in one provider at a time. Slow scrapers no longer hide already-finished results, and the status line names the providers still running.
+
+## Validation
+
+- Unit tests cover incremental source rows, catalogue slots, and cancellation-safe result handling (`SourceSearchProgressTest`, `CatalogSearchProgressTest`, `CancellableSearchResultTest`).
+
+---
+
 # Unreleased — provider outage support guide
 
 ## Added

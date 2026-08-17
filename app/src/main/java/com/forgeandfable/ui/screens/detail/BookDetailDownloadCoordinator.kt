@@ -26,6 +26,8 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.LibrarySynopsisPolicy
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.RealDebridSourceIdentity
+import com.forgeandfable.domain.download.DownloadQueueControlPolicy
+import com.forgeandfable.domain.download.DownloadQueueController
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -53,6 +55,7 @@ internal class BookDetailDownloadCoordinator(
     private val userSettingsDao: UserSettingsDao,
     private val downloadNetworkPolicy: DownloadNetworkPolicy,
     private val appContext: Context,
+    private val downloadQueueController: DownloadQueueController,
 ) {
     private val transferQueuer = BookDetailTransferQueuer(
         scope = scope,
@@ -211,6 +214,23 @@ internal class BookDetailDownloadCoordinator(
     }
 
     private suspend fun startAddSourceDownload(target: LibraryItemEntity) {
+        if (
+            target.id > 0L &&
+            DownloadQueueControlPolicy.canResume(
+                status = target.downloadStatus,
+                cancellationRequested = target.downloadCancellationRequested,
+            )
+        ) {
+            downloadQueueController.resumeItem(target.id)
+            uiState.update { it.copy(
+                sourceAddingId = target.sourceId,
+                sourceActionMessage = "Download resumed",
+                sourceActionError = null,
+            ) }
+            transferQueuer.observeDownloadState(target.id)
+            return
+        }
+
         if (BookDetailDownloadResumePolicy.shouldResumeDownload(target)) {
             runWithDownloadLock(target.id) {
                 resumeSavedDownload(target, manual = true)

@@ -1,9 +1,11 @@
 package com.forgeandfable.ui.screens.detail
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.withSourceQuality
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.search.SourceQuality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +43,19 @@ class SourceTrustMapperTest {
             SourceTrustMapper.score(target, cached, torBoxEnabled = false, realDebridEnabled = true) >
                 SourceTrustMapper.score(target, uncached, torBoxEnabled = false, realDebridEnabled = true),
         )
+    }
+
+    @Test
+    fun providerQualityBreaksATieBetweenEqualTitleMatches() {
+        val target = item("Dune", "Frank Herbert")
+        val high = item("Dune", "Frank Herbert", size = 100).withSourceQuality(
+            SourceQuality.parse(scoreRaw = "96", tierRaw = "HQ"),
+        )
+        val low = item("Dune", "Frank Herbert", size = 100).withSourceQuality(
+            SourceQuality.parse(scoreRaw = "20", tierRaw = "CAM"),
+        )
+
+        assertTrue(SourceTrustMapper.score(target, high) > SourceTrustMapper.score(target, low))
     }
 
     private fun item(

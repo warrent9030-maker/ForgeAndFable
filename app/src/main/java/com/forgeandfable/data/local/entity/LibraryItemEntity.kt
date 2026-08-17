@@ -2,12 +2,14 @@ package com.forgeandfable.data.local.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Ignore
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.search.SourceQuality
 
 @Entity(
     tableName = "library_items",
@@ -109,7 +111,9 @@ data class LibraryItemEntity(
      * Written by the transfer worker on the same throttle as the download
      * notification, and reset to 0f whenever a transfer ends (completed,
      * failed, or cancelled) so a stale bar never outlives its download.
-     * Meaningful only while [downloadStatus] is DOWNLOADING.
+     * Pause keeps this fraction so Home and the notification can still show
+     * how far the transfer got. Meaningful while [downloadStatus] is
+     * DOWNLOADING or PAUSED.
      */
     @ColumnInfo(name = "download_progress", defaultValue = "0")
     val downloadProgress: Float = 0f,
@@ -158,4 +162,23 @@ data class LibraryItemEntity(
      */
     @ColumnInfo(name = "edition_group_id")
     val editionGroupId: String? = null,
-)
+) {
+    /**
+     * Provider-supplied quality for this search hit. Transient: Room does not
+     * persist it, backups do not include it, and a saved library row reads back
+     * as null. Used only to rank and label source candidates.
+     *
+     * A body property rather than a constructor `@Ignore` field, because Room
+     * requires the primary constructor to match persisted columns only.
+     */
+    @Ignore
+    var sourceQuality: SourceQuality? = null
+}
+
+fun LibraryItemEntity.withSourceQuality(quality: SourceQuality?): LibraryItemEntity = apply {
+    sourceQuality = quality
+}
+
+fun LibraryItemEntity.keepingSourceQuality(from: LibraryItemEntity): LibraryItemEntity = apply {
+    sourceQuality = from.sourceQuality
+}
