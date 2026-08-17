@@ -1,11 +1,11 @@
 # Closed-test release checklist
 
-Status after P0 engineering on 16 August 2026 (branch `cursor/closed-test-release-plan-f4db`).  
+Status after operator pack on 17 August 2026 (branch `cursor/closed-test-ops-a83c`).  
 Full findings: `docs/CLOSED_TEST_RELEASE_PLAN.md`.
 
 Legend: `[x]` done in this branch, already true in `main`, or confirmed by the operator. `[ ]` still open.
 
-Play Console listing and questionnaires were confirmed set up on 16 August 2026. GitHub Pages is **not** live on this private repo (`has_pages: false`; `https://warrent9030-maker.github.io/ForgeAndFable/` returns 404). If Console already has a different public HTTPS policy URL, that is fine — do not use a private GitHub blob link.
+Play Console listing and questionnaires were confirmed set up on 16 August 2026. This private repo **cannot** serve GitHub Pages (`has_pages: false`; the GitHub API returns 403 for Pages enablement). `https://warrent9030-maker.github.io/ForgeAndFable/` returns 404. If Console already has a different public HTTPS policy URL, that is fine — do not use a private GitHub blob link.
 
 ---
 
@@ -20,11 +20,11 @@ Play Console listing and questionnaires were confirmed set up on 16 August 2026.
 - [x] Scraper HTTP redirects fail closed (unit test `searchDoesNotFollowRedirectsEvenWhenClientWould`)
 - [x] Privacy policy is a Jekyll page (`docs/privacy-policy.md` → `/privacy-policy.html`)
 - [x] Unit tests green (`:app:testDebugUnitTest`)
-- [ ] Generate a **new** Play upload keystore offline and keep it out of git
-- [ ] Produce a **signed** AAB: `./gradlew :app:bundleRelease -PversionCode=N` with `FORGE_RELEASE_*` set
-- [ ] Use a monotonic `versionCode` (do not upload `1` if a higher code was already used)
-- [ ] Enable GitHub Pages from `/docs` and confirm `https://<owner>.github.io/<repo>/privacy-policy.html` loads
-- [ ] Keep the R8 mapping file from that signed build
+- [x] Generate a **new** Play upload keystore offline and keep it out of git (PKCS12 alias `upload`, DN `CN=Forge and Fable Upload Key`, cert SHA-256 `03A309CB88F1180D16ADFEEEC458C9915E5DE367D2B9FF318A60FCE02AD36812`). Not the debug JKS.
+- [x] Produce a **signed** AAB: `./gradlew :app:bundleRelease -PversionCode=1` with `FORGE_RELEASE_*` set (`com.forgeandfable` / `0.1.0-alpha`). Sideload APK verifies APK Signature Scheme v2.
+- [x] Use a monotonic `versionCode` (Play package `com.forgeandfable` has not used a Play upload yet; GitHub debug APKs are `com.forgeandfable.debug` and do not consume this code)
+- [ ] Host the privacy policy on a **public HTTPS** URL. Making this private repo public for `/docs` Pages, or pointing Console at a page you already host, are the two options. A generated `privacy-policy.html` is in the closed-test pack.
+- [x] Keep the R8 mapping file from that signed build (`app/build/outputs/mapping/release/mapping.txt`)
 
 ---
 
@@ -75,7 +75,6 @@ On the **signed Play build** (not the GitHub debug APK):
 - [ ] Seed `user_settings` on first launch
 - [ ] Kindle `<queries>` if the share sheet is empty on API 30+
 - [ ] Stop tracking `ForgeAndFable-debug.apk`
-- [ ] Marketing website branch
 - [ ] Crash SDK / analytics (do not add unless privacy policy changes)
 - [ ] Localisation / string extraction
 - [ ] Android Auto as a marketed feature
