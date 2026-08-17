@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -46,7 +48,17 @@ android {
             keyAlias = "forgeandfable-debug"
             keyPassword = "forgeandfable"
         }
-
+        create("release") {
+            // Optional: CI stays unsigned when these values are absent.
+            // Never commit the upload keystore or passwords.
+            val storePath = releaseSigningValue("FORGE_RELEASE_STORE_FILE")
+            if (!storePath.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storePassword = releaseSigningValue("FORGE_RELEASE_STORE_PASSWORD")
+                keyAlias = releaseSigningValue("FORGE_RELEASE_KEY_ALIAS")
+                keyPassword = releaseSigningValue("FORGE_RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -57,9 +69,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Production signing is intentionally not configured in source.
-            // CI assembles an unsigned release artifact; distribution signing
-            // must inject a new, uncompromised key from a protected secret store.
+            val storePath = releaseSigningValue("FORGE_RELEASE_STORE_FILE")
+            if (!storePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         debug {
             isMinifyEnabled = false
@@ -100,6 +113,16 @@ android {
     lint {
         // Dependency vulnerability checks run through OSV in CI; avoid noisy freshness warnings in lint.
         disable += "GradleDependency"
+    }
+}
+
+fun releaseSigningValue(name: String): String? {
+    val fromGradle = findProperty(name) as String?
+    if (!fromGradle.isNullOrBlank()) return fromGradle
+    val fromEnv = System.getenv(name)
+    if (!fromEnv.isNullOrBlank()) return fromEnv
+    return rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { stream ->
+        Properties().apply { load(stream) }.getProperty(name)?.takeIf { it.isNotBlank() }
     }
 }
 

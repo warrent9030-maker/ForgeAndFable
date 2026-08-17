@@ -38,10 +38,16 @@ import kotlin.math.max
  * 4. Returns items ready for Room insertion.
  */
 class ScraperEngine(
-    private val httpClient: okhttp3.OkHttpClient,
+    httpClient: okhttp3.OkHttpClient,
     private val allowPrivateHosts: Boolean = false,
     private val secretStore: ScraperSecretStore = EmptyScraperSecretStore,
 ) {
+    // Rebuild so a caller cannot opt into following redirects. The first URL is
+    // validated for HTTPS/public hosts; a 302 to a private address must not bypass that.
+    private val httpClient = httpClient.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
 
     private val json = Json { ignoreUnknownKeys = true }
     private val logger = Logger.getLogger(ScraperEngine::class.java.name)
@@ -177,6 +183,9 @@ class ScraperEngine(
         )
 
         httpClient.newCall(request).await().use { response ->
+            if (response.isRedirect) {
+                throw IOException("Scraper redirects are not allowed")
+            }
             if (!response.isSuccessful) {
                 throw Exception("HTTP ${response.code}: ${response.message}")
             }

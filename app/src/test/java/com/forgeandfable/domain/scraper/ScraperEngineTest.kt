@@ -723,6 +723,36 @@ class ScraperEngineTest {
     }
 
     @Test
+    fun searchDoesNotFollowRedirectsEvenWhenClientWould() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", server.url("/secret").toString()),
+        )
+        server.enqueue(okResponse())
+
+        val config = ScraperConfigEntity(
+            name = "Redirect Source",
+            configJson = getQueryConfig(server.url("/api/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+        val followingClient = OkHttpClient.Builder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+
+        val result = kotlinx.coroutines.runBlocking {
+            ScraperEngine(followingClient, allowPrivateHosts = true).search(config, "Magic")
+        }
+
+        assertFalse(result.isSuccess)
+        assertTrue(
+            result.exceptionOrNull()?.message.orEmpty().contains("redirect", ignoreCase = true),
+        )
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun searchBlocksUnsafeHeaders() {
         val config = ScraperConfigEntity(
             name = "Unsafe Header Source",

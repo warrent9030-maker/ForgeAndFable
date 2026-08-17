@@ -1,3 +1,9 @@
+---
+layout: default
+title: Privacy Policy
+permalink: /privacy-policy.html
+---
+
 # Forge & Fable privacy information
 
 Last updated: 16 August 2026
@@ -50,4 +56,4 @@ When the user explicitly initiates Send-to-Kindle, Forge & Fable prepares URI-sc
 
 The user can remove library items, imported files, downloads, scraper definitions, and stored provider credentials through the app’s available controls. Android’s app-data clearing and uninstall controls remove local app data according to Android’s behaviour. Third-party services retain or delete information under their own controls and policies.
 
-For questions or privacy requests, contact the project through its official support or project page. No separate Forge & Fable contact email is defined in this repository.
+This page is the public privacy policy for Google Play. For questions or privacy requests, use the support email listed on the Forge & Fable Play Store listing.

@@ -9,6 +9,7 @@
 .cxx
 local.properties
 .kotlin/
+keystore.properties
 
 # App build outputs
 app/build/

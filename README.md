@@ -24,7 +24,7 @@ The project requires JDK 17 and Android SDK 36. From the repository root:
 ./gradlew :app:lintRelease :app:assembleRelease :app:minifyReleaseWithR8 --no-daemon --console=plain
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Release builds are minified but unsigned. See [BUILD.md](BUILD.md) for Windows, device, instrumentation, and CI details.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Release builds are minified. Play uploads need a signed Android App Bundle; see [BUILD.md](BUILD.md) for unsigned CI artifacts versus local upload-key signing.
 
 ## Documentation
 
