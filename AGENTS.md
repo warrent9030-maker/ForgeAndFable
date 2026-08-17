@@ -7,6 +7,7 @@ Forge & Fable is a local-first Android audiobook and ebook app built with Kotlin
 1. `PROJECT_MAP.md` is the authoritative current architecture, schema, data-flow, security-boundary, and test orientation.
 2. `BUILD.md` is authoritative for local and CI build commands.
 3. `docs/privacy-policy.md` describes current data handling.
+4. `docs/provider-outages.md` is the support playbook for TorBox, Real-Debrid, catalogue, and scraper failures.
 
 `ARCHITECTURE.md`, `CODEX_AUDIT.md`, and `new_features.md` are historical/reference records. They must not override `PROJECT_MAP.md` or current source code.
 

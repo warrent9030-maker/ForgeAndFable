@@ -1,6 +1,6 @@
 # Forge & Fable privacy information
 
-Last updated: 10 August 2026
+Last updated: 16 August 2026
 
 Forge & Fable is a local-first Android application. It does not operate a central Forge & Fable user-account backend, and the project does not require an account for the core library.
 
@@ -20,7 +20,7 @@ Forge & Fable is not entirely offline. When a feature is used, it may communicat
 
 Those services receive the network information needed to fulfil the request, such as the device’s IP address, request details, search terms, selected identifiers, and any information included in the request by the service. They operate under their own privacy policies, terms, retention rules, and security practices. Forge & Fable does not control those services.
 
-Images, catalogue metadata, source results, stream resolution, and downloads may therefore involve third-party network requests. The app does not add a Forge & Fable analytics, advertising, or telemetry service.
+Images, catalogue metadata, source results, stream resolution, and downloads may therefore involve third-party network requests. The app does not add a Forge & Fable analytics, advertising, or telemetry service. When a third-party provider is down, handling stays on the device; see [provider-outages.md](provider-outages.md).
 
 ## Credentials
 

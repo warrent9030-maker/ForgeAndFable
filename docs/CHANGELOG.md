@@ -1,3 +1,16 @@
+# Unreleased — provider outage support guide
+
+## Added
+
+- `docs/provider-outages.md` is the support/incident playbook for TorBox, Real-Debrid, catalogue, scraper, and Kindle failures. The app still has no status backend: local library and already-downloaded files stay available, downloads retry transient 5xx/429 errors a bounded number of times, and 401/403 stay credential problems.
+
+## Validation
+
+- Unit tests lock the user-facing outage vs authorization vs rate-limit copy (`SourceErrorPresenterTest`, `AudiobookStreamFailureMessagesTest`).
+- `testDebugUnitTest` (824 tests) and `lintDebug` pass on JDK 17.
+
+---
+
 # Unreleased — settled sources on book detail
 
 ## Changed
