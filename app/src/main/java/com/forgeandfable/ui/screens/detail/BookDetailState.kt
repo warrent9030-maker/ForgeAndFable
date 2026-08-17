@@ -28,6 +28,7 @@ data class SourceResult(
     val scraperName: String,
     val items: List<LibraryItemEntity>,
     val error: String? = null,
+    val isLoading: Boolean = false,
 )
 
 /**

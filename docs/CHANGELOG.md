@@ -1,3 +1,15 @@
+# Unreleased — per-provider search loading
+
+## Changed
+
+- Book detail and Discover search now fill in one provider at a time. Slow scrapers no longer hide already-finished results, and the status line names the providers still running.
+
+## Validation
+
+- Unit tests cover incremental source rows, catalogue slots, and cancellation-safe result handling (`SourceSearchProgressTest`, `CatalogSearchProgressTest`, `CancellableSearchResultTest`).
+
+---
+
 # Unreleased — provider outage support guide
 
 ## Added
