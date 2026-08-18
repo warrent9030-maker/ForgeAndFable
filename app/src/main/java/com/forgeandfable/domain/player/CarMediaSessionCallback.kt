@@ -24,6 +24,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.asListenableFuture
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /** Media browse callback for Android Auto / Android Automotive OS. */
@@ -110,11 +111,57 @@ class CarMediaSessionCallback @Inject constructor(
         }
         return scope.async(Dispatchers.IO) {
             runCatching { controller.getChildren() }.fold(
-                onSuccess = { LibraryResult.ofItemList(ImmutableList.copyOf(it), params) },
+                onSuccess = {
+                    LibraryResult.ofItemList(
+                        ImmutableList.copyOf(CarBrowsePagingPolicy.page(it, page, pageSize)),
+                        params,
+                    )
+                },
                 onFailure = { LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE) },
             )
         }.asListenableFuture()
     }
+
+    /**
+     * Car hosts show a search affordance in the media browser. Without this the
+     * search button is present but always returns nothing; voice
+     * `MEDIA_PLAY_FROM_SEARCH` is handled separately via [CarVoiceSearchPolicy].
+     */
+    override fun onSearch(
+        session: MediaLibraryService.MediaLibrarySession,
+        browser: MediaSession.ControllerInfo,
+        query: String,
+        params: MediaLibraryService.LibraryParams?,
+    ): ListenableFuture<LibraryResult<Void>> = scope.async {
+        // notifySearchResultChanged must run on the session's application thread,
+        // so only the library read is moved to IO.
+        runCatching { withContext(Dispatchers.IO) { controller.search(query) } }.fold(
+            onSuccess = { results ->
+                session.notifySearchResultChanged(browser, query, results.size, params)
+                LibraryResult.ofVoid()
+            },
+            onFailure = { LibraryResult.ofError<Void>(LibraryResult.RESULT_ERROR_BAD_VALUE) },
+        )
+    }.asListenableFuture()
+
+    override fun onGetSearchResult(
+        session: MediaLibraryService.MediaLibrarySession,
+        browser: MediaSession.ControllerInfo,
+        query: String,
+        page: Int,
+        pageSize: Int,
+        params: MediaLibraryService.LibraryParams?,
+    ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.async(Dispatchers.IO) {
+        runCatching { controller.search(query) }.fold(
+            onSuccess = {
+                LibraryResult.ofItemList(
+                    ImmutableList.copyOf(CarBrowsePagingPolicy.page(it, page, pageSize)),
+                    params,
+                )
+            },
+            onFailure = { LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE) },
+        )
+    }.asListenableFuture()
 
     override fun onGetItem(
         session: MediaLibraryService.MediaLibrarySession,
@@ -180,6 +227,9 @@ internal class CarMediaRequestController(
         ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
         ?.let(CarBrowseMediaPolicy::build)
 
+    suspend fun search(query: String): List<MediaItem> =
+        CarSearchPolicy.search(query, observeItems()).map(CarBrowseMediaPolicy::build)
+
     suspend fun setMediaItems(
         requestedItems: List<MediaItem>,
         requestedIndex: Int,
@@ -225,6 +275,42 @@ internal class CarMediaRequestController(
         if (fromId != null) return fromId
         val query = requested?.requestMetadata?.searchQuery ?: return null
         return CarVoiceSearchPolicy.match(query, observeItems())
+    }
+}
+
+/**
+ * Car hosts browse in pages. Returning the full list for every page makes a
+ * library repeat itself as the host pages through it, so honour the window the
+ * host asked for.
+ */
+internal object CarBrowsePagingPolicy {
+    fun <T> page(items: List<T>, page: Int, pageSize: Int): List<T> {
+        if (page < 0 || pageSize <= 0) return items
+        // Long arithmetic: a host may pass Int.MAX_VALUE as pageSize to mean "all".
+        val from = page.toLong() * pageSize.toLong()
+        if (from >= items.size) return emptyList()
+        val end = minOf(from + pageSize, items.size.toLong()).toInt()
+        return items.subList(from.toInt(), end)
+    }
+}
+
+/** Ranks library audiobooks for an in-car browse search. */
+internal object CarSearchPolicy {
+    fun search(query: String, items: List<LibraryItemEntity>): List<LibraryItemEntity> {
+        val needle = query.trim()
+        if (needle.isEmpty()) return emptyList()
+        return items
+            .filter { it.mediaType == MediaType.AUDIOBOOK }
+            .mapNotNull { item -> rank(item, needle)?.let { item to it } }
+            .sortedBy { it.second }
+            .map { it.first }
+    }
+
+    private fun rank(item: LibraryItemEntity, needle: String): Int? = when {
+        item.title.equals(needle, ignoreCase = true) -> 0
+        item.title.contains(needle, ignoreCase = true) -> 1
+        item.author.contains(needle, ignoreCase = true) -> 2
+        else -> null
     }
 }
 
