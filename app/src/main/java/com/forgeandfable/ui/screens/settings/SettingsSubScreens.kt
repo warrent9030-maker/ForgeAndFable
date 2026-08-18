@@ -199,7 +199,7 @@ fun PrivacySettingsScreen(onNavigateBack: () -> Unit) {
 
         SettingsGroupHeader("Backups omit")
         SettingsCard {
-            PrivacyLine("Provider credentials — TorBox, Real-Debrid and scraper keys")
+            PrivacyLine("Provider credentials — TorBox, Real-Debrid and custom API source keys")
             SettingsRowDivider()
             PrivacyLine("Remote URLs and provider file identifiers")
             SettingsRowDivider()

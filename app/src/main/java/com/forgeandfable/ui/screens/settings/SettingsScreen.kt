@@ -119,7 +119,7 @@ fun SettingsScreen(
             SettingsRow(
                 icon = Icons.Filled.AutoStories,
                 title = "Sources & providers",
-                subtitle = "TorBox, Real-Debrid, custom scrapers",
+                subtitle = "TorBox, Real-Debrid, custom API sources",
                 tag = activeProviderTag(uiState),
                 onClick = onNavigateToSources,
             )

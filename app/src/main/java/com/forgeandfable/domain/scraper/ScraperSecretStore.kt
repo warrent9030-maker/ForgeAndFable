@@ -14,7 +14,7 @@ object EmptyScraperSecretStore : ScraperSecretStore {
     override suspend fun get(reference: String): String? = null
 
     override suspend fun put(secret: String, existingReference: String?): String =
-        error("No encrypted scraper secret store is configured")
+        error("No encrypted source secret store is configured")
 
     override suspend fun remove(reference: String) = Unit
 }

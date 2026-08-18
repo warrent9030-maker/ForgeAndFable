@@ -36,7 +36,7 @@ object ScraperJsonBody {
 
     const val HTML_INSTEAD_OF_JSON_MESSAGE =
         "Source returned an HTML web page instead of JSON. " +
-            "Use a JSON API scraper config, not a website mirror URL."
+            "Use a JSON API source config, not a website mirror URL."
 
     private val DEFAULT_JSON = Json { ignoreUnknownKeys = true }
 }

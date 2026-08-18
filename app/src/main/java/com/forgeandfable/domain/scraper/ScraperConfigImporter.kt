@@ -9,7 +9,7 @@ object ScraperConfigImporter {
     fun buildConfig(input: String, sourceUrl: String? = null): ImportResult {
         val raw = input.trim()
         if (raw.isBlank()) {
-            return ImportResult.Invalid("Paste a scraper JSON config first")
+            return ImportResult.Invalid("Paste a source JSON config first")
         }
         if (raw.startsWith("http://", ignoreCase = true) ||
             raw.startsWith("https://", ignoreCase = true)
