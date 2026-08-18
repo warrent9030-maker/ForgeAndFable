@@ -32,7 +32,7 @@ class EncryptedScraperSecretStore(
         reference.trim().takeIf(String::isNotEmpty)?.let { preferences.getString(it, null) }
 
     override suspend fun put(secret: String, existingReference: String?): String {
-        require(secret.isNotBlank()) { "Scraper credential is empty" }
+        require(secret.isNotBlank()) { "Source credential is empty" }
         val reference = existingReference?.trim()?.takeIf(String::isNotEmpty)
             ?: UUID.randomUUID().toString()
         preferences.edit { putString(reference, secret) }

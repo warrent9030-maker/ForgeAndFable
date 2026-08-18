@@ -86,7 +86,7 @@ class SourceErrorPresenterTest {
     @Test
     fun mapsHtmlInsteadOfJsonToSpecificInvalidResponseMessage() {
         val raw = "Source returned an HTML web page instead of JSON. " +
-            "Use a JSON API scraper config, not a website mirror URL."
+            "Use a JSON API source config, not a website mirror URL."
         val presented = SourceErrorPresenter.present(raw)
         assertEquals(SourceErrorCategory.INVALID_RESPONSE, presented.category)
         assertEquals(

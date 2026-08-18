@@ -142,7 +142,7 @@ class SourcesViewModel @Inject constructor(
         val raw = input.trim()
         if (raw.isBlank()) {
             _uiState.value = _uiState.value.copy(
-                inputError = "Paste a scraper JSON config or JSON URL first",
+                inputError = "Paste a source JSON config or JSON URL first",
                 error = null,
                 successMessage = null,
                 deletedProviderMessage = null,

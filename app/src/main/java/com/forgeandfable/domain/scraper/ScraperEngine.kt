@@ -66,7 +66,7 @@ class ScraperEngine(
         query: String,
     ): Result<List<LibraryItemEntity>> = runCatching {
         val contract = JsonScraperParser.parse(config.configJson)
-            ?: throw IllegalArgumentException("Invalid scraper config JSON")
+            ?: throw IllegalArgumentException("Invalid source config JSON")
 
         val endpoint = contract.endpoints.search
         val pagination = endpoint.pagination
@@ -186,7 +186,7 @@ class ScraperEngine(
 
         httpClient.newCall(request).await().use { response ->
             if (response.isRedirect) {
-                throw IOException("Scraper redirects are not allowed")
+                throw IOException("Source redirects are not allowed")
             }
             if (!response.isSuccessful) {
                 throw Exception("HTTP ${response.code}: ${response.message}")
@@ -219,10 +219,10 @@ class ScraperEngine(
     ): String {
         val normalizedBaseUrl = baseUrl.trimEnd('/') + "/"
         val base = normalizedBaseUrl.toHttpUrlOrNull()
-            ?: throw IllegalArgumentException("Scraper baseUrl is not a valid HTTP URL")
+            ?: throw IllegalArgumentException("Source baseUrl is not a valid HTTP URL")
         val templatedPath = substituteTemplate(path, QUERY_PLACEHOLDER_TOKEN)
         val resolved = base.resolve(templatedPath.trimStart('/'))
-            ?: throw IllegalArgumentException("Scraper endpoint path is not a valid URL")
+            ?: throw IllegalArgumentException("Source endpoint path is not a valid URL")
         val builder = resolved.newBuilder().query(null)
         resolved.pathSegments.forEachIndexed { index, segment ->
             if (segment.contains(QUERY_PLACEHOLDER_TOKEN)) {
@@ -647,7 +647,7 @@ class ScraperEngine(
 
 private fun okhttp3.ResponseBody.safeString(maxBytes: Long): String {
     if (contentLength() > maxBytes) {
-        throw IOException("Scraper response is too large")
+        throw IOException("Source response is too large")
     }
 
     val bytes = byteStream().use { input ->
@@ -658,7 +658,7 @@ private fun okhttp3.ResponseBody.safeString(maxBytes: Long): String {
             val read = input.read(buffer)
             if (read == -1) break
             total += read
-            if (total > maxBytes) throw IOException("Scraper response is too large")
+            if (total > maxBytes) throw IOException("Source response is too large")
             output.write(buffer, 0, read)
         }
         output.toByteArray()

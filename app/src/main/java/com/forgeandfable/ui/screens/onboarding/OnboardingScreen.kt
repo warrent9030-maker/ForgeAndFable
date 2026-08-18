@@ -110,7 +110,7 @@ fun OnboardingScreen(
         OnboardingAction(
             icon = Icons.Filled.Source,
             title = "Add Source",
-            subtitle = "Configure scraper providers",
+            subtitle = "Configure custom API sources",
             onClick = onAddSource,
         )
     }

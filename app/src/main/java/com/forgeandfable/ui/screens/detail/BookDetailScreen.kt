@@ -380,7 +380,7 @@ fun BookDetailScreen(
                     )
                 } else if (uiState.sources.isEmpty()) {
                     Text(
-                        "No sources configured. Add scrapers in the Sources tab.",
+                        "No sources configured. Add a custom API source in the Sources tab.",
                         style = MaterialTheme.typography.bodySmall,
                         color = OnSurfaceVariant.copy(alpha = 0.6f),
                     )

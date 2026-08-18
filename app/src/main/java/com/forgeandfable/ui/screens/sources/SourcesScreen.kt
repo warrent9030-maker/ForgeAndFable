@@ -249,7 +249,7 @@ fun SourcesScreen(
 
                 // ── Add Custom Scraper ──────────────────────────
                 Text(
-                    "Add Custom Scraper",
+                    "Add Custom API Source",
                     style = MaterialTheme.typography.labelLarge,
                     color = OnSurfaceVariant,
                     fontWeight = FontWeight.SemiBold,

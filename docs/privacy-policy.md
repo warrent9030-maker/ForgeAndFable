@@ -20,9 +20,9 @@ The Kindle/Send-to-Kindle feature may store the Kindle email address entered in 
 
 Forge & Fable is not entirely offline. When a feature is used, it may communicate directly from the device with services such as:
 
-- TorBox and Real-Debrid, when the user configures those providers for source lookup, streaming, or downloads;
+- TorBox and Real-Debrid, when the user connects their own account with those providers for streaming or downloads;
 - Audible catalogue endpoints, Open Library, and Google Books for catalogue and metadata requests;
-- user-configured scraper or API sources.
+- custom API sources that the user defines.
 
 Those services receive the network information needed to fulfil the request, such as the device’s IP address, request details, search terms, selected identifiers, and any information included in the request by the service. They operate under their own privacy policies, terms, retention rules, and security practices. Forge & Fable does not control those services.
 
@@ -32,19 +32,19 @@ Images, catalogue metadata, source results, stream resolution, and downloads may
 
 TorBox and Real-Debrid credentials are kept in Android Keystore-backed encrypted preferences rather than the Room database. They are used to authenticate requests to the corresponding provider.
 
-Custom scraper definitions are kept separately from scraper secrets. API-key, bearer, and basic-auth credentials are moved to an Android Keystore-backed encrypted store. The Room configuration contains only the non-sensitive scraper definition and an opaque reference. Existing configurations that contain inline credentials are migrated when the app starts; if migration cannot safely complete, the inline value is removed from the persisted configuration and the source is marked as requiring the credential to be entered again. Credentials are not written to application logs.
+Custom API source definitions are kept separately from their secrets. API-key, bearer, and basic-auth credentials are moved to an Android Keystore-backed encrypted store. The Room configuration contains only the non-sensitive source definition and an opaque reference. Existing configurations that contain inline credentials are migrated when the app starts; if migration cannot safely complete, the inline value is removed from the persisted configuration and the source is marked as requiring the credential to be entered again. Credentials are not written to application logs.
 
 ## Backups and exports
 
 Manual Forge & Fable backups export local library metadata, progress, settings, collections, and related records so they can be restored on another installation. They do not intentionally include:
 
-- TorBox, Real-Debrid, or scraper credentials;
+- TorBox, Real-Debrid, or custom API source credentials;
 - bearer credentials, API keys, passwords, or basic-auth values;
 - signed or access-bearing provider/CDN download and stream URLs;
 - transient multipart `downloadUrl` values; or
 - local filesystem paths.
 
-Authenticated scraper definitions may be restored as inactive or unhealthy until their credential is entered again. Backup files are created at a user-selected destination and should still be protected like any other personal export.
+Authenticated source definitions may be restored as inactive or unhealthy until their credential is entered again. Backup files are created at a user-selected destination and should still be protected like any other personal export.
 
 Android backup/device-transfer exclusions also exclude the local database, downloads, backup files, and encrypted credential stores.
 
@@ -54,6 +54,6 @@ When the user explicitly initiates Send-to-Kindle, Forge & Fable prepares URI-sc
 
 ## Deletion and control
 
-The user can remove library items, imported files, downloads, scraper definitions, and stored provider credentials through the app’s available controls. Android’s app-data clearing and uninstall controls remove local app data according to Android’s behaviour. Third-party services retain or delete information under their own controls and policies.
+The user can remove library items, imported files, downloads, custom API source definitions, and stored provider credentials through the app’s available controls. Android’s app-data clearing and uninstall controls remove local app data according to Android’s behaviour. Third-party services retain or delete information under their own controls and policies.
 
 This page is the public privacy policy for Google Play. For questions or privacy requests, use the support email listed on the Forge & Fable Play Store listing.

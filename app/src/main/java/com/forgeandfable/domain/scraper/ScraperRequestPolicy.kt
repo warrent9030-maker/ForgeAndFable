@@ -23,7 +23,7 @@ object ScraperRequestPolicy {
         allowPrivateHosts: Boolean = false,
     ): ValidationResult {
         val parsed = url.trim().toHttpUrlOrNull()
-            ?: return ValidationResult.Invalid("Scraper URL is not a valid HTTP URL")
+            ?: return ValidationResult.Invalid("Source URL is not a valid HTTP URL")
         return validateHttpUrl(parsed, allowPrivateHosts)
     }
 
@@ -32,10 +32,10 @@ object ScraperRequestPolicy {
         allowPrivateHosts: Boolean = false,
     ): ValidationResult {
         if (url.scheme != "https" && !allowPrivateHosts) {
-            return ValidationResult.Invalid("Scraper URL must use HTTPS")
+            return ValidationResult.Invalid("Source URL must use HTTPS")
         }
         if (!allowPrivateHosts && isPrivateHost(url.host)) {
-            return ValidationResult.Invalid("Scraper URL must use a public host")
+            return ValidationResult.Invalid("Source URL must use a public host")
         }
         return ValidationResult.Valid
     }
@@ -47,7 +47,7 @@ object ScraperRequestPolicy {
         return if (blocked == null) {
             ValidationResult.Valid
         } else {
-            ValidationResult.Invalid("Scraper header '$blocked' is not allowed")
+            ValidationResult.Invalid("Source header '$blocked' is not allowed")
         }
     }
 
@@ -120,7 +120,7 @@ class PublicOnlyDns(
     override fun lookup(hostname: String): List<InetAddress> {
         val addresses = delegate.lookup(hostname)
         if (addresses.isEmpty() || addresses.any { with(ScraperRequestPolicy) { it.isPrivateOrLocal() } }) {
-            throw UnknownHostException("Scraper host resolved to a non-public address")
+            throw UnknownHostException("Source host resolved to a non-public address")
         }
         return addresses
     }
