@@ -90,6 +90,52 @@ class CarMediaRequestControllerTest {
         assertEquals(0L, result.startPositionMs)
     }
 
+    @Test
+    fun `play from search query prepares the matching audiobook`() = runTest {
+        val book = item(51).copy(title = "The Hobbit")
+        var preparedId: Long? = null
+        val controller = controller(
+            items = listOf(book, item(52)),
+            prepare = { item ->
+                preparedId = item.id
+                AudiobookPreparationResult.Ready(
+                    AudiobookPlaybackPreparation(item, listOf("https://a/1"), listOf(100L), null),
+                )
+            },
+        )
+
+        val result = controller.setMediaItems(listOf(searchRequest("hobbit")), 0, 0L)
+
+        assertEquals(51L, preparedId)
+        assertEquals("51:part:0", result.items.single().mediaId)
+        assertEquals(0L, result.startPositionMs)
+    }
+
+    @Test
+    fun `unknown play from search query does not prepare playback`() = runTest {
+        var preparationCalls = 0
+        val controller = controller(
+            items = listOf(item(61)),
+            prepare = {
+                preparationCalls++
+                error("Unknown voice search must not prepare playback")
+            },
+        )
+
+        val result = controller.setMediaItems(listOf(searchRequest("no such book")), 0, 0L)
+
+        assertTrue(result.items.isEmpty())
+        assertEquals(0, preparationCalls)
+    }
+
+    private fun searchRequest(query: String) = MediaItem.Builder()
+        .setRequestMetadata(
+            MediaItem.RequestMetadata.Builder()
+                .setSearchQuery(query)
+                .build(),
+        )
+        .build()
+
     private fun controller(
         items: List<LibraryItemEntity>,
         prepare: suspend (LibraryItemEntity) -> AudiobookPreparationResult,

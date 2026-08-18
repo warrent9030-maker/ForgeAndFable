@@ -29,6 +29,7 @@ This is the authoritative quick orientation for the current application. Read it
 - Orchestration: `domain/player/AudiobookPlaybackCoordinator.kt`.
 - Local/remote resolution: `DefaultAudiobookStreamResolver.kt`, `AudiobookStreamResolver.kt`, `RemoteAudioUrlPolicy.kt`.
 - Media3 service/player: `PlaybackService.kt`, `ForgePlayerManager.kt`, `PlaybackProgressTracker.kt`.
+- Android Auto / Automotive: the application declares `com.google.android.gms.car.application` → `@xml/automotive_app_desc`. `CarMediaSessionCallback` uses `CarMediaControllerPolicy` to accept trusted controllers, Android Auto / Automotive media hosts, and debug Media Controller Test packages. DHU/MCT testing steps are in `BUILD.md`.
 - `STREAM_FIRST`/`DOWNLOAD_FIRST` selection and per-book overrides are resolved by `AudiobookDeliveryPreferenceResolver.kt` and `AudiobookDeliveryPlan.kt`.
 - Remote playback requires HTTPS. Debug-only local development HTTP is limited to loopback/emulator hosts; local filesystem playback does not use this policy.
 - Provider refresh descriptors store durable TorBox/Real-Debrid identities and file IDs, never signed resolved URLs.

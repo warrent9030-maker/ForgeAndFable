@@ -69,6 +69,39 @@ With a booted API 35+ emulator or connected device:
 
 The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. The CI workflow runs this class in a dedicated API 35 emulator job.
 
+## Android Auto
+
+Forge & Fable is a media browse app. Android Auto renders Google’s media template from `PlaybackService`, not the phone Compose UI.
+
+### Desktop Head Unit (car UI)
+
+On a physical phone with a debug APK and at least one playable audiobook:
+
+1. Install Android Auto from Play, sign in, and update it.
+2. In Android Studio SDK Manager → SDK Tools, install **Android Auto Desktop Head Unit Emulator** (`extras;google;auto`).
+3. Open Android Auto → tap the version until developer mode unlocks → enable **Unknown sources**.
+4. Overflow menu → **Start head unit server**. Unlock the phone.
+5. On the computer:
+
+```bash
+adb forward tcp:5277 tcp:5277
+cd "$ANDROID_HOME/extras/google/auto"
+chmod +x ./desktop-head-unit   # Linux/macOS once
+./desktop-head-unit            # Windows: desktop-head-unit.exe
+```
+
+DHU 2.x can also use USB accessory mode: `./desktop-head-unit --usb`. Official steps: [Test using the Desktop Head Unit](https://developer.android.com/training/cars/testing/dhu).
+
+In DHU, open media apps, select Forge & Fable, browse audiobooks, and play. Also force-stop the app on the phone and launch it only from DHU so `PlaybackService` starts with no activity on screen. Voice “play *title* from Forge & Fable” uses `MEDIA_PLAY_FROM_SEARCH` and matches audiobook title or author.
+
+### Media Controller Test (no car UI)
+
+Sideload Google’s [Media Controller Test](https://developer.android.com/media/optimize/mct) app and connect to Forge & Fable. Debug builds accept the Media3 (`androidx.media3.testapp.controller`) and legacy (`com.example.android.mediacontroller`) test packages. Release builds still reject them unless the controller is a trusted system app.
+
+```bash
+./gradlew :app:testDebugUnitTest --tests com.forgeandfable.domain.player.CarMediaControllerPolicyTest --tests com.forgeandfable.domain.player.CarAutomotiveManifestTest --tests com.forgeandfable.domain.player.CarMediaRequestControllerTest --tests com.forgeandfable.domain.player.CarVoiceSearchPolicyTest --no-daemon --console=plain
+```
+
 ## CI and release
 
 `.github/workflows/build.yml` keeps the normal checks together: debug unit tests, debug lint/build, release lint/build/R8, **release AAB**, OSV dependency scanning, and Gitleaks history scanning. A separate `Room migration instrumentation` job runs the migration tests on an API 35 emulator with JDK 17. Gitleaks uses an explicit pinned image version.
