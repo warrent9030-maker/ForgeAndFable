@@ -67,6 +67,44 @@ class SourceErrorPresenterTest {
     }
 
     @Test
+    fun missingCredentialIsNotAnEmptyResultSet() {
+        // EncryptedScraperSecretStore throws this when the stored secret is blank.
+        val presented = SourceErrorPresenter.present("Scraper credential is empty")
+        assertEquals(SourceErrorCategory.AUTHORIZATION, presented.category)
+        assertEquals(
+            "Source credentials are missing or invalid. Re-enter them in the source settings.",
+            presented.message,
+        )
+        // The raw text names the internal component, so it must never reach the user.
+        assertTrue(SourceErrorPresenter.shouldHideRawPrimary("Scraper credential is empty"))
+        assertEquals(
+            "Source credentials are missing or invalid. Re-enter them in the source settings.",
+            SourceErrorPresenter.safePrimaryMessage("Scraper credential is empty"),
+        )
+    }
+
+    @Test
+    fun emptyResponseBodyStaysAnEmptyResult() {
+        // ScraperEngine throws this for a 200 with no body — a result problem, not a
+        // credential problem, even though both messages contain "empty".
+        val presented = SourceErrorPresenter.present("Empty response body")
+        assertEquals(SourceErrorCategory.NO_RESULTS, presented.category)
+        assertEquals("Source returned no matching results.", presented.message)
+    }
+
+    @Test
+    fun credentialsRequiredPromptsForReentryRatherThanBlamingTheConnection() {
+        val presented = SourceErrorPresenter.present(
+            "Credentials are required for this source. Re-enter them to use the source.",
+        )
+        assertEquals(SourceErrorCategory.AUTHORIZATION, presented.category)
+        assertEquals(
+            "Source credentials are missing or invalid. Re-enter them in the source settings.",
+            presented.message,
+        )
+    }
+
+    @Test
     fun rateLimitAsksTheUserToWait() {
         val presented = SourceErrorPresenter.present("HTTP 429 retry-after: 30")
         assertEquals(SourceErrorCategory.RATE_LIMITED, presented.category)
