@@ -28,7 +28,11 @@ object SourceErrorPresenter {
             category = category,
             message = when (category) {
                 SourceErrorCategory.CONNECTION -> "Source could not be reached. Check your connection and try again."
-                SourceErrorCategory.AUTHORIZATION -> "Source authorization failed. Check the provider settings."
+                SourceErrorCategory.AUTHORIZATION -> when {
+                    normalized.contains("credential") ->
+                        "Source credentials are missing or invalid. Re-enter them in the source settings."
+                    else -> "Source authorization failed. Check the provider settings."
+                }
                 SourceErrorCategory.TIMEOUT -> "Source took too long to respond. Try again later."
                 SourceErrorCategory.RATE_LIMITED -> if (retryAfter != null) {
                     "Source is rate-limited. Try again in ${retryAfter} seconds."
@@ -75,7 +79,12 @@ object SourceErrorPresenter {
 
     private fun categoryFor(normalized: String): SourceErrorCategory? =
         when {
-            normalized.contains("401") || normalized.contains("403") || normalized.contains("unauthor") ->
+            normalized.contains("401") ||
+                normalized.contains("403") ||
+                normalized.contains("unauthor") ||
+                // Must stay ahead of the "empty" match below: "credential is empty"
+                // is a missing secret, not an empty result set.
+                normalized.contains("credential") ->
                 SourceErrorCategory.AUTHORIZATION
             normalized.contains("429") || normalized.contains("rate limit") || normalized.contains("too many requests") ->
                 SourceErrorCategory.RATE_LIMITED
