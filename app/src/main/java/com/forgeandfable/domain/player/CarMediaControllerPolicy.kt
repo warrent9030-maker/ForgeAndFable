@@ -27,6 +27,13 @@ internal object CarMediaControllerPolicy {
     ): Boolean {
         if (controllerPackage == appPackage || isTrusted) return true
         if (controllerPackage in carHosts) return true
-        return allowDebugTestControllers && controllerPackage in debugTestControllers
+        if (!allowDebugTestControllers) return false
+        // The app's own instrumentation runs under "<appPackage>.test" and would
+        // otherwise be refused, leaving the car browse tree with no automated
+        // coverage. Debug builds only.
+        return controllerPackage in debugTestControllers ||
+            controllerPackage == "$appPackage$INSTRUMENTATION_SUFFIX"
     }
+
+    private const val INSTRUMENTATION_SUFFIX = ".test"
 }
