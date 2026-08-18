@@ -186,11 +186,7 @@ internal class CarMediaRequestController(
         requestedPositionMs: Long,
     ): CarPlaybackSelection {
         val requested = requestedItems.getOrNull(requestedIndex.coerceAtLeast(0)) ?: requestedItems.firstOrNull()
-        val item = requested?.mediaId
-            ?.let(AutoPlaybackResolver::libraryItemId)
-            ?.let { getItem.invoke(it) }
-            ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
-            ?: return CarPlaybackSelection()
+        val item = resolveAudiobook(requested) ?: return CarPlaybackSelection()
         val preparation = prepare(item) as? AudiobookPreparationResult.Ready
             ?: return CarPlaybackSelection()
         val persisted = getProgressMs(item.id) ?: requestedPositionMs
@@ -219,6 +215,16 @@ internal class CarMediaRequestController(
         val preparation = prepare(item) as? AudiobookPreparationResult.Ready
             ?: return@flatMap emptyList()
         CarPlayableMediaPolicy.build(item, preparation.preparation.urls)
+    }
+
+    private suspend fun resolveAudiobook(requested: MediaItem?): LibraryItemEntity? {
+        val fromId = requested?.mediaId
+            ?.let(AutoPlaybackResolver::libraryItemId)
+            ?.let { getItem.invoke(it) }
+            ?.takeIf { it.mediaType == MediaType.AUDIOBOOK }
+        if (fromId != null) return fromId
+        val query = requested?.requestMetadata?.searchQuery ?: return null
+        return CarVoiceSearchPolicy.match(query, observeItems())
     }
 }
 

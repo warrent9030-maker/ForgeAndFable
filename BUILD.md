@@ -92,14 +92,14 @@ chmod +x ./desktop-head-unit   # Linux/macOS once
 
 DHU 2.x can also use USB accessory mode: `./desktop-head-unit --usb`. Official steps: [Test using the Desktop Head Unit](https://developer.android.com/training/cars/testing/dhu).
 
-In DHU, open media apps, select Forge & Fable, browse audiobooks, and play. Also force-stop the app on the phone and launch it only from DHU so `PlaybackService` starts with no activity on screen.
+In DHU, open media apps, select Forge & Fable, browse audiobooks, and play. Also force-stop the app on the phone and launch it only from DHU so `PlaybackService` starts with no activity on screen. Voice “play *title* from Forge & Fable” uses `MEDIA_PLAY_FROM_SEARCH` and matches audiobook title or author.
 
 ### Media Controller Test (no car UI)
 
 Sideload Google’s [Media Controller Test](https://developer.android.com/media/optimize/mct) app and connect to Forge & Fable. Debug builds accept the Media3 (`androidx.media3.testapp.controller`) and legacy (`com.example.android.mediacontroller`) test packages. Release builds still reject them unless the controller is a trusted system app.
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests com.forgeandfable.domain.player.CarMediaControllerPolicyTest --tests com.forgeandfable.domain.player.CarAutomotiveManifestTest --tests com.forgeandfable.domain.player.CarMediaRequestControllerTest --no-daemon --console=plain
+./gradlew :app:testDebugUnitTest --tests com.forgeandfable.domain.player.CarMediaControllerPolicyTest --tests com.forgeandfable.domain.player.CarAutomotiveManifestTest --tests com.forgeandfable.domain.player.CarMediaRequestControllerTest --tests com.forgeandfable.domain.player.CarVoiceSearchPolicyTest --no-daemon --console=plain
 ```
 
 ## CI and release

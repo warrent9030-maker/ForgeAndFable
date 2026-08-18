@@ -25,6 +25,10 @@ class CarAutomotiveManifestTest {
             "AndroidManifest.xml must point car application metadata at automotive_app_desc",
             manifest.contains("@xml/automotive_app_desc"),
         )
+        assertTrue(
+            "PlaybackService must declare MEDIA_PLAY_FROM_SEARCH for Android Auto voice",
+            manifest.contains("android.media.action.MEDIA_PLAY_FROM_SEARCH"),
+        )
     }
 
     private fun repoFile(pathFromApp: String): File {
