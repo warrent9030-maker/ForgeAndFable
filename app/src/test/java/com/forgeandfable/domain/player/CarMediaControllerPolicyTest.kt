@@ -77,6 +77,41 @@ class CarMediaControllerPolicyTest {
     }
 
     @Test
+    fun acceptsOwnInstrumentationPackageInDebugOnly() {
+        assertTrue(
+            CarMediaControllerPolicy.shouldAccept(
+                controllerPackage = "$appPackage.test",
+                appPackage = appPackage,
+                isTrusted = false,
+                allowDebugTestControllers = true,
+            ),
+        )
+        assertFalse(
+            CarMediaControllerPolicy.shouldAccept(
+                controllerPackage = "$appPackage.test",
+                appPackage = appPackage,
+                isTrusted = false,
+                allowDebugTestControllers = false,
+            ),
+        )
+    }
+
+    @Test
+    fun instrumentationSuffixDoesNotAdmitLookalikePackages() {
+        listOf("$appPackage.test.evil", "${appPackage}test", "com.other.test").forEach { pkg ->
+            assertFalse(
+                pkg,
+                CarMediaControllerPolicy.shouldAccept(
+                    controllerPackage = pkg,
+                    appPackage = appPackage,
+                    isTrusted = false,
+                    allowDebugTestControllers = true,
+                ),
+            )
+        }
+    }
+
+    @Test
     fun rejectsUnknownUntrustedControllerEvenInDebug() {
         assertFalse(
             CarMediaControllerPolicy.shouldAccept(

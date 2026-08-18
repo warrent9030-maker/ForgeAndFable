@@ -323,6 +323,9 @@ internal object CarBrowseMediaPolicy {
                 .setArtist(item.author)
                 .setArtworkUri(item.coverUrl?.toUri())
                 .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
+                // LibraryResult.verifyMediaItem rejects an item that does not set
+                // both flags, which fails the entire browse request.
+                .setIsBrowsable(false)
                 .setIsPlayable(true)
                 .build(),
         )
@@ -346,6 +349,7 @@ private object CarPlayableMediaPolicy {
                         .setTotalTrackCount(playable.size)
                         .setArtworkUri(item.coverUrl?.toUri())
                         .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
+                        .setIsBrowsable(false)
                         .setIsPlayable(true)
                         .build(),
                 )
