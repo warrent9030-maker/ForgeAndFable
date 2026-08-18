@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.domain.model.MediaType
@@ -64,8 +65,15 @@ class CarMediaSessionCallback @Inject constructor(
         session: MediaSession,
         controller: MediaSession.ControllerInfo,
     ): MediaSession.ConnectionResult {
-        val isOwnApp = controller.packageName == context.packageName
-        if (!isOwnApp && !controller.isTrusted) return MediaSession.ConnectionResult.reject()
+        if (!CarMediaControllerPolicy.shouldAccept(
+                controllerPackage = controller.packageName,
+                appPackage = context.packageName,
+                isTrusted = controller.isTrusted,
+                allowDebugTestControllers = BuildConfig.DEBUG,
+            )
+        ) {
+            return MediaSession.ConnectionResult.reject()
+        }
         return super.onConnect(session, controller)
     }
 
