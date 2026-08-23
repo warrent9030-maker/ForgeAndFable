@@ -12,6 +12,7 @@ object SourceTrustMapper {
         candidate: LibraryItemEntity,
         torBoxEnabled: Boolean = false,
         realDebridEnabled: Boolean = false,
+        cacheAvailability: DebridCacheAvailability = DebridCacheAvailability.EMPTY,
     ): Int {
         val targetTitle = target.title.normalized()
         val targetAuthor = target.author.normalized()
