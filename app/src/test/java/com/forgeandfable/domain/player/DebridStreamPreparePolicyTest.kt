@@ -7,13 +7,55 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DebridStreamPreparePolicyTest {
+    private val pendingLocalDownloadStatuses = setOf(
+        DownloadStatus.QUEUED,
+        DownloadStatus.WAITING,
+        DownloadStatus.READY,
+        DownloadStatus.DOWNLOADING,
+    )
 
     @Test
-    fun preparationNeverLooksLikeAPendingDeviceDownload() {
-        // The whole reason stream preparation keeps its own columns: writing
-        // QUEUED/WAITING/READY here would make the download worker and detail
-        // auto-resume start downloading an audiobook the user only meant to stream.
+    fun `stream prepare must not persist a pending local-download status`() {
+        assertFalse(
+            pendingLocalDownloadStatuses.contains(
+                DebridStreamPreparePolicy.persistedDownloadStatus,
+            ),
+        )
         assertEquals(DownloadStatus.NONE, DebridStreamPreparePolicy.persistedDownloadStatus)
+    }
+
+    @Test
+    fun `READY without a local file is cleared when stream starts`() {
+        assertTrue(
+            DebridStreamPreparePolicy.shouldClearReadyForStream(
+                downloadStatus = DownloadStatus.READY,
+                localFilePath = null,
+            ),
+        )
+        assertFalse(
+            DebridStreamPreparePolicy.shouldClearReadyForStream(
+                downloadStatus = DownloadStatus.READY,
+                localFilePath = "/data/book.m4b",
+            ),
+        )
+        assertFalse(
+            DebridStreamPreparePolicy.shouldClearReadyForStream(
+                downloadStatus = DownloadStatus.QUEUED,
+                localFilePath = null,
+            ),
+        )
+        assertFalse(
+            DebridStreamPreparePolicy.shouldClearReadyForStream(
+                downloadStatus = DownloadStatus.NONE,
+                localFilePath = null,
+            ),
+        )
+    }
+
+    @Test
+    fun streamPreparePersistsTheLibraryRowOnlyAfterFilesAreReady() {
+        assertFalse(DebridStreamPreparePolicy.shouldPersistPreparedStream(filesReady = false))
+        assertTrue(DebridStreamPreparePolicy.shouldPersistPreparedStream(filesReady = true))
     }
 
     @Test
@@ -68,31 +110,14 @@ class DebridStreamPreparePolicyTest {
 
     @Test
     fun aClockThatMovedBackwardsStillRejoinsRatherThanDiscarding() {
-        // The torrent id is the provider's own handle and is still valid even
-        // if the device clock disagrees about when the wait began.
+        // The torrent id is the provider own handle and is still valid even if
+        // the device clock disagrees about when the wait began.
         val now = 1_700_000_000_000L
         assertTrue(
             DebridStreamPreparePolicy.hasLivePreparation(
                 streamPrepareTorrentId = "42",
                 streamPrepareStartedAt = now + 60_000L,
                 now = now,
-            ),
-        )
-    }
-
-    @Test
-    fun readyStatusIsClearedBeforeStreamingSoAutoResumeDoesNotHijackIt() {
-        assertTrue(
-            DebridStreamPreparePolicy.shouldClearReadyForStream(
-                downloadStatus = DownloadStatus.READY,
-                localFilePath = null,
-            ),
-        )
-        // An item with a real local file is genuinely downloaded; leave it be.
-        assertFalse(
-            DebridStreamPreparePolicy.shouldClearReadyForStream(
-                downloadStatus = DownloadStatus.READY,
-                localFilePath = "/data/books/dune.m4b",
             ),
         )
     }

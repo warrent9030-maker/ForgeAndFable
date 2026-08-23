@@ -14,6 +14,7 @@ import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.AudiobookStreamResult
 import com.forgeandfable.domain.player.CachedDebridStreamPolicy
+import com.forgeandfable.domain.player.DebridCacheAvailability
 import com.forgeandfable.domain.player.PlayerChapter
 import com.forgeandfable.domain.player.RemoteAudioUrlPolicy
 import kotlinx.coroutines.CancellationException
@@ -150,11 +151,13 @@ object AudiobookSourceActionPolicy {
         sources: List<SourceResult>,
         torBoxEnabled: Boolean = false,
         realDebridEnabled: Boolean = false,
+        cacheAvailability: DebridCacheAvailability = DebridCacheAvailability.EMPTY,
     ): List<LibraryItemEntity> = SourceRecommendationPolicy.rankedCandidates(
         target = target,
         sources = sources,
         torBoxEnabled = torBoxEnabled,
         realDebridEnabled = realDebridEnabled,
+        cacheAvailability = cacheAvailability,
     )
         .map { it.second }
         .filter(::isStreamEligible)
@@ -259,6 +262,12 @@ data class BookDetailUiState(
      */
     val streamPrepareStartedAt: Long? = null,
     /**
+     * Row the in-flight preparation was written to. Not necessarily [item]: the
+     * user usually streams a *source candidate*, so cancelling has to target the
+     * row preparation actually touched rather than the book on screen.
+     */
+    val streamPrepareItemId: Long? = null,
+    /**
      * Row id that stream preparation inserted, if it inserted one. Only this row
      * may be deleted when a preparation is abandoned; a row the user saved
      * themselves is never ours to remove.
@@ -301,6 +310,15 @@ data class LinkedEdition(
 )
 
 enum class DownloadProvider { TORBOX, REAL_DEBRID }
+
+/**
+ * What to do with the file the user picks from the multi-file chooser.
+ *
+ * The chooser used to be reachable only from the download path, so a
+ * multi-file torrent simply failed to stream. Streaming reuses the same picker
+ * and only differs in what happens after the pick.
+ */
+enum class PendingFileChoiceIntent { DOWNLOAD, STREAM }
 
 data class DebridDownloadableFile(
     val provider: DownloadProvider,

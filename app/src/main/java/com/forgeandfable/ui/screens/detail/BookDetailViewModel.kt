@@ -26,6 +26,9 @@ import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.AudiobookStreamResult
 import com.forgeandfable.domain.player.CachedDebridStreamPolicy
+import com.forgeandfable.domain.player.DebridStreamPreparation
+import com.forgeandfable.domain.player.DebridStreamPreparationMessages
+import com.forgeandfable.domain.player.DebridStreamPreparer
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.toUserMessage
 import com.forgeandfable.domain.scraper.ScraperEngine
@@ -68,6 +71,7 @@ class BookDetailViewModel @Inject constructor(
     private val snackbarController: SnackbarController,
     private val artworkStore: ArtworkStore,
     private val downloadQueueController: DownloadQueueController,
+    private val streamPreparer: DebridStreamPreparer,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -83,8 +87,10 @@ class BookDetailViewModel @Inject constructor(
         torBoxRepository = torBoxRepository,
         realDebridRepository = realDebridRepository,
         tokenProvider = tokenProvider,
+        streamPreparer = streamPreparer,
         appContext = appContext,
     )
+    private val cacheProbe = BookDetailCacheProbe(torBoxRepository)
     private val downloadCoordinator = BookDetailDownloadCoordinator(
         scope = viewModelScope,
         uiState = _uiState,
@@ -97,6 +103,7 @@ class BookDetailViewModel @Inject constructor(
         downloadNetworkPolicy = downloadNetworkPolicy,
         appContext = appContext,
         downloadQueueController = downloadQueueController,
+        onStreamFileChosen = { chosen -> streamSource(chosen) },
     )
     private val metadataEditor = BookDetailMetadataEditor(
         scope = viewModelScope,
@@ -123,6 +130,7 @@ class BookDetailViewModel @Inject constructor(
     private var overrideWriteGeneration = 0L
     private var sourceSearchJob: Job? = null
     private var sourceSearchGeneration = 0L
+    private var cacheProbeJob: Job? = null
 
     init {
         audiobookPlaybackCoordinator.initialize()
@@ -316,9 +324,52 @@ class BookDetailViewModel @Inject constructor(
         }
         if (!isCurrentSearch(generation, sourceSearchGeneration)) return
         downloadCoordinator.autoResumeDownloads(_uiState.value.sources)
+        probeCacheAvailability(generation)
         viewModelScope.launch(Dispatchers.IO) {
             if (!isCurrentSearch(generation, sourceSearchGeneration)) return@launch
             enrichCoverArt(_uiState.value.sources)
+        }
+    }
+
+    /**
+     * Asks the providers which of the magnets on screen they already hold, then
+     * lets ranking re-run against the answer.
+     *
+     * An uncached magnet costs the same multi-minute provider download whether
+     * the user goes on to stream it or to download it, so knowing this *before*
+     * a source is chosen is the only thing that actually avoids the wait. The
+     * check used to run inside stream preparation instead, after the source was
+     * already picked, where the answer could no longer change anything.
+     */
+    private fun probeCacheAvailability(generation: Long) {
+        cacheProbeJob?.cancel()
+        cacheProbeJob = viewModelScope.launch(Dispatchers.IO) {
+            val state = _uiState.value
+            val candidates = state.sources.flatMap { it.items }
+            if (candidates.isEmpty()) return@launch
+            _uiState.update { it.copy(isProbingCache = true) }
+            try {
+                val availability = cacheProbe.probe(
+                    candidates = candidates,
+                    torBoxEnabled = state.torBoxEnabled,
+                )
+                if (!isCurrentSearch(generation, sourceSearchGeneration)) return@launch
+                // Merged, not replaced: a later partial probe must not drop
+                // answers an earlier one already established.
+                _uiState.update { it.copy(
+                    cacheAvailability = it.cacheAvailability + availability,
+                    isProbingCache = false,
+                ) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // A failed probe leaves every source "unknown", which ranks
+                // ahead of known-uncached and behind known-cached. Degraded,
+                // not broken.
+                if (isCurrentSearch(generation, sourceSearchGeneration)) {
+                    _uiState.update { it.copy(isProbingCache = false) }
+                }
+            }
         }
     }
 
@@ -359,6 +410,7 @@ class BookDetailViewModel @Inject constructor(
             sources = state.sources,
             torBoxEnabled = state.torBoxEnabled,
             realDebridEnabled = state.realDebridEnabled,
+            cacheAvailability = state.cacheAvailability,
         )
         if (candidates.isNotEmpty()) {
             val resolvingKey = AudiobookSourceOperationIdentity.key(candidates.first())
@@ -378,6 +430,7 @@ class BookDetailViewModel @Inject constructor(
             sources = state.sources,
             torBoxEnabled = state.torBoxEnabled,
             realDebridEnabled = state.realDebridEnabled,
+            cacheAvailability = state.cacheAvailability,
         )?.candidate
         if (downloadable == null) {
             _uiState.update { it.copy(
@@ -389,22 +442,55 @@ class BookDetailViewModel @Inject constructor(
         }
 
         val resolvingKey = AudiobookSourceOperationIdentity.key(downloadable)
-        runStream(resolvingKey) {
+        runStream(resolvingKey, cancellable = true) {
             val chapterTitles = audibleRepository.fetchChaptersForItem(item)
-            val prepared = streamCoordinator.prepareMagnetForDebridStream(downloadable)
-            if (prepared != null) {
-                audiobookPlaybackCoordinator.playExact(
-                    streamCoordinator.clearReadyStatusForStream(prepared),
-                    chapterTitles,
-                )
-            } else {
-                AudiobookPlaybackResult.Failed(
-                    AudiobookStreamResult.ResolutionFailed(
-                        streamCoordinator.debridStreamFailureMessage(),
-                    ),
-                )
-            }
+            playPreparation(streamCoordinator.prepareMagnetForDebridStream(downloadable), chapterTitles)
         }
+    }
+
+    /**
+     * Turns a typed preparation outcome into a playback result.
+     *
+     * Each outcome carries its own message and its own answer to "would trying
+     * again help", instead of the single "tap Stream again in a moment" that
+     * every failure used to collapse into.
+     */
+    private suspend fun playPreparation(
+        preparation: DebridStreamPreparation,
+        chapterTitles: List<com.forgeandfable.domain.player.PlayerChapter>,
+    ): AudiobookPlaybackResult = when (preparation) {
+        is DebridStreamPreparation.Ready -> audiobookPlaybackCoordinator.playExact(
+            streamCoordinator.clearReadyStatusForStream(preparation.item),
+            chapterTitles,
+        )
+        is DebridStreamPreparation.NeedsFileChoice -> {
+            offerStreamFileChoice(preparation)
+            AudiobookPlaybackResult.Failed(
+                AudiobookStreamResult.ResolutionFailed(
+                    DebridStreamPreparationMessages.message(preparation),
+                ),
+                retryable = false,
+            )
+        }
+        else -> AudiobookPlaybackResult.Failed(
+            AudiobookStreamResult.ResolutionFailed(
+                DebridStreamPreparationMessages.message(
+                    preparation,
+                    elapsedMillis = (preparation as? DebridStreamPreparation.PreparingInBackground)
+                        ?.let { System.currentTimeMillis() - it.startedAt },
+                ),
+            ),
+            retryable = DebridStreamPreparationMessages.allowsRetry(preparation),
+        )
+    }
+
+    /** Hands a multi-file torrent to the same picker the download path uses. */
+    private suspend fun offerStreamFileChoice(preparation: DebridStreamPreparation.NeedsFileChoice) {
+        downloadCoordinator.showStreamFileChoice(
+            item = preparation.item,
+            torrentId = preparation.torrentId,
+            provider = preparation.provider,
+        )
     }
 
     fun streamSource(source: LibraryItemEntity) {
@@ -419,25 +505,33 @@ class BookDetailViewModel @Inject constructor(
             return
         }
 
-        runStream(AudiobookSourceOperationIdentity.key(exact)) {
+        runStream(AudiobookSourceOperationIdentity.key(exact), cancellable = true) {
             val chapterTitles = audibleRepository.fetchChaptersForItem(_uiState.value.item ?: exact)
-            val prepared = streamCoordinator.prepareMagnetForDebridStream(exact)
-            if (prepared != null) {
-                audiobookPlaybackCoordinator.playExact(
-                    streamCoordinator.clearReadyStatusForStream(prepared),
-                    chapterTitles,
-                )
-            } else {
-                AudiobookPlaybackResult.Failed(
-                    AudiobookStreamResult.ResolutionFailed(
-                        if (DownloadSourcePolicy.isMagnetUrl(exact.remoteUrl)) {
-                            streamCoordinator.debridStreamFailureMessage()
-                        } else {
-                            "This source cannot be streamed. Use Add & Download instead."
-                        },
-                    ),
-                )
-            }
+            playPreparation(streamCoordinator.prepareMagnetForDebridStream(exact), chapterTitles)
+        }
+    }
+
+    /**
+     * Calls off an in-flight stream preparation and clears what it wrote.
+     *
+     * Only offered while the preparation is still in the foreground window.
+     * Once it has been handed to the background worker, cancelling would throw
+     * away provider progress that costs nothing to keep.
+     */
+    fun cancelStreamResolution() {
+        val state = _uiState.value
+        if (state.streamResolvingSourceId == null) return
+        streamJob?.cancel()
+        streamGeneration++
+        viewModelScope.launch {
+            streamCoordinator.cancelPreparation()
+            _uiState.update { it.copy(
+                streamResolvingSourceId = null,
+                sourceActionMessage = null,
+                sourceActionError = null,
+                streamPrepareStartedAt = null,
+                canCancelStreamResolution = false,
+            ) }
         }
     }
 
@@ -494,6 +588,7 @@ class BookDetailViewModel @Inject constructor(
 
     private fun runStream(
         operationKey: String,
+        cancellable: Boolean = false,
         play: suspend () -> AudiobookPlaybackResult,
     ) {
         val generation = ++streamGeneration
@@ -503,6 +598,7 @@ class BookDetailViewModel @Inject constructor(
                 streamResolvingSourceId = operationKey,
                 failedStreamSource = null,
                 sourceActionError = null,
+                canCancelStreamResolution = cancellable,
             ) }
             try {
                 when (val result = play()) {
@@ -523,7 +619,9 @@ class BookDetailViewModel @Inject constructor(
                     is AudiobookPlaybackResult.Failed -> if (generation == streamGeneration) {
                         val failedSource = findSourceByOperationKey(operationKey) ?: _uiState.value.item
                         _uiState.update { it.copy(
-                            failedStreamSource = failedSource,
+                            // Retry is offered only where the same tap could
+                            // work. A dead torrent gets the reason and no button.
+                            failedStreamSource = failedSource.takeIf { _ -> result.retryable },
                             sourceActionMessage = null,
                             sourceActionError = streamErrorMessage(result.reason),
                         ) }
@@ -535,12 +633,19 @@ class BookDetailViewModel @Inject constructor(
                 if (generation == streamGeneration) {
                     _uiState.update { it.copy(
                         failedStreamSource = findSourceByOperationKey(operationKey) ?: it.item,
+                        // Cleared here too. Every other exit cleared it, so an
+                        // exception mid-poll was the one path that left
+                        // "Waiting for TorBox..." sitting next to an error.
+                        sourceActionMessage = null,
                         sourceActionError = "Unable to start audiobook playback. Try again.",
                     ) }
                 }
             } finally {
                 if (generation == streamGeneration && _uiState.value.streamResolvingSourceId == operationKey) {
-                    _uiState.update { it.copy(streamResolvingSourceId = null) }
+                    _uiState.update { it.copy(
+                        streamResolvingSourceId = null,
+                        canCancelStreamResolution = false,
+                    ) }
                 }
             }
         }

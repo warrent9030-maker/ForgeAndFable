@@ -76,6 +76,12 @@ internal class BookDetailDebridStreamCoordinator(
         // magnet again. The provider kept caching while the user was away, so
         // re-submitting would restart a wait that is already part-served.
         resumablePreparation(source)?.let { resumed ->
+            uiState.update { it.copy(streamPrepareItemId = resumed.item.id) }
+            // Re-arm the worker: the previous one may have finished its run, hit
+            // its retry ceiling, or been cleared with the app's work database.
+            // Without this, rejoining would silently drop back to a foreground-
+            // only wait, which is the behaviour this whole path replaces.
+            DebridStreamPrepareWorker.enqueue(appContext, resumed.item.id)
             return pollUntilReadyOrBackground(
                 item = resumed.item,
                 provider = resumed.provider,
@@ -121,18 +127,26 @@ internal class BookDetailDebridStreamCoordinator(
      * cancels the worker, and drops a row that only ever existed to hold the
      * preparation.
      */
-    suspend fun cancelPreparation(item: LibraryItemEntity) {
-        val stored = item.id.takeIf { it > 0L }?.let { libraryRepository.getById(it) } ?: return
-        DebridStreamPrepareWorker.cancel(appContext, stored.id)
-        val cleared = stored.copy(
-            streamPrepareTorrentId = null,
-            streamPrepareProvider = null,
-            streamPrepareStartedAt = null,
-        )
-        discardOrKeep(cleared)
+    suspend fun cancelPreparation() {
+        // Targets the row the preparation wrote, which is usually a source
+        // candidate rather than the book on screen.
+        val itemId = uiState.value.streamPrepareItemId
+        if (itemId != null && itemId > 0L) {
+            DebridStreamPrepareWorker.cancel(appContext, itemId)
+            libraryRepository.getById(itemId)?.let { stored ->
+                discardOrKeep(
+                    stored.copy(
+                        streamPrepareTorrentId = null,
+                        streamPrepareProvider = null,
+                        streamPrepareStartedAt = null,
+                    ),
+                )
+            }
+        }
         uiState.update { it.copy(
             sourceActionMessage = null,
             streamPrepareStartedAt = null,
+            streamPrepareItemId = null,
             streamPrepareInsertedItemId = null,
         ) }
     }
@@ -264,6 +278,7 @@ internal class BookDetailDebridStreamCoordinator(
         markMatchingSource(uiState, persisted)
         uiState.update { it.copy(
             streamPrepareStartedAt = startedAt,
+            streamPrepareItemId = id,
             streamPrepareInsertedItemId = id.takeIf { !existed },
         ) }
         DebridStreamPrepareWorker.enqueue(appContext, id)
@@ -291,6 +306,7 @@ internal class BookDetailDebridStreamCoordinator(
                     markMatchingSource(uiState, result.item)
                     uiState.update { it.copy(
                         streamPrepareStartedAt = null,
+                        streamPrepareItemId = null,
                         streamPrepareInsertedItemId = null,
                     ) }
                     return DebridStreamPreparation.Ready(result.item)
@@ -346,6 +362,7 @@ internal class BookDetailDebridStreamCoordinator(
         }
         uiState.update { it.copy(
             streamPrepareStartedAt = null,
+            streamPrepareItemId = null,
             streamPrepareInsertedItemId = null,
         ) }
     }
