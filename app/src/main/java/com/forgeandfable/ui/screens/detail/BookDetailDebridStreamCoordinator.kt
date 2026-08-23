@@ -18,6 +18,7 @@ import com.forgeandfable.domain.player.CachedDebridStreamPolicy
 import com.forgeandfable.domain.player.DebridCacheAvailability
 import com.forgeandfable.domain.player.DebridCacheHints
 import com.forgeandfable.domain.player.DebridCacheProvider
+import com.forgeandfable.domain.player.DebridCacheState
 import com.forgeandfable.domain.player.DebridStreamPollResult
 import com.forgeandfable.domain.player.DebridStreamPreparation
 import com.forgeandfable.domain.player.DebridStreamPreparePolicy
@@ -96,10 +97,9 @@ internal class BookDetailDebridStreamCoordinator(
             torBoxLiveCached = liveTorBoxCached,
         ) ?: return DebridStreamPreparation.NotConfigured
 
-        val knownCached = liveTorBoxCached == true ||
-            DebridCacheAvailability(
-                mapOf(source.remoteUrl.orEmpty().trim() to DebridCacheHints(torBox = liveTorBoxCached)),
-            ).stateFor(source, state.torBoxEnabled, state.realDebridEnabled) == com.forgeandfable.domain.player.DebridCacheState.CACHED
+        val knownCached = DebridCacheAvailability
+            .of(mapOf(source.remoteUrl.orEmpty() to DebridCacheHints(torBox = liveTorBoxCached)))
+            .stateFor(source, state.torBoxEnabled, state.realDebridEnabled) == DebridCacheState.CACHED
 
         uiState.update { it.copy(
             sourceActionMessage = if (knownCached) {
@@ -133,7 +133,7 @@ internal class BookDetailDebridStreamCoordinator(
         // keeping once it is abandoned, and leaving it would litter the library
         // with torrent-backed entries the user never added.
         if (BookDetailStreamPreparePersistence.isBareStreamPrepareRow(cleared)) {
-            libraryRepository.delete(cleared)
+            libraryRepository.delete(cleared.id)
         } else {
             libraryRepository.update(cleared)
         }
@@ -338,7 +338,7 @@ internal class BookDetailDebridStreamCoordinator(
             streamPrepareStartedAt = null,
         )
         if (BookDetailStreamPreparePersistence.isBareStreamPrepareRow(cleared)) {
-            libraryRepository.delete(cleared)
+            libraryRepository.delete(cleared.id)
         } else {
             libraryRepository.update(cleared)
         }
