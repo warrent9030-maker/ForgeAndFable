@@ -129,17 +129,11 @@ internal class BookDetailDebridStreamCoordinator(
             streamPrepareProvider = null,
             streamPrepareStartedAt = null,
         )
-        // A row created solely to hold this preparation carries nothing worth
-        // keeping once it is abandoned, and leaving it would litter the library
-        // with torrent-backed entries the user never added.
-        if (BookDetailStreamPreparePersistence.isBareStreamPrepareRow(cleared)) {
-            libraryRepository.delete(cleared.id)
-        } else {
-            libraryRepository.update(cleared)
-        }
+        discardOrKeep(cleared)
         uiState.update { it.copy(
             sourceActionMessage = null,
             streamPrepareStartedAt = null,
+            streamPrepareInsertedItemId = null,
         ) }
     }
 
@@ -261,10 +255,17 @@ internal class BookDetailDebridStreamCoordinator(
             streamPrepareProvider = provider.name,
             streamPrepareStartedAt = startedAt,
         )
+        // Whether the row already existed decides, later, if abandoning this
+        // preparation may delete it. A row the user saved themselves is never
+        // ours to remove; see BookDetailStreamPreparePersistence.
+        val existed = libraryRepository.findBySource(pending.source.name, pending.sourceId) != null
         val id = upsertLibraryItem(libraryRepository, pending)
         val persisted = pending.copy(id = id)
         markMatchingSource(uiState, persisted)
-        uiState.update { it.copy(streamPrepareStartedAt = startedAt) }
+        uiState.update { it.copy(
+            streamPrepareStartedAt = startedAt,
+            streamPrepareInsertedItemId = id.takeIf { !existed },
+        ) }
         DebridStreamPrepareWorker.enqueue(appContext, id)
         return persisted
     }
@@ -288,7 +289,10 @@ internal class BookDetailDebridStreamCoordinator(
             when (val result = streamPreparer.pollOnce(item, provider, torrentId)) {
                 is DebridStreamPollResult.Ready -> {
                     markMatchingSource(uiState, result.item)
-                    uiState.update { it.copy(streamPrepareStartedAt = null) }
+                    uiState.update { it.copy(
+                        streamPrepareStartedAt = null,
+                        streamPrepareInsertedItemId = null,
+                    ) }
                     return DebridStreamPreparation.Ready(result.item)
                 }
                 is DebridStreamPollResult.Failed -> {
@@ -328,16 +332,36 @@ internal class BookDetailDebridStreamCoordinator(
 
     /** Clears the markers and stops the worker once an outcome is known. */
     private suspend fun endPreparation(itemId: Long) {
-        uiState.update { it.copy(streamPrepareStartedAt = null) }
-        if (itemId <= 0L) return
-        DebridStreamPrepareWorker.cancel(appContext, itemId)
-        val stored = libraryRepository.getById(itemId) ?: return
-        val cleared = stored.copy(
-            streamPrepareTorrentId = null,
-            streamPrepareProvider = null,
+        if (itemId > 0L) {
+            DebridStreamPrepareWorker.cancel(appContext, itemId)
+            libraryRepository.getById(itemId)?.let { stored ->
+                discardOrKeep(
+                    stored.copy(
+                        streamPrepareTorrentId = null,
+                        streamPrepareProvider = null,
+                        streamPrepareStartedAt = null,
+                    ),
+                )
+            }
+        }
+        uiState.update { it.copy(
             streamPrepareStartedAt = null,
-        )
-        if (BookDetailStreamPreparePersistence.isBareStreamPrepareRow(cleared)) {
+            streamPrepareInsertedItemId = null,
+        ) }
+    }
+
+    /**
+     * Deletes a row this preparation inserted and that still holds nothing else,
+     * otherwise writes the cleared markers back.
+     */
+    private suspend fun discardOrKeep(cleared: LibraryItemEntity) {
+        val insertedByPreparation = uiState.value.streamPrepareInsertedItemId == cleared.id
+        if (
+            BookDetailStreamPreparePersistence.shouldDeleteOnAbandon(
+                item = cleared,
+                insertedByPreparation = insertedByPreparation,
+            )
+        ) {
             libraryRepository.delete(cleared.id)
         } else {
             libraryRepository.update(cleared)

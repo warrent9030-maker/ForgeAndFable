@@ -252,6 +252,30 @@ data class BookDetailUiState(
     val sourceActionError: String? = null,
     val streamResolvingSourceId: String? = null,
     val failedStreamSource: LibraryItemEntity? = null,
+    /**
+     * Epoch millis a debrid stream preparation started, or null when none is in
+     * flight. Drives the elapsed time next to the waiting message, so a wait
+     * that can run for minutes visibly moves instead of looking hung.
+     */
+    val streamPrepareStartedAt: Long? = null,
+    /**
+     * Row id that stream preparation inserted, if it inserted one. Only this row
+     * may be deleted when a preparation is abandoned; a row the user saved
+     * themselves is never ours to remove.
+     */
+    val streamPrepareInsertedItemId: Long? = null,
+    /**
+     * True while the current stream resolution can still be called off. False
+     * once it has been handed to the background worker, where cancelling would
+     * throw away provider progress rather than save the user anything.
+     */
+    val canCancelStreamResolution: Boolean = false,
+    /** Live provider cache answers for the magnets on screen; see [DebridCacheAvailability]. */
+    val cacheAvailability: DebridCacheAvailability = DebridCacheAvailability.EMPTY,
+    /** True while the cache probe is still filling [cacheAvailability] in. */
+    val isProbingCache: Boolean = false,
+    /** Whether a pending file choice should play the file or download it. */
+    val pendingFileChoiceIntent: PendingFileChoiceIntent = PendingFileChoiceIntent.DOWNLOAD,
     val globalDeliveryPreference: AudiobookDeliveryPreference = AudiobookDeliveryPreference.STREAM_FIRST,
     val deliveryOverride: AudiobookDeliveryPreference? = null,
     val torBoxEnabled: Boolean = true,
