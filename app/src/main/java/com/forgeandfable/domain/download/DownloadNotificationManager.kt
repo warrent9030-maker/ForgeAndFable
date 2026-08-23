@@ -279,5 +279,8 @@ class DownloadNotificationManager @Inject constructor(
         const val SUMMARY_NOTIFICATION_ID = 7300
 
         fun notificationId(itemId: Long): Int = 7400 + (itemId % 100_000).toInt()
+
+        /** Offset well clear of [notificationId] so a ready-to-play alert never replaces a progress row. */
+        fun streamReadyNotificationId(itemId: Long): Int = 207_400 + (itemId % 100_000).toInt()
     }
 }
