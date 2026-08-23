@@ -139,6 +139,39 @@ class DownloadNotificationManager @Inject constructor(
         )
     }
 
+    /**
+     * Posted when a debrid provider finishes caching a torrent the user asked
+     * to stream. The wait can run for many minutes, so by the time it ends the
+     * user has usually left the screen — without this they would have no way to
+     * know the stream became playable.
+     *
+     * Alerts once, unlike the silent progress notifications: this is the end of
+     * a wait the user is no longer watching.
+     */
+    fun notifyStreamReady(item: LibraryItemEntity) {
+        if (!canPostNotifications()) return
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle("Ready to play")
+            .setContentText(item.title)
+            .setSubText("Forge & Fable")
+            .setGroup(GROUP_KEY)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openLibraryIntent())
+            .build()
+        try {
+            NotificationManagerCompat.from(context)
+                .notify(streamReadyNotificationId(item.id), notification)
+        } catch (_: SecurityException) {
+            // Permission can be revoked between the check and notification post.
+        }
+    }
+
+    fun cancelStreamReady(itemId: Long) {
+        NotificationManagerCompat.from(context).cancel(streamReadyNotificationId(itemId))
+    }
+
     fun cancelItem(itemId: Long) {
         NotificationManagerCompat.from(context).cancel(notificationId(itemId))
     }
