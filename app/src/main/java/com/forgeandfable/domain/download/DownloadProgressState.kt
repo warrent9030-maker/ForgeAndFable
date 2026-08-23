@@ -15,16 +15,48 @@ data class DownloadProgressState(
 ) {
     val hasKnownSize: Boolean = totalBytes > 0L && bytesRead >= 0L
 
+    /**
+     * Rolling download speed over a trailing *time* window.
+     *
+     * The download loop reports progress on every 8 KB buffer read — hundreds of
+     * callbacks per second — so a fixed count of samples measured only a few
+     * milliseconds of socket activity and reported whatever burst happened to
+     * land in it, rather than the sustained transfer rate. Sampling is bounded by
+     * time instead, and no speed is reported until enough time has elapsed to
+     * make one meaningful.
+     *
+     * [bytesRead] is cumulative, so ignoring callbacks that arrive inside
+     * [minSampleIntervalMs] loses no information — the next accepted sample
+     * carries the bytes anyway.
+     */
     class SpeedTracker(
-        private val maxSamples: Int = 10,
+        private val windowMs: Long = 5_000L,
+        private val minSampleIntervalMs: Long = 250L,
+        private val minSpanMs: Long = 1_000L,
     ) {
         private val samples = ArrayDeque<Sample>()
 
         fun addSample(bytesRead: Long, timestampMs: Long = System.currentTimeMillis()): Long {
-            if (bytesRead < 0L) return 0L
+            if (bytesRead < 0L) return speedBytesPerSec()
+            val last = samples.lastOrNull()
+            if (last != null && timestampMs - last.timestampMs < minSampleIntervalMs) {
+                return speedBytesPerSec()
+            }
             samples += Sample(bytesRead, timestampMs)
-            while (samples.size > maxSamples) samples.removeFirst()
+            while (samples.size > 2 && timestampMs - samples.first().timestampMs > windowMs) {
+                samples.removeFirst()
+            }
             return speedBytesPerSec()
+        }
+
+        /**
+         * Drops accumulated samples. Call when progress jumps discontinuously —
+         * resuming a multi-part download credits an already-finished part
+         * instantly, and folding that into the window reports an absurd speed
+         * and a near-zero ETA.
+         */
+        fun reset() {
+            samples.clear()
         }
 
         fun speedBytesPerSec(): Long {
@@ -32,7 +64,9 @@ data class DownloadProgressState(
             val last = samples.lastOrNull() ?: return 0L
             val deltaBytes = last.bytesRead - first.bytesRead
             val deltaMs = last.timestampMs - first.timestampMs
-            if (deltaBytes <= 0L || deltaMs <= 0L) return 0L
+            // Below minSpanMs there is not enough elapsed time for a stable rate;
+            // report nothing so the UI says "Calculating..." instead of a wild number.
+            if (deltaBytes <= 0L || deltaMs < minSpanMs) return 0L
             return (deltaBytes * 1000.0 / deltaMs).roundToLong()
         }
 

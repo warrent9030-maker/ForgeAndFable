@@ -417,7 +417,12 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         val downloadedParts = initialState.parts.toMutableList()
         initialState.parts.forEachIndexed { index, part ->
             if (MultipartDownloadResumePolicy.isValidManagedFile(part.localPath, appStorageDownloader.managedDownloadsDirectory)) {
-                notifyDownloadProgress(downloading, ((index + 1f) / initialState.parts.size).coerceIn(0f, 1f), downloading.fileSize)
+                notifyDownloadProgress(
+                    downloading,
+                    ((index + 1f) / initialState.parts.size).coerceIn(0f, 1f),
+                    downloading.fileSize,
+                    discontinuous = true,
+                )
                 return@forEachIndexed
             }
                 if (abortMultipartIfHalted(downloading, downloadedParts)) return
@@ -551,7 +556,12 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         downloadedParts.forEachIndexed { index, part ->
                 if (abortMultipartIfHalted(downloading, downloadedParts)) return
                 if (MultipartDownloadResumePolicy.isValidManagedFile(part.localPath, appStorageDownloader.managedDownloadsDirectory)) {
-                    notifyDownloadProgress(downloading, ((index + 1f) / downloadedParts.size).coerceIn(0f, 1f), downloading.fileSize)
+                    notifyDownloadProgress(
+                        downloading,
+                        ((index + 1f) / downloadedParts.size).coerceIn(0f, 1f),
+                        downloading.fileSize,
+                        discontinuous = true,
+                    )
                     return@forEachIndexed
                 }
                 val file = files.firstOrNull { it.id == part.id } ?: files[index]
@@ -778,7 +788,12 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         notifyDownloadProgress(item, 0f, item.fileSize)
     }
 
-    private fun notifyDownloadProgress(item: LibraryItemEntity, progress: Float, totalBytes: Long) {
+    private fun notifyDownloadProgress(
+        item: LibraryItemEntity,
+        progress: Float,
+        totalBytes: Long,
+        discontinuous: Boolean = false,
+    ) {
         val safeProgress = progress.coerceIn(0f, 1f)
         val knownTotal = totalBytes.takeIf { it > 0L } ?: item.fileSize.takeIf { it > 0L } ?: -1L
         val bytesRead = if (knownTotal > 0L) {
@@ -787,6 +802,8 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             -1L
         }
         val tracker = speedTrackers.getOrPut(item.id) { DownloadProgressState.SpeedTracker() }
+        // Crediting an already-finished part is an instant jump, not throughput.
+        if (discontinuous) tracker.reset()
         val speed = tracker.addSample(bytesRead)
         val state = (activeStates[item.id] ?: DownloadProgressState(itemId = item.id, title = item.title)).copy(
             progress = safeProgress,
