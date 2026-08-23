@@ -162,6 +162,51 @@ data class LibraryItemEntity(
      */
     @ColumnInfo(name = "edition_group_id")
     val editionGroupId: String? = null,
+
+    /**
+     * Provider torrent id for a debrid stream that is still being prepared, or
+     * null when no stream preparation is in flight.
+     *
+     * Stream preparation submits the magnet and then waits for the provider to
+     * pull the torrent into its cache — minutes, for an uncached torrent. That
+     * wait used to live only in a screen-scoped coroutine, so leaving the
+     * detail screen discarded the torrent id while the provider carried on
+     * caching regardless. Persisting it lets
+     * [com.forgeandfable.domain.download.DebridStreamPrepareWorker] finish the
+     * wait in the background and lets a returning user rejoin it instead of
+     * re-submitting the same magnet.
+     *
+     * Held separately from [downloadStatus], which stays `NONE` throughout: a
+     * stream must never look like a pending device download to the download
+     * worker or to detail auto-resume. See
+     * [com.forgeandfable.domain.player.DebridStreamPreparePolicy].
+     *
+     * Deliberately declared without a `defaultValue`: the v29 migration adds
+     * the column with a bare `ALTER TABLE … ADD COLUMN`, which SQLite does not
+     * record in `PRAGMA table_info`. Declaring a default here would make
+     * upgraded and fresh databases disagree, the way `audiobookDeliveryOverride`
+     * did before MIGRATION_25_26.
+     */
+    @ColumnInfo(name = "stream_prepare_torrent_id")
+    val streamPrepareTorrentId: String? = null,
+
+    /**
+     * Which provider is preparing [streamPrepareTorrentId] — the name of a
+     * [com.forgeandfable.domain.player.DebridCacheProvider]. Null when no
+     * preparation is in flight. See [streamPrepareTorrentId] for why this
+     * column carries no `defaultValue`.
+     */
+    @ColumnInfo(name = "stream_prepare_provider")
+    val streamPrepareProvider: String? = null,
+
+    /**
+     * Epoch millis when the in-flight stream preparation was submitted, used to
+     * show honest elapsed time and to expire a preparation the provider never
+     * finished. See [streamPrepareTorrentId] for why this column carries no
+     * `defaultValue`.
+     */
+    @ColumnInfo(name = "stream_prepare_started_at")
+    val streamPrepareStartedAt: Long? = null,
 ) {
     /**
      * Provider-supplied quality for this search hit. Transient: Room does not
