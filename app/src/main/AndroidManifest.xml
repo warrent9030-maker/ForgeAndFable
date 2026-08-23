@@ -10,10 +10,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Android Auto / Automotive support (optional) -->
-    <uses-feature
-        android:name="android.hardware.type.automotive"
-        android:required="false" />
+    <!-- Android Auto (phone projection) only.
+
+         Do NOT add a uses-feature for the Automotive OS hardware type here.
+         Play rejects any bundle that declares both that device feature and the
+         car application metadata below, because the two mark mutually
+         exclusive form factors. Re-adding it breaks upload with:
+         "The app cannot declare ... device feature and ... metadata at the
+         same time." -->
 
     <application
         android:name=".ForgeAndFableApp"
