@@ -1,7 +1,8 @@
 package com.forgeandfable.ui.screens.detail
 
 import com.forgeandfable.data.local.entity.LibraryItemEntity
-import com.forgeandfable.domain.player.DebridCacheHints
+import com.forgeandfable.domain.player.DebridCacheAvailability
+import com.forgeandfable.domain.player.DebridCacheState
 
 data class SourceRecommendation(
     val source: SourceResult,
@@ -9,6 +10,7 @@ data class SourceRecommendation(
     val score: Int,
     val confidence: String,
     val summary: String,
+    val cacheState: DebridCacheState,
 )
 
 /** Chooses one safe default while keeping the raw provider results available as alternatives. */
@@ -18,9 +20,10 @@ object SourceRecommendationPolicy {
         sources: List<SourceResult>,
         torBoxEnabled: Boolean,
         realDebridEnabled: Boolean,
+        cacheAvailability: DebridCacheAvailability = DebridCacheAvailability.EMPTY,
     ): SourceRecommendation? {
         if (target == null) return null
-        val candidates = rankedCandidates(target, sources, torBoxEnabled, realDebridEnabled)
+        val candidates = rankedCandidates(target, sources, torBoxEnabled, realDebridEnabled, cacheAvailability)
             .filter { (_, item, _) ->
                 DownloadSourcePolicy.canStartDownload(
                     item = item,
@@ -37,7 +40,8 @@ object SourceRecommendationPolicy {
             candidate = candidate,
             score = score,
             confidence = SourceTrustMapper.confidenceLabel(score),
-            summary = summary(target, candidate, torBoxEnabled, realDebridEnabled),
+            summary = summary(target, candidate, torBoxEnabled, realDebridEnabled, cacheAvailability),
+            cacheState = cacheAvailability.stateFor(candidate, torBoxEnabled, realDebridEnabled),
         )
     }
 
@@ -46,6 +50,7 @@ object SourceRecommendationPolicy {
         sources: List<SourceResult>,
         torBoxEnabled: Boolean = false,
         realDebridEnabled: Boolean = false,
+        cacheAvailability: DebridCacheAvailability = DebridCacheAvailability.EMPTY,
     ): List<Triple<SourceResult, LibraryItemEntity, Int>> {
         if (target == null) return emptyList()
         return sources
@@ -62,12 +67,22 @@ object SourceRecommendationPolicy {
                         candidate = item,
                         torBoxEnabled = torBoxEnabled,
                         realDebridEnabled = realDebridEnabled,
+                        cacheAvailability = cacheAvailability,
                     ),
                 )
             }
             .filter { it.third >= MEDIUM_CONFIDENCE_SCORE }
+            // Cache state sorts ahead of score, not as a bonus folded into it.
+            // An uncached magnet is not a slightly worse match, it is the same
+            // match after several minutes of provider download — and that cost
+            // is identical whether the user goes on to stream or to download.
+            // A score bonus large enough to express that would swamp title
+            // matching outright, so the two are kept as separate keys.
             .sortedWith(
-                compareByDescending<Triple<SourceResult, LibraryItemEntity, Int>> { it.third }
+                compareBy<Triple<SourceResult, LibraryItemEntity, Int>> {
+                    cacheAvailability.stateFor(it.second, torBoxEnabled, realDebridEnabled).waitRank
+                }
+                    .thenByDescending { it.third }
                     .thenBy { it.first.scraperName.lowercase() }
                     .thenBy { it.second.title.lowercase() },
             )
@@ -78,8 +93,9 @@ object SourceRecommendationPolicy {
         candidate: LibraryItemEntity,
         torBoxEnabled: Boolean,
         realDebridEnabled: Boolean,
+        cacheAvailability: DebridCacheAvailability,
     ): String {
-        val hints = DebridCacheHints.fromDescription(candidate.description)
+        val cacheState = cacheAvailability.stateFor(candidate, torBoxEnabled, realDebridEnabled)
         val reasons = buildList {
             if (target.title.equals(candidate.title, ignoreCase = true)) add("exact title")
             if (target.author.isNotBlank() && target.author.equals(candidate.author, ignoreCase = true)) {
@@ -88,17 +104,10 @@ object SourceRecommendationPolicy {
             if (candidate.format.name != "UNKNOWN") add(candidate.format.name)
             if (candidate.fileSize > 0L) add("file size available")
             candidate.sourceQuality?.displayLabel()?.let(::add)
-            hints.labels()
-                .filter { it != DebridCacheHints.NOT_CACHED_LABEL }
-                .filter { label ->
-                    when (label) {
-                        DebridCacheHints.TORBOX_CACHED_LABEL -> torBoxEnabled
-                        DebridCacheHints.REAL_DEBRID_CACHED_LABEL -> realDebridEnabled
-                        DebridCacheHints.CACHED_LABEL -> torBoxEnabled || realDebridEnabled
-                        else -> true
-                    }
-                }
-                .forEach(::add)
+            // "Not cached" is stated, not filtered out. Hiding it was why an
+            // uncached pick looked identical to an instant one right up until
+            // the user tapped it and waited.
+            cacheState.label?.let(::add)
         }
         return reasons.ifEmpty { listOf("best available title match") }
             .joinToString(" • ")

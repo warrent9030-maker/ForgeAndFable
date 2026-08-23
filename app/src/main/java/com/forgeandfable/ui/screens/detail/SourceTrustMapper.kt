@@ -3,7 +3,7 @@ package com.forgeandfable.ui.screens.detail
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
-import com.forgeandfable.domain.player.DebridCacheHints
+import com.forgeandfable.domain.player.DebridCacheAvailability
 import java.util.Locale
 
 object SourceTrustMapper {
@@ -31,7 +31,7 @@ object SourceTrustMapper {
         if (candidate.format == MediaFormat.M4B) score += 8
         if (candidate.fileSize > 0L) score += 10
         if (candidate.downloadStatus == DownloadStatus.READY || candidate.downloadStatus == DownloadStatus.DOWNLOADED) score += 20
-        score += DebridCacheHints.fromDescription(candidate.description)
+        score += cacheAvailability.hintsFor(candidate)
             .cacheScoreBoost(torBoxEnabled = torBoxEnabled, realDebridEnabled = realDebridEnabled)
         score += candidate.sourceQuality?.rankingBoost() ?: 0
         if (candidate.author.equals("Unknown", ignoreCase = true)) score -= 25
