@@ -58,6 +58,11 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
         audiobookPlaybackCoordinator.initialize()
         playerManager.restorePersistedPlayback()
         downloadNotificationManager.createChannels()
+        recoveryScope.launch {
+            userSettingsDao.observe().collect { settings ->
+                com.forgeandfable.domain.download.DownloadActivityStore.allowMobileData.value = settings?.allowMobileDataDownloads == true
+            }
+        }
         // A foreground transfer can be interrupted without running coroutine cleanup when
         // Android kills the process. On every cold start, remove hidden partial files and
         // enqueue the durable worker so QUEUED/WAITING/READY/DOWNLOADING rows resume.

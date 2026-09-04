@@ -1,5 +1,9 @@
 package com.forgeandfable
 
+import com.forgeandfable.domain.player.statusMessage
+import android.content.Intent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -47,11 +51,20 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var playerManager: ForgePlayerManager
     @Inject lateinit var snackbarController: SnackbarController
 
+    private var notificationItemId by mutableStateOf<Long?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        notificationItemId = notificationTarget(intent)
+    }
+
     private val requestNotificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* progress notifications are optional */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        notificationItemId = notificationTarget(intent)
         requestNotificationPermissionIfNeeded()
         enableEdgeToEdge()
 
@@ -62,6 +75,14 @@ class MainActivity : ComponentActivity() {
                     color = Background,
                 ) {
                     val navController = rememberNavController()
+                    LaunchedEffect(notificationItemId) {
+                        notificationItemId?.let { id ->
+                            navController.navigate(if (id > 0L) Routes.bookDetailRoute(id) else Routes.DOWNLOADS) { launchSingleTop = true }
+                            notificationItemId = null
+                            intent.removeExtra(EXTRA_OPEN_ITEM)
+                            intent.removeExtra(EXTRA_OPEN_DOWNLOADS)
+                        }
+                    }
                     val backStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = backStackEntry?.destination?.route
                     val selectedDestination = currentRoute.toBottomNavDestination()
@@ -69,7 +90,7 @@ class MainActivity : ComponentActivity() {
                     val playerState by playerManager.playbackState.collectAsStateWithLifecycle()
                     val showMiniPlayer = showBottomNav &&
                         MiniPlayerVisibility.shouldShow(
-                            isPlaying = playerState.isPlaying,
+                            isPlaying = playerState.playWhenReady,
                             durationMs = playerState.durationMs,
                             hasTitle = playerState.currentTitle.isNotBlank(),
                         )
@@ -102,7 +123,8 @@ class MainActivity : ComponentActivity() {
                                             trailingSubtitle = PlaybackUx.bookRemainingLabel(
                                                 playbackProgress.bookRemainingMs,
                                             ),
-                                            isPlaying = playerState.isPlaying,
+                                            isPlaying = playerState.playWhenReady,
+                                            statusMessage = playerState.statusMessage,
                                             coverUrl = playerState.coverUrl,
                                             onPlayPauseClick = playerManager::togglePlayPause,
                                             onReplay10Click = playerManager::seekToPreviousChapter,
@@ -148,6 +170,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun notificationTarget(intent: Intent): Long? =
+        intent.getLongExtra(EXTRA_OPEN_ITEM, 0L).takeIf { it > 0L }
+            ?: 0L.takeIf { intent.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) }
+
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val granted = ContextCompat.checkSelfPermission(
@@ -160,6 +186,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_OPEN_DOWNLOADS = "open_downloads"
+        const val EXTRA_OPEN_ITEM = "open_item_id"
         const val EXTRA_OPEN_TAB = "open_tab"
         const val OPEN_TAB_LIBRARY = "library"
     }

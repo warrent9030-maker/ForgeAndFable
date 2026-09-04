@@ -315,6 +315,8 @@ internal fun LibraryItemEntity.mergeDownloadState(download: LibraryItemEntity): 
         downloadStatus = download.downloadStatus,
         downloadError = download.downloadError,
         downloadProgress = download.downloadProgress,
+        retryCount = download.retryCount,
+        downloadCancellationRequested = download.downloadCancellationRequested,
     ).keepingSourceQuality(this)
 
 /** Stable library identity for an item, falling back to remote URL or name hash. */

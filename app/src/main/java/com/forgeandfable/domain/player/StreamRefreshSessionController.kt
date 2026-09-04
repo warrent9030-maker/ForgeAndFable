@@ -107,5 +107,8 @@ internal class StreamRefreshSessionController {
     }
 
     @Synchronized
+    fun currentDescriptor(): StreamRefreshDescriptor? = descriptor
+
+    @Synchronized
     fun currentGeneration(): Long = generation
 }

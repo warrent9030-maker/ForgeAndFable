@@ -168,6 +168,11 @@ class DownloadQueueControlPolicyTest {
     }
 
     @Test
+    fun failedRowsStayVisible() {
+        assertTrue(DownloadQueueControlPolicy.isVisibleInQueue(DownloadStatus.FAILED))
+    }
+
+    @Test
     fun pausedRowsAreVisibleInTheQueueButSkippedByBatchRecovery() {
         assertTrue(DownloadQueueControlPolicy.isVisibleInQueue(DownloadStatus.PAUSED))
         assertTrue(DownloadQueueControlPolicy.isVisibleInQueue(DownloadStatus.DOWNLOADING))

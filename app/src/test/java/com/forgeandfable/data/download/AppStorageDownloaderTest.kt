@@ -187,6 +187,22 @@ class AppStorageDownloaderTest {
         assertEquals("audio-bytes", java.io.File(result.getOrThrow()).readText())
     }
 
+    @Test
+    fun unknownSizeReportsBytesAndFinalizationBeforeCommitting() = withDownloader { downloader, server, directory ->
+        server.enqueue(MockResponse().setChunkedBody("audio-bytes", 2))
+        val events = mutableListOf<TransferProgress>()
+        val result = runBlocking {
+            downloader.downloadToAppStorage(server.url("/chunked").toString(), "Chunked.m4b", onTransfer = {
+                events += it
+                if (it.finalizing) assertFalse(directory.resolve("Chunked.m4b").exists())
+            })
+        }
+        assertTrue(result.isSuccess)
+        assertTrue(events.any { it.bytesRead > 0 && it.totalBytes == null && !it.finalizing })
+        assertEquals(11L, events.last().bytesRead)
+        assertTrue(events.last().finalizing)
+    }
+
     private fun withDownloader(
         block: (AppStorageDownloader, MockWebServer, java.io.File) -> Unit,
     ) {

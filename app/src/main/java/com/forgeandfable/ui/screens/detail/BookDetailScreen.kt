@@ -1,5 +1,7 @@
 package com.forgeandfable.ui.screens.detail
 
+import com.forgeandfable.ui.components.DownloadStatusText
+import com.forgeandfable.domain.player.statusMessage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -474,6 +476,21 @@ fun BookDetailScreen(
                         )
                     }
                 }
+                if (uiState.streamResolvingSourceId != null) {
+                    val elapsed by androidx.compose.runtime.produceState(0L, uiState.streamResolvingSourceId) {
+                        val start = android.os.SystemClock.elapsedRealtime()
+                        while (true) {
+                            value = (android.os.SystemClock.elapsedRealtime() - start) / 1_000L
+                            kotlinx.coroutines.delay(1_000L)
+                        }
+                    }
+                    Text("Preparing stream · ${elapsed}s elapsed", style = MaterialTheme.typography.bodySmall)
+                    androidx.compose.material3.TextButton(onClick = viewModel::cancelStreamPreparation) { Text("Cancel preparation") }
+                }
+                uiState.item?.takeIf { it.downloadStatus != DownloadStatus.NONE }?.let { stored ->
+                    Spacer(Modifier.height(8.dp))
+                    DownloadStatusText(stored)
+                }
                 uiState.sourceActionMessage?.let { message ->
                     Spacer(Modifier.height(8.dp))
                     DownloadProgressStatus(
@@ -578,7 +595,7 @@ fun BookDetailScreen(
         }
 
         if (MiniPlayerVisibility.shouldShow(
-                isPlaying = playerState.isPlaying,
+                isPlaying = playerState.playWhenReady,
                 durationMs = playerState.durationMs,
                 hasTitle = playerState.currentTitle.isNotBlank(),
             )
@@ -595,7 +612,8 @@ fun BookDetailScreen(
                     subtitle = currentChapterLabel.ifBlank { playerState.currentAuthor },
                     progressFraction = playbackProgress.chapterProgressFraction,
                     trailingSubtitle = PlaybackUx.bookRemainingLabel(playbackProgress.bookRemainingMs),
-                    isPlaying = playerState.isPlaying,
+                    isPlaying = playerState.playWhenReady,
+                    statusMessage = playerState.statusMessage,
                     coverUrl = playerState.coverUrl,
                     onPlayPauseClick = viewModel::togglePlayPause,
                     onReplay10Click = { viewModel.previousChapter() },

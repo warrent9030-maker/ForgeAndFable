@@ -10,6 +10,7 @@ data class DownloadProgressState(
     val totalBytes: Long = -1L,
     val speedBytesPerSec: Long = 0L,
     val etaSeconds: Long = -1L,
+    val detail: String? = null,
     val isCancelled: Boolean = false,
     val isPaused: Boolean = false,
 ) {

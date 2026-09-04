@@ -492,6 +492,12 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    fun cancelStreamPreparation() {
+        streamGeneration++
+        streamJob?.cancel()
+        _uiState.update { it.copy(streamResolvingSourceId = null, sourceActionMessage = "Stream preparation cancelled", sourceActionError = null) }
+    }
+
     private fun runStream(
         operationKey: String,
         play: suspend () -> AudiobookPlaybackResult,
@@ -501,6 +507,7 @@ class BookDetailViewModel @Inject constructor(
         streamJob = viewModelScope.launch {
             _uiState.update { it.copy(
                 streamResolvingSourceId = operationKey,
+                sourceActionMessage = "Finding a playable audio link…",
                 failedStreamSource = null,
                 sourceActionError = null,
             ) }

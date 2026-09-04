@@ -710,6 +710,7 @@ fun MiniPlayer(
     onReplay10Click: () -> Unit,
     onForward10Click: () -> Unit,
     modifier: Modifier = Modifier,
+    statusMessage: String? = null,
     trailingSubtitle: String? = null,
     coverUrl: String? = null,
     onClick: () -> Unit = {},
@@ -765,14 +766,14 @@ fun MiniPlayer(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = subtitle,
+                            text = statusMessage ?: subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = OnSurface.copy(alpha = 0.7f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (!trailingSubtitle.isNullOrBlank()) {
+                        if (statusMessage == null && !trailingSubtitle.isNullOrBlank()) {
                             Text(
                                 text = " · $trailingSubtitle",
                                 style = MaterialTheme.typography.bodySmall,

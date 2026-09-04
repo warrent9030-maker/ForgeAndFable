@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.home
 
+import com.forgeandfable.ui.components.DownloadStatusText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,6 +95,7 @@ fun HomeScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToDiscover: () -> Unit,
     onNavigateToLibrary: () -> Unit = {},
+    onNavigateToDownloads: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -164,9 +166,12 @@ fun HomeScreen(
 
                         Spacer(Modifier.height(20.dp))
 
+                        androidx.compose.material3.TextButton(onClick = onNavigateToDownloads) {
+                            Text("See all downloads")
+                        }
                         HomeActiveDownloadsSection(
                             items = uiState.allItems.activeDownloads(limit = 8),
-                            onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
+                            onItemClick = { item -> onNavigateToBookDetail(item.id) },
                             onPause = viewModel::pauseDownload,
                             onResume = viewModel::resumeDownload,
                             onCancel = viewModel::cancelDownload,
@@ -550,7 +555,7 @@ fun HomeActiveDownloadsSection(
         },
     )
     ForgeSectionHeader(
-        title = "Downloading",
+        title = "Downloads",
         actionLabel = when (queueAction) {
             DownloadQueueLevelAction.PAUSE_ALL -> "Pause all"
             DownloadQueueLevelAction.RESUME_ALL -> "Resume all"
@@ -608,13 +613,8 @@ fun HomeActiveDownloadsSection(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (percent == null) {
-                            Text(
-                                downloadStatusLabel(entry.item.downloadStatus),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Primary,
-                            )
-                        } else {
+                        DownloadStatusText(entry.item)
+                        if (percent != null) {
                             Spacer(Modifier.height(8.dp))
                             LinearProgressIndicator(
                                 progress = { entry.item.downloadProgress.coerceIn(0f, 1f) },

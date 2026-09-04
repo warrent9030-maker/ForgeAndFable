@@ -51,7 +51,7 @@ class DownloadNotificationManager @Inject constructor(
             .setContentText(text)
             .setStyle(NotificationCompat.InboxStyle().also { style ->
                 activeDownloads.take(5).forEach { state ->
-                    style.addLine("${state.title} · ${formatPercent(state.progress)}")
+                    style.addLine("${state.title} · ${state.detail ?: if (state.hasKnownSize) formatPercent(state.progress) else "Preparing"}")
                 }
             })
             .setGroup(GROUP_KEY)
@@ -73,7 +73,7 @@ class DownloadNotificationManager @Inject constructor(
             .setGroup(GROUP_KEY)
             .setOngoing(!state.isCancelled && !state.isPaused)
             .setOnlyAlertOnce(true)
-            .setContentIntent(openLibraryIntent())
+            .setContentIntent(openLibraryIntent(state.itemId))
         DownloadQueueControlPolicy.itemNotificationActions(
             isPaused = state.isPaused,
             isCancelled = state.isCancelled,
@@ -139,6 +139,23 @@ class DownloadNotificationManager @Inject constructor(
         )
     }
 
+    fun notifyOutcome(item: LibraryItemEntity) {
+        if (!canPostNotifications()) return
+        val completed = item.downloadStatus == com.forgeandfable.domain.model.DownloadStatus.DOWNLOADED
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(item.title)
+            .setContentText(DownloadStatusPresenter.message(item))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(DownloadStatusPresenter.message(item)))
+            .setContentIntent(openLibraryIntent(item.id))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .addAction(0, if (completed) "Open book" else "View download", openLibraryIntent(item.id))
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId(item.id), builder.build())
+        } catch (_: SecurityException) { }
+    }
+
     fun cancelItem(itemId: Long) {
         NotificationManagerCompat.from(context).cancel(notificationId(itemId))
     }
@@ -154,7 +171,7 @@ class DownloadNotificationManager @Inject constructor(
                 Manifest.permission.POST_NOTIFICATIONS,
             ) == PackageManager.PERMISSION_GRANTED
 
-    private fun openLibraryIntent(): PendingIntent {
+    private fun openLibraryIntent(itemId: Long = 0L): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             // Audit fix L3: added FLAG_ACTIVITY_NEW_TASK so launching from a
             // non-Activity context (the NotificationManager trampoline) is
@@ -163,10 +180,12 @@ class DownloadNotificationManager @Inject constructor(
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_NEW_TASK
             putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.OPEN_TAB_LIBRARY)
+            if (itemId > 0L) putExtra(MainActivity.EXTRA_OPEN_ITEM, itemId)
+            else putExtra(MainActivity.EXTRA_OPEN_DOWNLOADS, true)
         }
         return PendingIntent.getActivity(
             context,
-            0,
+            (itemId % Int.MAX_VALUE).toInt(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -214,7 +233,8 @@ class DownloadNotificationManager @Inject constructor(
         if (state.isPaused) {
             return if (state.progress > 0f) "Paused · ${formatPercent(state.progress)}" else "Paused"
         }
-        if (!state.hasKnownSize) return "Preparing download..."
+        state.detail?.let { return it }
+        if (!state.hasKnownSize) return if (state.bytesRead > 0L) "${formatBytes(state.bytesRead)} received" else "Connecting to download…"
         val speed = if (state.speedBytesPerSec > 0L) "${formatBytes(state.speedBytesPerSec)}/s" else "Calculating..."
         val eta = if (state.etaSeconds >= 0L) "ETA ${formatDuration(state.etaSeconds)}" else "ETA calculating"
         return "${formatBytes(state.bytesRead)} / ${formatBytes(state.totalBytes)} · $speed · $eta"

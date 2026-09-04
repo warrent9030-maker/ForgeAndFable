@@ -44,6 +44,8 @@ internal class BookDetailDebridStreamCoordinator(
     private val tokenProvider: TokenProvider,
     private val appContext: Context,
 ) {
+    private var preparationFailure: String? = null
+
     /**
      * Stream must not leave/keep READY, or detail auto-resume and the download
      * worker will treat the title as a pending device download.
@@ -63,6 +65,7 @@ internal class BookDetailDebridStreamCoordinator(
     }
 
     suspend fun prepareMagnetForDebridStream(source: LibraryItemEntity): LibraryItemEntity? {
+        preparationFailure = null
         val state = uiState.value
         if (!DownloadSourcePolicy.isMagnetUrl(source.remoteUrl)) return null
         val hash = TorBoxRepository.extractInfoHash(source.remoteUrl.orEmpty())
@@ -109,7 +112,8 @@ internal class BookDetailDebridStreamCoordinator(
 
     fun debridStreamFailureMessage(): String {
         val state = uiState.value
-        return debridStreamFailureMessage(state.torBoxEnabled, state.realDebridEnabled)
+        return preparationFailure ?: state.sourceActionError?.let(SourceErrorPresenter::friendlyMessage)
+            ?: debridStreamFailureMessage(state.torBoxEnabled, state.realDebridEnabled)
     }
 
     private suspend fun prepareTorBoxStream(
@@ -139,10 +143,17 @@ internal class BookDetailDebridStreamCoordinator(
                 current.torBoxTorrentId,
                 createResult.hash,
             )
+            if (torrentResult.isFailure) {
+                preparationFailure = SourceErrorPresenter.friendlyMessage(torrentResult.exceptionOrNull()?.message)
+                return null
+            }
             val torrent = torrentResult.getOrNull()
             if (torrent != null) {
                 when (val readiness = torBoxRepository.readiness(torrent)) {
-                    is TorBoxReadiness.Failed -> return null
+                    is TorBoxReadiness.Failed -> {
+                        preparationFailure = "TorBox could not prepare this stream. Choose another source."
+                        return null
+                    }
                     is TorBoxReadiness.Waiting -> {
                         uiState.update { it.copy(
                             sourceActionMessage = readiness.status.ifBlank {
@@ -222,6 +233,10 @@ internal class BookDetailDebridStreamCoordinator(
         val attempts = if (allowLongWait) REAL_DEBRID_STREAM_POLL_ATTEMPTS else REAL_DEBRID_POLL_ATTEMPTS
         repeat(attempts) { attempt ->
             val torrentResult = realDebridRepository.fetchTorrent(createResult.torrentId)
+            if (torrentResult.isFailure) {
+                preparationFailure = SourceErrorPresenter.friendlyMessage(torrentResult.exceptionOrNull()?.message)
+                return null
+            }
             val torrent = torrentResult.getOrNull() ?: run {
                 uiState.update { it.copy(
                     sourceActionMessage = "Waiting for Real-Debrid to accept the torrent...",
@@ -230,7 +245,10 @@ internal class BookDetailDebridStreamCoordinator(
                 return@repeat
             }
             when (val readiness = realDebridRepository.readiness(torrent)) {
-                is RealDebridReadiness.Failed -> return null
+                is RealDebridReadiness.Failed -> {
+                    preparationFailure = "Real-Debrid could not prepare this stream. Choose another source."
+                    return null
+                }
                 is RealDebridReadiness.Waiting -> {
                     uiState.update { it.copy(
                         sourceActionMessage = readiness.status.ifBlank {

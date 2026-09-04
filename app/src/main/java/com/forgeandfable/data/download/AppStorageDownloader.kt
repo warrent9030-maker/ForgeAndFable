@@ -35,6 +35,7 @@ class AppStorageDownloader(
         url: String,
         fileNameHint: String,
         bearerToken: String? = null,
+        onTransfer: (TransferProgress) -> Unit = {},
         onProgress: (Float) -> Unit = {},
     ): Result<String> = withContext(Dispatchers.IO) {
         val baseFileName = DownloadFilePolicy.sanitizeFileName(fileNameHint)
@@ -55,7 +56,8 @@ class AppStorageDownloader(
                 if (attempt > 0) delay(DownloadAttemptPolicy.backoffMillis(attempt))
                 temporaryFile.delete()
                 val result = try {
-                    performDownload(url, temporaryFile, bearerToken, onProgress)
+                    onTransfer(TransferProgress(0L, null, restarting = attempt > 0))
+                    performDownload(url, temporaryFile, bearerToken, onProgress, onTransfer)
                     Result.success(Unit)
                 } catch (cancelled: CancellationException) {
                     // A progress callback also uses CancellationException to report the
@@ -69,6 +71,7 @@ class AppStorageDownloader(
                 }
                 if (result.isSuccess) {
                     try {
+                        onTransfer(TransferProgress(temporaryFile.length(), temporaryFile.length(), finalizing = true))
                         val committedFile = commitCompletedFile(temporaryFile, baseFileName)
                         return@withContext Result.success(committedFile.absolutePath)
                     } catch (error: Throwable) {
@@ -96,6 +99,7 @@ class AppStorageDownloader(
         targetFile: File,
         bearerToken: String?,
         onProgress: (Float) -> Unit,
+        onTransfer: (TransferProgress) -> Unit,
     ) {
         val requestBuilder = Request.Builder()
             .url(url)
@@ -133,6 +137,7 @@ class AppStorageDownloader(
                         if (read == -1) break
                         output.write(buffer, 0, read)
                         downloaded += read
+                        onTransfer(TransferProgress(downloaded, contentLength))
                         if (contentLength != null) {
                             onProgress((downloaded.toFloat() / contentLength).coerceIn(0f, 1f))
                         } else {
@@ -213,3 +218,11 @@ class AppStorageDownloader(
         val commitLock = Any()
     }
 }
+
+/** Actual response bytes, including responses without Content-Length. */
+data class TransferProgress(
+    val bytesRead: Long,
+    val totalBytes: Long?,
+    val restarting: Boolean = false,
+    val finalizing: Boolean = false,
+)

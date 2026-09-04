@@ -54,6 +54,9 @@ import javax.inject.Singleton
  */
 data class PlaybackState(
     val isPlaying: Boolean = false,
+    val playWhenReady: Boolean = false,
+    val phase: PlaybackPhase = PlaybackPhase.IDLE,
+    val playbackError: String? = null,
     val currentTitle: String = "",
     val currentAuthor: String = "",
     val currentChapter: String = "",
@@ -143,6 +146,7 @@ class ForgePlayerManager @Inject constructor(
     private var streamRefreshHandler: (suspend (StreamRefreshDescriptor) -> AudiobookStreamResult)? = null
     private val streamRefreshJobs = StreamRefreshJobOwner()
     private var pendingRemoteRestore = false
+    private var recoveryPlayWhenReady = false
     private val streamRefreshSession = StreamRefreshSessionController()
     private val playerErrorRecoveryPort = object : PlayerErrorRecoveryPort {
         override fun currentBookPositionMs(): Long = this@ForgePlayerManager.currentBookPositionMs()
@@ -161,9 +165,10 @@ class ForgePlayerManager @Inject constructor(
                 libraryItemId = state.libraryItemId,
                 chapterTitles = state.chapters,
                 partDurationsMs = request.playable.partDurationsMs,
-                playWhenReady = request.playWhenReady,
+                playWhenReady = withContext(Dispatchers.Main.immediate) { recoveryPlayWhenReady },
                 refreshDescriptor = request.playable.refreshDescriptor,
                 expectedGeneration = request.generation,
+                isRecoveryReload = true,
             )
         }
     }
@@ -280,6 +285,10 @@ class ForgePlayerManager @Inject constructor(
                 }
             }
 
+            override fun onEvents(player: Player, events: Player.Events) {
+                publishPlaybackPhase()
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 updateProgressIfReady()
                 if (playbackState == Player.STATE_ENDED && _playbackState.value.sleepTimerIsEndOfChapter) {
@@ -361,6 +370,7 @@ class ForgePlayerManager @Inject constructor(
     ) {
         val generation = withContext(Dispatchers.Main.immediate) {
             streamRefreshJobs.cancelForExplicitLoad()
+            _playbackState.value = _playbackState.value.copy(phase = PlaybackPhase.BUFFERING, playbackError = null)
             streamRefreshSession.beginExplicitLoad(refreshDescriptor)
         }
         loadAndPlayResolved(
@@ -382,6 +392,7 @@ class ForgePlayerManager @Inject constructor(
         playWhenReady: Boolean = true,
         refreshDescriptor: StreamRefreshDescriptor? = null,
         expectedGeneration: Long,
+        isRecoveryReload: Boolean = false,
     ) {
         currentCoroutineContext().ensureActive()
         if (!streamRefreshSession.ownsGeneration(expectedGeneration)) return
@@ -444,7 +455,8 @@ class ForgePlayerManager @Inject constructor(
                 setMediaItems(mediaItems)
                 applyPlaybackSpeed(pending.resolvedSpeed)
                 prepare()
-                if (pending.playWhenReady) play()
+                this.playWhenReady = if (isRecoveryReload) recoveryPlayWhenReady else pending.playWhenReady
+                if (this.playWhenReady) play()
                 if (pending.seekToMs > 0L) seekToBookPosition(pending.seekToMs)
             }
             currentCoroutineContext().ensureActive()
@@ -457,9 +469,11 @@ class ForgePlayerManager @Inject constructor(
             // with ForegroundServiceDidNotStartInTimeException about ten
             // seconds after every cold start. play() starts the service when
             // the user actually presses play.
-            if (pending.playWhenReady) ensurePlaybackService()
+            if (exoPlayer.playWhenReady) ensurePlaybackService()
             _playbackState.value = PlaybackState(
-                isPlaying = pending.playWhenReady,
+                isPlaying = exoPlayer.isPlaying,
+                playWhenReady = exoPlayer.playWhenReady,
+                phase = PlaybackPhase.fromPlayer(exoPlayer.playbackState, exoPlayer.isPlaying, exoPlayer.playWhenReady, exoPlayer.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE),
                 currentTitle = pending.title,
                 currentAuthor = pending.author,
                 currentChapter = chapters.firstOrNull()?.title ?: pending.chapter,
@@ -567,14 +581,55 @@ class ForgePlayerManager @Inject constructor(
         if (pendingRemoteRestore) restorePersistedPlayback()
     }
 
+    private fun publishPlaybackPhase() {
+        val state = _playbackState.value
+        if (state.phase == PlaybackPhase.RECONNECTING || state.phase == PlaybackPhase.FAILED) return
+        _playbackState.value = state.copy(
+            isPlaying = exoPlayer.isPlaying,
+            playWhenReady = exoPlayer.playWhenReady,
+            phase = PlaybackPhase.fromPlayer(exoPlayer.playbackState, exoPlayer.isPlaying, exoPlayer.playWhenReady, exoPlayer.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE),
+        )
+    }
+
     private fun handleStreamPlaybackError(error: PlaybackException) {
-        if (streamRefreshHandler == null) return
-        val shouldResume = exoPlayer.playWhenReady
+        val generation = streamRefreshSession.currentGeneration()
+        recoveryPlayWhenReady = exoPlayer.playWhenReady
+        _playbackState.value = _playbackState.value.copy(
+            phase = PlaybackPhase.RECONNECTING, isPlaying = false,
+            playWhenReady = recoveryPlayWhenReady, playbackError = null,
+        )
         streamRefreshJobs.beginRefreshRegistration()
-        val refreshJob = scope.launch(Dispatchers.IO) {
-            playerErrorRecoveryController.recover(error, shouldResume)
+        val refreshJob = scope.launch {
+            val outcome = try {
+                playerErrorRecoveryController.recover(error, recoveryPlayWhenReady)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                PlaybackRecoveryOutcome.FAILED
+            }
+            if (streamRefreshSession.ownsGeneration(generation) &&
+                outcome in setOf(PlaybackRecoveryOutcome.FAILED, PlaybackRecoveryOutcome.NOT_ELIGIBLE)) {
+                _playbackState.value = _playbackState.value.copy(
+                    phase = PlaybackPhase.FAILED, isPlaying = false, playWhenReady = false,
+                    playbackError = PlaybackFailureMessages.message(error),
+                )
+            }
         }
         streamRefreshJobs.replace(refreshJob)
+    }
+
+    fun retryPlayback() {
+        if (currentMediaUrls.isEmpty() || resumeJob?.isActive == true) return
+        val state = _playbackState.value
+        val descriptor = streamRefreshSession.currentDescriptor()
+        resumeJob = scope.launch {
+            loadAndPlay(
+                urls = currentMediaUrls, title = state.currentTitle, author = state.currentAuthor,
+                coverUrl = state.coverUrl, seekToMs = state.positionMs,
+                libraryItemId = state.libraryItemId, chapterTitles = state.chapters,
+                partDurationsMs = partDurationsMs, refreshDescriptor = descriptor,
+            )
+        }
     }
 
     fun updatePersistedPosition(itemId: Long, positionMs: Long, updatedAt: Long) {
@@ -582,6 +637,19 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun play() {
+        if (_playbackState.value.phase == PlaybackPhase.FAILED) {
+            retryPlayback()
+            return
+        }
+        if (_playbackState.value.phase == PlaybackPhase.RECONNECTING) {
+            recoveryPlayWhenReady = true
+            _playbackState.value = _playbackState.value.copy(playWhenReady = true)
+            return
+        }
+        if (exoPlayer.playbackState == Player.STATE_BUFFERING) {
+            exoPlayer.play()
+            return
+        }
         if (exoPlayer.playbackState == Player.STATE_READY ||
             exoPlayer.playbackState == Player.STATE_ENDED
         ) {
@@ -616,6 +684,10 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun pause() {
+        recoveryPlayWhenReady = false
+        if (_playbackState.value.phase == PlaybackPhase.RECONNECTING) {
+            _playbackState.value = _playbackState.value.copy(playWhenReady = false)
+        }
         resumeJob?.cancel()
         fadeJob?.cancel()
         if (exoPlayer.isPlaying) {
@@ -641,6 +713,9 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun stop() {
+        streamRefreshJobs.cancelForExplicitLoad()
+        streamRefreshSession.beginExplicitLoad(null)
+        currentMediaUrls = emptyList()
         resumeJob?.cancel()
         fadeJob?.cancel()
         shouldApplyResumeRewind = false
@@ -656,7 +731,7 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun togglePlayPause() {
-        if (exoPlayer.isPlaying) pause() else play()
+        if (_playbackState.value.playWhenReady) pause() else play()
     }
 
     /**
