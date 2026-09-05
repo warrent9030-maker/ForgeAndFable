@@ -67,13 +67,37 @@ class ScraperEngine(
     ): Result<List<LibraryItemEntity>> = runCatching {
         val contract = JsonScraperParser.parse(config.configJson)
             ?: throw IllegalArgumentException("Invalid source config JSON")
+        fetchEndpoint(contract, contract.endpoints.search, config, query)
+    }
 
-        val endpoint = contract.endpoints.search
+    /**
+     * Fetch the source's configured browse feed for background synchronisation.
+     * Search-only contracts deliberately return an empty result: sending an
+     * empty query to their search endpoint commonly produces a 400 response.
+     */
+    suspend fun sync(config: ScraperConfigEntity): Result<SyncBatch> = runCatching {
+        val contract = JsonScraperParser.parse(config.configJson)
+            ?: throw IllegalArgumentException("Invalid source config JSON")
+        val endpoint = sequenceOf(contract.endpoints.newReleases, contract.endpoints.trending)
+            .filterNotNull()
+            .firstOrNull { !it.requiresNonEmptyQuery() }
+            ?: return@runCatching SyncBatch(emptyList(), attempted = false)
+        SyncBatch(fetchEndpoint(contract, endpoint, config, query = ""), attempted = true)
+    }
+
+    data class SyncBatch(val items: List<LibraryItemEntity>, val attempted: Boolean)
+
+    private suspend fun fetchEndpoint(
+        contract: ScraperContract,
+        endpoint: EndpointDef,
+        config: ScraperConfigEntity,
+        query: String,
+    ): List<LibraryItemEntity> {
         val pagination = endpoint.pagination
             ?.normalized()
             ?.takeUnless { it.strategy == PaginationStrategy.NONE }
 
-        if (pagination == null) {
+        return if (pagination == null) {
             fetchPage(
                 contract = contract,
                 endpoint = endpoint,
@@ -91,6 +115,15 @@ class ScraperEngine(
             )
         }
     }
+
+    private fun EndpointDef.requiresNonEmptyQuery(): Boolean =
+        sequenceOf(path, body.orEmpty())
+            .plus(params.keys)
+            .plus(params.values)
+            .any { value ->
+                value.contains("{query}", ignoreCase = true) ||
+                    value.contains("{title}", ignoreCase = true)
+            }
 
     // ── Private helpers ──────────────────────────────────────────
 

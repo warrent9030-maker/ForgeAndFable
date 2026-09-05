@@ -2,6 +2,7 @@ package com.forgeandfable.ui.navigation
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.navigation.NavType
 import androidx.navigation.compose.ComposeNavigator
@@ -26,9 +27,13 @@ class AppNavigationRouteTest {
     @Before
     fun setUpNavigationGraph() {
         composeRule.setContent {
-            navController = TestNavHostController(composeRule.activity)
-            navController.navigatorProvider.addNavigator(ComposeNavigator())
-            NavHost(navController = navController, startDestination = Routes.HOME) {
+            val controller = remember {
+                TestNavHostController(composeRule.activity).apply {
+                    navigatorProvider.addNavigator(ComposeNavigator())
+                }
+            }
+            navController = controller
+            NavHost(navController = controller, startDestination = Routes.HOME) {
                 composable(Routes.HOME) { Text("Home") }
                 composable(Routes.SEARCH) { Text("Search") }
                 composable(
@@ -57,8 +62,7 @@ class AppNavigationRouteTest {
     fun homeToBookDetail_buildsTypedItemRoute() {
         assertEquals(Routes.HOME, navController.currentDestination?.route)
 
-        navController.navigate(Routes.bookDetailRoute(41L))
-        composeRule.waitForIdle()
+        composeRule.runOnIdle { navController.navigate(Routes.bookDetailRoute(41L)) }
 
         assertEquals(Routes.BOOK_DETAIL, navController.currentDestination?.route)
         assertEquals(41L, navController.currentBackStackEntry?.arguments?.getLong("itemId"))
@@ -66,22 +70,24 @@ class AppNavigationRouteTest {
 
     @Test
     fun bookDetailCanNavigateToReaderAndBack() {
-        navController.navigate(Routes.bookDetailRoute(7L))
-        navController.navigate(Routes.readerRoute(7L))
-        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            navController.navigate(Routes.bookDetailRoute(7L))
+            navController.navigate(Routes.readerRoute(7L))
+        }
 
         assertEquals(Routes.READER, navController.currentDestination?.route)
         assertEquals(7L, navController.currentBackStackEntry?.arguments?.getLong("itemId"))
 
-        navController.popBackStack()
+        composeRule.runOnIdle { navController.popBackStack() }
         assertEquals(Routes.BOOK_DETAIL, navController.currentDestination?.route)
     }
 
     @Test
     fun peopleBrowseOpensEncodedNarratorRoute() {
-        navController.navigate(Routes.PEOPLE)
-        navController.navigate(Routes.personDetailRoute("narrator", "Renée / Reader"))
-        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            navController.navigate(Routes.PEOPLE)
+            navController.navigate(Routes.personDetailRoute("narrator", "Renée / Reader"))
+        }
 
         assertEquals(Routes.PERSON_DETAIL, navController.currentDestination?.route)
         assertEquals("narrator", navController.currentBackStackEntry?.arguments?.getString("kind"))
@@ -90,11 +96,10 @@ class AppNavigationRouteTest {
 
     @Test
     fun searchHistoryRouteReturnsToBookDetail() {
-        navController.navigate(Routes.SEARCH)
+        composeRule.runOnIdle { navController.navigate(Routes.SEARCH) }
         assertEquals(Routes.SEARCH, navController.currentDestination?.route)
 
-        navController.navigate(Routes.bookDetailRoute(99L))
-        composeRule.waitForIdle()
+        composeRule.runOnIdle { navController.navigate(Routes.bookDetailRoute(99L)) }
 
         assertEquals(Routes.BOOK_DETAIL, navController.currentDestination?.route)
         assertEquals(99L, navController.currentBackStackEntry?.arguments?.getLong("itemId"))

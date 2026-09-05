@@ -6,6 +6,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class LocalFileImportMetadataTest {
     @Test
@@ -60,5 +63,24 @@ class LocalFileImportMetadataTest {
             LocalFileImportMetadata.sourceIdForHashes(listOf("b", "a")),
             LocalFileImportMetadata.sourceIdForHashes(listOf("a", "b")),
         )
+    }
+
+    @Test
+    fun epubPackageMetadataUsesDublinCoreFields() {
+        val file = File.createTempFile("metadata", ".epub")
+        try {
+            ZipOutputStream(file.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("META-INF/container.xml"))
+                zip.write("<container><rootfiles><rootfile full-path=\"OEBPS/content.opf\"/></rootfiles></container>".toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("OEBPS/content.opf"))
+                zip.write("<package xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><metadata><dc:title>Forge QA Reader Test</dc:title><dc:creator>Forge QA</dc:creator></metadata></package>".toByteArray())
+                zip.closeEntry()
+            }
+            assertEquals("Forge QA Reader Test", EpubMetadataReader.read(file).title)
+            assertEquals("Forge QA", EpubMetadataReader.read(file).author)
+        } finally {
+            file.delete()
+        }
     }
 }

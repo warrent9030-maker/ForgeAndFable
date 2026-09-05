@@ -18,6 +18,7 @@ import com.forgeandfable.domain.scraper.ScraperEngine
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -47,12 +48,18 @@ class SyncWorker @AssistedInject constructor(
             val activeConfigs = scraperConfigDao.observeActive()
             var successCount = 0
             var failCount = 0
+            var skippedCount = 0
 
             activeConfigs.first().forEach { config ->
                 try {
-                    val items = scraperEngine.search(config, "")
+                    val items = scraperEngine.sync(config)
                     items.fold(
-                        onSuccess = { libraryItems ->
+                        onSuccess = { syncBatch ->
+                            if (!syncBatch.attempted) {
+                                skippedCount++
+                                return@fold
+                            }
+                            val libraryItems = syncBatch.items
                             // Insert each item (skip duplicates by source + sourceId)
                             libraryItems.forEach { item ->
                                 val existing = libraryRepository.findBySource(
@@ -68,6 +75,7 @@ class SyncWorker @AssistedInject constructor(
                             Log.d(TAG, "Synced ${config.name}: ${libraryItems.size} items")
                         },
                         onFailure = { error ->
+                            if (error is CancellationException) throw error
                             val safeMessage = SensitiveDataRedactor.redactMessage(error.message)
                             scraperConfigRepository.setStatus(
                                 config.id,
@@ -78,6 +86,8 @@ class SyncWorker @AssistedInject constructor(
                             Log.e(TAG, "Failed ${config.name}: ${safeMessage ?: "request failed"}")
                         },
                     )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     val safeMessage = SensitiveDataRedactor.redactMessage(e.message)
                     scraperConfigRepository.setStatus(
@@ -94,7 +104,7 @@ class SyncWorker @AssistedInject constructor(
                 }
             }
 
-            Log.d(TAG, "SyncWorker done ($mode): $successCount ok, $failCount failed")
+            Log.d(TAG, "SyncWorker done ($mode): $successCount ok, $failCount failed, $skippedCount skipped")
             // Audit fix B14: surface partial / total failure to WorkManager
             // so the next scheduler tick can decide to retry. Previously
             // every result was Result.success() regardless of failCount.
@@ -103,6 +113,8 @@ class SyncWorker @AssistedInject constructor(
                 successCount == 0 -> Result.retry()
                 else -> Result.success() // partial — some good, some bad
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val safeMessage = SensitiveDataRedactor.redactMessage(e.message) ?: "request failed"
             Log.e(TAG, "SyncWorker failed ($mode): $safeMessage")

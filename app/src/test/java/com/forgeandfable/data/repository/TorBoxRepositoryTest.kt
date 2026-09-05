@@ -15,6 +15,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
@@ -27,6 +28,100 @@ import org.junit.Test
 import retrofit2.Response
 
 class TorBoxRepositoryTest {
+
+    @Test
+    fun checkCachedRecognizesHashKeyedTorBoxResponse() {
+        val hash = "ABC123"
+        val repository = TorBoxRepository(
+            FakeTorBoxApi(
+                cacheResponse = TorBoxCacheResponse(
+                    success = true,
+                    data = Json.parseToJsonElement("{\"$hash\":true}"),
+                ),
+            ),
+        )
+
+        assertTrue(runBlocking { repository.checkCached(hash).getOrThrow() })
+    }
+
+    @Test
+    fun checkCachedStillRecognizesLegacyCachedField() {
+        val repository = TorBoxRepository(
+            FakeTorBoxApi(
+                cacheResponse = TorBoxCacheResponse(
+                    success = true,
+                    data = Json.parseToJsonElement("{\"cached\":true}"),
+                ),
+            ),
+        )
+
+        assertTrue(runBlocking { repository.checkCached("ABC123").getOrThrow() })
+    }
+
+    @Test
+    fun checkCachedTreatsHashKeyedMetadataObjectAsCached() {
+        val hash = "ABC123"
+        val repository = TorBoxRepository(FakeTorBoxApi(
+            cacheResponse = TorBoxCacheResponse(
+                success = true,
+                data = Json.parseToJsonElement("{\"$hash\":{\"name\":\"book.epub\"}}"),
+            ),
+        ))
+
+        assertTrue(runBlocking { repository.checkCached(hash).getOrThrow() })
+    }
+
+    @Test
+    fun checkCachedRejectsMissingHashFalseAndNullResults() {
+        val repository = TorBoxRepository(FakeTorBoxApi(
+            cacheResponse = TorBoxCacheResponse(
+                success = true,
+                data = Json.parseToJsonElement("{\"OTHER\":true}"),
+            ),
+        ))
+        assertFalse(runBlocking { repository.checkCached("ABC123").getOrThrow() })
+
+        val falseRepository = TorBoxRepository(FakeTorBoxApi(
+            cacheResponse = TorBoxCacheResponse(
+                success = true,
+                data = Json.parseToJsonElement("{\"ABC123\":false}"),
+            ),
+        ))
+        assertFalse(runBlocking { falseRepository.checkCached("ABC123").getOrThrow() })
+    }
+
+    @Test
+    fun checkCachedMatchesOnlyRequestedHashInMetadataArray() {
+        val repository = TorBoxRepository(FakeTorBoxApi(
+            cacheResponse = TorBoxCacheResponse(
+                success = true,
+                data = Json.parseToJsonElement(
+                    "[{\"hash\":\"OTHER\",\"cached\":true},{\"hash\":\"ABC123\",\"name\":\"book.epub\"}]",
+                ),
+            ),
+        ))
+        assertTrue(runBlocking { repository.checkCached("ABC123").getOrThrow() })
+
+        val unrelatedOnly = TorBoxRepository(FakeTorBoxApi(
+            cacheResponse = TorBoxCacheResponse(
+                success = true,
+                data = Json.parseToJsonElement("[{\"hash\":\"OTHER\",\"cached\":true}]"),
+            ),
+        ))
+        assertFalse(runBlocking { unrelatedOnly.checkCached("ABC123").getOrThrow() })
+    }
+
+    @Test
+    fun checkCachedRejectsExplicitNullAndFalseMetadataFlags() {
+        listOf("null", "{\"ABC123\":null}", "{\"ABC123\":{\"cached\":null}}",
+            "[{\"hash\":\"ABC123\",\"cached\":false}]",
+            "[{\"hash\":\"ABC123\",\"cached\":null}]").forEach { payload ->
+            val repository = TorBoxRepository(FakeTorBoxApi(cacheResponse = TorBoxCacheResponse(
+                success = true, data = Json.parseToJsonElement(payload),
+            )))
+            assertFalse(runBlocking { repository.checkCached("ABC123").getOrThrow() })
+        }
+    }
 
     @Test
     fun checkAuthWithApiKeyUsesOneOffAuthorizationHeaderAndSucceeds() {
@@ -660,6 +755,50 @@ class TorBoxRepositoryTest {
     }
 
     @Test
+    fun mapTorrentToItemsHandlesAuthorFirstInboxName() {
+        val item = TorBoxRepository(FakeTorBoxApi()).mapTorrentToItems(
+            TorBoxTorrent(id = 43, name = "Allen Eskens - The Life We Bury.epub"),
+        ).single()
+
+        assertEquals("The Life We Bury", item.title)
+        assertEquals("Allen Eskens", item.author)
+    }
+
+    @Test
+    fun mapTorrentToItemsPreservesAmbiguousTitleFirstNames() {
+        val item = TorBoxRepository(FakeTorBoxApi()).mapTorrentToItems(
+            TorBoxTorrent(id = 45, name = "Dune Messiah - Frank Herbert Junior.epub"),
+        ).single()
+
+        assertEquals("Dune Messiah", item.title)
+        assertEquals("Frank Herbert Junior", item.author)
+    }
+
+    @Test
+    fun mapTorrentToItemsPreservesAllCapsTitleFirstName() {
+        val item = TorBoxRepository(FakeTorBoxApi()).mapTorrentToItems(
+            TorBoxTorrent(id = 46, name = "DUNE MESSIAH - The Life We Bury.epub"),
+        ).single()
+
+        assertEquals("DUNE MESSIAH", item.title)
+        assertEquals("The Life We Bury", item.author)
+    }
+
+    @Test
+    fun mapTorrentToItemsDoesNotSplitHyphenatedTitleOrDirectoryFragment() {
+        val item = TorBoxRepository(FakeTorBoxApi()).mapTorrentToItems(
+            TorBoxTorrent(
+                id = 44,
+                name = "Books/looking-glass.epub",
+                files = listOf(TorBoxFile(id = 1, name = "Books/looking-glass.epub")),
+            ),
+        ).single()
+
+        assertEquals("looking-glass", item.title)
+        assertEquals("Unknown", item.author)
+    }
+
+    @Test
     fun mapTorrentToItemsKeepsEbookSeparateFromGroupedAudioChaptersInMixedFolder() {
         val repository = TorBoxRepository(FakeTorBoxApi())
         val torrent = TorBoxTorrent(
@@ -814,6 +953,7 @@ class TorBoxRepositoryTest {
         private val queuedResponse: TorBoxQueuedResponse =
             TorBoxQueuedResponse(success = true, data = emptyList()),
         private val queuedResponses: Map<String, TorBoxQueuedResponse> = emptyMap(),
+        private val cacheResponse: TorBoxCacheResponse = TorBoxCacheResponse(success = true),
     ) : TorBoxApi {
         var lastAuthorizationHeader: String? = null
             private set
@@ -873,7 +1013,7 @@ class TorBoxRepositoryTest {
             return queuedResponses[type] ?: queuedResponse
         }
 
-        override suspend fun checkCached(hash: String): TorBoxCacheResponse = error("Not used")
+        override suspend fun checkCached(hash: String): TorBoxCacheResponse = cacheResponse
 
         override suspend fun requestDownload(
             token: String,

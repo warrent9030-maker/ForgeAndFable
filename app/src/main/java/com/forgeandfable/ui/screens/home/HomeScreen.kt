@@ -57,6 +57,7 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.download.DownloadQueueControlPolicy
 import com.forgeandfable.domain.download.DownloadQueueItem
 import com.forgeandfable.domain.download.DownloadQueueLevelAction
+import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.components.ForgeEmptyState
@@ -90,6 +91,7 @@ import java.util.Calendar
 fun HomeScreen(
     viewModel: LibraryViewModel,
     onNavigateToBookDetail: (Long) -> Unit,
+    onNavigateToReader: (Long) -> Unit = {},
     onNavigateToSettings: () -> Unit,
     onNavigateToSearch: () -> Unit,
     onNavigateToDiscover: () -> Unit,
@@ -139,7 +141,13 @@ fun HomeScreen(
                         HomeContinueSection(
                             items = recentlyPlayed,
                             onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
-                            onPlayClick = { item -> viewModel.playItem(item) },
+                            onPlayClick = { item ->
+                                if (item.mediaType == MediaType.EBOOK) {
+                                    onNavigateToReader(item.id)
+                                } else {
+                                    viewModel.playItem(item)
+                                }
+                            },
                             streamStartingItemId = uiState.streamStartingItemId,
                         )
 
@@ -346,7 +354,7 @@ private fun HomeContinueHeroCard(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "CONTINUE LISTENING",
+                text = if (entry.item.mediaType == MediaType.EBOOK) "CONTINUE READING" else "CONTINUE LISTENING",
                 style = MaterialTheme.typography.labelSmall,
                 color = Primary,
                 fontWeight = FontWeight.Bold,
@@ -381,7 +389,7 @@ private fun HomeContinueHeroCard(
                 ) {
                     Icon(
                         Icons.Filled.PlayArrow,
-                        contentDescription = if (isStarting) "Starting" else "Play ${entry.item.title}",
+                        contentDescription = if (isStarting) "Starting" else homeActionLabel(entry.item),
                         tint = OnPrimary,
                         modifier = Modifier.size(22.dp),
                     )
@@ -747,13 +755,16 @@ private fun RecentlyPlayedRow(
         ) {
             Icon(
                 Icons.Filled.PlayArrow,
-                contentDescription = if (isStarting) "Starting" else "Play ${entry.item.title}",
+                contentDescription = if (isStarting) "Starting" else homeActionLabel(entry.item),
                 tint = if (isStarting) OnSurfaceVariant else Primary,
                 modifier = Modifier.size(24.dp),
             )
         }
     }
 }
+
+private fun homeActionLabel(item: LibraryItemEntity): String =
+    if (item.mediaType == MediaType.EBOOK) "Read ${item.title}" else "Play ${item.title}"
 
 @Composable
 private fun CompactEmptyHint(message: String) {

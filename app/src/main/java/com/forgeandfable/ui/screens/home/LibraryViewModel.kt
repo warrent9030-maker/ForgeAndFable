@@ -355,6 +355,9 @@ class LibraryViewModel @Inject constructor(
 
     /** Start playback immediately. */
     fun playItem(item: LibraryItemEntity) {
+        // Keep callers that are outside the detail screen from ever sending
+        // reader formats into the audio coordinator.
+        if (item.mediaType != MediaType.AUDIOBOOK) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(streamStartingItemId = item.id)
             try {

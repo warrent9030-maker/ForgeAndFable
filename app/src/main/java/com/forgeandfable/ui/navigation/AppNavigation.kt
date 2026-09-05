@@ -109,6 +109,9 @@ fun AppNavigation(
                 onNavigateToBookDetail = { itemId ->
                     navController.navigate(Routes.bookDetailRoute(itemId))
                 },
+                onNavigateToReader = { itemId ->
+                    navController.navigate(Routes.readerRoute(itemId))
+                },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                 onNavigateToDiscover = { navController.navigateToBottomTab(Routes.DISCOVER) },

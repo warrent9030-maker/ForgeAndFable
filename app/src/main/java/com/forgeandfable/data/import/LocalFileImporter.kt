@@ -3,6 +3,7 @@ package com.forgeandfable.data.localimport
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.forgeandfable.data.metadata.AudioFileMetadata
 import com.forgeandfable.data.metadata.AudioMetadataReader
 import com.forgeandfable.data.storage.ManagedStorageRoots
 import com.forgeandfable.domain.model.MediaFormat
@@ -39,13 +40,18 @@ class LocalFileImporter @Inject constructor(
                 onSuccess = { copied ->
                     // Enrich audiobooks with tag-derived metadata + embedded chapters.
                     // Failures are non-fatal: import proceeds with whatever we could read.
-                    val enriched = if (copied.mediaType == MediaType.AUDIOBOOK) {
-                        val audioMeta = runCatching {
+                    val enriched = when (copied.mediaType) {
+                        MediaType.AUDIOBOOK -> copied.copy(metadata = runCatching {
                             AudioMetadataReader.read(File(copied.copiedPath), copied.format)
-                        }.getOrNull() ?: copied.metadata
-                        copied.copy(metadata = audioMeta)
-                    } else {
-                        copied
+                        }.getOrNull() ?: copied.metadata)
+                        MediaType.EBOOK -> if (copied.format == MediaFormat.EPUB) {
+                            val epubMeta = EpubMetadataReader.read(File(copied.copiedPath))
+                            copied.copy(metadata = AudioFileMetadata(
+                                format = copied.format,
+                                title = epubMeta.title,
+                                author = epubMeta.author,
+                            ))
+                        } else copied
                     }
                     copiedFiles += enriched
                 },
