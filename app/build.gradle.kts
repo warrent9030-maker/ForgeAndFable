@@ -203,6 +203,11 @@ dependencies {
     // ═══ Security (Encrypted Prefs) ═══════════════════════════
     implementation("androidx.security:security-crypto:1.1.0")
 
+    // ═══ Play Billing ═════════════════════════════════════════
+    // Current stable library. Its manifest merges com.android.vending.BILLING.
+    // PBL 7 is past Play's new-app deadline (31 Aug 2026).
+    implementation("com.android.billingclient:billing:9.1.0")
+
     // ═══ Testing ═══════════════════════════════════════════════
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")

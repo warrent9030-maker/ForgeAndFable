@@ -10,6 +10,7 @@ This is the authoritative quick orientation for the current application. Read it
 - Compose host/navigation: `MainActivity.kt`, `ui/navigation/AppNavigation.kt`.
 - Build prerequisites and exact commands: `BUILD.md`.
 - CI workflow: `.github/workflows/build.yml`.
+- Play Billing: `di/PlayBillingModule.kt` builds a `BillingClient` with Play Billing Library 9.1.0 so release manifests merge `com.android.vending.BILLING`. The client is not connected and does not query products or launch purchases.
 
 ## Database and local state
 
