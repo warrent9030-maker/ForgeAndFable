@@ -616,8 +616,10 @@ fun BookDetailScreen(
                     statusMessage = playerState.statusMessage,
                     coverUrl = playerState.coverUrl,
                     onPlayPauseClick = viewModel::togglePlayPause,
-                    onReplay10Click = { viewModel.previousChapter() },
-                    onForward10Click = { viewModel.nextChapter() },
+                    rewindSeconds = playerState.rewindSeconds,
+                    forwardSeconds = playerState.forwardSeconds,
+                    onReplayClick = { viewModel.seekBy(-playerState.rewindSeconds * 1_000L) },
+                    onForwardClick = { viewModel.seekBy(playerState.forwardSeconds * 1_000L) },
                     onCloseClick = viewModel::stopPlayback,
                     onClick = onNavigateToPlayer,
                 )

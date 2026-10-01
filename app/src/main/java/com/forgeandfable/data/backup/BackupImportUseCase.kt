@@ -167,12 +167,32 @@ class BackupImportUseCase @Inject constructor(
 
         payload.bookmarks.forEach { dto ->
             val newItemId = idMap[dto.libraryItemId] ?: run { recordSkip("bookmarks"); return@forEach }
-            bookmarkDao.insertBookmark(dto.toEntity(libraryItemId = newItemId))
+            // Restoring onto a library that already holds this bookmark (the same
+            // backup imported twice, or a restore onto the original device) must
+            // not double it. The copy already here wins: it may carry a newer note.
+            val bookmark = dto.toEntity(libraryItemId = newItemId)
+            val alreadyPresent = bookmarkDao.countBookmarksAt(
+                itemId = newItemId,
+                mediaType = bookmark.mediaType,
+                positionMs = bookmark.positionMs,
+                chapterIndex = bookmark.chapterIndex,
+                pageNumber = bookmark.pageNumber,
+                scrollFraction = bookmark.scrollFraction,
+            ) > 0
+            if (!alreadyPresent) bookmarkDao.insertBookmark(bookmark)
         }
 
         payload.highlights.forEach { dto ->
             val newItemId = idMap[dto.libraryItemId] ?: run { recordSkip("highlights"); return@forEach }
-            bookmarkDao.insertHighlight(dto.toEntity(libraryItemId = newItemId))
+            val highlight = dto.toEntity(libraryItemId = newItemId)
+            val alreadyPresent = bookmarkDao.countHighlightsAt(
+                itemId = newItemId,
+                chapterIndex = highlight.chapterIndex,
+                pageNumber = highlight.pageNumber,
+                selectedText = highlight.selectedText,
+                locator = highlight.locator,
+            ) > 0
+            if (!alreadyPresent) bookmarkDao.insertHighlight(highlight)
         }
 
         val collectionMap = mutableMapOf<Long, Long>()

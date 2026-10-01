@@ -184,6 +184,36 @@ class BackupImportUseCaseTest {
     }
 
     @Test
+    fun importingTheSameBackupTwiceDoesNotDuplicateBookmarksOrHighlights() = runBlocking {
+        val payload = BackupPayloadDto(
+            libraryItems = listOf(
+                LibraryItemBackupDto(
+                    id = 1,
+                    title = "Local Book",
+                    author = "Author",
+                    mediaType = "EBOOK",
+                    format = "EPUB",
+                    source = "LOCAL",
+                    sourceId = "hash-1",
+                ),
+            ),
+            bookmarks = listOf(
+                BookmarkBackupDto(id = 1, libraryItemId = 1L, mediaType = "EBOOK", chapterIndex = 2, scrollFraction = 0.25),
+                BookmarkBackupDto(id = 2, libraryItemId = 1L, mediaType = "EBOOK", chapterIndex = 5, scrollFraction = 0.5),
+            ),
+            highlights = listOf(
+                HighlightBackupDto(id = 1, libraryItemId = 1L, chapterIndex = 2, selectedText = "A passage", locator = "chapter:2;scroll:0.25"),
+            ),
+        )
+
+        useCase.importPayload(payload)
+        useCase.importPayload(payload)
+
+        assertEquals(2, db.bookmarkDao().getAllBookmarksSync().size)
+        assertEquals(1, db.bookmarkDao().getAllHighlightsSync().size)
+    }
+
+    @Test
     fun scraperConfigsWithTheSameNameButDifferentUrlDoNotCollide() = runBlocking {
         val existingId = db.scraperConfigDao().insert(
             ScraperConfigEntity(

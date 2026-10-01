@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.forgeandfable.data.local.entity.BookmarkEntity
 import com.forgeandfable.data.local.entity.HighlightEntity
+import com.forgeandfable.domain.model.MediaType
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -42,6 +43,49 @@ interface BookmarkDao {
         positionMs: Long,
         toleranceMs: Long,
     ): BookmarkEntity?
+
+    /**
+     * How many bookmarks already sit at exactly this place. Used by backup
+     * restore so importing the same backup twice does not double them up.
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM bookmarks
+        WHERE library_item_id = :itemId
+            AND media_type = :mediaType
+            AND position_ms = :positionMs
+            AND chapter_index = :chapterIndex
+            AND page_number = :pageNumber
+            AND scroll_fraction = :scrollFraction
+        """,
+    )
+    suspend fun countBookmarksAt(
+        itemId: Long,
+        mediaType: MediaType,
+        positionMs: Long,
+        chapterIndex: Int,
+        pageNumber: Int,
+        scrollFraction: Double,
+    ): Int
+
+    /** How many highlights already mark exactly this passage. See [countBookmarksAt]. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM highlights
+        WHERE library_item_id = :itemId
+            AND chapter_index = :chapterIndex
+            AND page_number = :pageNumber
+            AND selected_text = :selectedText
+            AND locator = :locator
+        """,
+    )
+    suspend fun countHighlightsAt(
+        itemId: Long,
+        chapterIndex: Int,
+        pageNumber: Int,
+        selectedText: String,
+        locator: String,
+    ): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBookmark(bookmark: BookmarkEntity): Long

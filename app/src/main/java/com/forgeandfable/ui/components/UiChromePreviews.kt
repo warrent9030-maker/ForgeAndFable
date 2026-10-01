@@ -90,8 +90,8 @@ private fun MiniPlayerPlayingPreview() {
                 isPlaying = true,
                 coverUrl = null,
                 onPlayPauseClick = {},
-                onReplay10Click = {},
-                onForward10Click = {},
+                onReplayClick = {},
+                onForwardClick = {},
                 onCloseClick = {},
             )
             Spacer(Modifier.height(12.dp))
@@ -102,8 +102,8 @@ private fun MiniPlayerPlayingPreview() {
                 isPlaying = false,
                 coverUrl = null,
                 onPlayPauseClick = {},
-                onReplay10Click = {},
-                onForward10Click = {},
+                onReplayClick = {},
+                onForwardClick = {},
                 onCloseClick = {},
             )
         }
