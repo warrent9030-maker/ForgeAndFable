@@ -154,38 +154,42 @@ class Mobi6Parser internal constructor(
 
         internal fun decompressPalmDoc(input: ByteArray, start: Int = 0, end: Int = input.size): ByteArray {
             require(start in 0..end && end <= input.size) { "Invalid PalmDOC record bounds." }
-            val output = ByteArrayOutputStream((end - start) * 2)
+            // A plain growable buffer: back-references read bytes already
+            // written, and copying the whole output out of a stream to reach
+            // them made every reference cost as much as the record so far.
+            var output = ByteArray(((end - start) * 2).coerceAtLeast(16))
+            var size = 0
+            fun append(value: Int) {
+                require(size < MAX_TEXT_BYTES) { "PalmDOC record expands beyond the safe limit." }
+                if (size == output.size) output = output.copyOf(output.size * 2)
+                output[size++] = value.toByte()
+            }
             var index = start
             while (index < end) {
                 val value = input[index++].toInt() and 0xff
                 when {
-                    value == 0 || value in 0x09..0x7f -> output.write(value)
+                    value == 0 || value in 0x09..0x7f -> append(value)
                     value in 1..8 -> {
                         require(index + value <= end) { "PalmDOC literal run is truncated." }
-                        output.write(input, index, value)
-                        index += value
+                        repeat(value) { append(input[index++].toInt()) }
                     }
                     value in 0x80..0xbf -> {
                         require(index < end) { "PalmDOC back-reference is truncated." }
                         val pair = ((value and 0x3f) shl 8) or (input[index++].toInt() and 0xff)
                         val distance = pair ushr 3
                         val length = (pair and 0x07) + 3
-                        val current = output.toByteArray()
-                        require(distance in 1..current.size) { "PalmDOC back-reference is invalid." }
-                        repeat(length) {
-                            val updated = output.toByteArray()
-                            output.write(updated[updated.size - distance].toInt())
-                            require(output.size() <= MAX_TEXT_BYTES) { "PalmDOC record expands beyond the safe limit." }
-                        }
+                        require(distance in 1..size) { "PalmDOC back-reference is invalid." }
+                        // Byte by byte on purpose: the source may overlap the
+                        // bytes being written, which is how runs are encoded.
+                        repeat(length) { append(output[size - distance].toInt()) }
                     }
                     else -> {
-                        output.write(' '.code)
-                        output.write(value xor 0x80)
+                        append(' '.code)
+                        append(value xor 0x80)
                     }
                 }
-                require(output.size() <= MAX_TEXT_BYTES) { "PalmDOC record expands beyond the safe limit." }
             }
-            return output.toByteArray()
+            return output.copyOf(size)
         }
 
         internal fun stripTrailingData(

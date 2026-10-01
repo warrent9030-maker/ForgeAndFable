@@ -9,6 +9,8 @@ import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.download.DebridDownloadLocks
 import com.forgeandfable.data.download.DownloadAttemptPolicy
 import com.forgeandfable.data.download.ManagedDownloadCleanup
+import com.forgeandfable.data.storage.ArtworkStore
+import com.forgeandfable.data.storage.ManagedStorageRoots
 import com.forgeandfable.data.download.MultipartDownloadResumePolicy
 import com.forgeandfable.data.localimport.LocalImportScheduler
 import com.forgeandfable.data.localimport.LocalImportSummary
@@ -245,6 +247,7 @@ class LibraryViewModel @Inject constructor(
     private val audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
     private val snackbarController: SnackbarController,
     private val downloadQueueController: DownloadQueueController,
+    private val artworkStore: ArtworkStore,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -1133,17 +1136,37 @@ class LibraryViewModel @Inject constructor(
 
     fun removeItem(item: LibraryItemEntity) {
         viewModelScope.launch {
+            // Unload it wherever playback was started from; a player left
+            // holding a removed book keeps saving progress against a row that
+            // no longer exists.
+            if (playerManager.playbackState.value.libraryItemId == item.id) {
+                playerManager.stop()
+            }
             if (_uiState.value.nowPlayingItemId == item.id) {
-                playerManager.pause()
                 _uiState.value = _uiState.value.copy(nowPlayingItemId = null)
             }
-            ManagedDownloadCleanup.deleteFilesForItem(
-                item = item,
-                downloadsDirectory = File(appContext.filesDir, "downloads"),
-            )
+            deleteStoredFiles(item)
             libraryRepository.delete(item.id)
             snackbarController.show("Removed from library")
         }
+    }
+
+    /**
+     * Frees everything the app stored for a book being removed: its downloads,
+     * the private copies made when it was imported, and a cover picked from
+     * the device. Each helper refuses paths outside the app's own directories.
+     */
+    private suspend fun deleteStoredFiles(item: LibraryItemEntity) {
+        withContext(Dispatchers.IO) {
+            ManagedDownloadCleanup.deleteFilesForItem(
+                item = item,
+                managedDirectories = listOf(
+                    ManagedStorageRoots.downloads(appContext.filesDir),
+                    ManagedStorageRoots.imports(appContext.filesDir),
+                ),
+            )
+        }
+        artworkStore.deleteLocal(item.coverUrl)
     }
 
     /**
@@ -1155,16 +1178,15 @@ class LibraryViewModel @Inject constructor(
         if (itemIds.isEmpty()) return
         viewModelScope.launch {
             val current = _uiState.value
-            // Pause playback if any of the removed items is the now-playing one.
+            // Unload the player if any of the removed items is the one it holds,
+            // wherever playback was started from.
             val playingId = current.nowPlayingItemId
-            if (playingId != null && playingId in itemIds) {
-                playerManager.pause()
+            val loadedId = playerManager.playbackState.value.libraryItemId
+            if (loadedId != null && loadedId in itemIds) {
+                playerManager.stop()
             }
-            val managedDownloads = File(appContext.filesDir, "downloads")
             itemIds.forEach { itemId ->
-                libraryRepository.getById(itemId)?.let { item ->
-                    ManagedDownloadCleanup.deleteFilesForItem(item, managedDownloads)
-                }
+                libraryRepository.getById(itemId)?.let { item -> deleteStoredFiles(item) }
                 libraryRepository.delete(itemId)
             }
             _uiState.value = _uiState.value.copy(

@@ -74,7 +74,7 @@ On the **signed Play build** (not the GitHub debug APK):
 - [ ] Home empty-state Import CTA
 - [ ] Seed `user_settings` on first launch
 - [ ] Kindle `<queries>` if the share sheet is empty on API 30+
-- [ ] Stop tracking `ForgeAndFable-debug.apk`
+- [x] Stop tracking `ForgeAndFable-debug.apk`
 - [ ] Marketing website branch
 - [ ] Crash SDK / analytics (do not add unless privacy policy changes)
 - [ ] Localisation / string extraction

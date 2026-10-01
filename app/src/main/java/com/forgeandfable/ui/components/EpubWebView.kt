@@ -72,6 +72,13 @@ fun EpubWebView(
                                 ?: return
                             view.post {
                                 view.scrollToFraction(requestedFraction)
+                                // A chapter that fits on screen never scrolls, so it
+                                // would never report being read to the end. Without
+                                // this a book whose last chapter is a single short
+                                // page could not be finished.
+                                if (view.contentHeight > 0 && view.scrollableContentHeight() == 0) {
+                                    onScrollFractionChanged(1.0)
+                                }
                             }
                         }
                     }

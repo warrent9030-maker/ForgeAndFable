@@ -127,7 +127,19 @@ class ForgePlayerManager @Inject constructor(
     private var progressTicker: Job? = null
     private var sleepTimerJob: Job? = null
     private var fadeJob: Job? = null
+    /**
+     * Volume to return to once the running fade ends or is interrupted. Null
+     * when no fade is in progress. A fade must never read the player's current
+     * volume as its baseline: it may be mid-way through an earlier fade.
+     */
+    private var preFadeVolume: Float? = null
     private var resumeJob: Job? = null
+    private var mirroredPositionJob: Job? = null
+    /**
+     * Set whenever playback is about to start or resume, and consumed the first
+     * time the player is READY and playing. See [adoptMirroredPositionIfPending].
+     */
+    private var mirroredPositionCheckPending = false
     private var shouldApplyResumeRewind = false
     private val chapters = mutableListOf<PlayerChapter>()
     /**
@@ -289,10 +301,21 @@ class ForgePlayerManager @Inject constructor(
                 publishPlaybackPhase()
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // Covers every way of resuming: the app, the notification, a
+                // headset button, the car.
+                if (playWhenReady) {
+                    mirroredPositionCheckPending = true
+                    adoptMirroredPositionIfPending()
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 updateProgressIfReady()
-                if (playbackState == Player.STATE_ENDED && _playbackState.value.sleepTimerIsEndOfChapter) {
-                    clearSleepTimer()
+                if (playbackState == Player.STATE_READY) adoptMirroredPositionIfPending()
+                if (playbackState == Player.STATE_ENDED) {
+                    publishFinishedPosition()
+                    if (_playbackState.value.sleepTimerIsEndOfChapter) clearSleepTimer()
                 }
             }
 
@@ -506,10 +529,61 @@ class ForgePlayerManager @Inject constructor(
                     ),
                 )
             }
+            mirroredPositionCheckPending = true
+            adoptMirroredPositionIfPending()
             startProgressTicker()
         }
     }
 
+    /**
+     * Picks up a position that a linked edition wrote while this book sat
+     * loaded in the player.
+     *
+     * The player keeps its own position in memory, so reading ahead in the
+     * linked ebook and then pressing play would resume the audio from the old
+     * spot — and the next progress save would mirror that old spot back over
+     * what was just read. A row still marked as mirrored means the newest
+     * position for this book came from the other edition, so move there first.
+     *
+     * Waits for READY because only then is the real duration known, and for
+     * playback to be wanted so that a paused restore on cold start does not
+     * count as opening the book.
+     */
+    private fun adoptMirroredPositionIfPending() {
+        if (!mirroredPositionCheckPending) return
+        if (exoPlayer.playbackState != Player.STATE_READY || !exoPlayer.playWhenReady) return
+        val itemId = _playbackState.value.libraryItemId ?: return
+        mirroredPositionCheckPending = false
+        mirroredPositionJob?.cancel()
+        mirroredPositionJob = scope.launch { adoptMirroredPosition(itemId) }
+    }
+
+    /**
+     * Moves the loaded book to the position a linked edition mirrored onto it,
+     * if there is one and the player is not already there. Returns true when
+     * it sought.
+     *
+     * Only ever called at the moment playback starts or resumes. It must not
+     * run during playback: someone reading along in the linked ebook would
+     * have the audio dragged to the text position on every save.
+     */
+    private suspend fun adoptMirroredPosition(itemId: Long): Boolean {
+        val progress = withContext(Dispatchers.IO) {
+            runCatching { libraryRepository.getProgress(itemId) }.getOrNull()
+        } ?: return false
+        if (progress.mirroredFromItemId == null) return false
+        return withContext(Dispatchers.Main.immediate) {
+            if (_playbackState.value.libraryItemId != itemId) return@withContext false
+            val totalMs = totalBookDurationMs()
+            if (totalMs <= 0L) return@withContext false
+            val targetMs = (progress.progress.coerceIn(0.0, 1.0) * totalMs).toLong().coerceIn(0L, totalMs)
+            if (kotlin.math.abs(targetMs - currentBookPositionMs()) <= MIRRORED_POSITION_TOLERANCE_MS) {
+                return@withContext false
+            }
+            seekTo(targetMs)
+            true
+        }
+    }
 
     fun restorePersistedPlayback() {
         scope.launch(Dispatchers.IO) {
@@ -659,8 +733,12 @@ class ForgePlayerManager @Inject constructor(
             shouldApplyResumeRewind = false
             val restartFromStart = FinishedPlaybackRestartPolicy
                 .shouldRestartFromStart(exoPlayer.playbackState)
+            val loadedItemId = _playbackState.value.libraryItemId
             resumeJob = scope.launch {
-                val rewindMs = if (applyResumeRewind) resolveResumeRewindMs() else 0L
+                // Before the resume rewind: that seek publishes a position, and
+                // a stale one must not be saved over a newer mirrored one.
+                val adopted = !restartFromStart && loadedItemId != null && adoptMirroredPosition(loadedItemId)
+                val rewindMs = if (applyResumeRewind && !adopted) resolveResumeRewindMs() else 0L
                 withContext(Dispatchers.Main.immediate) {
                     // A player parked at the end ignores play() and stays
                     // ENDED, so it never becomes playing, the notification is
@@ -689,23 +767,25 @@ class ForgePlayerManager @Inject constructor(
             _playbackState.value = _playbackState.value.copy(playWhenReady = false)
         }
         resumeJob?.cancel()
-        fadeJob?.cancel()
+        if (_playbackState.value.sleepTimerIsFading) {
+            // Pausing by hand during the sleep fade ends that timer; otherwise
+            // it would stay stuck showing a fade that is no longer running.
+            clearSleepTimer()
+        } else {
+            cancelFade()
+        }
         if (exoPlayer.isPlaying) {
             shouldApplyResumeRewind = true
+            val initialVolume = beginFade()
             fadeJob = scope.launch {
                 val steps = 5
                 val interval = 10L
-                val initialVolume = exoPlayer.volume
                 for (i in 1..steps) {
                     delay(interval)
-                    withContext(Dispatchers.Main.immediate) {
-                        exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
-                    }
+                    exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
                 }
-                withContext(Dispatchers.Main.immediate) {
-                    exoPlayer.pause()
-                    exoPlayer.volume = initialVolume
-                }
+                exoPlayer.pause()
+                restoreVolume()
             }
         } else {
             exoPlayer.pause()
@@ -717,7 +797,9 @@ class ForgePlayerManager @Inject constructor(
         streamRefreshSession.beginExplicitLoad(null)
         currentMediaUrls = emptyList()
         resumeJob?.cancel()
-        fadeJob?.cancel()
+        mirroredPositionJob?.cancel()
+        mirroredPositionCheckPending = false
+        cancelFade()
         shouldApplyResumeRewind = false
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
@@ -783,8 +865,7 @@ class ForgePlayerManager @Inject constructor(
     private fun setSleepTimerUntil(endsAtMs: Long, durationMinutes: Int) {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
-        fadeJob?.cancel()
-        fadeJob = null
+        cancelFade()
         _playbackState.value = _playbackState.value.copy(
             sleepTimerEndsAtMs = endsAtMs,
             sleepTimerRemainingMs = (endsAtMs - System.currentTimeMillis()).coerceAtLeast(0L),
@@ -855,8 +936,7 @@ class ForgePlayerManager @Inject constructor(
     fun setSleepTimer(preset: SleepTimerPreset) {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
-        fadeJob?.cancel()
-        fadeJob = null
+        cancelFade()
         when (preset) {
             SleepTimerPreset.Off -> {
                 clearSleepTimer()
@@ -895,37 +975,45 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun startVolumeFade() {
-        fadeJob?.cancel()
-        val initialVolume = exoPlayer.volume
-        fadeJob = scope.launch(Dispatchers.Default) {
-            withContext(Dispatchers.Main.immediate) {
-                _playbackState.value = _playbackState.value.copy(sleepTimerIsFading = true)
+        cancelFade()
+        val initialVolume = beginFade()
+        // Runs on the manager's main-thread scope: the player may only be
+        // touched there, and whoever interrupts the fade restores the volume
+        // through cancelFade(). A `finally` cannot do it, because a cancelled
+        // coroutine is not allowed to switch context to reach the player.
+        fadeJob = scope.launch {
+            _playbackState.value = _playbackState.value.copy(sleepTimerIsFading = true)
+            val steps = 30
+            val interval = 1_000L
+            for (i in 1..steps) {
+                delay(interval)
+                exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
             }
-            try {
-                val steps = 30
-                val interval = 1_000L
-                for (i in 1..steps) {
-                    delay(interval)
-                    withContext(Dispatchers.Main.immediate) {
-                        exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
-                    }
-                }
-                withContext(Dispatchers.Main.immediate) {
-                    exoPlayer.pause()
-                    exoPlayer.volume = initialVolume
-                }
-            } finally {
-                withContext(Dispatchers.Main.immediate) {
-                    exoPlayer.volume = initialVolume
-                }
-            }
+            exoPlayer.pause()
+            restoreVolume()
             clearSleepTimer()
         }
     }
 
+    /** Marks a fade as started and returns the volume it should fade from. */
+    private fun beginFade(): Float =
+        preFadeVolume ?: exoPlayer.volume.also { preFadeVolume = it }
+
+    private fun restoreVolume() {
+        preFadeVolume?.let { exoPlayer.volume = it }
+        preFadeVolume = null
+    }
+
+    /** Stops any running fade and puts the volume back where it started. */
+    private fun cancelFade() {
+        fadeJob?.cancel()
+        fadeJob = null
+        restoreVolume()
+    }
+
     fun release() {
         resumeJob?.cancel()
-        fadeJob?.cancel()
+        cancelFade()
         stopProgressTicker()
         sleepTimerJob?.cancel()
         unregisterShakeListener()
@@ -954,13 +1042,20 @@ class ForgePlayerManager @Inject constructor(
         sessionStartMs = 0L
         scope.launch {
             withContext(Dispatchers.IO) {
-                listeningSessionDao.insert(
-                    ListeningSessionEntity(
-                        libraryItemId = itemId,
-                        startedAt = start,
-                        durationMs = durationMs,
-                    ),
-                )
+                // The book may have been removed while it was playing; the
+                // session row would then fail its foreign key.
+                runCatching {
+                    listeningSessionDao.insert(
+                        ListeningSessionEntity(
+                            libraryItemId = itemId,
+                            startedAt = start,
+                            durationMs = durationMs,
+                        ),
+                    )
+                }.onFailure { error ->
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    android.util.Log.w("ForgePlayerManager", "Skipped listening session for item $itemId", error)
+                }
             }
         }
     }
@@ -1002,6 +1097,24 @@ class ForgePlayerManager @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * The progress ticker only runs while the player is READY or BUFFERING, so
+     * the last position it publishes is up to a second short of the end.
+     * Publish the true end once playback has finished; that is what lets the
+     * saved progress reach 1.0 and the book be marked finished.
+     */
+    private fun publishFinishedPosition() {
+        val state = _playbackState.value
+        if (state.libraryItemId == null || exoPlayer.mediaItemCount == 0) return
+        val totalMs = totalBookDurationMs()
+        if (totalMs <= 0L) return
+        _playbackState.value = state.copy(
+            positionMs = totalMs,
+            durationMs = totalMs,
+            progressFraction = 1f,
+        )
     }
 
     private suspend fun resolvePlaybackSpeed(libraryItemId: Long?): Float =
@@ -1272,8 +1385,7 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun clearSleepTimer() {
-        fadeJob?.cancel()
-        fadeJob = null
+        cancelFade()
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         unregisterShakeListener()
@@ -1311,6 +1423,8 @@ class ForgePlayerManager @Inject constructor(
             ForgePlayerErrorRecoveryController(StreamRefreshSessionController(), port)
 
         const val CHAPTER_RESTART_THRESHOLD_MS = 5_000L
+        /** Closer than this to the mirrored position is not worth an audible seek. */
+        const val MIRRORED_POSITION_TOLERANCE_MS = 2_000L
         const val AUDIBLE_CHAPTER_MATCH_TOLERANCE_MS = 120_000L
         val GENERIC_CHAPTER_REGEX = Regex("""(?i)chapter\s*\d+""")
         val GENERIC_NUMBER_REGEX = Regex("""#?\d+""")
