@@ -3,7 +3,8 @@
 **Date:** 16 August 2026  
 **Audited commit:** `0cbcf3ee` (`main`)  
 **Goal:** Get a stable, installable, usable, safe build onto a Google Play closed testing track this week. Optimise for testers who will genuinely use the app, report bugs, and recommend it — not theoretical production perfection.  
-**P0 implementation:** done on this branch (signing wiring, privacy-policy Pages source, scraper redirect fail-closed, CI `bundleRelease`). Operator steps (upload keystore, enable Pages, Play Console) remain.
+**P0 implementation:** done (signing wiring, privacy-policy Pages source, scraper redirect fail-closed, CI `bundleRelease`).  
+**17 August 2026:** a Play upload keystore exists **outside git**, and a signed `versionCode=1` AAB + R8 mapping were produced. Remaining blockers are a public HTTPS privacy-policy URL (this private repo cannot enable GitHub Pages), Play Console closed-track upload / tester invite, and the signed-build smoke list. The marketing-site branch is dropped; it is not needed to start closed testing.
 
 This plan is an audit of the current repository. It is not a rewrite proposal. Items below are classified conservatively: normal technical debt is not P0.
 
@@ -63,9 +64,9 @@ Things that can prevent AAB upload, prevent installation, crash, lose data, brea
 ### P0-2. No public privacy-policy URL
 
 - **Problem:** Play Console requires a publicly reachable HTTPS privacy policy for this app (it stores user library data and optional provider credentials, and uses `INTERNET`). The policy exists only as repository markdown. The docs Jekyll scaffold is not a live site (`https://warrent9030-maker.github.io/ForgeAndFable/privacy-policy` returned 404 at audit time).
-- **Evidence:** `docs/privacy-policy.md`; `docs/_config.yml` (Cayman theme only); `docs/_layouts/default.html`; README links to the markdown file, not a URL. A fuller GitHub Pages site already exists on `origin/cursor/website-github-pages-0f45` / `origin/feature/forge-fable-website-improvements` — that is a landing-page project, not required to start closed testing.
+- **Evidence:** `docs/privacy-policy.md`; `docs/_config.yml` (Cayman theme only); `docs/_layouts/default.html`; README links to the markdown file, not a URL.
 - **Why it matters:** Store listing / Data safety cannot be completed without a working policy URL. That blocks creating the closed-test release in Console, even if the AAB is signed.
-- **Recommended fix:** Make `docs/privacy-policy.md` a real Jekyll page (front matter + short index). Keep the markdown as source of truth — do not replace it with the unpublished website branch. Operator action: enable GitHub Pages from `/docs` on `main` (or this branch until merge) and paste the HTTPS URL into Play Console. Add a real support contact later; do not invent an email in the policy.
+- **Recommended fix:** `docs/privacy-policy.md` is already a Jekyll page. Operator action: either make this repository public and enable GitHub Pages from `/docs`, or host the generated `privacy-policy.html` on a public HTTPS URL you already control, then paste that URL into Play Console. Add a real support contact later; do not invent an email in the policy.
 - **Estimated complexity:** Small.
 - **Blocks closed testing:** **Yes** (Play Console).
 
@@ -226,14 +227,7 @@ Important stability, UX, compatibility, and the billing path. None of these shou
 - **Estimated complexity:** Medium (secrets).
 - **Blocks closed testing:** **No**.
 
-### P2-7. Full marketing website
-
-- **Problem:** A GitHub Pages landing site is already drafted on other branches (fonts, screenshots, HTML policy).
-- **Recommended fix:** Merge that work after the privacy-policy URL is live. Do not block the test on copy/design.
-- **Estimated complexity:** Medium (already mostly done elsewhere).
-- **Blocks closed testing:** **No**.
-
-### P2-8. Broader device coverage for Media3 / WorkManager / readers
+### P2-7. Broader device coverage for Media3 / WorkManager / readers
 
 - **Problem:** `TODO.md` lists wider device tests. Unit coverage is strong; instrumentation is migration-heavy.
 - **Recommended fix:** Use closed testers as the device matrix. Add focused instrumentation only for bugs they hit.
@@ -384,12 +378,10 @@ Closed testing can start once the **app** and **store listing** setup on the das
 
 ## Operator actions this repo cannot finish
 
-1. Generate and back up the Play **upload** keystore.
-2. Enable GitHub Pages for `/docs`.
-3. Fill Play Console listing, questionnaires, and tester list.
-4. Capture current-UI screenshots and a feature graphic.
-5. Choose a support email.
-6. Enrol Play App Signing on first AAB upload.
-7. Keep `versionCode` monotonic across uploads.
+1. Copy the Play **upload** keystore and `keystore.properties` to offline storage (generated 17 August 2026; not in git). Then delete shared copies.
+2. Host `docs/privacy-policy.md` as a public HTTPS page (make the repo public for `/docs` Pages, or use a host you already control). GitHub Pages cannot be enabled on this private repo from CI/agent credentials.
+3. Upload the signed AAB to the closed testing track; invite testers; send the opt-in link.
+4. Run the signed-build smoke list in `docs/CLOSED_TEST_RELEASE_CHECKLIST.md` on a device or hardware-accelerated emulator.
+5. Keep `versionCode` monotonic across later uploads.
 
-Until those exist, the app can be built and internally signed, but testers cannot install from Google Play.
+Until the public policy URL and Console upload exist, testers cannot install from Google Play.

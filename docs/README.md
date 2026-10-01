@@ -2,9 +2,9 @@
 
 This folder is the GitHub Pages source for a Play Store privacy-policy URL.
 
-The ForgeAndFable GitHub repository is **private**. GitHub Pages is not enabled (`has_pages: false`), and `https://warrent9030-maker.github.io/ForgeAndFable/` returns 404. Play Console needs a **public** HTTPS page; a private GitHub blob or Pages URL that requires login will not work for users or reviewers.
+The ForgeAndFable GitHub repository is **private**. GitHub Pages is not enabled (`has_pages: false`), and `https://warrent9030-maker.github.io/ForgeAndFable/` returns 404. Agent/CI credentials cannot enable Pages (GitHub API 403) or publish a gist. Play Console needs a **public** HTTPS page; a private GitHub blob or Pages URL that requires login will not work for users or reviewers.
 
-If Play Console already points at a public policy hosted elsewhere, leave it. Only enable Pages here if the repo (or a public docs fork) can serve an unauthenticated page.
+If Play Console already points at a public policy hosted elsewhere, leave it. Otherwise either make this repository public and enable Pages from `/docs`, or host the generated `privacy-policy.html` on a public HTTPS URL you already control.
 
 ## Enable Pages
 

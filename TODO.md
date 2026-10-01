@@ -5,7 +5,7 @@ This file lists work that is genuinely not complete. Implemented features belong
 ## Validation and operations
 
 - Add broader device coverage for Media3 service restoration, WorkManager recovery, notification actions, FileProvider sharing, and reader flows.
-- Add a protected production signing/distribution workflow; current release APKs are unsigned and CI publishes a debug alpha build.
+- CI still publishes a debug alpha and builds an **unsigned** release AAB. A Play upload keystore exists off-git (`FORGE_RELEASE_*` / `keystore.properties`); injecting those secrets into a protected workflow is still deferred.
 
 ## Boundaries
 
