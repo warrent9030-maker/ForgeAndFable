@@ -43,7 +43,23 @@ internal class EntitlementPlayer(
                 }
             }
 
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+                // Transient focus suppression can clear while playWhenReady stays
+                // true, so this resume edge needs the same current-lease check.
+                if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+                    delegate.playWhenReady && !allowPlay()
+                ) {
+                    delegate.pause()
+                }
+            }
+
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // The delegate can resume after focus recovery without calling the
+                // public Player and without changing STATE_READY or the item.
+                if (playWhenReady && !allowPlay()) {
+                    delegate.pause()
+                    return
+                }
                 // Focus loss is not a user pause. Buffering/suppression also does
                 // not end a lease. Headset removal does park the session.
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {

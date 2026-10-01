@@ -62,6 +62,50 @@ class EntitlementPlayerTest {
         assertEquals(0, denials)
     }
 
+    @Test fun rawFocusResumeAfterModeSwitchAndExpiryCannotBypassGate() {
+        raw.select(11)
+        player.play()
+        raw.changePlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        assertTrue(sessions.authorize(22, MediaMode.READER, access, Any()))
+        expire()
+
+        // No item or playback-state callback: the delegate is still STATE_READY.
+        raw.changePlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+
+        assertFalse(raw.playWhenReady)
+        assertFalse(sessions.hasLease(11, MediaMode.AUDIO))
+        assertEquals(1, denials)
+    }
+
+    @Test fun rawFocusResumeWithIntactLeaseContinuesAfterExpiry() {
+        raw.select(11)
+        player.play()
+        raw.changePlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        expire()
+
+        raw.changePlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+
+        assertTrue(raw.playWhenReady)
+        assertTrue(sessions.hasLease(11, MediaMode.AUDIO))
+        assertEquals(0, denials)
+        assertEquals(0, explicitEnds)
+    }
+
+    @Test fun suppressionOnlyResumeAfterModeSwitchAndExpiryCannotBypassGate() {
+        raw.select(11)
+        player.play()
+        raw.changeSuppression(Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS)
+        assertTrue(sessions.authorize(22, MediaMode.READER, access, Any()))
+        expire()
+
+        // playWhenReady remains true and no state/item transition occurs.
+        raw.changeSuppression(Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+
+        assertFalse(raw.playWhenReady)
+        assertFalse(sessions.hasLease(11, MediaMode.AUDIO))
+        assertEquals(1, denials)
+    }
+
     @Test fun notificationPauseBeforeExpiryEndsTheLease() {
         raw.select(11)
         player.play()
@@ -131,6 +175,15 @@ class EntitlementPlayerTest {
                 }
             }
         } as Player
+
+        fun changePlayWhenReady(value: Boolean, reason: Int) {
+            playWhenReady = value
+            listeners.toList().forEach { it.onPlayWhenReadyChanged(value, reason) }
+        }
+
+        fun changeSuppression(reason: Int) {
+            listeners.toList().forEach { it.onPlaybackSuppressionReasonChanged(reason) }
+        }
 
         fun select(id: Long, part: Int = 0) {
             currentItem = MediaItem.Builder().setMediaId(AutoPlaybackResolver.partMediaId(id, part)).build()

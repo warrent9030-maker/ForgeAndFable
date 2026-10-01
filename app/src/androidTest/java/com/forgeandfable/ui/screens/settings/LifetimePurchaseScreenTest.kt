@@ -28,7 +28,8 @@ class LifetimePurchaseScreenTest {
         fontScale: Float = 1f,
     ) {
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+            val deviceDensity = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(deviceDensity, fontScale)) {
                 ForgeAndFableTheme {
                     LifetimePurchaseContent(
                         access = access, store = store,
