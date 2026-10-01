@@ -42,6 +42,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.security.SensitiveDataRedactor
 import com.forgeandfable.ui.screens.detail.DownloadSourcePolicy
 import dagger.assisted.Assisted
@@ -74,6 +75,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     private val activeStates = ConcurrentHashMap<Long, DownloadProgressState>()
     private val speedTrackers = ConcurrentHashMap<Long, DownloadProgressState.SpeedTracker>()
     private val lastProgressNotifyAt = ConcurrentHashMap<Long, Long>()
+    private val lastHaltCheckAt = ConcurrentHashMap<Long, Long>()
 
     override suspend fun getForegroundInfo(): ForegroundInfo =
         notifications.foregroundInfo(activeStates.values)
@@ -356,7 +358,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         appStorageDownloader.downloadToAppStorage(
             url = resolved.url,
             fileNameHint = file.name,
-            bearerToken = token,
+            bearerToken = torBoxDownloadToken(token, resolved.url),
             onTransfer = { reportTransfer(downloading, it) },
         ).fold(
             onSuccess = { path ->
@@ -430,7 +432,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 appStorageDownloader.downloadToAppStorage(
                     url = resolved.url,
                     fileNameHint = groupedPartFileName(downloading, index, part),
-                    bearerToken = token,
+                    bearerToken = torBoxDownloadToken(token, resolved.url),
                     onTransfer = multipartReporter(downloading, index, downloadedParts),
                 ).fold(
                     onSuccess = { path ->
@@ -621,6 +623,14 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         )
     }
 
+    /**
+     * The API key belongs to TorBox's own hosts only. A resolved download link
+     * usually points at a separate file host that needs no key (streaming plays
+     * the same links without one), so sending it there would only expose it.
+     */
+    private fun torBoxDownloadToken(token: String, url: String): String? =
+        token.takeIf { TorBoxSourceIdentity.isTorBoxDirectUrl(url) }
+
     private fun rollBackDownloadedParts(downloadedParts: Iterable<DebridAudioPart>) {
         appStorageDownloader.cleanUpCompletedDownloads(downloadedParts.mapNotNull { it.localPath })
     }
@@ -761,6 +771,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         activeStates[item.id] = DownloadProgressState(itemId = item.id, title = item.title)
         speedTrackers[item.id] = DownloadProgressState.SpeedTracker()
         lastProgressNotifyAt.remove(item.id)
+        lastHaltCheckAt.remove(item.id)
         notifications.notifyItem(activeStates.getValue(item.id))
     }
 
@@ -776,8 +787,8 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         completedBytes: Long = 0L, remainingBytes: Long? = 0L,
     ) {
         synchronized(notificationLock) {
-            throwIfHalted(item)
             val now = downloadElapsedTimeMs()
+            throwIfHalted(item, now)
             val tracker = speedTrackers.getOrPut(item.id) { DownloadProgressState.SpeedTracker() }
             val previous = DownloadActivityStore.activities.value[item.id]
             val received = completedBytes + transfer.bytesRead
@@ -817,6 +828,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             activeStates.remove(itemId)
             speedTrackers.remove(itemId)
             lastProgressNotifyAt.remove(itemId)
+            lastHaltCheckAt.remove(itemId)
             // Every transfer ending — completed, failed, or cancelled — routes
             // through here, so this is the one place a stale bar can be retired.
             runBlocking { libraryRepository.updateDownloadProgress(itemId, 0f) }
@@ -835,6 +847,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             activeStates.remove(item.id)
             speedTrackers.remove(item.id)
             lastProgressNotifyAt.remove(item.id)
+            lastHaltCheckAt.remove(item.id)
             notifications.notifyPaused(item)
             if (activeStates.isEmpty()) {
                 notifications.cancelSummary()
@@ -844,7 +857,15 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         }
     }
 
-    private fun throwIfHalted(item: LibraryItemEntity) {
+    /**
+     * Called for every buffer read from the network, so the pause/cancel lookup
+     * (two database reads) is rationed to a few times a second. A stopped
+     * worker is always checked at once; that flag costs nothing to read.
+     */
+    private fun throwIfHalted(item: LibraryItemEntity, now: Long) {
+        val lastCheck = lastHaltCheckAt[item.id]
+        if (!isStopped && lastCheck != null && now - lastCheck < HALT_CHECK_INTERVAL_MS) return
+        lastHaltCheckAt[item.id] = now
         when (currentHalt(item)) {
             DownloadTransferHalt.CANCEL -> throw CancellationException("Download cancelled")
             DownloadTransferHalt.PAUSE -> throw CancellationException("Download paused")
@@ -953,6 +974,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         private const val KEY_ITEM_ID = "item_id"
         private const val KEY_ERROR = "error"
         private const val PROGRESS_NOTIFY_INTERVAL_MS = 500L
+        private const val HALT_CHECK_INTERVAL_MS = 250L
         private val pendingStatuses = setOf(
             DownloadStatus.QUEUED,
             DownloadStatus.WAITING,

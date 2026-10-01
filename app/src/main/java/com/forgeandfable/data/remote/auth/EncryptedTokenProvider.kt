@@ -1,41 +1,32 @@
-@file:Suppress("DEPRECATION")
-
 package com.forgeandfable.data.remote.auth
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Encrypted-at-rest implementation of [TokenProvider] using
  * AndroidX Security's EncryptedSharedPreferences.
  *
  * Replaces [RoomTokenProvider] in production builds.
+ *
+ * The stores are opened on first use and off the main thread: this object is
+ * built during application start-up, and opening them means Keystore work.
  */
 class EncryptedTokenProvider(
     context: Context,
 ) : TokenProvider {
+    private val appContext = context.applicationContext
 
-    private val masterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
+    private val torBoxPrefs by lazy {
+        RecoverableEncryptedPreferences.open(appContext, TORBOX_PREFS_FILE)
+    }
 
-    private val torBoxPrefs = EncryptedSharedPreferences.create(
-        context,
-        TORBOX_PREFS_FILE,
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
-
-    private val realDebridPrefs = EncryptedSharedPreferences.create(
-        context,
-        REAL_DEBRID_PREFS_FILE,
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+    private val realDebridPrefs by lazy {
+        RecoverableEncryptedPreferences.open(appContext, REAL_DEBRID_PREFS_FILE)
+    }
 
     override suspend fun getToken(): String? {
         return getToken(DebridProviderKey.TORBOX)
@@ -49,19 +40,19 @@ class EncryptedTokenProvider(
         clearToken(DebridProviderKey.TORBOX)
     }
 
-    override suspend fun getToken(provider: DebridProviderKey): String? {
-        return provider.prefs.getString(provider.prefKey, null)
+    override suspend fun getToken(provider: DebridProviderKey): String? = withContext(Dispatchers.IO) {
+        provider.prefs.getString(provider.prefKey, null)
     }
 
-    override suspend fun saveToken(provider: DebridProviderKey, token: String) {
+    override suspend fun saveToken(provider: DebridProviderKey, token: String) = withContext(Dispatchers.IO) {
         provider.prefs.edit { putString(provider.prefKey, token) }
     }
 
-    override suspend fun clearToken(provider: DebridProviderKey) {
+    override suspend fun clearToken(provider: DebridProviderKey) = withContext(Dispatchers.IO) {
         provider.prefs.edit { remove(provider.prefKey) }
     }
 
-    private val DebridProviderKey.prefs
+    private val DebridProviderKey.prefs: SharedPreferences
         get() = when (this) {
             DebridProviderKey.TORBOX -> torBoxPrefs
             DebridProviderKey.REAL_DEBRID -> realDebridPrefs
