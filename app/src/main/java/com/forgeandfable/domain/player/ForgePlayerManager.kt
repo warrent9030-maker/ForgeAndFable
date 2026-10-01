@@ -21,6 +21,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.extractor.metadata.id3.ChapterFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.session.MediaSessionService
+import com.forgeandfable.data.billing.EntitlementRepository
+import com.forgeandfable.domain.billing.MediaMode
 import com.forgeandfable.data.local.dao.ListeningSessionDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
@@ -114,6 +116,7 @@ class ForgePlayerManager @Inject constructor(
     private val playbackControlPreferences: PlaybackControlPreferences,
     private val libraryRepository: com.forgeandfable.data.repository.LibraryRepository,
     private val playbackDescriptorStore: PlaybackDescriptorStore,
+    private val entitlementRepository: EntitlementRepository,
 ) {
 
     private val _playbackState = MutableStateFlow(
@@ -123,6 +126,42 @@ class ForgePlayerManager @Inject constructor(
         ),
     )
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
+    private val _accessDenied = MutableStateFlow(false)
+    val accessDenied: StateFlow<Boolean> = _accessDenied.asStateFlow()
+    private var entitlementCheckpoint: Job? = null
+
+    fun clearAccessDenied() { _accessDenied.value = false }
+
+    private fun authorizePlayback(itemId: Long): Boolean {
+        val allowed = entitlementRepository.authorizeSessionNow(itemId, MediaMode.AUDIO)
+        if (allowed) _accessDenied.value = false
+        checkpointEntitlement()
+        return allowed
+    }
+
+    private fun checkpointEntitlement() {
+        if (entitlementCheckpoint?.isActive == true) return
+        entitlementCheckpoint = scope.launch(Dispatchers.IO) { entitlementRepository.checkpoint() }
+    }
+
+    private fun reportAccessDenied(): Boolean {
+        if (entitlementRepository.state.value.loading) return false
+        _accessDenied.value = true
+        recoveryPlayWhenReady = false
+        _playbackState.value = _playbackState.value.copy(
+            phase = PlaybackPhase.FAILED, isPlaying = false, playWhenReady = false,
+            playbackError = EntitlementPlayer.ACCESS_REQUIRED_MESSAGE,
+        )
+        return true
+    }
+
+    /** Service death ends access continuity without releasing the process singleton. */
+    fun onPlaybackServiceDestroyed() {
+        resumeJob?.cancel()
+        recoveryPlayWhenReady = false
+        entitlementRepository.endSession(mode = MediaMode.AUDIO)
+        exoPlayer.pause()
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressTicker: Job? = null
     private var sleepTimerJob: Job? = null
@@ -186,7 +225,7 @@ class ForgePlayerManager @Inject constructor(
     private var shakeWindowEnd: Int? = null    // cached from settings
     private var fadeOutAtChapterEnd: Boolean = false
 
-    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
+    private val rawExoPlayer: ExoPlayer = ExoPlayer.Builder(context)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH) // audiobooks
@@ -197,6 +236,21 @@ class ForgePlayerManager @Inject constructor(
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
+
+    // Do not expose rawExoPlayer: Media3 controllers bypass the phone coordinator.
+    val exoPlayer: Player = EntitlementPlayer(
+        delegate = rawExoPlayer,
+        authorize = ::authorizePlayback,
+        endSession = { entitlementRepository.endSession(mode = MediaMode.AUDIO) },
+        onAccessDenied = ::reportAccessDenied,
+        onExplicitEnd = {
+            recoveryPlayWhenReady = false
+            resumeJob?.cancel()
+            if (_playbackState.value.phase == PlaybackPhase.RECONNECTING) {
+                _playbackState.value = _playbackState.value.copy(playWhenReady = false)
+            }
+        },
+    )
 
     private fun registerShakeListener() {
         if (accelerometerListener != null) return
@@ -251,6 +305,7 @@ class ForgePlayerManager @Inject constructor(
         )
 
     init {
+        scope.launch(Dispatchers.IO) { entitlementRepository.initialize() }
         initLoudnessEnhancer()
         scope.launch {
             val savedValue = withContext(Dispatchers.IO) {
@@ -398,6 +453,9 @@ class ForgePlayerManager @Inject constructor(
         if (!streamRefreshSession.ownsGeneration(expectedGeneration)) return
         val playableUrls = urls.filter { it.isNotBlank() }
         if (playableUrls.isEmpty()) return
+        // Restored/prepared audio does not acquire a lease. Await the local read
+        // before publishing a queue so a cold controller never sees a paywall flash.
+        entitlementRepository.initialize()
         val resolvedSpeed = resolvePlaybackSpeed(libraryItemId)
         currentCoroutineContext().ensureActive()
         val pending = PendingPlaybackLoad(
@@ -431,6 +489,9 @@ class ForgePlayerManager @Inject constructor(
             shouldApplyResumeRewind = false
             this@ForgePlayerManager.partDurationsMs =
                 if (pending.urls.size == 1) emptyList() else pending.partDurationsMs
+            // Prevent an old playWhenReady=true from auto-starting replacement media
+            // before the actual-start gate below. Recovery of the same book keeps its lease.
+            rawExoPlayer.playWhenReady = false
             exoPlayer.apply {
                 chapters.clear()
                 if (pending.libraryItemId != null) {
@@ -446,7 +507,9 @@ class ForgePlayerManager @Inject constructor(
                 )
                 val mediaItems = pending.urls.mapIndexed { index, playableUrl ->
                     val mediaUri = if (playableUrl.startsWith("/")) Uri.fromFile(File(playableUrl)) else playableUrl.toUri()
-                    MediaItem.Builder().setUri(mediaUri).setMediaId(playableUrl).setMediaMetadata(
+                    MediaItem.Builder().setUri(mediaUri).setMediaId(
+                        pending.libraryItemId?.let { AutoPlaybackResolver.partMediaId(it, index) }.orEmpty(),
+                    ).setMediaMetadata(
                         buildMediaMetadata(pending.title, pending.author,
                             if (pending.urls.size > 1) "Part ${index + 1}" else initialChapterLabel,
                             currentArtworkUri),
@@ -455,8 +518,10 @@ class ForgePlayerManager @Inject constructor(
                 setMediaItems(mediaItems)
                 applyPlaybackSpeed(pending.resolvedSpeed)
                 prepare()
-                this.playWhenReady = if (isRecoveryReload) recoveryPlayWhenReady else pending.playWhenReady
-                if (this.playWhenReady) play()
+                val shouldPlay = if (isRecoveryReload) recoveryPlayWhenReady else pending.playWhenReady
+                // A false setter is an explicit pause on the public Player. The
+                // internal preparation above already parks it without ending recovery.
+                if (shouldPlay) play()
                 if (pending.seekToMs > 0L) seekToBookPosition(pending.seekToMs)
             }
             currentCoroutineContext().ensureActive()
@@ -473,7 +538,8 @@ class ForgePlayerManager @Inject constructor(
             _playbackState.value = PlaybackState(
                 isPlaying = exoPlayer.isPlaying,
                 playWhenReady = exoPlayer.playWhenReady,
-                phase = PlaybackPhase.fromPlayer(exoPlayer.playbackState, exoPlayer.isPlaying, exoPlayer.playWhenReady, exoPlayer.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE),
+                phase = if (_accessDenied.value) PlaybackPhase.FAILED else PlaybackPhase.fromPlayer(exoPlayer.playbackState, exoPlayer.isPlaying, exoPlayer.playWhenReady, exoPlayer.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE),
+                playbackError = EntitlementPlayer.ACCESS_REQUIRED_MESSAGE.takeIf { _accessDenied.value },
                 currentTitle = pending.title,
                 currentAuthor = pending.author,
                 currentChapter = chapters.firstOrNull()?.title ?: pending.chapter,
@@ -592,6 +658,7 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun handleStreamPlaybackError(error: PlaybackException) {
+        if (error.errorCode == EntitlementPlayer.ERROR_CODE_ACCESS_REQUIRED) return
         val generation = streamRefreshSession.currentGeneration()
         recoveryPlayWhenReady = exoPlayer.playWhenReady
         _playbackState.value = _playbackState.value.copy(
@@ -642,6 +709,11 @@ class ForgePlayerManager @Inject constructor(
             return
         }
         if (_playbackState.value.phase == PlaybackPhase.RECONNECTING) {
+            val itemId = _playbackState.value.libraryItemId
+            if (itemId == null || !authorizePlayback(itemId)) {
+                reportAccessDenied()
+                return
+            }
             recoveryPlayWhenReady = true
             _playbackState.value = _playbackState.value.copy(playWhenReady = true)
             return
@@ -676,7 +748,7 @@ class ForgePlayerManager @Inject constructor(
                     }
                     if (!exoPlayer.isPlaying) {
                         exoPlayer.play()
-                        ensurePlaybackService()
+                        if (exoPlayer.playWhenReady) ensurePlaybackService()
                     }
                 }
             }
@@ -684,6 +756,7 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun pause() {
+        entitlementRepository.endSession(mode = MediaMode.AUDIO)
         recoveryPlayWhenReady = false
         if (_playbackState.value.phase == PlaybackPhase.RECONNECTING) {
             _playbackState.value = _playbackState.value.copy(playWhenReady = false)
@@ -1032,7 +1105,7 @@ class ForgePlayerManager @Inject constructor(
     private fun initLoudnessEnhancer() {
         loudnessEnhancer?.release()
         loudnessEnhancer = try {
-            LoudnessEnhancer(exoPlayer.audioSessionId).apply {
+            LoudnessEnhancer(rawExoPlayer.audioSessionId).apply {
                 setTargetGain(200) // +2 LU
                 enabled = true
             }
@@ -1178,7 +1251,6 @@ class ForgePlayerManager @Inject constructor(
         exoPlayer.replaceMediaItem(
             exoPlayer.currentMediaItemIndex,
             currentItem.buildUpon()
-                .setMediaId(currentMediaUrl.ifBlank { currentItem.mediaId })
                 .setMediaMetadata(metadata)
                 .build(),
         )
@@ -1259,8 +1331,13 @@ class ForgePlayerManager @Inject constructor(
     private fun startProgressTicker() {
         if (progressTicker?.isActive == true) return
         progressTicker = scope.launch {
+            var checkpointSeconds = 0
             while (true) {
                 updateProgressIfReady()
+                if (++checkpointSeconds >= 60) {
+                    checkpointEntitlement()
+                    checkpointSeconds = 0
+                }
                 delay(1000L)
             }
         }
@@ -1317,3 +1394,4 @@ class ForgePlayerManager @Inject constructor(
         val GENERIC_PART_REGEX = Regex("""(?i)(part|track)\s*\d+""")
     }
 }
+

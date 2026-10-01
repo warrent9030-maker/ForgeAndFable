@@ -56,6 +56,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        playerManager.onPlaybackServiceDestroyed()
         mediaLibrarySession.release()
         carMediaSessionCallback.cancel()
         // Audit fix B4: do NOT release playerManager here. ForgePlayerManager
@@ -69,3 +70,4 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 }
+

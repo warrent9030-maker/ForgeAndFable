@@ -45,13 +45,27 @@ import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.ForgeAndFableTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import com.forgeandfable.data.billing.PlayBillingGateway
+import com.forgeandfable.data.billing.EntitlementRepository
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var playerManager: ForgePlayerManager
     @Inject lateinit var snackbarController: SnackbarController
+    @Inject lateinit var billing: PlayBillingGateway
+    @Inject lateinit var entitlements: EntitlementRepository
 
     private var notificationItemId by mutableStateOf<Long?>(null)
+
+    override fun onStop() {
+        lifecycleScope.launch { entitlements.checkpoint() }
+        super.onStop()
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -65,6 +79,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         notificationItemId = notificationTarget(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                billing.refresh()
+                while (true) {
+                    entitlements.checkpoint()
+                    delay(60_000)
+                }
+            }
+        }
         requestNotificationPermissionIfNeeded()
         enableEdgeToEdge()
 
@@ -75,6 +98,13 @@ class MainActivity : ComponentActivity() {
                     color = Background,
                 ) {
                     val navController = rememberNavController()
+                    val accessDenied by playerManager.accessDenied.collectAsStateWithLifecycle()
+                    LaunchedEffect(accessDenied) {
+                        if (accessDenied) {
+                            playerManager.clearAccessDenied()
+                            navController.navigate(Routes.LIFETIME) { launchSingleTop = true }
+                        }
+                    }
                     LaunchedEffect(notificationItemId) {
                         notificationItemId?.let { id ->
                             navController.navigate(if (id > 0L) Routes.bookDetailRoute(id) else Routes.DOWNLOADS) { launchSingleTop = true }
@@ -200,3 +230,4 @@ private fun String?.toBottomNavDestination(): BottomNavDestination? = when (this
     Routes.SOURCES -> BottomNavDestination.SOURCES
     else -> null
 }
+

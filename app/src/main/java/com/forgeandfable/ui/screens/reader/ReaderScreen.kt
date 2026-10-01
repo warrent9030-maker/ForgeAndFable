@@ -1,5 +1,9 @@
 package com.forgeandfable.ui.screens.reader
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,12 +34,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,8 +81,24 @@ import com.forgeandfable.ui.theme.WhiteOverlay10
 fun ReaderScreen(
     viewModel: ReaderViewModel,
     onNavigateBack: () -> Unit,
+    onUnlock: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val activity = LocalContext.current.readerActivity()
+    DisposableEffect(lifecycleOwner, viewModel, activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.onReaderResumed()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            // A backgrounded entry stays composed. Configuration replacement
+            // disposes it but retains its ViewModel and lease. Navigation away
+            // really ends the reader even when its back-stack entry is retained.
+            if (activity?.isChangingConfigurations != true) viewModel.close()
+        }
+    }
     var showBookmarks by remember { mutableStateOf(false) }
     val navigateBack = {
         viewModel.close()
@@ -106,6 +131,32 @@ fun ReaderScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 32.dp),
                 )
+            }
+        }
+        return
+    }
+
+    if (uiState.accessDenied) {
+        Box(
+            modifier = Modifier.fillMaxSize().background(Background).padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "Unlock reading",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = OnSurface,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Start your free trial or unlock lifetime access to open this book. Your books and progress are safe.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                TextButton(onClick = onUnlock) { Text("View access options") }
+                TextButton(onClick = viewModel::retry) { Text("Try again") }
+                TextButton(onClick = navigateBack) { Text("Back to library") }
             }
         }
         return
@@ -445,4 +496,11 @@ private fun ReaderControlButton(
             modifier = Modifier.size(21.dp),
         )
     }
+}
+
+
+private tailrec fun Context.readerActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.readerActivity()
+    else -> null
 }

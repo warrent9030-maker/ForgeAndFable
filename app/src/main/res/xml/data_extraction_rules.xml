@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Billing/trial state lives only in noBackupFilesDir/billing/, which Android excludes
+     from cloud backup and device transfer regardless of these rules. Never move it
+     into filesDir, preferences or the Room/manual-library backup. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="database" path="forge_and_fable.db" />
@@ -25,3 +28,4 @@
         <exclude domain="sharedpref" path="forge_backup.xml" />
     </device-transfer>
 </data-extraction-rules>
+

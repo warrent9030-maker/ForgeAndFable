@@ -10,7 +10,7 @@ This is the authoritative quick orientation for the current application. Read it
 - Compose host/navigation: `MainActivity.kt`, `ui/navigation/AppNavigation.kt`.
 - Build prerequisites and exact commands: `BUILD.md`.
 - CI workflow: `.github/workflows/build.yml`.
-- Play Billing: `di/PlayBillingModule.kt` builds a `BillingClient` with Play Billing Library 9.1.0 so release manifests merge `com.android.vending.BILLING`. The client is not connected and does not query products or launch purchases.
+- Play Billing: `data/billing/PlayBillingGateway.kt` owns the Billing 9.1.0 connection, product/ownership queries and purchase acknowledgement worker. `EntitlementRepository` owns the encrypted no-backup trial/ownership store; `domain/billing/` owns clock/access policy. Settings has lifetime purchase/restore and explicit trial activation. `EntitlementPlayer` guards actual Media3 play; the reader guards navigation-entry sessions. See `docs/BILLING_IMPLEMENTATION.md` for unexecuted Play/device release gates and rollout prerequisites; this draft must not be rolled out to current free testers without their complimentary entitlement plan.
 
 ## Database and local state
 
@@ -79,3 +79,4 @@ This is the authoritative quick orientation for the current application. Read it
 
 - The workflow creates a dated debug alpha release on pushes to `main`; release APKs are currently unsigned.
 - Do not treat open draft website/dev-environment PRs or historical markdown roadmaps as current architecture. Review their diffs against `main` before deciding whether they are obsolete or contain unique work.
+
