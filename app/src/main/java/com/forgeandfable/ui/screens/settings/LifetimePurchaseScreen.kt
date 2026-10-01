@@ -16,6 +16,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.forgeandfable.data.billing.BillingUiState
 import com.forgeandfable.data.billing.BillingStatus
 import com.forgeandfable.data.billing.PlayBillingGateway
 import com.forgeandfable.data.billing.EntitlementRepository
@@ -91,6 +92,30 @@ fun LifetimePurchaseScreen(onNavigateBack: () -> Unit, viewModel: LifetimePurcha
     val starting by viewModel.starting.collectAsStateWithLifecycle()
     val trialMessage by viewModel.trialMessage.collectAsStateWithLifecycle()
     val activity = LocalContext.current.findActivity()
+    LifetimePurchaseContent(
+        access = access, store = store, starting = starting, trialMessage = trialMessage,
+        canLaunchPurchase = activity != null,
+        onStartTrial = viewModel::startTrial,
+        onBuy = { activity?.let(viewModel::buy) },
+        onRestore = viewModel::restore,
+        onRetry = viewModel::retry,
+        onNavigateBack = onNavigateBack,
+    )
+}
+
+@Composable
+internal fun LifetimePurchaseContent(
+    access: EntitlementState,
+    store: BillingUiState,
+    starting: Boolean = false,
+    trialMessage: String? = null,
+    canLaunchPurchase: Boolean = true,
+    onStartTrial: () -> Unit,
+    onBuy: () -> Unit,
+    onRestore: () -> Unit,
+    onRetry: () -> Unit,
+    onNavigateBack: () -> Unit,
+) {
     val purchaseBusy = store.status == BillingStatus.PURCHASING || store.status == BillingStatus.PENDING
     SettingsScaffold(title = "Lifetime access", onNavigateBack = onNavigateBack) {
         Text(lifetimeStatus(access), style = MaterialTheme.typography.headlineSmall,
@@ -105,15 +130,15 @@ fun LifetimePurchaseScreen(onNavigateBack: () -> Unit, viewModel: LifetimePurcha
         } else {
             if (!access.lifetimeOwned && access.trialStatus == TrialStatus.NOT_STARTED && !access.storeProblem) {
                 Text("Your trial lasts exactly 30 days from the moment you tap Start free trial. You can buy lifetime access at any time.")
-                Button(onClick = viewModel::startTrial, enabled = !starting, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onStartTrial, enabled = !starting, modifier = Modifier.fillMaxWidth()) {
                     Text(if (starting) "Starting…" else "Start free trial • 30 days")
                 }
             }
             if (!access.lifetimeOwned) {
                 Text(store.localizedPrice?.let { "Lifetime access: $it, paid once" } ?: "Price unavailable from Google Play")
                 Button(
-                    onClick = { activity?.let(viewModel::buy) },
-                    enabled = activity != null && !purchaseBusy && store.localizedPrice != null &&
+                    onClick = onBuy,
+                    enabled = canLaunchPurchase && !purchaseBusy && store.localizedPrice != null &&
                         store.status in setOf(BillingStatus.READY, BillingStatus.CANCELLED),
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (purchaseBusy) "Purchase in progress" else store.localizedPrice?.let { "Buy lifetime • $it" } ?: "Purchase unavailable") }
@@ -126,11 +151,11 @@ fun LifetimePurchaseScreen(onNavigateBack: () -> Unit, viewModel: LifetimePurcha
         if (access.pendingAcknowledgementCount > 0) {
             Text("Purchase confirmation is still pending. Connect and retry soon so Google Play can finish processing it.")
         }
-        OutlinedButton(onClick = viewModel::restore, enabled = !starting && store.status != BillingStatus.PURCHASING,
-            modifier = Modifier.fillMaxWidth()) { Text("Restore purchases") }
+        OutlinedButton(onClick = onRestore, enabled = !starting,
+            modifier = Modifier.fillMaxWidth()) { Text(if (store.status == BillingStatus.PURCHASING) "Check purchase status" else "Restore purchases") }
         Text("Use the Google Play account that made the purchase. A missing result can mean a different account; reconnect and retry. Confirmed lifetime access works offline.")
         if (access.storeProblem || store.status in setOf(BillingStatus.ERROR, BillingStatus.UNAVAILABLE)) {
-            OutlinedButton(onClick = viewModel::retry, modifier = Modifier.fillMaxWidth()) { Text("Retry access recovery") }
+            OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("Retry access recovery") }
         }
         Spacer(Modifier.height(16.dp))
         Text("When the trial ends, new reading and listening sessions require lifetime access. Your current session can finish. Your books, progress, library management, downloads, backups and exports stay available.")

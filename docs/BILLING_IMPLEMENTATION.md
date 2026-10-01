@@ -26,9 +26,11 @@ The clock combines UTC, elapsedRealtime and a positive boot identity. Same-boot 
 
 Purchased payloads require exact-byte local RSA signature verification, matching package/product, PURCHASED state and a nonempty token. Promo purchases do not need an order ID. Pending purchases grant nothing. The lifetime product is never consumed. Client-only verification cannot provide server-equivalent fraud prevention, real-time revocation or guaranteed acknowledgement while absent/offline.
 
-Verified grants and acknowledgement obligations persist together; network-constrained WorkManager retry work is durable before grant. Retry uses bounded exponential backoff, foreground/reconnect reconciliation and idempotent processing. Incomplete acknowledgements remain visible with retry guidance. Google may refund purchases not acknowledged within its deadline; the app never promises otherwise. Tokens, signed payloads and order details are excluded from UI and logs.
+Verified grants and acknowledgement obligations persist together; network-constrained WorkManager retry work is scheduled before grant. If scheduling is unavailable, verified access and the durable acknowledgement obligation are still retained, immediate/foreground acknowledgement is attempted, and the UI warns when background recovery cannot be scheduled. Retry uses bounded exponential backoff, foreground/reconnect reconciliation and idempotent processing. Incomplete acknowledgements remain visible with retry guidance. Google may refund purchases not acknowledged within its deadline; the app never promises otherwise. Tokens, signed payloads and order details are excluded from UI and logs.
 
 ## Verification ledger
+
+98 focused billing JVM tests, 12 playback-policy tests and 13 EPUB/security/navigation tests passed locally. Actual-API compilation of the billing gateway/worker/storage/DI and gated Player also passed; this substitutes no AGP/device evidence.
 
 Focused JVM runs use the actual production/test Kotlin sources, JDK 17 and matching coroutine/serialization dependencies. They cover trial boundaries/clock changes/concurrent activation, session leases, corruption/atomic-store failures, offline ownership/reconciliation, acknowledgement state, generated RSA signatures and original lawful EPUB fixtures. See the draft PR for exact final counts and CI commit evidence.
 

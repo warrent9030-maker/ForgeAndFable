@@ -62,6 +62,11 @@ class MainActivity : ComponentActivity() {
 
     private var notificationItemId by mutableStateOf<Long?>(null)
 
+    override fun onResume() {
+        super.onResume()
+        billing.onForeground()
+    }
+
     override fun onStop() {
         lifecycleScope.launch { entitlements.checkpoint() }
         super.onStop()

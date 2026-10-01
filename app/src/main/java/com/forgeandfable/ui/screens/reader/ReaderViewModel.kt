@@ -13,6 +13,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.billing.EntitlementRepository
 import com.forgeandfable.domain.billing.MediaMode
+import com.forgeandfable.domain.billing.TrialStatus
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.epub.EpubParseResult
 import com.forgeandfable.domain.epub.EpubParser
@@ -59,6 +60,7 @@ data class ReaderUiState(
     val isLoading: Boolean = true,
     val isAudio: Boolean = false,
     val accessDenied: Boolean = false,
+    val accessMessage: String = "",
     val error: String? = null,
 )
 
@@ -76,6 +78,7 @@ class ReaderViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val itemId: Long = savedStateHandle.get<Long>("itemId") ?: 0L
+    private val leaseOwner = Any() // This navigation entry, never persisted in SavedStateHandle.
 
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
@@ -87,7 +90,6 @@ class ReaderViewModel @Inject constructor(
     init {
         // A new navigation entry (including process restoration) must authorize
         // anew. Rotation reuses this ViewModel and does not execute this again.
-        entitlementRepository.endSession(mode = MediaMode.READER)
         loadItem()
         observeBookmarks()
     }
@@ -143,7 +145,7 @@ class ReaderViewModel @Inject constructor(
                 )
             }
             if (_uiState.value.error != null) {
-                entitlementRepository.endSession(itemId, MediaMode.READER)
+                entitlementRepository.endSession(itemId, MediaMode.READER, leaseOwner)
             }
         }
     }
@@ -152,13 +154,18 @@ class ReaderViewModel @Inject constructor(
         if (closed) return false
         // Mode changes stop the old audio before acquiring the reader lease.
         // A scoped audio end cannot accidentally terminate this reader lease.
-        if (!entitlementRepository.hasSession(itemId, MediaMode.READER)) playerManager.pause()
-        val allowed = entitlementRepository.authorizeSession(itemId, MediaMode.READER)
+        if (!entitlementRepository.hasSession(itemId, MediaMode.READER, leaseOwner)) playerManager.pauseForModeSwitch()
+        val allowed = entitlementRepository.authorizeSession(itemId, MediaMode.READER, leaseOwner)
         if (closed) {
-            entitlementRepository.endSession(itemId, MediaMode.READER)
+            entitlementRepository.endSession(itemId, MediaMode.READER, leaseOwner)
             return false
         }
-        _uiState.value = _uiState.value.copy(accessDenied = !allowed, isLoading = allowed)
+        val message = when (entitlementRepository.state.value.trialStatus) {
+            TrialStatus.EXPIRED -> "Your trial has ended. Unlock lifetime access to open this book. Your books and progress are safe."
+            TrialStatus.UNAVAILABLE -> "Reading access could not be verified. Restore your purchase or try again. Your books and progress are safe."
+            else -> "Start your free trial or unlock lifetime access to open this book. Your books and progress are safe."
+        }
+        _uiState.value = _uiState.value.copy(accessDenied = !allowed, accessMessage = message, isLoading = allowed)
         return allowed
     }
 
@@ -169,13 +176,13 @@ class ReaderViewModel @Inject constructor(
             retry()
             return
         }
-        if (entitlementRepository.hasSession(itemId, MediaMode.READER)) return
+        if (entitlementRepository.hasSession(itemId, MediaMode.READER, leaseOwner)) return
         retry()
     }
 
     private fun allowReaderInteraction(): Boolean {
         if (closed || _uiState.value.accessDenied || _uiState.value.isLoading) return false
-        if (!entitlementRepository.hasSession(itemId, MediaMode.READER)) {
+        if (!entitlementRepository.hasSession(itemId, MediaMode.READER, leaseOwner)) {
             // Audio may have been started from Bluetooth while this entry was
             // visible. Its new mode ended the reader's lease; authorize again.
             onReaderResumed()
@@ -582,7 +589,7 @@ class ReaderViewModel @Inject constructor(
     fun close() {
         closed = true
         loadJob?.cancel()
-        entitlementRepository.endSession(itemId, MediaMode.READER)
+        entitlementRepository.endSession(itemId, MediaMode.READER, leaseOwner)
         progressSaveJob?.cancel()
         saveProgress()
         cleanupEpubResources()
@@ -590,7 +597,7 @@ class ReaderViewModel @Inject constructor(
 
     override fun onCleared() {
         closed = true
-        entitlementRepository.endSession(itemId, MediaMode.READER)
+        entitlementRepository.endSession(itemId, MediaMode.READER, leaseOwner)
         cleanupEpubResources()
         super.onCleared()
     }

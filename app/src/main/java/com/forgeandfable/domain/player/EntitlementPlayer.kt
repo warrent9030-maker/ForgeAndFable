@@ -47,6 +47,7 @@ internal class EntitlementPlayer(
                 // Focus loss is not a user pause. Buffering/suppression also does
                 // not end a lease. Headset removal does park the session.
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+                    onExplicitEnd()
                     gate.end()
                 }
             }

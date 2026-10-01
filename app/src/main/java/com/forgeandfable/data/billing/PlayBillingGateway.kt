@@ -5,7 +5,6 @@ import android.content.Context
 import com.android.billingclient.api.*
 import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.connectivity.NetworkConnectivityObserver
-import com.forgeandfable.domain.billing.OwnershipReconciliation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -33,7 +32,6 @@ class PlayBillingGateway @Inject constructor(
 ) {
     companion object { const val LIFETIME_PRODUCT = "lifetime_unlock" }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, _ ->
-        purchaseInFlight = false
         show(BillingStatus.ERROR, "Access processing was interrupted. Your library is intact. Retry Restore.")
     })
     private val operations = Mutex()
@@ -43,7 +41,9 @@ class PlayBillingGateway @Inject constructor(
     private var product: ProductDetails? = null
     private var offer: ProductDetails.OneTimePurchaseOfferDetails? = null
     private var pending = false
+    private var recoverySchedulingFailed = false
     private var purchaseInFlight = false
+    private var sheetOpen = false
     private var started = false
     private var refreshJob: Job? = null
     private var connecting: CompletableDeferred<Boolean>? = null
@@ -52,6 +52,7 @@ class PlayBillingGateway @Inject constructor(
             scope.launch {
                 operations.withLock {
                     purchaseInFlight = false
+                    sheetOpen = false
                     when (result.responseCode) {
                         BillingClient.BillingResponseCode.OK -> {
                             processPurchases(purchases.orEmpty(), completeQuery = false)
@@ -77,6 +78,15 @@ class PlayBillingGateway @Inject constructor(
         }
     }
 
+    /** Activity resume after a Play sheet dismisses recovers a lost callback without relaunching. */
+    fun onForeground() {
+        if (sheetOpen) {
+            sheetOpen = false
+            purchaseInFlight = false
+        }
+        refresh()
+    }
+
     /** Called on foreground and reconnect. A restored screen never relaunches the Play sheet. */
     fun refresh() {
         start()
@@ -94,7 +104,20 @@ class PlayBillingGateway @Inject constructor(
         }
     }
 
-    fun restore() = refresh()
+    fun restore() {
+        start()
+        scope.launch {
+            operations.withLock {
+                entitlements.retryLoad()
+                if (!configured() || !connect()) { unavailable(); return@withLock }
+                // Explicit recovery after a dismissed/interrupted Play sheet. Generic queries
+                // must never reset the synchronous duplicate-launch guard during preflight.
+                if (reconcileLocked() && !sheetOpen) purchaseInFlight = false
+                loadProductLocked()
+                retryAcknowledgementsLocked()
+            }
+        }
+    }
     fun retryAcknowledgement() = refresh()
 
     fun purchase(activity: Activity) {
@@ -105,6 +128,7 @@ class PlayBillingGateway @Inject constructor(
         show(BillingStatus.PURCHASING, "Connecting to Google Play…")
         scope.launch {
             operations.withLock {
+                var sheetLaunched = false
                 try {
                     if (!connect()) { unavailable(); return@withLock }
                     // Reconcile immediately before launch so restore/account changes cannot lead to a duplicate flow.
@@ -119,17 +143,20 @@ class PlayBillingGateway @Inject constructor(
                     if (activity.isFinishing || activity.isDestroyed) return@withLock
                     val details = product ?: return@withLock
                     val selectedOffer = offer ?: return@withLock
+                    val selectedToken = selectedOffer.offerToken?.takeIf { it.isNotBlank() } ?: return@withLock
                     val item = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details)
-                        .setOfferToken(selectedOffer.offerToken).build()
+                        .setOfferToken(selectedToken).build()
                     show(BillingStatus.PURCHASING, "Complete or cancel your purchase in Google Play.")
                     val result = client.launchBillingFlow(activity, BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(item)).build())
-                    if (result.responseCode == BillingClient.BillingResponseCode.OK) return@launch
+                    if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                        sheetLaunched = true
+                        return@launch
+                    }
                     if (result.responseCode == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) reconcileLocked()
                     else show(BillingStatus.ERROR, "Google Play couldn't open the purchase. Try Restore or retry.")
                 } finally {
-                    // If the Play sheet launched successfully the return@launch above still runs finally;
-                    // status keeps repeat launches blocked until callback/foreground reconciliation.
-                    purchaseInFlight = _uiState.value.status == BillingStatus.PURCHASING
+                    sheetOpen = sheetLaunched && _uiState.value.status == BillingStatus.PURCHASING
+                    purchaseInFlight = sheetOpen
                 }
             }
         }
@@ -186,33 +213,42 @@ class PlayBillingGateway @Inject constructor(
             show(BillingStatus.ERROR, "Couldn't check ownership. Cached access is unchanged. Use the purchasing Google account and retry Restore.")
             return false
         }
-        purchaseInFlight = false
         return processPurchases(response.second, completeQuery = true, scheduleRecovery = scheduleRecovery)
     }
 
     private suspend fun processPurchases(purchases: List<Purchase>, completeQuery: Boolean, scheduleRecovery: Boolean = true): Boolean {
-        val matching = purchases.filter { LIFETIME_PRODUCT in it.products }
-        val verified = mutableListOf<com.forgeandfable.domain.billing.VerifiedLifetimePurchase>()
-        // Version 1 has one INAPP product. Unknown entries are not safe revocation evidence.
-        var invalid = completeQuery && matching.size != purchases.size
-        if (completeQuery || matching.isNotEmpty()) pending = false
-        matching.forEach { purchase ->
-            when (purchase.purchaseState) {
-                Purchase.PurchaseState.PENDING -> pending = true
-                Purchase.PurchaseState.PURCHASED -> {
-                    val valid = verifier.verify(purchase.originalJson, purchase.signature)
-                    if (valid == null) invalid = true else verified += valid
-                }
-                else -> invalid = true
+        val batch = PurchaseBatchClassifier(LIFETIME_PRODUCT, verifier::verify).classify(
+            purchases.map { purchase ->
+                PurchaseObservation(
+                    productIds = purchase.products,
+                    state = when (purchase.purchaseState) {
+                        Purchase.PurchaseState.PURCHASED -> ObservedPurchaseState.PURCHASED
+                        Purchase.PurchaseState.PENDING -> ObservedPurchaseState.PENDING
+                        else -> ObservedPurchaseState.UNSPECIFIED
+                    },
+                    signedData = purchase.originalJson,
+                    signature = purchase.signature,
+                )
+            },
+        )
+        val verified = batch.verifiedPurchases
+        val invalid = batch.unreliable
+        if (completeQuery || batch.hasMatchingPurchase) pending = batch.hasPending
+        var needsFreshQuery = false
+        if (verified.isNotEmpty()) {
+            // Schedule durable recovery before grant where available; retain the verified payment
+            // and immediate acknowledgement path even if WorkManager is temporarily unavailable.
+            if (scheduleRecovery && verified.any { !it.acknowledged }) scheduleRecoveryWork()
+            verified.forEach {
+                if (!entitlements.recordVerifiedPurchase(it) && !entitlements.state.value.storeProblem) needsFreshQuery = true
             }
         }
-        if (verified.isNotEmpty()) {
-            // Persisted WorkManager work exists before granting, covering death between commit and ack.
-            if (scheduleRecovery && verified.any { !it.acknowledged }) BillingAcknowledgementWorker.enqueue(context)
-            verified.forEach { entitlements.recordVerifiedPurchase(it) }
-        }
         if (completeQuery) {
-            entitlements.reconcileOwnership(if (invalid) OwnershipReconciliation.Unreliable else OwnershipReconciliation.Complete(verified))
+            entitlements.reconcileOwnership(batch.reconciliation(completeQuery = true))
+        }
+        if (!completeQuery && needsFreshQuery) {
+            show(BillingStatus.ERROR, "This purchase needs a fresh ownership check. Use Restore with the purchasing Google account.")
+            return false
         }
         when {
             invalid -> show(BillingStatus.ERROR, "A Play purchase couldn't be verified. Existing access is unchanged; retry Restore.")
@@ -239,7 +275,7 @@ class PlayBillingGateway @Inject constructor(
         // Only an ordinary permanent purchase option, never a rental or preorder.
         val options = details?.oneTimePurchaseOfferDetailsList.orEmpty().filter { it.rentalDetails == null && it.preorderDetails == null }
         val selected = options.singleOrNull()
-        if (response?.first?.responseCode != BillingClient.BillingResponseCode.OK || details == null || selected == null || selected.offerToken.isBlank()) {
+        if (response?.first?.responseCode != BillingClient.BillingResponseCode.OK || details == null || selected == null || selected.offerToken.isNullOrBlank()) {
             _uiState.value = BillingUiState(BillingStatus.UNAVAILABLE, message = "The lifetime price isn't available from Google Play. Retry later; Restore still works.")
             return false
         }
@@ -264,13 +300,27 @@ class PlayBillingGateway @Inject constructor(
             else entitlements.recordAcknowledgementFailure(ack.purchaseToken)
         }
         if (entitlements.pendingAcknowledgements(ignoreBackoff = true).isNotEmpty()) {
-            if (scheduleRecovery) BillingAcknowledgementWorker.enqueue(context)
-            show(BillingStatus.ERROR, "Your access is saved, but purchase confirmation is incomplete. Connect and retry soon; Google may refund an unconfirmed purchase.")
+            if (scheduleRecovery) scheduleRecoveryWork()
+            val recoveryHint = if (recoverySchedulingFailed) " Background retry couldn't be scheduled; keep the app open and use Restore." else ""
+            show(BillingStatus.ERROR, "Your access is saved, but purchase confirmation is incomplete. Connect and retry soon; Google may refund an unconfirmed purchase.$recoveryHint")
+        }
+    }
+
+    private suspend fun scheduleRecoveryWork() {
+        try {
+            BillingAcknowledgementWorker.enqueue(context)
+            recoverySchedulingFailed = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A scheduler outage must not discard a verified payment. The repository still
+            // records the acknowledgement obligation, and immediate/foreground retry runs.
+            recoverySchedulingFailed = true
         }
     }
 
     private fun unavailable() {
-        product = null; offer = null; purchaseInFlight = false
+        product = null; offer = null
         _uiState.value = BillingUiState(BillingStatus.UNAVAILABLE, message = "Google Play is unavailable. Cached access is unchanged. Connect and retry Restore.")
     }
     private fun show(status: BillingStatus, message: String? = null) {

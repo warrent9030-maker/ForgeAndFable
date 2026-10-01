@@ -190,6 +190,27 @@ class EntitlementRepositoryTest {
         assertTrue(store.record!!.purchases.single().acknowledged)
     }
 
+    @Test fun `uncertain ownership removal is reread before a delayed callback can grant`() = runTest {
+        val repo = repository()
+        repo.recordVerifiedPurchase(purchase())
+        store.throwAfterCommit = true
+        assertFalse(repo.reconcileOwnership(OwnershipReconciliation.Complete(emptyList())))
+        store.throwAfterCommit = false
+        assertFalse(repo.recordVerifiedPurchase(purchase()))
+        assertFalse(repo.state.value.lifetimeOwned)
+        assertTrue(repo.pendingAcknowledgements(ignoreBackoff = true).isEmpty())
+    }
+
+    @Test fun `disappearing file in an already initialized process is not a fresh trial`() = runTest {
+        val repo = repository()
+        repo.startTrial()
+        store.record = null
+        repo.retryLoad()
+        assertEquals(TrialStatus.UNAVAILABLE, repo.state.value.trialStatus)
+        assertEquals(TrialStartResult.UNAVAILABLE, repo.startTrial())
+        assertNull(store.record)
+    }
+
     @Test fun `corrupt storage is never replaced as fresh trial`() = runTest {
         store.unavailable = true
         val repo = repository()
@@ -266,6 +287,46 @@ class EntitlementRepositoryTest {
         assertFalse(repo.state.value.lifetimeOwned)
         assertTrue(repo.authorizeSession(1, MediaMode.AUDIO))
         assertFalse(repo.authorizeSession(2, MediaMode.AUDIO))
+    }
+
+    @Test fun `delayed signed callback cannot undo complete ownership removal`() = runTest {
+        val repo = repository()
+        repo.recordVerifiedPurchase(purchase())
+        repo.reconcileOwnership(OwnershipReconciliation.Complete(emptyList()))
+        assertFalse(repo.recordVerifiedPurchase(purchase()))
+        assertFalse(repo.state.value.lifetimeOwned)
+        assertEquals(1, store.record!!.retiredPurchaseTokenHashes.size)
+        assertFalse(store.record!!.retiredPurchaseTokenHashes.single().contains("test-token"))
+        assertTrue(repo.pendingAcknowledgements(ignoreBackoff = true).isEmpty())
+    }
+
+    @Test fun `retired token replay stays rejected after process death`() = runTest {
+        val repo = repository()
+        repo.recordVerifiedPurchase(purchase())
+        repo.reconcileOwnership(OwnershipReconciliation.Complete(emptyList()))
+        val restarted = repository()
+        assertFalse(restarted.recordVerifiedPurchase(purchase()))
+        assertFalse(restarted.state.value.lifetimeOwned)
+    }
+
+    @Test fun `complete verified query can restore a retired token after account changes`() = runTest {
+        val repo = repository()
+        repo.recordVerifiedPurchase(purchase())
+        repo.reconcileOwnership(OwnershipReconciliation.Complete(emptyList()))
+        assertTrue(repo.reconcileOwnership(OwnershipReconciliation.Complete(listOf(purchase(acknowledged = true)))))
+        assertTrue(repo.state.value.lifetimeOwned)
+        assertTrue(store.record!!.retiredPurchaseTokenHashes.isEmpty())
+        assertTrue(repo.pendingAcknowledgements(ignoreBackoff = true).isEmpty())
+    }
+
+    @Test fun `retired token does not block a newly purchased different token`() = runTest {
+        val repo = repository()
+        repo.recordVerifiedPurchase(purchase())
+        repo.reconcileOwnership(OwnershipReconciliation.Complete(emptyList()))
+        val newPurchase = VerifiedLifetimePurchase("test-lifetime", "com.forgeandfable", "new-test-token", "signed-new-payload", "new-test-signature", false)
+        assertTrue(repo.recordVerifiedPurchase(newPurchase))
+        assertTrue(repo.state.value.lifetimeOwned)
+        assertEquals("new-test-token", repo.pendingAcknowledgements().single().purchaseToken)
     }
 
     @Test fun `revocation never changes original trial dates and active trial still grants access`() = runTest {

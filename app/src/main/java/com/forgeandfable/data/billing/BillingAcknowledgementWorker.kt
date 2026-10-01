@@ -7,6 +7,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.CancellationException
 
 @HiltWorker
 class BillingAcknowledgementWorker @AssistedInject constructor(
@@ -14,8 +15,15 @@ class BillingAcknowledgementWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val billing: PlayBillingGateway,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result =
+    override suspend fun doWork(): Result = try {
         if (billing.processBackgroundAcknowledgements()) Result.success() else Result.retry()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // Infrastructure/storage interruptions must not permanently drop acknowledgement work.
+        // Deliberately do not log exceptions that could contain purchase material.
+        Result.retry()
+    }
 
     companion object {
         suspend fun enqueue(context: Context) {

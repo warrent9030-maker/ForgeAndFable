@@ -34,6 +34,8 @@ data class EntitlementRecord(
     val trialUnavailable: Boolean = false,
     val clockAnchor: TrialClockAnchor? = null,
     val purchases: List<StoredLifetimePurchase> = emptyList(),
+    /** Prevent delayed callbacks from resurrecting tokens removed by a complete Play query. */
+    val retiredPurchaseTokenHashes: List<String> = emptyList(),
 ) {
     fun isValid(): Boolean = version == CURRENT_VERSION &&
         ((trialStartUtcMillis == null && trialExpiryUtcMillis == null) ||
@@ -42,7 +44,9 @@ data class EntitlementRecord(
         (clockAnchor == null || (clockAnchor.effectiveUtcMillis >= 0 && clockAnchor.elapsedRealtimeMillis >= 0)) &&
         (trialStartUtcMillis == null || (clockAnchor != null && clockAnchor.effectiveUtcMillis >= trialStartUtcMillis)) &&
         purchases.all(StoredLifetimePurchase::isValid) &&
-        purchases.map(StoredLifetimePurchase::purchaseToken).distinct().size == purchases.size
+        purchases.map(StoredLifetimePurchase::purchaseToken).distinct().size == purchases.size &&
+        retiredPurchaseTokenHashes.all { it.length == 64 && it.all { character -> character in '0'..'9' || character in 'a'..'f' } } &&
+        retiredPurchaseTokenHashes.distinct().size == retiredPurchaseTokenHashes.size
 
     override fun toString(): String = "EntitlementRecord(version=$version, purchaseCount=${purchases.size}, redacted)"
 

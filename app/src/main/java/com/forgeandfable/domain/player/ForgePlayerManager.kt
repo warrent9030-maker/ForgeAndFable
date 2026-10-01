@@ -134,7 +134,15 @@ class ForgePlayerManager @Inject constructor(
 
     private fun authorizePlayback(itemId: Long): Boolean {
         val allowed = entitlementRepository.authorizeSessionNow(itemId, MediaMode.AUDIO)
-        if (allowed) _accessDenied.value = false
+        if (allowed) {
+            _accessDenied.value = false
+            if (_playbackState.value.playbackError == EntitlementPlayer.ACCESS_REQUIRED_MESSAGE) {
+                _playbackState.value = _playbackState.value.copy(
+                    phase = PlaybackPhase.PAUSED,
+                    playbackError = null,
+                )
+            }
+        }
         checkpointEntitlement()
         return allowed
     }
@@ -157,6 +165,8 @@ class ForgePlayerManager @Inject constructor(
 
     /** Service death ends access continuity without releasing the process singleton. */
     fun onPlaybackServiceDestroyed() {
+        streamRefreshJobs.cancelForExplicitLoad()
+        streamRefreshSession.beginExplicitLoad(streamRefreshSession.currentDescriptor())
         resumeJob?.cancel()
         recoveryPlayWhenReady = false
         entitlementRepository.endSession(mode = MediaMode.AUDIO)
@@ -166,6 +176,7 @@ class ForgePlayerManager @Inject constructor(
     private var progressTicker: Job? = null
     private var sleepTimerJob: Job? = null
     private var fadeJob: Job? = null
+    private var volumeBeforeFade: Float? = null
     private var resumeJob: Job? = null
     private var shouldApplyResumeRewind = false
     private val chapters = mutableListOf<PlayerChapter>()
@@ -755,6 +766,15 @@ class ForgePlayerManager @Inject constructor(
         }
     }
 
+    fun pauseForModeSwitch() {
+        resumeJob?.cancel()
+        fadeJob?.cancel()
+        volumeBeforeFade?.let { exoPlayer.volume = it }
+        volumeBeforeFade = null
+        recoveryPlayWhenReady = false
+        exoPlayer.pause()
+    }
+
     fun pause() {
         entitlementRepository.endSession(mode = MediaMode.AUDIO)
         recoveryPlayWhenReady = false
@@ -769,6 +789,7 @@ class ForgePlayerManager @Inject constructor(
                 val steps = 5
                 val interval = 10L
                 val initialVolume = exoPlayer.volume
+                volumeBeforeFade = initialVolume
                 for (i in 1..steps) {
                     delay(interval)
                     withContext(Dispatchers.Main.immediate) {
@@ -778,6 +799,7 @@ class ForgePlayerManager @Inject constructor(
                 withContext(Dispatchers.Main.immediate) {
                     exoPlayer.pause()
                     exoPlayer.volume = initialVolume
+                    volumeBeforeFade = null
                 }
             }
         } else {
@@ -970,6 +992,7 @@ class ForgePlayerManager @Inject constructor(
     private fun startVolumeFade() {
         fadeJob?.cancel()
         val initialVolume = exoPlayer.volume
+        volumeBeforeFade = initialVolume
         fadeJob = scope.launch(Dispatchers.Default) {
             withContext(Dispatchers.Main.immediate) {
                 _playbackState.value = _playbackState.value.copy(sleepTimerIsFading = true)
@@ -986,10 +1009,12 @@ class ForgePlayerManager @Inject constructor(
                 withContext(Dispatchers.Main.immediate) {
                     exoPlayer.pause()
                     exoPlayer.volume = initialVolume
+                    volumeBeforeFade = null
                 }
             } finally {
                 withContext(Dispatchers.Main.immediate) {
                     exoPlayer.volume = initialVolume
+                    volumeBeforeFade = null
                 }
             }
             clearSleepTimer()

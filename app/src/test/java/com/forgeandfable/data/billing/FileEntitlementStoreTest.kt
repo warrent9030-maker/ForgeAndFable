@@ -12,8 +12,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 class FileEntitlementStoreTest {
@@ -127,20 +125,11 @@ class FileEntitlementStoreTest {
         )),
     )
 
-    /** Test-only deterministic encryption seam, never linked into release. */
+    /** A synthetic test key exercises the actual production encryption and authentication code. */
     private class TestCipher : EntitlementCipher {
         private val key = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
-        private var nonce = 0
-        override fun encrypt(plaintext: ByteArray): ByteArray {
-            val iv = ByteArray(12).also { it[0] = (++nonce).toByte() }
-            return Cipher.getInstance("AES/GCM/NoPadding").run {
-                init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
-                iv + doFinal(plaintext)
-            }
-        }
-        override fun decrypt(ciphertext: ByteArray): ByteArray = Cipher.getInstance("AES/GCM/NoPadding").run {
-            init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, ciphertext.copyOfRange(0, 12)))
-            doFinal(ciphertext, 12, ciphertext.size - 12)
-        }
+        private val delegate = AesGcmEntitlementCipher { key }
+        override fun encrypt(plaintext: ByteArray): ByteArray = delegate.encrypt(plaintext)
+        override fun decrypt(ciphertext: ByteArray): ByteArray = delegate.decrypt(ciphertext)
     }
 }

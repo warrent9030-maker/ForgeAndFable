@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -40,6 +41,7 @@ class EntitlementRepository @Inject constructor(
     private val clockHead = AtomicReference<TrialClockAnchor?>(null)
     private val sessions = SessionLeaseController()
     private var loaded = false
+    private var hasSeenDurableRecord = false
     private var record: EntitlementRecord? = null
     private var storeProblem = false
 
@@ -106,6 +108,9 @@ class EntitlementRepository @Inject constructor(
     suspend fun recordVerifiedPurchase(purchase: VerifiedLifetimePurchase): Boolean = transaction {
         ensureLoaded()
         val current = recoverableRecord()
+        // A signature proves the original purchase, not current ownership. An old callback cannot
+        // override a newer complete query; a complete verified query can restore this token below.
+        if (tokenHash(purchase.purchaseToken) in current.retiredPurchaseTokenHashes) return@transaction false
         val existing = current.purchases.firstOrNull { it.purchaseToken == purchase.purchaseToken }
         val merged = purchase.toStored(existing)
         persist(current.copy(
@@ -126,7 +131,15 @@ class EntitlementRepository @Inject constructor(
                 if (duplicates.any { it.acknowledged }) stored.copy(acknowledged = true) else stored
             }
         }
-        persist(current.copy(clockAnchor = advanceClock(), purchases = reconciled))
+        val currentHashes = reconciled.map { tokenHash(it.purchaseToken) }.toSet()
+        val removedHashes = current.purchases.filterNot { tokenHash(it.purchaseToken) in currentHashes }
+            .map { tokenHash(it.purchaseToken) }
+        persist(current.copy(
+            clockAnchor = advanceClock(),
+            purchases = reconciled,
+            retiredPurchaseTokenHashes = (current.retiredPurchaseTokenHashes + removedHashes)
+                .filterNot { it in currentHashes }.distinct().sorted(),
+        ))
     }
 
     suspend fun pendingAcknowledgements(ignoreBackoff: Boolean = false): List<PendingAcknowledgement> = transaction {
@@ -170,11 +183,16 @@ class EntitlementRepository @Inject constructor(
         if (loaded) return
         val stored = try { store.read() } catch (_: Exception) { EntitlementStoreRead.Unavailable }
         when (stored) {
-            EntitlementStoreRead.Missing -> { record = EntitlementRecord(); storeProblem = false }
+            EntitlementStoreRead.Missing -> {
+                // A file disappearing during this process is not a fresh installation.
+                record = if (hasSeenDurableRecord) null else EntitlementRecord()
+                storeProblem = hasSeenDurableRecord
+            }
             EntitlementStoreRead.Unavailable -> { record = null; storeProblem = true }
             is EntitlementStoreRead.Loaded -> {
                 record = stored.record.takeIf(EntitlementRecord::isValid)
                 storeProblem = record == null
+                if (record != null) hasSeenDurableRecord = true
             }
         }
         loaded = true
@@ -187,6 +205,7 @@ class EntitlementRepository @Inject constructor(
     private suspend fun persist(next: EntitlementRecord): Boolean = try {
         store.write(next)
         record = next
+        hasSeenDurableRecord = true
         storeProblem = false
         publish()
         true
@@ -257,6 +276,17 @@ class EntitlementRepository @Inject constructor(
         acknowledgementFailureCount = previous?.acknowledgementFailureCount ?: 0,
         retryAfterUtcMillis = previous?.retryAfterUtcMillis ?: 0,
     )
+
+    private fun tokenHash(token: String): String {
+        val alphabet = "0123456789abcdef"
+        return buildString(64) {
+            MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8)).forEach { byte ->
+                val value = byte.toInt() and 0xff
+                append(alphabet[value ushr 4])
+                append(alphabet[value and 0x0f])
+            }
+        }
+    }
 
     private suspend fun <T> transaction(action: suspend () -> T): T = mutex.withLock {
         // Cancellation must not split a committed write from the corresponding in-memory publish.

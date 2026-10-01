@@ -30,6 +30,10 @@ class PlayPurchaseVerifier(
     fun verify(signedData: String, signature: String): VerifiedLifetimePurchase? = runCatching {
         val key = publicKey ?: return null
         if (signedData.isBlank() || signature.isBlank()) return null
+        // Play's legacy signed purchase payload uses SHA1withRSA; this verifies a
+        // provider signature, it does not create new SHA-1 signatures or hashes.
+        // Client-only verification limits are documented in BILLING_IMPLEMENTATION.md.
+        // nosemgrep: kotlin.lang.security.use-of-sha1.use-of-sha1
         val verifier = Signature.getInstance("SHA1withRSA")
         verifier.initVerify(key)
         verifier.update(signedData.toByteArray(Charsets.UTF_8))

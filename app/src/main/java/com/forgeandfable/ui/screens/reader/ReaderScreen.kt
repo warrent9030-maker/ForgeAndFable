@@ -149,7 +149,7 @@ fun ReaderScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Start your free trial or unlock lifetime access to open this book. Your books and progress are safe.",
+                    uiState.accessMessage,
                     style = MaterialTheme.typography.bodyMedium,
                     color = OnSurfaceVariant,
                     textAlign = TextAlign.Center,

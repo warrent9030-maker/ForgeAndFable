@@ -73,7 +73,7 @@ This is the authoritative quick orientation for the current application. Read it
 
 - Unit tests: `app/src/test/`.
 - Instrumentation tests: `app/src/androidTest/`, especially `AppDatabaseMigrationTest.kt` for v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28.
-- The full CI check keeps unit tests, lint, debug build, release lint/build/R8, OSV, and Gitleaks. A separate API 35 emulator job makes Room migration tests mandatory.
+- The full CI check keeps unit tests, lint, debug build, release lint/build/R8, OSV, and Gitleaks. A separate API 35 emulator job runs mandatory Room migrations plus actual gated-Player and purchase-screen semantics/large-font tests.
 
 ## GitHub/release status
 
