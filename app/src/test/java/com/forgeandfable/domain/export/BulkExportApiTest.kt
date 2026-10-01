@@ -314,6 +314,27 @@ class BulkExportApiTest {
 
         override suspend fun updateEditionGroup(itemId: Long, groupId: String?) = Unit
 
+        override suspend fun updateTransferState(
+            id: Long,
+            mediaType: com.forgeandfable.domain.model.MediaType,
+            format: com.forgeandfable.domain.model.MediaFormat,
+            fileSize: Long,
+            remoteUrl: String?,
+            localFilePath: String?,
+            localPartPaths: String?,
+            torBoxAudioParts: String?,
+            torBoxTorrentId: Int?,
+            torBoxFileId: Int?,
+            realDebridTorrentId: String?,
+            realDebridFileId: Int?,
+            downloadStatus: com.forgeandfable.domain.model.DownloadStatus,
+            downloadError: String?,
+            retryCount: Int,
+            downloadCancellationRequested: Boolean,
+        ) = Unit
+
+        override suspend fun updateReadingState(itemId: Long, lastOpenedAt: Long, isFinished: Boolean) = Unit
+
         override suspend fun getEditionLinkCandidates(mediaType: String): List<LibraryItemEntity> =
             emptyList()
 

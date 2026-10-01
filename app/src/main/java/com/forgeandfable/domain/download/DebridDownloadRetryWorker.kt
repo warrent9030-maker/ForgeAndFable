@@ -360,7 +360,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             onTransfer = { reportTransfer(downloading, it) },
         ).fold(
             onSuccess = { path ->
-                libraryRepository.update(
+                libraryRepository.updateTransferState(
                     downloading.copy(
                         localFilePath = path,
                         remoteUrl = downloading.remoteUrl,
@@ -423,7 +423,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                     remoteUrl = part.downloadUrl,
                 ).getOrElse { error ->
                     val partial = downloading.copy(torBoxAudioParts = DebridAudioParts.encode(downloadedParts))
-                    libraryRepository.update(partial)
+                    libraryRepository.updateTransferState(partial)
                     markFailed(partial, error.message ?: "Failed to request TorBox download URL", error)
                     return
                 }
@@ -446,7 +446,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         handleTransferFailure(downloading, error, downloadedParts) {
                             // Keep valid completed parts and persist them for the next attempt.
                             val partial = downloading.copy(torBoxAudioParts = DebridAudioParts.encode(downloadedParts))
-                            libraryRepository.update(partial)
+                            libraryRepository.updateTransferState(partial)
                             markFailed(partial, error.message ?: "Failed to download file", error)
                         }
                         return
@@ -490,7 +490,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             onTransfer = { reportTransfer(downloading, it) },
         ).fold(
             onSuccess = { path ->
-                libraryRepository.update(
+                libraryRepository.updateTransferState(
                     resolvedItem.copy(
                         localFilePath = path,
                         remoteUrl = null,
@@ -572,7 +572,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                     onFailure = { error ->
                         handleTransferFailure(downloading, error, downloadedParts) {
                             val partial = downloading.copy(torBoxAudioParts = DebridAudioParts.encode(downloadedParts))
-                            libraryRepository.update(partial)
+                            libraryRepository.updateTransferState(partial)
                             markFailed(partial, error.message ?: "Failed to download file", error)
                         }
                         return
@@ -601,7 +601,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             onTransfer = { reportTransfer(downloading, it) },
         ).fold(
             onSuccess = { path ->
-                libraryRepository.update(
+                libraryRepository.updateTransferState(
                     downloading.copy(
                         localFilePath = path,
                         remoteUrl = null,
@@ -662,7 +662,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
 
     private suspend fun markDownloadedParts(item: LibraryItemEntity, downloadedParts: List<DebridAudioPart>) {
         val paths = downloadedParts.mapNotNull { it.localPath }
-        libraryRepository.update(
+        libraryRepository.updateTransferState(
             item.copy(
                 localFilePath = paths.firstOrNull(),
                 localPartPaths = DebridAudioParts.encodeLocalPaths(paths),
@@ -686,7 +686,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 return false
             }
             DownloadTransferHalt.NONE -> {
-                libraryRepository.update(item)
+                libraryRepository.updateTransferState(item)
                 return true
             }
         }
@@ -736,7 +736,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             markCancelled(fresh)
             return
         }
-        libraryRepository.update(
+        libraryRepository.updateTransferState(
             fresh.copy(
                 downloadStatus = DownloadStatus.PAUSED,
                 downloadError = "Paused",
@@ -747,7 +747,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     }
 
     private suspend fun markCancelled(item: LibraryItemEntity) {
-        libraryRepository.update(
+        libraryRepository.updateTransferState(
             item.copy(
                 downloadStatus = DownloadStatus.NONE,
                 downloadError = "Cancelled",

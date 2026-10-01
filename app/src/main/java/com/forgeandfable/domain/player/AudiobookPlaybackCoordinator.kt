@@ -171,7 +171,13 @@ class AudiobookPlaybackCoordinator internal constructor(
                 title = item.title,
                 author = item.author,
                 coverUrl = item.coverUrl,
-                seekToMs = progressReader(item.id)?.positionMs?.coerceAtLeast(0L) ?: 0L,
+                // A finished book is parked at its very end. Resuming there would
+                // end again at once, so playing it again starts from the beginning.
+                seekToMs = progressReader(item.id)
+                    ?.takeUnless { it.isCompleted }
+                    ?.positionMs
+                    ?.coerceAtLeast(0L)
+                    ?: 0L,
                 libraryItemId = item.id,
                 chapterTitles = chapterTitles,
                 partDurationsMs = partDurationsMs,

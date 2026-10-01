@@ -188,6 +188,29 @@ class AudiobookPlaybackCoordinatorTest {
     }
 
     @Test
+    fun `finished book starts again from the beginning instead of resuming at its end`() = runTest {
+        val path = "/books/finished.m4b"
+        val source = item(id = 41, sourceId = "local").copy(
+            localFilePath = path,
+            audiobookDeliveryOverride = AudiobookDeliveryPreference.DOWNLOAD_FIRST.storageValue,
+        )
+        val player = RecordingPlayer()
+        val coordinator = coordinator(
+            progress = ProgressEntity(
+                libraryItemId = source.id,
+                progress = 1.0,
+                positionMs = 3_600_000L,
+                isCompleted = true,
+            ),
+            player = player,
+            localPathExists = { it == path },
+        )
+
+        assertEquals(AudiobookPlaybackResult.Started, coordinator.playDefault(source))
+        assertEquals(0L, player.calls.single().seekToMs)
+    }
+
+    @Test
     fun `download first uses aligned local paths retained in provider part metadata`() = runTest {
         val paths = listOf("/books/provider-01.mp3", "/books/provider-02.mp3")
         val durations = listOf(30_000L, 40_000L)

@@ -127,6 +127,12 @@ class ForgePlayerManager @Inject constructor(
     private var progressTicker: Job? = null
     private var sleepTimerJob: Job? = null
     private var fadeJob: Job? = null
+    /**
+     * Volume to return to once the running fade ends or is interrupted. Null
+     * when no fade is in progress. A fade must never read the player's current
+     * volume as its baseline: it may be mid-way through an earlier fade.
+     */
+    private var preFadeVolume: Float? = null
     private var resumeJob: Job? = null
     private var shouldApplyResumeRewind = false
     private val chapters = mutableListOf<PlayerChapter>()
@@ -291,8 +297,9 @@ class ForgePlayerManager @Inject constructor(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 updateProgressIfReady()
-                if (playbackState == Player.STATE_ENDED && _playbackState.value.sleepTimerIsEndOfChapter) {
-                    clearSleepTimer()
+                if (playbackState == Player.STATE_ENDED) {
+                    publishFinishedPosition()
+                    if (_playbackState.value.sleepTimerIsEndOfChapter) clearSleepTimer()
                 }
             }
 
@@ -689,23 +696,25 @@ class ForgePlayerManager @Inject constructor(
             _playbackState.value = _playbackState.value.copy(playWhenReady = false)
         }
         resumeJob?.cancel()
-        fadeJob?.cancel()
+        if (_playbackState.value.sleepTimerIsFading) {
+            // Pausing by hand during the sleep fade ends that timer; otherwise
+            // it would stay stuck showing a fade that is no longer running.
+            clearSleepTimer()
+        } else {
+            cancelFade()
+        }
         if (exoPlayer.isPlaying) {
             shouldApplyResumeRewind = true
+            val initialVolume = beginFade()
             fadeJob = scope.launch {
                 val steps = 5
                 val interval = 10L
-                val initialVolume = exoPlayer.volume
                 for (i in 1..steps) {
                     delay(interval)
-                    withContext(Dispatchers.Main.immediate) {
-                        exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
-                    }
+                    exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
                 }
-                withContext(Dispatchers.Main.immediate) {
-                    exoPlayer.pause()
-                    exoPlayer.volume = initialVolume
-                }
+                exoPlayer.pause()
+                restoreVolume()
             }
         } else {
             exoPlayer.pause()
@@ -717,7 +726,7 @@ class ForgePlayerManager @Inject constructor(
         streamRefreshSession.beginExplicitLoad(null)
         currentMediaUrls = emptyList()
         resumeJob?.cancel()
-        fadeJob?.cancel()
+        cancelFade()
         shouldApplyResumeRewind = false
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
@@ -783,8 +792,7 @@ class ForgePlayerManager @Inject constructor(
     private fun setSleepTimerUntil(endsAtMs: Long, durationMinutes: Int) {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
-        fadeJob?.cancel()
-        fadeJob = null
+        cancelFade()
         _playbackState.value = _playbackState.value.copy(
             sleepTimerEndsAtMs = endsAtMs,
             sleepTimerRemainingMs = (endsAtMs - System.currentTimeMillis()).coerceAtLeast(0L),
@@ -855,8 +863,7 @@ class ForgePlayerManager @Inject constructor(
     fun setSleepTimer(preset: SleepTimerPreset) {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
-        fadeJob?.cancel()
-        fadeJob = null
+        cancelFade()
         when (preset) {
             SleepTimerPreset.Off -> {
                 clearSleepTimer()
@@ -895,37 +902,45 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun startVolumeFade() {
-        fadeJob?.cancel()
-        val initialVolume = exoPlayer.volume
-        fadeJob = scope.launch(Dispatchers.Default) {
-            withContext(Dispatchers.Main.immediate) {
-                _playbackState.value = _playbackState.value.copy(sleepTimerIsFading = true)
+        cancelFade()
+        val initialVolume = beginFade()
+        // Runs on the manager's main-thread scope: the player may only be
+        // touched there, and whoever interrupts the fade restores the volume
+        // through cancelFade(). A `finally` cannot do it, because a cancelled
+        // coroutine is not allowed to switch context to reach the player.
+        fadeJob = scope.launch {
+            _playbackState.value = _playbackState.value.copy(sleepTimerIsFading = true)
+            val steps = 30
+            val interval = 1_000L
+            for (i in 1..steps) {
+                delay(interval)
+                exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
             }
-            try {
-                val steps = 30
-                val interval = 1_000L
-                for (i in 1..steps) {
-                    delay(interval)
-                    withContext(Dispatchers.Main.immediate) {
-                        exoPlayer.volume = initialVolume * (1f - (i.toFloat() / steps))
-                    }
-                }
-                withContext(Dispatchers.Main.immediate) {
-                    exoPlayer.pause()
-                    exoPlayer.volume = initialVolume
-                }
-            } finally {
-                withContext(Dispatchers.Main.immediate) {
-                    exoPlayer.volume = initialVolume
-                }
-            }
+            exoPlayer.pause()
+            restoreVolume()
             clearSleepTimer()
         }
     }
 
+    /** Marks a fade as started and returns the volume it should fade from. */
+    private fun beginFade(): Float =
+        preFadeVolume ?: exoPlayer.volume.also { preFadeVolume = it }
+
+    private fun restoreVolume() {
+        preFadeVolume?.let { exoPlayer.volume = it }
+        preFadeVolume = null
+    }
+
+    /** Stops any running fade and puts the volume back where it started. */
+    private fun cancelFade() {
+        fadeJob?.cancel()
+        fadeJob = null
+        restoreVolume()
+    }
+
     fun release() {
         resumeJob?.cancel()
-        fadeJob?.cancel()
+        cancelFade()
         stopProgressTicker()
         sleepTimerJob?.cancel()
         unregisterShakeListener()
@@ -954,13 +969,20 @@ class ForgePlayerManager @Inject constructor(
         sessionStartMs = 0L
         scope.launch {
             withContext(Dispatchers.IO) {
-                listeningSessionDao.insert(
-                    ListeningSessionEntity(
-                        libraryItemId = itemId,
-                        startedAt = start,
-                        durationMs = durationMs,
-                    ),
-                )
+                // The book may have been removed while it was playing; the
+                // session row would then fail its foreign key.
+                runCatching {
+                    listeningSessionDao.insert(
+                        ListeningSessionEntity(
+                            libraryItemId = itemId,
+                            startedAt = start,
+                            durationMs = durationMs,
+                        ),
+                    )
+                }.onFailure { error ->
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    android.util.Log.w("ForgePlayerManager", "Skipped listening session for item $itemId", error)
+                }
             }
         }
     }
@@ -1002,6 +1024,24 @@ class ForgePlayerManager @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * The progress ticker only runs while the player is READY or BUFFERING, so
+     * the last position it publishes is up to a second short of the end.
+     * Publish the true end once playback has finished; that is what lets the
+     * saved progress reach 1.0 and the book be marked finished.
+     */
+    private fun publishFinishedPosition() {
+        val state = _playbackState.value
+        if (state.libraryItemId == null || exoPlayer.mediaItemCount == 0) return
+        val totalMs = totalBookDurationMs()
+        if (totalMs <= 0L) return
+        _playbackState.value = state.copy(
+            positionMs = totalMs,
+            durationMs = totalMs,
+            progressFraction = 1f,
+        )
     }
 
     private suspend fun resolvePlaybackSpeed(libraryItemId: Long?): Float =
@@ -1272,8 +1312,7 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun clearSleepTimer() {
-        fadeJob?.cancel()
-        fadeJob = null
+        cancelFade()
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         unregisterShakeListener()

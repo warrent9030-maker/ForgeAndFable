@@ -1133,8 +1133,13 @@ class LibraryViewModel @Inject constructor(
 
     fun removeItem(item: LibraryItemEntity) {
         viewModelScope.launch {
+            // Unload it wherever playback was started from; a player left
+            // holding a removed book keeps saving progress against a row that
+            // no longer exists.
+            if (playerManager.playbackState.value.libraryItemId == item.id) {
+                playerManager.stop()
+            }
             if (_uiState.value.nowPlayingItemId == item.id) {
-                playerManager.pause()
                 _uiState.value = _uiState.value.copy(nowPlayingItemId = null)
             }
             ManagedDownloadCleanup.deleteFilesForItem(
@@ -1155,10 +1160,12 @@ class LibraryViewModel @Inject constructor(
         if (itemIds.isEmpty()) return
         viewModelScope.launch {
             val current = _uiState.value
-            // Pause playback if any of the removed items is the now-playing one.
+            // Unload the player if any of the removed items is the one it holds,
+            // wherever playback was started from.
             val playingId = current.nowPlayingItemId
-            if (playingId != null && playingId in itemIds) {
-                playerManager.pause()
+            val loadedId = playerManager.playbackState.value.libraryItemId
+            if (loadedId != null && loadedId in itemIds) {
+                playerManager.stop()
             }
             val managedDownloads = File(appContext.filesDir, "downloads")
             itemIds.forEach { itemId ->
