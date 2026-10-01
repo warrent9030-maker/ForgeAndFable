@@ -8,7 +8,7 @@ Keep this file aligned with `SourceErrorPresenter`, `DownloadAttemptPolicy`, `Au
 
 Usually no. Room remains the source of truth. A provider outage must not be treated as data loss.
 
-Still available without that provider:
+Still available without that provider (in billing-enabled builds, new reading/listening sessions also need an active trial or confirmed lifetime access):
 
 - Opening already-downloaded ebooks and audiobooks, resume position, bookmarks, collections, and local search.
 - Local file import.
@@ -22,7 +22,7 @@ Blocked or degraded until the provider recovers:
 - Metadata refresh that needs Audible, Open Library, or Google Books.
 - Kindle export, which still depends on the user’s email app after the file is prepared.
 
-If a downloaded title will not open, that is a local file/reader issue, not a provider outage.
+If a downloaded title will not open, check the app-access message first. A trial-expiry or purchase-recovery message is not a TorBox/Real-Debrid outage. If access is allowed and the file still fails, investigate the local file/reader path.
 
 ## Triage: outage vs credentials vs the user’s network
 
@@ -68,6 +68,23 @@ Custom scraper search/test errors go through `SourceErrorPresenter`. Sources →
 
 Send-to-Kindle prepares a local attachment and hands it to the user’s email app. Failures after that point are the email provider or Amazon, not Forge & Fable.
 
+## Trial and Google Play access checks
+
+This section applies to the billing-enabled build described in [BILLING_IMPLEMENTATION.md](BILLING_IMPLEMENTATION.md). It does not retroactively change the currently distributed free closed-test build.
+
+- A free trial starts only when the user taps Start free trial and lasts exactly 30 × 24 hours. Browsing, importing or updating the app does not start it
+- When the trial ends, only new reading/listening sessions are gated. An already authorized session can finish under the documented session rules. Library management, local files, progress, imports, download management, backups and exports remain available
+- Confirmed lifetime access remains usable offline. A failed or unavailable Play ownership query must not remove it
+- A successful ownership check with no matching purchase can reflect a different Google Play account or a refund/revocation. The app cannot identify the account or distinguish these cases; use neutral purchasing-account and Restore guidance
+- Pending payment is not purchased access. Do not advise a second purchase while pending; check the existing Play transaction and use Restore
+- If purchase confirmation is incomplete, connect and use Restore/Retry promptly. Acknowledgement recovery is best effort; do not promise it completed or that Google will not refund an unacknowledged purchase
+- If access storage is unreadable, the app preserves library data and offers recovery. Do not suggest clearing app data as a routine fix or promise a fresh trial
+- Correcting the device date/time does not reset a recorded expiry after a major forward clock jump. Explain this calmly; do not accuse the user of fraud
+
+For support, collect the app build, Android version and friendly visible status only. Never ask for purchase tokens, signed purchase payloads, promo codes, credentials or order details in chat/issues. A library backup cannot transfer lifetime access; restore genuine ownership with the purchasing Play account.
+
+The live public privacy policy needs review and an update for Play purchase queries and the private entitlement/trial store before rollout. This support note is not a published policy change.
+
 ## Provider checklist
 
 Confirm the user’s report against the provider’s own status/status Twitter/status page before changing app code.
@@ -100,3 +117,4 @@ No server-side incident ticket exists. On the device:
 3. Local progress is unchanged. There is nothing to “resync from the cloud.”
 
 If many users still fail after the provider is healthy, look at a recent app release (debug alpha vs unsigned release APK) and at whether remote HTTPS/cleartext policy or a scraper contract changed. Those are app bugs, not third-party outages.
+

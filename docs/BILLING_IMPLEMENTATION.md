@@ -34,7 +34,7 @@ Verified grants and acknowledgement obligations persist together; network-constr
 
 Focused JVM runs use the actual production/test Kotlin sources, JDK 17 and matching coroutine/serialization dependencies. They cover trial boundaries/clock changes/concurrent activation, session leases, corruption/atomic-store failures, offline ownership/reconciliation, acknowledgement state, generated RSA signatures and original lawful EPUB fixtures. See the draft PR for exact final counts and CI commit evidence.
 
-Full unit/lint/debug/release/R8 checks are required by BUILD.md and repository CI. A local focused JVM pass is not a complete Android build or device/Play pass.
+Full unit/lint/debug/release/R8 checks are required by BUILD.md and repository CI. The API 35 emulator suite also runs the actual gated-Player and purchase-screen semantics/2× font-scale tests alongside Room migrations. See the PR for exact-commit CI evidence. A local focused JVM pass is not a complete Android build or device/Play pass.
 
 The following remain NOT EXECUTED and are release gates under WAR-16:
 
@@ -42,7 +42,9 @@ The following remain NOT EXECUTED and are release gates under WAR-16:
 - Reinstall/new device and purchasing vs different Play account, refund/revocation and offline delayed detection
 - Promo redemption in/out of app, including no order ID, and complimentary tester rollout (WAR-25)
 - Android Keystore/reboot, interrupted purchase sheet, reader rotation/background, sleep timer, focus interruption, Bluetooth and Android Auto device tests
-- Large fonts and TalkBack, Android backup/device transfer and minified release inspection
+- Physical-device large-font/TalkBack review, Android backup/device transfer and manual minified-release behavior inspection
+
+Review/update the live public privacy policy for Play purchase queries and the encrypted private entitlement/trial store before rollout; this branch does not publish or replace that policy. Updated support triage is in `provider-outages.md`.
 
 No live customer charge is necessary for the license-test matrix. Do not mark WAR-11 or WAR-16 complete from code tests alone.
 
