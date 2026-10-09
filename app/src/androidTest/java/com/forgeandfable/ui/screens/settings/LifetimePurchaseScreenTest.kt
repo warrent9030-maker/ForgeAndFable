@@ -83,12 +83,91 @@ class LifetimePurchaseScreenTest(private val fontScale: Float) {
 
     private fun SemanticsNodeInteraction.assertReachable(): SemanticsNodeInteraction {
         performScrollTo().assertIsDisplayed()
-        // A clickable container alone is insufficient: its label must not be clipped at 2×.
+        val actionNode = fetchSemanticsNode()
+        val results = mutableListOf<TextLayoutResult>()
+        var hasLayout = false
         performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getResults ->
-            val results = mutableListOf<TextLayoutResult>()
-            assertTrue("Action must expose its text layout", getResults(results))
-            assertTrue("Action must have a readable label", results.isNotEmpty())
-            results.forEach { assertFalse("Action label must not overflow", it.hasVisualOverflow) }
+            hasLayout = getResults(results)
+        }
+        assertTrue("Action must expose its text layout", hasLayout)
+        assertTrue("Action must have a readable label", results.isNotEmpty())
+
+        results.forEach { result ->
+            val label = result.layoutInput.text.text
+            val labelNode = compose.onNode(
+                hasText(label) and hasAnyAncestor(hasClickAction()),
+                useUnmergedTree = true,
+            ).assertIsDisplayed().fetchSemanticsNode()
+            // SemanticsNode.size is the actual measured size, without ancestor clipping.
+            // boundsInRoot includes ancestor clipping and therefore detects viewport truncation.
+            val actualSize = labelNode.size
+            val visibleBounds = labelNode.boundsInRoot
+            val diagnostic = buildString {
+                append("label=").append(label)
+                append("; fontScale=").append(fontScale)
+                append("; inputConstraints=").append(result.layoutInput.constraints)
+                append("; layoutSize=").append(result.size)
+                append("; paragraphSize=(").append(result.multiParagraph.width)
+                    .append(", ").append(result.multiParagraph.height).append(')')
+                append("; actualLabelSize=").append(actualSize)
+                append("; labelVisibleBounds=").append(visibleBounds)
+                append("; actionSize=").append(actionNode.size)
+                append("; actionVisibleBounds=").append(actionNode.boundsInRoot)
+                append("; didOverflowWidth=").append(result.didOverflowWidth)
+                append("; didOverflowHeight=").append(result.didOverflowHeight)
+                append("; didExceedMaxLines=").append(result.multiParagraph.didExceedMaxLines)
+                append("; maxLines=").append(result.layoutInput.maxLines)
+                append("; softWrap=").append(result.layoutInput.softWrap)
+                append("; overflow=").append(result.layoutInput.overflow)
+                append("; textAlign=").append(result.layoutInput.style.textAlign)
+                append("; lineCount=").append(result.lineCount)
+                for (line in 0 until result.lineCount) {
+                    append("; line[").append(line).append("]={start=")
+                        .append(result.getLineStart(line))
+                    append(", end=").append(result.getLineEnd(line, visibleEnd = false))
+                    append(", left=").append(result.getLineLeft(line))
+                    append(", right=").append(result.getLineRight(line))
+                    append(", advanceWidth=").append(
+                        kotlin.math.abs(result.getLineRight(line) - result.getLineLeft(line)),
+                    )
+                    append(", top=").append(result.getLineTop(line))
+                    append(", bottom=").append(result.getLineBottom(line))
+                    append(", ellipsized=").append(result.isLineEllipsized(line)).append('}')
+                }
+            }
+
+            // Float text metrics and integer measured bounds can differ by a pixel.
+            val tolerancePx = 1f
+            assertTrue("Label must have positive measured bounds: $diagnostic",
+                actualSize.width > 0 && actualSize.height > 0)
+            assertTrue("Label must be fully visible after scrolling: $diagnostic",
+                visibleBounds.width + tolerancePx >= actualSize.width &&
+                    visibleBounds.height + tolerancePx >= actualSize.height)
+            assertTrue("Action must be fully visible after scrolling: $diagnostic",
+                actionNode.boundsInRoot.width + tolerancePx >= actionNode.size.width &&
+                    actionNode.boundsInRoot.height + tolerancePx >= actionNode.size.height)
+            assertTrue("Label must contain at least one laid-out line: $diagnostic", result.lineCount > 0)
+            assertFalse("Label must not lose lines: $diagnostic", result.multiParagraph.didExceedMaxLines)
+            assertTrue("Label height must fit its measured node: $diagnostic",
+                result.multiParagraph.height <= actualSize.height + tolerancePx)
+
+            for (line in 0 until result.lineCount) {
+                assertFalse("Label must not be ellipsized: $diagnostic", result.isLineEllipsized(line))
+                // Compose 1.9.1's simple-String semantics recreates a paragraph at the
+                // original maximum width while retaining the smaller real layoutSize.
+                // Its centered line origin can therefore be offset from the real node.
+                // Glyph advance width is alignment-independent; comparing it to the
+                // actual node width catches real horizontal truncation without treating
+                // unused synthetic paragraph width as clipped text.
+                val advanceWidth = kotlin.math.abs(result.getLineRight(line) - result.getLineLeft(line))
+                assertTrue("Label line must fit its measured width: $diagnostic",
+                    advanceWidth <= actualSize.width + tolerancePx)
+                assertTrue("Label line must fit its measured height: $diagnostic",
+                    result.getLineTop(line) >= -tolerancePx &&
+                        result.getLineBottom(line) <= actualSize.height + tolerancePx)
+            }
+            assertEquals("Label must include every character: $diagnostic",
+                label.length, result.getLineEnd(result.lineCount - 1, visibleEnd = false))
         }
         return this
     }
