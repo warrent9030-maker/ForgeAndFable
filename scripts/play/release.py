@@ -1,4 +1,5 @@
 """Fail-closed manual Play draft uploader; stdlib only. Never print API bodies/tokens."""
+import copy
 import json
 import os
 import re
@@ -63,10 +64,36 @@ def gate(get=request):
 
 def validate_track(tracks, target):
     require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}', target), 'Invalid track ID')
-    require(target.lower() not in ('production', 'internal', 'alpha', 'beta'), 'Use explicitly configured custom closed track')
+    require(target.lower() not in ('production', 'internal', 'qa', 'alpha', 'beta'), 'Use explicitly configured custom closed track')
     require(sum(t.get('track') == target for t in tracks) == 1, 'Configured closed track does not exist')
     track = next(t for t in tracks if t.get('track') == target)
-    require(not track.get('releases'), 'Target track must be empty; preserve existing releases via Console')
+    releases = track.get('releases', [])
+    require(isinstance(releases, list), 'Invalid track releases')
+    for release in releases:
+        require(isinstance(release, dict) and release.get('status') in ('completed', 'inProgress', 'halted'),
+                'Existing draft or unsupported release state; resolve it separately in Console')
+        require(isinstance(release.get('versionCodes'), list) and release['versionCodes'] and
+                all(isinstance(v, str) and re.fullmatch(r'[1-9][0-9]*', v) for v in release['versionCodes']),
+                'Existing release has invalid version codes')
+    return copy.deepcopy(track)
+
+
+def append_draft(track, code):
+    # PUT is a desired-state update: retain every existing release, including all metadata.
+    payload = copy.deepcopy(track)
+    payload.setdefault('releases', []).append({'name': 'Manual draft ' + str(code),
+                                              'versionCodes': [str(code)], 'status': 'draft'})
+    return payload
+
+
+def verify_preservation(expected, actual):
+    require(isinstance(actual, dict) and actual.get('track') == expected['track'], 'Updated track ID changed')
+    require(isinstance(actual.get('releases'), list), 'Updated track releases missing')
+    # Allow release ordering only. No dropped versions, changed states, rollout fractions,
+    # notes, metadata, or unexpected additional drafts/defaults are accepted.
+    canonical = lambda releases: sorted(json.dumps(r, sort_keys=True, separators=(',', ':')) for r in releases)
+    require(canonical(actual['releases']) == canonical(expected['releases']),
+            'Track did not preserve every existing release and the new draft exactly')
 
 
 def validate_version(value, floor, tracks, bundles, apks):
@@ -109,7 +136,7 @@ def publish(call=request, build=None, verify=verify_bundle):
     committed = False
     try:
         tracks = call(url + '/tracks', token).get('tracks', [])
-        validate_track(tracks, target)
+        original_track = validate_track(tracks, target)
         bundles = call(url + '/bundles', token).get('bundles', [])
         apks = call(url + '/apks', token).get('apks', [])
         code = validate_version(value, floor, tracks, bundles, apks)
@@ -126,11 +153,13 @@ def publish(call=request, build=None, verify=verify_bundle):
                         PACKAGE + '/edits/' + edit + '/bundles?uploadType=media', token, 'POST', path.read_bytes(),
                         'application/octet-stream')
         require(int(uploaded['versionCode']) == code, 'Uploaded AAB version differs from approved code')
-        # Only this custom empty track; never listing, tester, production, or review APIs.
-        call(url + '/tracks/' + urllib.parse.quote(target, safe=''), token, 'PUT',
-             {'track': target, 'releases': [{'name': 'Manual draft ' + str(code),
-                                           'versionCodes': [str(code)], 'status': 'draft'}]})
+        # Only add a draft to this track. Never replace, edit, or drop its existing releases.
+        track_url = url + '/tracks/' + urllib.parse.quote(target, safe='')
+        payload = append_draft(original_track, code)
+        updated = call(track_url, token, 'PUT', payload)
+        verify_preservation(payload, updated)
         call(url + ':validate', token, 'POST')
+        verify_preservation(payload, call(track_url, token))
         gate()
         call(url + ':commit?changesNotSentForReview=true&changesInReviewBehavior=ERROR_IF_IN_REVIEW', token, 'POST')
         committed = True
