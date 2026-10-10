@@ -38,6 +38,9 @@ jobs:
       - name: Whitespace check
         run: git diff --check
 
+      - name: Offline Play workflow safety tests
+        run: python3 -m unittest discover -s scripts/play/tests -v
+
       - name: Gradle checks
         run: |
           ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug -PversionCode=${{ github.run_number }} --no-daemon
