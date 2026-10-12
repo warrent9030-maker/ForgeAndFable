@@ -111,6 +111,33 @@ class LibraryRepository(
     suspend fun update(item: LibraryItemEntity) =
         libraryItemDao.update(item.sanitizeProviderData())
 
+    /**
+     * Persists a transfer worker's view of [item] without touching anything the
+     * worker does not own. The worker's copy of the row can be minutes or hours
+     * old by the time it is written back.
+     */
+    suspend fun updateTransferState(item: LibraryItemEntity) {
+        val safe = item.sanitizeProviderData()
+        libraryItemDao.updateTransferState(
+            id = safe.id,
+            mediaType = safe.mediaType,
+            format = safe.format,
+            fileSize = safe.fileSize,
+            remoteUrl = safe.remoteUrl,
+            localFilePath = safe.localFilePath,
+            localPartPaths = safe.localPartPaths,
+            torBoxAudioParts = safe.torBoxAudioParts,
+            torBoxTorrentId = safe.torBoxTorrentId,
+            torBoxFileId = safe.torBoxFileId,
+            realDebridTorrentId = safe.realDebridTorrentId,
+            realDebridFileId = safe.realDebridFileId,
+            downloadStatus = safe.downloadStatus,
+            downloadError = safe.downloadError,
+            retryCount = safe.retryCount,
+            downloadCancellationRequested = safe.downloadCancellationRequested,
+        )
+    }
+
     suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) =
         libraryItemDao.updateAudiobookDeliveryOverride(itemId, value)
 
@@ -337,30 +364,30 @@ class LibraryRepository(
         chapterIndex: Int = 0,
         currentChapter: String? = null,
     ) {
+        // The book can be removed while the player or reader still holds it;
+        // a progress row for a missing item would fail its foreign key.
+        val item = libraryItemDao.getById(itemId) ?: return
         val existing = progressDao.getByItemId(itemId)
+        val now = System.currentTimeMillis()
         val entity = (existing ?: ProgressEntity(libraryItemId = itemId)).copy(
             progress = progress,
             positionMs = positionMs,
             currentPage = currentPage,
             chapterIndex = chapterIndex,
             currentChapter = currentChapter,
-            lastUpdatedAt = System.currentTimeMillis(),
+            lastUpdatedAt = now,
             isCompleted = progress >= 1.0,
             // This is a first-hand position, so it supersedes any mirror that
             // an edition peer previously wrote here.
             mirroredFromItemId = null,
         )
         progressDao.upsert(entity)
-        val item = libraryItemDao.getById(itemId)
-        item?.let {
-            libraryItemDao.update(
-                it.copy(
-                    lastOpenedAt = System.currentTimeMillis(),
-                    isFinished = progress >= 1.0,
-                ).sanitizeProviderData(),
-            )
-        }
-        item?.editionGroupId?.let { mirrorProgressToEditions(entity, it, itemId) }
+        libraryItemDao.updateReadingState(
+            itemId = itemId,
+            lastOpenedAt = now,
+            isFinished = progress >= 1.0,
+        )
+        item.editionGroupId?.let { mirrorProgressToEditions(entity, it, itemId) }
     }
 
     // ── Linked editions ──────────────────────────────────────────

@@ -1,6 +1,8 @@
 package com.forgeandfable.domain.player
 
+import android.util.Log
 import com.forgeandfable.data.repository.LibraryRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,21 +56,37 @@ class PlaybackProgressTracker @Inject constructor(
         if (itemId == lastSavedItemId && state.positionMs == lastSavedPositionMs) return
         val fraction = (state.positionMs.toDouble() / state.durationMs).coerceIn(0.0, 1.0)
         val now = System.currentTimeMillis()
-        libraryRepository.saveProgress(itemId, fraction, state.positionMs)
-        playerManager.updatePersistedPosition(itemId, state.positionMs, now)
-        if (ListeningPositionRecoveryPolicy.shouldRecord(
-                lastCheckpointItemId,
-                lastCheckpointPositionMs,
-                itemId,
-                state.positionMs,
-                state.durationMs,
-            )
-        ) {
-            libraryRepository.saveListeningPositionCheckpoint(itemId, state.positionMs, state.durationMs, now)
-            lastCheckpointItemId = itemId
-            lastCheckpointPositionMs = state.positionMs
+        try {
+            // Nothing to save against once the book has been removed; writing
+            // would fail the progress and checkpoint foreign keys.
+            if (libraryRepository.getById(itemId) == null) return
+            libraryRepository.saveProgress(itemId, fraction, state.positionMs)
+            playerManager.updatePersistedPosition(itemId, state.positionMs, now)
+            if (ListeningPositionRecoveryPolicy.shouldRecord(
+                    lastCheckpointItemId,
+                    lastCheckpointPositionMs,
+                    itemId,
+                    state.positionMs,
+                    state.durationMs,
+                )
+            ) {
+                libraryRepository.saveListeningPositionCheckpoint(itemId, state.positionMs, state.durationMs, now)
+                lastCheckpointItemId = itemId
+                lastCheckpointPositionMs = state.positionMs
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            // A removal can still land between the check and the write. Losing
+            // one save is fine; taking down the process, or this collector, is not.
+            Log.w(TAG, "Skipped progress save for item $itemId", error)
+            return
         }
         lastSavedItemId = itemId
         lastSavedPositionMs = state.positionMs
+    }
+
+    private companion object {
+        const val TAG = "PlaybackProgressTracker"
     }
 }

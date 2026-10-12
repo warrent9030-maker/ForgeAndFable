@@ -162,8 +162,10 @@ class MainActivity : ComponentActivity() {
                                             statusMessage = playerState.statusMessage,
                                             coverUrl = playerState.coverUrl,
                                             onPlayPauseClick = playerManager::togglePlayPause,
-                                            onReplay10Click = playerManager::seekToPreviousChapter,
-                                            onForward10Click = playerManager::seekToNextChapter,
+                                            rewindSeconds = playerState.rewindSeconds,
+                                            forwardSeconds = playerState.forwardSeconds,
+                                            onReplayClick = { playerManager.seekBy(-playerState.rewindSeconds * 1_000L) },
+                                            onForwardClick = { playerManager.seekBy(playerState.forwardSeconds * 1_000L) },
                                             onCloseClick = playerManager::stop,
                                             onClick = { navController.navigate(Routes.PLAYER) },
                                             modifier = Modifier

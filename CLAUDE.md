@@ -412,7 +412,7 @@ EncryptedScraperSecretStore
 
 ### Schemas & Migrations
 - Room schema snapshots: `app/schemas/com.forgeandfable.data.local.AppDatabase/`
-- Migrations: Explicit v1→2→...→27; no destructive fallback
+- Migrations: Explicit v1→2→...→28; no destructive fallback
 
 ---
 

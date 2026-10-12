@@ -64,6 +64,25 @@ class Mobi6ParserTest {
     }
 
     @Test
+    fun palmDocDecodesALongRunOfBackReferencesQuickly() {
+        // One literal, then back-references that each repeat the previous ten
+        // bytes at distance one. Decoding used to copy the whole output for
+        // every byte written, which made a record like this take seconds.
+        val references = 60_000
+        val compressed = ByteArray(1 + references * 2)
+        compressed[0] = 'a'.code.toByte()
+        for (i in 0 until references) {
+            compressed[1 + i * 2] = 0x80.toByte()
+            compressed[2 + i * 2] = 0x0f // distance 1, length 10
+        }
+
+        val decoded = Mobi6Parser.decompressPalmDoc(compressed)
+
+        assertEquals(1 + references * 10, decoded.size)
+        assertTrue(decoded.all { it == 'a'.code.toByte() })
+    }
+
+    @Test
     fun palmDocRejectsInvalidBackReference() {
         assertThrows(IllegalArgumentException::class.java) {
             Mobi6Parser.decompressPalmDoc(byteArrayOf(0x80.toByte(), 0x08))
