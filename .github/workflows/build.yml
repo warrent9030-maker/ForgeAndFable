@@ -44,7 +44,7 @@ jobs:
           ./gradlew :app:lintRelease :app:assembleRelease :app:bundleRelease :app:minifyReleaseWithR8 -PversionCode=${{ github.run_number }} --no-daemon
 
       - name: OSV dependency scan
-        uses: google/osv-scanner-action/osv-scanner-action@v2.3.8
+        uses: google/osv-scanner-action/osv-scanner-action@v2.7.0
         with:
           scan-args: |-
             --recursive
