@@ -149,6 +149,44 @@ class ScraperEngineTest {
     }
 
     @Test
+    fun searchDecodesHtmlEntitiesInParsedTitleAndAuthor() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "id": "greek-gods",
+                          "title": "Percy Jackson&#39;s Greek Gods",
+                          "author": "Rick &amp; Riordan",
+                          "url": "https://example.com/greek-gods.mp3",
+                          "format": "mp3"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val config = ScraperConfigEntity(
+            name = "Title Author Source",
+            configJson = titleAuthorPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Percy Jackson's Greek Gods", title = "Percy Jackson's Greek Gods")
+        }
+
+        assertTrue(result.isSuccess)
+        val item = result.getOrThrow().single()
+        assertEquals("Percy Jackson's Greek Gods", item.title)
+        assertEquals("Rick & Riordan", item.author)
+    }
+
+    @Test
     fun searchResolvesRelativeMediaUrlAgainstScraperBaseUrl() {
         server.enqueue(
             MockResponse()

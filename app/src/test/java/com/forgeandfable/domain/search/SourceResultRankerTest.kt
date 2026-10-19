@@ -78,6 +78,35 @@ class SourceResultRankerTest {
     }
 
     @Test
+    fun rankLiftsAnAuthorNamedInTheTitleToTheTopTier() {
+        val items = listOf(
+            Hit("This is what inequality looks like", "Someone Else"),
+            Hit("Unrelated", "Youyenn Teo"),
+            Hit("This is what inequality looks like, by Teo You Yenn", "Pow, Jun Kai"),
+        )
+
+        val ranked = rank(items, "This is what inequality looks like", "Youyenn Teo")
+
+        assertEquals(
+            listOf(
+                Hit("This is what inequality looks like, by Teo You Yenn", "Pow, Jun Kai"),
+                Hit("This is what inequality looks like", "Someone Else"),
+                Hit("Unrelated", "Youyenn Teo"),
+            ),
+            ranked,
+        )
+        assertEquals(
+            0,
+            SourceResultRanker.tier(
+                "This is what inequality looks like",
+                "Youyenn Teo",
+                "This is what inequality looks like, by Teo You Yenn",
+                "Pow, Jun Kai",
+            ),
+        )
+    }
+
+    @Test
     fun rankLeavesOrderUnchangedWhenAuthorIsMissing() {
         val items = listOf(
             Hit("Other", "Anyone"),

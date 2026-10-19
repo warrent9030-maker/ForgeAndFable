@@ -25,7 +25,7 @@ object SourceResultRanker {
         resultTitle: String,
         resultAuthor: String,
     ): Int = when {
-        titlesMatch(queryTitle, resultTitle) && authorsMatch(queryAuthor, resultAuthor) -> 0
+        titlesMatch(queryTitle, resultTitle) && authorsMatch(queryAuthor, resultAuthor, resultTitle) -> 0
         titlesMatch(queryTitle, resultTitle) -> 1
         else -> 2
     }
@@ -36,10 +36,15 @@ object SourceResultRanker {
         return query.isNotEmpty() && result.contains(query)
     }
 
-    internal fun authorsMatch(queryAuthor: String, resultAuthor: String): Boolean {
+    internal fun authorsMatch(
+        queryAuthor: String,
+        resultAuthor: String,
+        resultTitle: String = "",
+    ): Boolean {
         val queryTokens = tokens(queryAuthor)
         if (queryTokens.isEmpty()) return false
-        return tokens(resultAuthor).any { it in queryTokens }
+        return tokens(resultAuthor).any { it in queryTokens } ||
+            tokens(resultTitle).any { it in queryTokens }
     }
 
     private fun tokens(value: String): Set<String> =

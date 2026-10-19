@@ -8,6 +8,7 @@ import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.player.DebridCacheHints
+import com.forgeandfable.domain.search.HtmlEntities
 import com.forgeandfable.domain.search.SourceQuality
 import com.forgeandfable.domain.search.SourceResultRanker
 import com.forgeandfable.security.SensitiveDataRedactor
@@ -408,9 +409,17 @@ class ScraperEngine(
     ): LibraryItemEntity? {
         val baseUrl = contract.baseUrl
         val obj = element as? JsonObject ?: return null
-        val title = resolveJsonPath(obj, mapping.titlePath)?.jsonPrimitive?.content ?: return null
+        val title = resolveJsonPath(obj, mapping.titlePath)
+            ?.jsonPrimitive
+            ?.content
+            ?.let(HtmlEntities::decode)
+            ?: return null
 
-        val author = resolveJsonPath(obj, mapping.authorPath)?.jsonPrimitive?.content ?: "Unknown"
+        val author = resolveJsonPath(obj, mapping.authorPath)
+            ?.jsonPrimitive
+            ?.content
+            ?.let(HtmlEntities::decode)
+            ?: "Unknown"
         val description = mapping.descriptionPath?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content } ?: ""
         val coverUrl = mapping.coverUrlPath
             ?.let { resolveJsonPath(obj, it)?.jsonPrimitive?.content }
