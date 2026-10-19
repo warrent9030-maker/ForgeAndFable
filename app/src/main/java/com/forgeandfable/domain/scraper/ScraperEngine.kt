@@ -58,12 +58,26 @@ class ScraperEngine(
      * Execute a search against the given scraper configuration.
      *
      * @param config   The saved Room entity whose [configJson] holds the contract.
-     * @param query    The user's search term.
+     * @param query    The user's search term. Fills `{query}` and is the `{TITLE}` fallback.
+     * @param title    Book title, when the caller has it separate from [query].
+     * @param author   Book author, when the caller has it separate from [query].
      * @return         List of parsed library items (not yet persisted).
      */
     suspend fun search(
         config: ScraperConfigEntity,
         query: String,
+        title: String? = null,
+        author: String? = null,
+    ): Result<List<LibraryItemEntity>> {
+        val values = TemplateValues.resolve(query, title, author)
+        val first = executeSearch(config, values)
+        if (!shouldRetryTitleOnly(first, values)) return first
+        return executeSearch(config, values.titleOnly())
+    }
+
+    private suspend fun executeSearch(
+        config: ScraperConfigEntity,
+        values: TemplateValues,
     ): Result<List<LibraryItemEntity>> = runCatching {
         val contract = JsonScraperParser.parse(config.configJson)
             ?: throw IllegalArgumentException("Invalid source config JSON")
@@ -78,7 +92,7 @@ class ScraperEngine(
                 contract = contract,
                 endpoint = endpoint,
                 config = config,
-                query = query,
+                values = values,
                 pageParams = emptyMap(),
             ).items
         } else {
@@ -86,10 +100,24 @@ class ScraperEngine(
                 contract = contract,
                 endpoint = endpoint,
                 config = config,
-                query = query,
+                values = values,
                 pagination = pagination,
             )
         }
+    }
+
+    private fun shouldRetryTitleOnly(
+        result: Result<List<LibraryItemEntity>>,
+        values: TemplateValues,
+    ): Boolean {
+        val items = result.getOrNull() ?: return false
+        if (items.isNotEmpty()) return false
+        if (values.author.isNotBlank()) return true
+        val title = values.title.trim()
+        val query = values.query.trim()
+        return title.isNotEmpty() &&
+            !query.equals(title, ignoreCase = true) &&
+            query.contains(title, ignoreCase = true)
     }
 
     // ── Private helpers ──────────────────────────────────────────
@@ -98,7 +126,7 @@ class ScraperEngine(
         contract: ScraperContract,
         endpoint: EndpointDef,
         config: ScraperConfigEntity,
-        query: String,
+        values: TemplateValues,
         pagination: PaginationConfig,
     ): List<LibraryItemEntity> {
         val accumulated = mutableListOf<LibraryItemEntity>()
@@ -113,7 +141,7 @@ class ScraperEngine(
                     contract = contract,
                     endpoint = endpoint,
                     config = config,
-                    query = query,
+                    values = values,
                     pageParams = pageParams,
                 )
             } catch (e: Exception) {
@@ -171,16 +199,16 @@ class ScraperEngine(
         contract: ScraperContract,
         endpoint: EndpointDef,
         config: ScraperConfigEntity,
-        query: String,
+        values: TemplateValues,
         pageParams: Map<String, String>,
     ): PageFetchResult {
-        val url = buildUrl(contract.baseUrl, endpoint.path, endpoint.params, query, pageParams)
+        val url = buildUrl(contract.baseUrl, endpoint.path, endpoint.params, values, pageParams)
         validateRequestTarget(url)
         val request = buildRequest(
             contract = contract,
             endpoint = endpoint,
             url = url,
-            query = query,
+            values = values,
             allowInlineCredential = config.id <= 0L,
         )
 
@@ -214,28 +242,28 @@ class ScraperEngine(
         baseUrl: String,
         path: String,
         params: Map<String, String>,
-        query: String,
+        values: TemplateValues,
         pageParams: Map<String, String> = emptyMap(),
     ): String {
         val normalizedBaseUrl = baseUrl.trimEnd('/') + "/"
         val base = normalizedBaseUrl.toHttpUrlOrNull()
             ?: throw IllegalArgumentException("Source baseUrl is not a valid HTTP URL")
-        val templatedPath = substituteTemplate(path, QUERY_PLACEHOLDER_TOKEN)
+        val templatedPath = path.toUrlTemplate()
         val resolved = base.resolve(templatedPath.trimStart('/'))
             ?: throw IllegalArgumentException("Source endpoint path is not a valid URL")
         val builder = resolved.newBuilder().query(null)
         resolved.pathSegments.forEachIndexed { index, segment ->
-            if (segment.contains(QUERY_PLACEHOLDER_TOKEN)) {
-                builder.setPathSegment(index, segment.replace(QUERY_PLACEHOLDER_TOKEN, query))
+            if (segment.hasUrlTemplateToken()) {
+                builder.setPathSegment(index, segment.applyUrlTokens(values))
             }
         }
         repeat(resolved.querySize) { index ->
-            val name = resolved.queryParameterName(index).replace(QUERY_PLACEHOLDER_TOKEN, query)
-            val value = resolved.queryParameterValue(index)?.replace(QUERY_PLACEHOLDER_TOKEN, query)
+            val name = resolved.queryParameterName(index).applyUrlTokens(values)
+            val value = resolved.queryParameterValue(index)?.applyUrlTokens(values)
             builder.addQueryParameter(name, value)
         }
         params.forEach { (key, value) ->
-            builder.addQueryParameter(key, substituteTemplate(value, query))
+            builder.addQueryParameter(key, substituteTemplate(value, values))
         }
         pageParams.forEach { (key, value) ->
             builder.setQueryParameter(key, value)
@@ -298,7 +326,7 @@ class ScraperEngine(
         contract: ScraperContract,
         endpoint: com.forgeandfable.domain.scraper.EndpointDef,
         url: String,
-        query: String,
+        values: TemplateValues,
         allowInlineCredential: Boolean,
     ): okhttp3.Request {
         val builder = okhttp3.Request.Builder().url(url)
@@ -340,7 +368,7 @@ class ScraperEngine(
         when (endpoint.method) {
             com.forgeandfable.domain.scraper.HttpMethod.GET -> builder.get()
             com.forgeandfable.domain.scraper.HttpMethod.POST -> {
-                val body = endpoint.body?.let { substituteTemplate(it, query) }?.trim()
+                val body = endpoint.body?.let { substituteTemplate(it, values) }?.trim()
                     ?: ""
                 val mediaType = builderHeadersContentType(endpoint.headers)
                     ?.toMediaTypeOrNull()
@@ -609,13 +637,68 @@ class ScraperEngine(
             ?: trimmedUrl
     }
 
-    private fun substituteTemplate(value: String, query: String): String =
-        value.replace("{query}", query)
-            .replace("{QUERY}", query)
-            .replace("{TITLE}", query)
-            .replace("{title}", query)
-            .replace("{AUTHOR}", "")
-            .replace("{author}", "")
+    private fun substituteTemplate(value: String, values: TemplateValues): String =
+        value.replace("{query}", values.query)
+            .replace("{QUERY}", values.query)
+            .replace("{TITLE}", values.title)
+            .replace("{title}", values.title)
+            .replace("{AUTHOR}", values.author)
+            .replace("{author}", values.author)
+
+    private fun String.toUrlTemplate(): String =
+        replace("{query}", QUERY_PLACEHOLDER_TOKEN)
+            .replace("{QUERY}", QUERY_PLACEHOLDER_TOKEN)
+            .replace("{TITLE}", TITLE_PLACEHOLDER_TOKEN)
+            .replace("{title}", TITLE_PLACEHOLDER_TOKEN)
+            .replace("{AUTHOR}", AUTHOR_PLACEHOLDER_TOKEN)
+            .replace("{author}", AUTHOR_PLACEHOLDER_TOKEN)
+
+    private fun String.hasUrlTemplateToken(): Boolean =
+        contains(QUERY_PLACEHOLDER_TOKEN) ||
+            contains(TITLE_PLACEHOLDER_TOKEN) ||
+            contains(AUTHOR_PLACEHOLDER_TOKEN)
+
+    private fun String.applyUrlTokens(values: TemplateValues): String =
+        replace(QUERY_PLACEHOLDER_TOKEN, values.query)
+            .replace(TITLE_PLACEHOLDER_TOKEN, values.title)
+            .replace(AUTHOR_PLACEHOLDER_TOKEN, values.author)
+
+    private data class TemplateValues(
+        val query: String,
+        val title: String,
+        val author: String,
+    ) {
+        fun titleOnly(): TemplateValues {
+            val cleanTitle = stripMixedAuthor(title, author)
+            val cleanQuery = if (author.isNotBlank()) {
+                stripMixedAuthor(query, author).ifBlank { cleanTitle }
+            } else {
+                cleanTitle
+            }
+            return copy(query = cleanQuery, title = cleanTitle, author = "")
+        }
+
+        companion object {
+            fun resolve(query: String, title: String?, author: String?): TemplateValues {
+                val structuredTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+                return TemplateValues(
+                    query = query,
+                    title = structuredTitle ?: query,
+                    author = author?.trim().orEmpty(),
+                )
+            }
+
+            private fun stripMixedAuthor(value: String, author: String): String {
+                val trimmedAuthor = author.trim()
+                if (trimmedAuthor.isEmpty()) return value.trim()
+                val stripped = Regex("(?i)(^|\\s)${Regex.escape(trimmedAuthor)}(?=\\s|$)")
+                    .replace(value, " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                return stripped.ifBlank { value.trim() }
+            }
+        }
+    }
 
     private data class PageFetchResult(
         val items: List<LibraryItemEntity>,
@@ -625,6 +708,8 @@ class ScraperEngine(
 
     private companion object {
         private const val QUERY_PLACEHOLDER_TOKEN = "__FORGE_FABLE_QUERY__"
+        private const val TITLE_PLACEHOLDER_TOKEN = "__FORGE_FABLE_TITLE__"
+        private const val AUTHOR_PLACEHOLDER_TOKEN = "__FORGE_FABLE_AUTHOR__"
         private val URI_SCHEME_REGEX = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
         private val INFO_HASH_REGEX = Regex("^[0-9a-fA-F]{40}$")
         private val DEFAULT_MEDIA_URL_PATHS = listOf(

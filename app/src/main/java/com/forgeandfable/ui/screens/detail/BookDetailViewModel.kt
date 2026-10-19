@@ -271,7 +271,12 @@ class BookDetailViewModel @Inject constructor(
             activeScrapers.forEach { scraper ->
                 launch {
                     val result = withTimeoutOrNull(SCRAPER_SEARCH_TIMEOUT_MS) {
-                        scraperEngine.search(scraper, query)
+                        scraperEngine.search(
+                            scraper,
+                            query,
+                            title = item.title,
+                            author = item.author,
+                        )
                     }
                     result?.rethrowIfCancelled()
                     if (!isCurrentSearch(generation, sourceSearchGeneration)) return@launch

@@ -77,6 +77,169 @@ class ScraperEngineTest {
     }
 
     @Test
+    fun searchFillsTitleAndAuthorPlaceholdersSeparately() {
+        server.enqueue(resultsResponse("inequality", "This is what inequality looks like"))
+        server.enqueue(resultsResponse("encoded", "Harry Potter & Dune"))
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val postConfig = ScraperConfigEntity(
+            name = "Title Author Source",
+            configJson = titleAuthorPostConfig(baseUrl),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+        val getConfig = ScraperConfigEntity(
+            name = "Title Author Query Source",
+            configJson = titleAuthorGetConfig(baseUrl),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val postResult = kotlinx.coroutines.runBlocking {
+            testEngine().search(
+                postConfig,
+                query = "This is what inequality looks like Youyenn Teo",
+                title = "This is what inequality looks like",
+                author = "Youyenn Teo",
+            )
+        }
+        val getResult = kotlinx.coroutines.runBlocking {
+            testEngine().search(
+                getConfig,
+                query = "Harry Potter & Dune Youyenn Teo",
+                title = "Harry Potter & Dune",
+                author = "Youyenn Teo",
+            )
+        }
+
+        assertTrue(postResult.isSuccess)
+        assertTrue(getResult.isSuccess)
+        val post = server.takeRequest()
+        assertEquals("POST", post.method)
+        assertEquals(
+            """{"title":"This is what inequality looks like","author":"Youyenn Teo","limit":20}""",
+            post.body.readUtf8(),
+        )
+        assertEquals(
+            "/search?title=Harry%20Potter%20%26%20Dune&author=Youyenn%20Teo&type=audiobook",
+            server.takeRequest().path,
+        )
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun searchUsesRawQueryForTitleWhenBookMetadataIsMissing() {
+        server.enqueue(emptyResultsResponse())
+
+        val config = ScraperConfigEntity(
+            name = "Title Author Source",
+            configJson = titleAuthorPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "This is what inequality looks like Youyenn Teo")
+        }
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrThrow().isEmpty())
+        assertEquals(1, server.requestCount)
+        assertEquals(
+            """{"title":"This is what inequality looks like Youyenn Teo","author":"","limit":20}""",
+            server.takeRequest().body.readUtf8(),
+        )
+    }
+
+    @Test
+    fun searchRetriesTitleOnlyOnceWhenAuthorSearchIsEmpty() {
+        server.enqueue(emptyResultsResponse())
+        server.enqueue(resultsResponse("inequality", "This is what inequality looks like"))
+
+        val config = ScraperConfigEntity(
+            name = "Title Author Source",
+            configJson = titleAuthorPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(
+                config,
+                query = "This is what inequality looks like Youyenn Teo",
+                title = "This is what inequality looks like Youyenn Teo",
+                author = "Youyenn Teo",
+            )
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals(
+            listOf("This is what inequality looks like"),
+            result.getOrThrow().map { it.title },
+        )
+        assertEquals(2, server.requestCount)
+        assertEquals(
+            """{"title":"This is what inequality looks like Youyenn Teo","author":"Youyenn Teo","limit":20}""",
+            server.takeRequest().body.readUtf8(),
+        )
+        assertEquals(
+            """{"title":"This is what inequality looks like","author":"","limit":20}""",
+            server.takeRequest().body.readUtf8(),
+        )
+    }
+
+    @Test
+    fun searchDoesNotRetryWhenFirstSearchHasResults() {
+        server.enqueue(resultsResponse("inequality", "This is what inequality looks like"))
+
+        val config = ScraperConfigEntity(
+            name = "Title Author Source",
+            configJson = titleAuthorPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(
+                config,
+                query = "This is what inequality looks like Youyenn Teo",
+                title = "This is what inequality looks like",
+                author = "Youyenn Teo",
+            )
+        }
+
+        assertTrue(result.isSuccess)
+        assertEquals(
+            listOf("This is what inequality looks like"),
+            result.getOrThrow().map { it.title },
+        )
+        assertEquals(1, server.requestCount)
+        assertEquals(
+            """{"title":"This is what inequality looks like","author":"Youyenn Teo","limit":20}""",
+            server.takeRequest().body.readUtf8(),
+        )
+    }
+
+    @Test
+    fun searchDoesNotRetryWhenFirstSearchFails() {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+
+        val config = ScraperConfigEntity(
+            name = "Title Author Source",
+            configJson = titleAuthorPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(
+                config,
+                query = "This is what inequality looks like Youyenn Teo",
+                title = "This is what inequality looks like",
+                author = "Youyenn Teo",
+            )
+        }
+
+        assertFalse(result.isSuccess)
+        assertEquals("HTTP 500: Server Error", result.exceptionOrNull()?.message)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun searchResolvesRelativeMediaUrlAgainstScraperBaseUrl() {
         server.enqueue(
             MockResponse()
@@ -843,6 +1006,57 @@ class ScraperEngineTest {
                 "fileSizePath": "$.sizeBytes",
                 "debridCachePath": "$.debridCache",
                 "mediaTypeValue": "audiobook"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun titleAuthorPostConfig(baseUrl: String): String =
+        """
+        {
+          "name": "Title Author Source",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "POST",
+              "path": "/search",
+              "headers": {
+                "Content-Type": "application/json"
+              },
+              "body": "{\"title\":\"{TITLE}\",\"author\":\"{AUTHOR}\",\"limit\":20}",
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.id",
+                "mediaUrlPath": "$.url",
+                "formatPath": "$.format",
+                "mediaTypeValue": "audiobook"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun titleAuthorGetConfig(baseUrl: String): String =
+        """
+        {
+          "name": "Title Author Query Source",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "GET",
+              "path": "/search?title={TITLE}&author={AUTHOR}&type=audiobook",
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.id",
+                "mediaUrlPath": "$.url",
+                "formatPath": "$.format"
               }
             }
           }
