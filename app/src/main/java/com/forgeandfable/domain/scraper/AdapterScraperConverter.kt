@@ -48,10 +48,6 @@ object AdapterScraperConverter {
         val body = source.request.body?.let { element ->
             json.encodeToString(element)
                 .replace("{QUERY}", "{query}")
-                .replace("{TITLE}", "{query}")
-                .replace("{title}", "{query}")
-                .replace("{AUTHOR}", "")
-                .replace("{author}", "")
         }
 
         val mapping = source.response.mapping
@@ -136,14 +132,15 @@ object AdapterScraperConverter {
     private fun String.prepareTemplateUrlForParsing(): String =
         replace("{QUERY}", QUERY_PLACEHOLDER_TOKEN)
             .replace("{query}", QUERY_PLACEHOLDER_TOKEN)
-            .replace("{TITLE}", QUERY_PLACEHOLDER_TOKEN)
-            .replace("{title}", QUERY_PLACEHOLDER_TOKEN)
+            .replace("{TITLE}", TITLE_PLACEHOLDER_TOKEN)
+            .replace("{title}", TITLE_PLACEHOLDER_TOKEN)
             .replace("{AUTHOR}", AUTHOR_PLACEHOLDER_TOKEN)
             .replace("{author}", AUTHOR_PLACEHOLDER_TOKEN)
 
     private fun String.restoreTemplateUrl(): String =
         replace(QUERY_PLACEHOLDER_TOKEN, "{query}")
-            .replace(AUTHOR_PLACEHOLDER_TOKEN, "")
+            .replace(TITLE_PLACEHOLDER_TOKEN, "{TITLE}")
+            .replace(AUTHOR_PLACEHOLDER_TOKEN, "{AUTHOR}")
 
     private fun String.toHttpMethod(): HttpMethod = when (uppercase()) {
         "POST" -> HttpMethod.POST
@@ -180,6 +177,7 @@ object AdapterScraperConverter {
     }
 
     private const val QUERY_PLACEHOLDER_TOKEN = "forgefablequeryplaceholder"
+    private const val TITLE_PLACEHOLDER_TOKEN = "forgefabletitleplaceholder"
     private const val AUTHOR_PLACEHOLDER_TOKEN = "forgefableauthorplaceholder"
 
     sealed interface ConversionResult {
