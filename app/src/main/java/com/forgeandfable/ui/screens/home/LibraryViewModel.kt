@@ -1136,6 +1136,7 @@ class LibraryViewModel @Inject constructor(
 
     fun removeItem(item: LibraryItemEntity) {
         viewModelScope.launch {
+            downloadQueueController.cancelItem(item.id)
             if (_uiState.value.nowPlayingItemId == item.id) {
                 playerManager.pause()
                 _uiState.value = _uiState.value.copy(nowPlayingItemId = null)
@@ -1165,6 +1166,7 @@ class LibraryViewModel @Inject constructor(
             }
             val managedDownloads = File(appContext.filesDir, "downloads")
             itemIds.forEach { itemId ->
+                downloadQueueController.cancelItem(itemId)
                 libraryRepository.getById(itemId)?.let { item ->
                     ManagedDownloadCleanup.deleteFilesForItem(item, managedDownloads)
                 }

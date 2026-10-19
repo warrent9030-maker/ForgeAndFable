@@ -27,6 +27,16 @@ import kotlin.math.roundToLong
 class DownloadNotificationManager @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
+    private val summaryState = DownloadSummaryState { states ->
+        if (states.isEmpty()) {
+            NotificationManagerCompat.from(context).cancel(SUMMARY_NOTIFICATION_ID)
+        } else {
+            notifySummary(states)
+        }
+    }
+
+    fun updateSummary(state: DownloadProgressState, force: Boolean = false) = summaryState.update(state, force)
+
     fun createChannels() {
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -91,7 +101,8 @@ class DownloadNotificationManager @Inject constructor(
      * is reused so [setForeground] and [notifySummary] address the same notification.
      */
     fun foregroundInfo(activeDownloads: Collection<DownloadProgressState>): ForegroundInfo {
-        val notification = buildSummaryNotification(activeDownloads)
+        val shared = summaryState.snapshot()
+        val notification = buildSummaryNotification(shared.ifEmpty { activeDownloads.toList() })
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(SUMMARY_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -99,7 +110,7 @@ class DownloadNotificationManager @Inject constructor(
         }
     }
 
-    fun notifySummary(activeDownloads: Collection<DownloadProgressState>) {
+    private fun notifySummary(activeDownloads: Collection<DownloadProgressState>) {
         if (!canPostNotifications()) return
         try {
             NotificationManagerCompat.from(context)
@@ -120,6 +131,7 @@ class DownloadNotificationManager @Inject constructor(
     }
 
     fun notifyPaused(item: LibraryItemEntity) {
+        summaryState.remove(item.id)
         val progress = item.downloadProgress.coerceIn(0f, 1f)
         val totalBytes = item.fileSize.takeIf { it > 0L } ?: -1L
         val bytesRead = if (totalBytes > 0L) {
@@ -173,11 +185,8 @@ class DownloadNotificationManager @Inject constructor(
     }
 
     fun cancelItem(itemId: Long) {
+        summaryState.remove(itemId)
         NotificationManagerCompat.from(context).cancel(notificationId(itemId))
-    }
-
-    fun cancelSummary() {
-        NotificationManagerCompat.from(context).cancel(SUMMARY_NOTIFICATION_ID)
     }
 
     private fun canPostNotifications(): Boolean =

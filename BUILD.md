@@ -67,7 +67,42 @@ With a booted API 35+ emulator or connected device:
   --no-daemon --console=plain
 ```
 
-The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. The CI workflow runs this class in a dedicated API 35 emulator job.
+The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, v27→v28, and v28→v29. The CI workflow runs this class in a dedicated API 35 emulator job.
+
+## Release performance benchmarks and Baseline Profiles
+
+The optional `:benchmark` module runs Macrobenchmark against the isolated
+`performance` application variant (`com.forgeandfable.benchmark`). Its benchmark-only
+activity seeds 500 synthetic books and a local 30-second WAV. Journeys cover cold/warm
+startup, library scrolling, local playback, and controlled source fallback parsing.
+The test APK uses `com.forgeandfable.macrobenchmark`. These fixtures do not modify
+the normal debug application's library. The benchmark module is intentionally
+not part of the normal debug or release build commands above.
+
+With an API 33+ emulator or a physical device connected, build and run the
+release-like benchmark smoke suite with:
+
+```powershell
+.\gradlew :benchmark:connectedBenchmarkPerformanceAndroidTest '-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark' --no-daemon --console=plain
+```
+
+Generate the profile from the same journeys with:
+
+```powershell
+.\gradlew :app:updateMeasuredBaselineProfile --no-daemon --console=plain
+```
+
+This generates `src/performance/generated/baselineProfiles/baseline-prof.txt`, filters
+benchmark fixture classes, and copies measured rules into `app/src/main/baseline-prof.txt`
+for ordinary release builds. Profile generation is never implicit in a normal build.
+Review the generated rules before committing them. Emulator runs validate setup and journey wiring only; they do not
+establish physical-device release speedups. For representative startup and
+scroll latency, run the benchmark on a physical mid-range phone and compare
+the default `CompilationMode.None` with `CompilationMode.Partial` by repeating the
+benchmark command with `'-Pandroid.testInstrumentationRunnerArguments.forgeCompilation=profile'`.
+Playback output is the elapsed time from clicking Play until the UI reports playing;
+it includes UI Automator observation latency. The source fixture measures local
+orchestration/parsing, not provider network latency. Keep those distinct from live checks.
 
 ## Android Auto
 

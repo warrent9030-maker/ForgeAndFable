@@ -169,13 +169,15 @@ data class TorBoxCreateTorrentData(
     val hash: String? = null,
     @SerialName("auth_id")
     val authId: String? = null,
+    @SerialName("webdownload_id")
+    val webDownloadId: Int? = null,
 )
 
 val TorBoxCreateTorrentData.resolvedTorrentId: Int?
     get() = torrentId ?: id
 
 val TorBoxCreateTorrentData.resolvedItemId: Int?
-    get() = torrentId ?: usenetId ?: webId ?: webDlId ?: id
+    get() = torrentId ?: usenetId ?: webId ?: webDlId ?: webDownloadId ?: id
 
 private object TorBoxDownloadResponseSerializer : KSerializer<TorBoxDownloadResponse> {
     override val descriptor = buildClassSerialDescriptor("TorBoxDownloadResponse") {
@@ -269,5 +271,6 @@ private object TorBoxCreateTorrentResponseSerializer : KSerializer<TorBoxCreateT
             ?: firstInt("usenet_id")
             ?: firstInt("web_id")
             ?: firstInt("webdl_id")
+            ?: firstInt("webdownload_id")
             ?: firstInt("id")
 }

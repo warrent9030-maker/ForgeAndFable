@@ -41,9 +41,9 @@ object SourceTrustMapper {
     }
 
     fun confidenceLabel(score: Int): String = when {
-        score >= 130 -> "High confidence"
-        score >= 80 -> "Medium confidence"
-        else -> "Low confidence"
+        score >= 130 -> "High match confidence"
+        score >= 80 -> "Medium match confidence"
+        else -> "Low match confidence"
     }
 
     fun trustLabel(target: LibraryItemEntity, candidate: LibraryItemEntity): String =

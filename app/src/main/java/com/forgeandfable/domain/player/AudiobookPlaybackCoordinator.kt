@@ -34,6 +34,7 @@ internal data class PlaybackCall(
     val chapterTitles: List<PlayerChapter>,
     val partDurationsMs: List<Long>,
     val refreshDescriptor: StreamRefreshDescriptor? = null,
+    val seekToFraction: Double? = null,
 )
 
 data class AudiobookPlaybackPreparation(
@@ -77,6 +78,7 @@ class AudiobookPlaybackCoordinator internal constructor(
                 chapterTitles = call.chapterTitles,
                 partDurationsMs = call.partDurationsMs,
                 refreshDescriptor = call.refreshDescriptor,
+                seekToFraction = call.seekToFraction,
             )
         },
         localPathExists = { File(it).isFile },
@@ -175,13 +177,16 @@ class AudiobookPlaybackCoordinator internal constructor(
         refreshDescriptor: StreamRefreshDescriptor? = null,
         chapterTitles: List<PlayerChapter> = emptyList(),
     ) {
+        val progress = progressReader(item.id)
         playbackStarter(
             PlaybackCall(
                 urls = urls,
                 title = item.title,
                 author = item.author,
                 coverUrl = item.coverUrl,
-                seekToMs = progressReader(item.id)?.positionMs?.coerceAtLeast(0L) ?: 0L,
+                seekToMs = progress?.positionMs?.coerceAtLeast(0L) ?: 0L,
+                seekToFraction = progress?.takeIf { it.mirroredFromItemId != null }
+                    ?.progress?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0),
                 libraryItemId = item.id,
                 chapterTitles = chapterTitles,
                 partDurationsMs = partDurationsMs,

@@ -1,6 +1,6 @@
 # Source search reliability and performance plan
 
-Status: **planned follow-up, not implemented by this document**. The current changes repair TorBox cache detection, ebook Home routing/import metadata, query-only background sync, and navigation test failures. See [repair verification](qa/2026-09-05/FIX-VERIFICATION.md).
+Status: **implemented and locally verified**. The implemented behavior and test/build evidence are recorded in [source-search-performance-implementation.md](source-search-performance-implementation.md). Physical-device performance measurements and the wider live-provider matrix remain follow-up work. The sections below preserve the original plan and rationale.
 
 ## 1. Recover useful results from overly restrictive source queries
 

@@ -1,5 +1,8 @@
 package com.forgeandfable.ui.screens.detail
 
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -395,6 +398,17 @@ fun BookDetailScreen(
                         onClick = onNavigateToSources,
                     )
                 } else {
+                    OutlinedTextField(
+                        value = uiState.sourceQuery,
+                        onValueChange = viewModel::setSourceQuery,
+                        label = { Text("Source search query") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { viewModel.retrySourceSearch() }),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = viewModel::retrySourceSearch) { Text("Retry search") }
                     val recommendation = SourceRecommendationPolicy.recommend(
                         target = uiState.item,
                         sources = uiState.sources,
@@ -1604,6 +1618,15 @@ private fun SourceResultCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        } else if (source.usedFallback) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "No exact matches; showing broader title matches.",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         visiblePrimaryItems.forEach { item ->
@@ -1680,7 +1703,7 @@ private fun RecommendedSourceCard(
             .padding(14.dp),
     ) {
         Text(
-            text = "RECOMMENDED",
+            text = "SUGGESTED MATCH",
             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
             color = Primary,
             fontWeight = FontWeight.Bold,
@@ -1693,7 +1716,7 @@ private fun RecommendedSourceCard(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Why this version: ${recommendation.summary}",
+            text = "Ranked using metadata and availability. ${recommendation.summary}",
             style = MaterialTheme.typography.bodySmall,
             color = OnSurfaceVariant,
         )
@@ -1876,9 +1899,9 @@ private fun SourceTrustLabels(
     stateLabel: String,
 ) {
     val trustColor = when (trustLabel) {
-        "High confidence" -> Primary
-        "Medium confidence" -> Warning
-        "Low confidence" -> Error
+        "High match confidence" -> Primary
+        "Medium match confidence" -> Warning
+        "Low match confidence" -> Error
         else -> OnSurfaceVariant
     }
     Row(

@@ -33,7 +33,7 @@ Forge & Fable is a local-first Android audiobook and ebook app built with Kotlin
 
 - Keep the app local-first. Do not add accounts, a backend, analytics, or telemetry.
 - Use JDK 17. See `BUILD.md` for the Android SDK and exact commands.
-- Room is schema version 27. Add and register named migrations, keep `AppDatabase.VERSION` in step with the `@Database` version, update exported schemas, and extend `AppDatabaseMigrationTest.kt`; never add destructive fallback.
+- Room is schema version 29. Add and register named migrations, keep `AppDatabase.VERSION` in step with the `@Database` version, update exported schemas, and extend `AppDatabaseMigrationTest.kt`; never add destructive fallback.
 - `23->24` adds global `STREAM_FIRST` audiobook delivery preference and nullable per-book override.
 - `26->27` adds `library_items.release_date`. A column added by a bare `ALTER TABLE` must not declare a `defaultValue` on its entity field, or upgraded and fresh databases disagree.
 - Persist durable provider identities and file IDs. TorBox/Real-Debrid resolved URLs and multipart `downloadUrl` values are transient.

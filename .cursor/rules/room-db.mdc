@@ -8,11 +8,11 @@ alwaysApply: false
 
 ## Start here
 
-- `data/local/AppDatabase.kt`: schema version 24, exported schema, named migrations only.
+- `data/local/AppDatabase.kt`: schema version 29, exported schema, named migrations only.
 - Entities/DAOs: `data/local/entity/` and `data/local/dao/`.
 - Hilt wiring: `di/AppModule.kt`, with every migration registered and no destructive fallback.
 - Schemas: `app/schemas/com.forgeandfable.data.local.AppDatabase/`.
-- Tests: `AppDatabaseMigrationTest.kt`, covering v20 to v24 and v23 to v24.
+- Tests: `AppDatabaseMigrationTest.kt`, covering v20 to latest and individual migrations v23→v24 through v28→v29.
 
 ## Schema checklist
 

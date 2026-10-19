@@ -1,81 +1,47 @@
 # Closed-test release checklist
 
-Status after P0 engineering on 16 August 2026 (branch `cursor/closed-test-release-plan-f4db`).  
-Full findings: `docs/CLOSED_TEST_RELEASE_PLAN.md`.
+Updated 7 September 2026 from the live Play Console and local verification. This supersedes the August checklist and the operator-status assumptions in `CLOSED_TEST_RELEASE_PLAN.md`.
 
-Legend: `[x]` done in this branch, already true in `main`, or confirmed by the operator. `[ ]` still open.
+**Current status: WITHDRAWN FROM REVIEW — waiting for reviewer API access.** The initial v6 submission on 7 September was withdrawn at the owner's request to correct reviewer access. Console confirmed all 15 changes are retained under “Changes not yet submitted for review.” The sign-in form is prepared but unsaved, awaiting a working test TorBox API key and the owner's full-access confirmation. Do not resubmit before completing that entry. See [reviewer access handoff](PLAY_REVIEW_ACCESS.md).
 
-Play Console listing and questionnaires were confirmed set up on 16 August 2026. GitHub Pages is **not** live on this private repo (`has_pages: false`; `https://warrent9030-maker.github.io/ForgeAndFable/` returns 404). If Console already has a different public HTTPS policy URL, that is fine — do not use a private GitHub blob link.
+## Release and Console setup
 
----
+- [x] Closed testing — Alpha contains versionCode **6**, versionName `0.1.0-alpha`, uploaded 6 September 2026.
+- [x] Release bundle is signed; upload-signing configuration already exists locally. Do not generate a replacement upload key.
+- [x] Play's bundle explorer reports target SDK **36**, minimum API **26**, and **16 KB page-size support**.
+- [x] R8 mapping is attached to the Play artifact.
+- [x] Existing local v6 AAB, upload-signed APK, mapping and SHA-256 hashes archived under `app/release/play-v6-2026-09-07/` (gitignored).
+- [x] Archived mapping hash matches the mapping embedded in the archived AAB.
+- [x] Store listing, support contact, content rating, audience, ads, Data safety and other required declarations are configured.
+- [ ] Correct sign-in details from unrestricted access: a prepared entry contains the existing Alice demo source URL and provider instructions. Add a test TorBox API key in the Password field, verify access, confirm full access, then Add and Save. This form remains unsaved until then.
+- [x] Foreground-service declarations have saved Drive video links: download demonstration for v6 and background playback demonstration for v5. Both are shared with anyone holding the link; Chrome playback was verified. No new video is required merely because the old checklist says one is missing.
+- [x] [Public privacy policy](https://warrent9030-maker.github.io/forgeandfable-privacy/) opens without authentication. The private application repository's Pages setup is irrelevant to this live URL.
+- [x] Alpha targets 177 countries/regions and uses `forge-and-fable-beta-testers@googlegroups.com` for tester eligibility.
+- [x] Tester opt-in link is [Google Play testing](https://play.google.com/apps/testing/com.forgeandfable).
+- [ ] Resubmit all pending changes only after reviewer access is complete. The earlier submission was withdrawn; the v6 bundle and listing changes are retained.
+- [ ] Google approves the release and makes it available to eligible testers.
 
-## Must be completed before uploading AAB
+Managed publishing is off. Approved changes are configured to publish automatically; this is a closed-test rollout, not a production launch. Next upload must use an unused version code greater than 6; recheck Console first.
 
-- [x] Release minify/R8 succeeds (`:app:minifyReleaseWithR8` as part of `bundleRelease`)
-- [x] Unsigned `bundleRelease` succeeds (`app/build/outputs/bundle/release/app-release.aab`, ~12 MB, package `com.forgeandfable`)
-- [x] `lintRelease` reports 0 errors
-- [x] Debug-only cleartext / `.debug` applicationId stay off the release variant
-- [x] Optional upload-key signing is wired (`FORGE_RELEASE_*` / `keystore.properties`); debug JKS is not used for Play
-- [x] No production keystore or passwords committed (`keystore.properties` gitignored)
-- [x] Scraper HTTP redirects fail closed (unit test `searchDoesNotFollowRedirectsEvenWhenClientWould`)
-- [x] Privacy policy is a Jekyll page (`docs/privacy-policy.md` → `/privacy-policy.html`)
-- [x] Unit tests green (`:app:testDebugUnitTest`)
-- [ ] Generate a **new** Play upload keystore offline and keep it out of git
-- [ ] Produce a **signed** AAB: `./gradlew :app:bundleRelease -PversionCode=N` with `FORGE_RELEASE_*` set
-- [ ] Use a monotonic `versionCode` (do not upload `1` if a higher code was already used)
-- [ ] Enable GitHub Pages from `/docs` and confirm `https://<owner>.github.io/<repo>/privacy-policy.html` loads
-- [ ] Keep the R8 mapping file from that signed build
+## Verification on 7 September
 
----
+- [x] Existing emulator instrumentation: seven Room migration tests and five backup-import tests passed (12 total).
+- [x] Installed release package `com.forgeandfable` identifies as v6 / target 36 and cold-launched successfully after force-stop.
+- [x] Fresh full JVM suite: **1,024 tests passed**, zero failures/errors/skips. Debug and release lint each passed with **zero errors and seven existing warnings**. Combined Gradle command completed successfully in 8m 5s; unchanged report outputs could be reused by Gradle.
+- [ ] Physical-phone checks on the Play-delivered build: local import without credentials, playback/seek/resume, lock-screen/Bluetooth controls, offline playback, reader, interrupted downloads and backup/restore.
+- [ ] Review Google's pre-launch report when available. At this check the report overview had no generated report; this is not a clean report result.
 
-## Must be tested manually
+The current working tree contains the September implementation changes and is not clean. The existing v6 artifacts were preserved without rebuilding or renumbering them. The archive is the local release output; a byte-for-byte comparison against a fresh Console download was unavailable because Chrome blocked the download.
 
-On the **signed Play build** (not the GitHub debug APK):
+## Tester recruitment and production access
 
-- [ ] Fresh install → launch → Home
-- [ ] Notification permission prompt does not crash
-- [ ] Import a local audiobook with **no** debrid token
-- [ ] Library → details → play → pause/resume → seek
-- [ ] Lock-screen / notification media controls
-- [ ] Force-stop → relaunch → progress restored
-- [ ] Discover search → open result → add to library
-- [ ] Optional: configure TorBox **or** Real-Debrid → search source → download
-- [ ] Interrupt a download → reopen app → transfer recovers
-- [ ] Offline playback of a completed download
-- [ ] Open an EPUB and/or PDF
-- [ ] Settings backup export / restore (credentials must be re-entered)
-- [ ] Airplane mode: catalogue/source errors are friendly, no crash
-- [ ] `adb logcat` while saving a provider token shows no raw secret
+- [x] [Tester group](https://groups.google.com/g/forge-and-fable-beta-testers) exists and allows anyone on the web to join.
+- [ ] Recruit testers: the group had **one member** when checked on 7 September.
+- [ ] Once the release is available, have testers join the group, opt in on Play with the same account, install, use the app and provide feedback.
+- [ ] For the applicable newer-personal-account production gate, maintain at least **12 Play-opted-in testers for 14 continuous days** before applying for production access. Group membership alone does not meet this requirement.
 
----
+Ready-to-share instructions: [Tester guide](CLOSED_TEST_TESTER_GUIDE.md). No invitations or messages were sent by the agent.
 
-## Must be configured in Play Console
+## Does not block the free closed test
 
-- [x] Create app: name Forge & Fable, **Free**, Books & Reference (or equivalent)
-- [x] Support email
-- [x] Privacy policy URL entered in Console (confirm it is a public HTTPS page, not a private GitHub file)
-- [x] Short description (≤80) and full description (≤4000)
-- [x] 512×512 icon, 1024×500 feature graphic, ≥2 **current-UI** phone screenshots
-- [x] Content rating questionnaire
-- [x] Target audience / Data safety (no ads, no AD_ID, on-device library, optional third-party network, encrypted credentials on device)
-- [x] Foreground services: Media playback + Data sync
-- [x] Play App Signing enrolled; first upload uses the new upload key
-- [ ] Closed testing track rolled out with the signed AAB
-- [ ] Tester emails or Google Group invited; opt-in link sent
-- [ ] Testers who will actually open and use the app (needed later for production access: 12 opted-in for 14 days on personal accounts created after 13 Nov 2023)
-
----
-
-## Can wait until testers report issues
-
-- [ ] Play Billing, 4-week trial clock, $9.99 lifetime SKU
-- [ ] Discover unsaved-result id collision
-- [ ] Download notification opening Library
-- [ ] Home empty-state Import CTA
-- [ ] Seed `user_settings` on first launch
-- [ ] Kindle `<queries>` if the share sheet is empty on API 30+
-- [ ] Stop tracking `ForgeAndFable-debug.apk`
-- [ ] Marketing website branch
-- [ ] Crash SDK / analytics (do not add unless privacy policy changes)
-- [ ] Localisation / string extraction
-- [ ] Android Auto as a marketed feature
+Play Billing/trial/lifetime purchase implementation, a marketing website, further physical-device performance tuning, and broader provider/device coverage can follow during testing. Do not add analytics, telemetry, an app account service, or a backend for this release.

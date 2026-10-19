@@ -102,4 +102,40 @@ class TorBoxModelsTest {
         assertTrue(webResponse.success)
         assertEquals(987, webResponse.data?.resolvedItemId)
     }
+
+    @Test
+    fun createWebDownloadResponseDecodesDocumentedDataShape() {
+        val response = json.decodeFromString<TorBoxCreateTorrentResponse>(
+            """
+            {
+              "success": true,
+              "error": null,
+              "data": {
+                "hash": "demo-hash",
+                "webdownload_id": 246,
+                "auth_id": "demo-user",
+                "jdownloader_id": null,
+                "link_list": ["https://example.com/book.m4b"]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertTrue(response.success)
+        assertEquals(246, response.data?.webDownloadId)
+        assertEquals(246, response.data?.resolvedItemId)
+        assertEquals("demo-hash", response.data?.hash)
+    }
+
+    @Test
+    fun createWebDownloadResponseAcceptsTopLevelIdAndLegacyAliases() {
+        for (key in listOf("webdownload_id", "web_id", "webdl_id", "id")) {
+            for (payload in listOf("\"$key\":135", "\"data\":{\"$key\":135}")) {
+                val response = json.decodeFromString<TorBoxCreateTorrentResponse>(
+                    """{"success":true,$payload}""",
+                )
+                assertEquals("Failed to decode $payload", 135, response.data?.resolvedItemId)
+            }
+        }
+    }
 }

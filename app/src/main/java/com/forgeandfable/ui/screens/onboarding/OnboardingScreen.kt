@@ -98,12 +98,12 @@ fun OnboardingScreen(
         OnboardingAction(
             icon = Icons.AutoMirrored.Filled.MenuBook,
             title = "Browse Discover",
-            subtitle = "Find books and audiobooks to add",
+            subtitle = "Browse book and audiobook information",
             onClick = onBrowseDiscover,
         )
         OnboardingAction(
             icon = Icons.Filled.CloudDownload,
-            title = "Add Debrid Token",
+            title = "Connect a download provider",
             subtitle = "Use TorBox or Real-Debrid downloads",
             onClick = onAddDebridToken,
         )

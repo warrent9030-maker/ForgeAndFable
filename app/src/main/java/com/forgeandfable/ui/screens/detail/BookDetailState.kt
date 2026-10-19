@@ -31,6 +31,8 @@ data class SourceResult(
     val items: List<LibraryItemEntity>,
     val error: String? = null,
     val isLoading: Boolean = false,
+    /** True when the source returned no usable exact hit and title-only fallback was used. */
+    val usedFallback: Boolean = false,
 )
 
 /**
@@ -241,6 +243,7 @@ data class BookDetailUiState(
     val isImportingArtwork: Boolean = false,
     val sources: List<SourceResult> = emptyList(),
     val sourcesLoading: Boolean = false,
+    val sourceQuery: String = "",
     /**
      * Set when the source search was skipped because this book already plays
      * from a settled source; null once the user asks for the other sources.
