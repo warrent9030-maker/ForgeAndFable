@@ -35,7 +35,6 @@ internal data class PlaybackCall(
     val chapterTitles: List<PlayerChapter>,
     val partDurationsMs: List<Long>,
     val refreshDescriptor: StreamRefreshDescriptor? = null,
-    val seekToFraction: Double? = null,
 )
 
 data class AudiobookPlaybackPreparation(
@@ -79,7 +78,6 @@ class AudiobookPlaybackCoordinator internal constructor(
                 chapterTitles = call.chapterTitles,
                 partDurationsMs = call.partDurationsMs,
                 refreshDescriptor = call.refreshDescriptor,
-                seekToFraction = call.seekToFraction,
             )
         },
         localPathExists = { File(it).isFile },
@@ -184,18 +182,18 @@ class AudiobookPlaybackCoordinator internal constructor(
         refreshDescriptor: StreamRefreshDescriptor? = null,
         chapterTitles: List<PlayerChapter> = emptyList(),
     ) {
-        // A finished book is parked at its very end. Resuming there would end
-        // again at once, so playing it again starts from the beginning.
-        val resume = progressReader(item.id)?.takeUnless { it.isCompleted }
         playbackStarter(
             PlaybackCall(
                 urls = urls,
                 title = item.title,
                 author = item.author,
                 coverUrl = item.coverUrl,
-                seekToMs = resume?.let { startPositionMs(it, item, partDurationsMs) } ?: 0L,
-                seekToFraction = resume?.takeIf { it.mirroredFromItemId != null }
-                    ?.progress?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0),
+                // A finished book is parked at its very end. Resuming there would
+                // end again at once, so playing it again starts from the beginning.
+                seekToMs = progressReader(item.id)
+                    ?.takeUnless { it.isCompleted }
+                    ?.let { startPositionMs(it, item, partDurationsMs) }
+                    ?: 0L,
                 libraryItemId = item.id,
                 chapterTitles = chapterTitles,
                 partDurationsMs = partDurationsMs,

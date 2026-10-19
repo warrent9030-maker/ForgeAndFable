@@ -100,7 +100,6 @@ private data class PendingPlaybackLoad(
     val refreshDescriptor: StreamRefreshDescriptor?,
     val generation: Long,
     val resolvedSpeed: Float,
-    val seekToFraction: Double? = null,
 )
 
 @OptIn(UnstableApi::class)
@@ -142,7 +141,6 @@ class ForgePlayerManager @Inject constructor(
      */
     private var mirroredPositionCheckPending = false
     private var shouldApplyResumeRewind = false
-    private var pendingEditionFraction: Double? = null
     private val chapters = mutableListOf<PlayerChapter>()
     /**
      * Per-part durations (ms), parallel to the ExoPlayer playlist. Empty for
@@ -392,7 +390,6 @@ class ForgePlayerManager @Inject constructor(
         partDurationsMs: List<Long> = emptyList(),
         playWhenReady: Boolean = true,
         refreshDescriptor: StreamRefreshDescriptor? = null,
-        seekToFraction: Double? = null,
     ) {
         val generation = withContext(Dispatchers.Main.immediate) {
             streamRefreshJobs.cancelForExplicitLoad()
@@ -402,7 +399,6 @@ class ForgePlayerManager @Inject constructor(
         loadAndPlayResolved(
             urls, title, author, chapter, coverUrl, seekToMs, libraryItemId,
             chapterTitles, partDurationsMs, playWhenReady, refreshDescriptor, generation,
-            seekToFraction = seekToFraction,
         )
     }
 
@@ -420,7 +416,6 @@ class ForgePlayerManager @Inject constructor(
         refreshDescriptor: StreamRefreshDescriptor? = null,
         expectedGeneration: Long,
         isRecoveryReload: Boolean = false,
-        seekToFraction: Double? = null,
     ) {
         currentCoroutineContext().ensureActive()
         if (!streamRefreshSession.ownsGeneration(expectedGeneration)) return
@@ -442,7 +437,6 @@ class ForgePlayerManager @Inject constructor(
             refreshDescriptor = refreshDescriptor,
             generation = expectedGeneration,
             resolvedSpeed = resolvedSpeed,
-            seekToFraction = seekToFraction?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0),
         )
 
         withContext(Dispatchers.Main.immediate) {
@@ -458,7 +452,6 @@ class ForgePlayerManager @Inject constructor(
             streamRefreshSession.attachDescriptor(pending.generation, pending.refreshDescriptor)
             lastPublishedChapterIndex = -1
             shouldApplyResumeRewind = false
-            pendingEditionFraction = null
             this@ForgePlayerManager.partDurationsMs =
                 if (pending.urls.size == 1) emptyList() else pending.partDurationsMs
             exoPlayer.apply {
@@ -483,12 +476,11 @@ class ForgePlayerManager @Inject constructor(
                     ).build()
                 }
                 setMediaItems(mediaItems)
-                pendingEditionFraction = pending.seekToFraction
                 applyPlaybackSpeed(pending.resolvedSpeed)
                 prepare()
                 this.playWhenReady = if (isRecoveryReload) recoveryPlayWhenReady else pending.playWhenReady
                 if (this.playWhenReady) play()
-                if (pending.seekToFraction == null && pending.seekToMs > 0L) seekToBookPosition(pending.seekToMs)
+                if (pending.seekToMs > 0L) seekToBookPosition(pending.seekToMs)
             }
             currentCoroutineContext().ensureActive()
             if (!streamRefreshSession.ownsGeneration(pending.generation)) return@withContext
@@ -1072,16 +1064,6 @@ class ForgePlayerManager @Inject constructor(
         if (exoPlayer.playbackState == Player.STATE_READY ||
             exoPlayer.playbackState == Player.STATE_BUFFERING
         ) {
-            pendingEditionFraction?.let { fraction ->
-                // A linked ebook may have supplied progress before the audio duration was known.
-                // Wait for a complete book timeline rather than treating the first part as the book.
-                if (currentMediaUrls.size > 1 &&
-                    (partDurationsMs.size != currentMediaUrls.size || partDurationsMs.any { it <= 0L })) return
-                val duration = totalBookDurationMs()
-                if (duration <= 0L) return
-                pendingEditionFraction = null
-                seekToBookPosition((duration * fraction).toLong())
-            }
             val currentBookMs = currentBookPositionMs()
             val totalMs = totalBookDurationMs()
             val snapshot = chapters.sortedBy { it.startMs }
