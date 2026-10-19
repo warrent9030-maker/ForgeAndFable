@@ -3,6 +3,9 @@ package com.forgeandfable.domain.download
 import android.content.Context
 import androidx.work.WorkManager
 import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.download.AppStorageDownloader
+import com.forgeandfable.data.download.TransferIdentityPolicy
+import com.forgeandfable.data.download.DebridDownloadLocks
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.LibraryRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -20,6 +23,7 @@ class DownloadQueueController @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val userSettingsDao: UserSettingsDao,
     private val notifications: DownloadNotificationManager,
+    private val appStorageDownloader: AppStorageDownloader,
 ) {
     suspend fun pauseItem(itemId: Long): Boolean {
         if (itemId <= 0L) return false
@@ -53,6 +57,10 @@ class DownloadQueueController @Inject constructor(
         libraryRepository.requestDownloadCancellation(itemId)
         WorkManager.getInstance(appContext)
             .cancelUniqueWork(DebridDownloadRetryWorker.workName(itemId))
+        if (DebridDownloadLocks.tryAcquire(itemId)) {
+            try { libraryRepository.getById(itemId)?.let { TransferIdentityPolicy.forItem(it).forEach(appStorageDownloader::discardPartialForIdentity) } }
+            finally { DebridDownloadLocks.release(itemId) }
+        }
         notifications.cancelItem(itemId)
         return true
     }

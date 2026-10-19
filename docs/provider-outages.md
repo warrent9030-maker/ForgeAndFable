@@ -64,6 +64,14 @@ Discover can fall back to sample Open Library rows when a live feed fails; that 
 
 Custom scraper search/test errors go through `SourceErrorPresenter`. Sources → Test is the right check for “is this scraper host up?” Background `SyncWorker` retries when every configured scraper fails; a single healthy source is enough for that run to succeed.
 
+Background sync only runs a custom source's configured `trending` or
+`newReleases` browse endpoint. A source that defines only the required
+query-based `search` endpoint is intentionally skipped; it remains available
+for user-entered searches and is not marked as failed because an empty search
+is unsupported. Browse endpoints containing a `{query}` or `{title}` template
+are skipped for the same reason. Configured browse feeds that can run without
+a query still participate in sync and can trigger the normal retry behavior.
+
 ### Kindle
 
 Send-to-Kindle prepares a local attachment and hands it to the user’s email app. Failures after that point are the email provider or Amazon, not Forge & Fable.

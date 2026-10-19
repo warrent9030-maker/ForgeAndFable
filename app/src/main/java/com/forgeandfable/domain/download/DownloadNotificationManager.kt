@@ -27,6 +27,16 @@ import kotlin.math.roundToLong
 class DownloadNotificationManager @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
+    private val summaryState = DownloadSummaryState { states ->
+        if (states.isEmpty()) {
+            NotificationManagerCompat.from(context).cancel(SUMMARY_NOTIFICATION_ID)
+        } else {
+            notifySummary(states)
+        }
+    }
+
+    fun updateSummary(state: DownloadProgressState, force: Boolean = false) = summaryState.update(state, force)
+
     fun createChannels() {
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -91,7 +101,8 @@ class DownloadNotificationManager @Inject constructor(
      * is reused so [setForeground] and [notifySummary] address the same notification.
      */
     fun foregroundInfo(activeDownloads: Collection<DownloadProgressState>): ForegroundInfo {
-        val notification = buildSummaryNotification(activeDownloads)
+        val shared = summaryState.snapshot()
+        val notification = buildSummaryNotification(shared.ifEmpty { activeDownloads.toList() })
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(SUMMARY_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -99,7 +110,7 @@ class DownloadNotificationManager @Inject constructor(
         }
     }
 
-    fun notifySummary(activeDownloads: Collection<DownloadProgressState>) {
+    private fun notifySummary(activeDownloads: Collection<DownloadProgressState>) {
         if (!canPostNotifications()) return
         try {
             NotificationManagerCompat.from(context)
@@ -120,6 +131,7 @@ class DownloadNotificationManager @Inject constructor(
     }
 
     fun notifyPaused(item: LibraryItemEntity) {
+        summaryState.remove(item.id)
         val progress = item.downloadProgress.coerceIn(0f, 1f)
         val totalBytes = item.fileSize.takeIf { it > 0L } ?: -1L
         val bytesRead = if (totalBytes > 0L) {
@@ -139,6 +151,35 @@ class DownloadNotificationManager @Inject constructor(
         )
     }
 
+    /**
+     * Posted when a debrid provider finishes caching a torrent the user asked
+     * to stream. The wait can run for many minutes, so by the time it ends the
+     * user has usually left the screen — without this they would have no way to
+     * know the stream became playable.
+     *
+     * Alerts once, unlike the silent progress notifications: this is the end of
+     * a wait the user is no longer watching.
+     */
+    fun notifyStreamReady(item: LibraryItemEntity) {
+        if (!canPostNotifications()) return
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle("Ready to play")
+            .setContentText(item.title)
+            .setSubText("Forge & Fable")
+            .setGroup(GROUP_KEY)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openLibraryIntent())
+            .build()
+        try {
+            NotificationManagerCompat.from(context)
+                .notify(streamReadyNotificationId(item.id), notification)
+        } catch (_: SecurityException) {
+            // Permission can be revoked between the check and notification post.
+        }
+    }
+
     fun notifyOutcome(item: LibraryItemEntity) {
         if (!canPostNotifications()) return
         val completed = item.downloadStatus == com.forgeandfable.domain.model.DownloadStatus.DOWNLOADED
@@ -156,12 +197,13 @@ class DownloadNotificationManager @Inject constructor(
         } catch (_: SecurityException) { }
     }
 
-    fun cancelItem(itemId: Long) {
-        NotificationManagerCompat.from(context).cancel(notificationId(itemId))
+    fun cancelStreamReady(itemId: Long) {
+        NotificationManagerCompat.from(context).cancel(streamReadyNotificationId(itemId))
     }
 
-    fun cancelSummary() {
-        NotificationManagerCompat.from(context).cancel(SUMMARY_NOTIFICATION_ID)
+    fun cancelItem(itemId: Long) {
+        summaryState.remove(itemId)
+        NotificationManagerCompat.from(context).cancel(notificationId(itemId))
     }
 
     private fun canPostNotifications(): Boolean =
@@ -266,5 +308,8 @@ class DownloadNotificationManager @Inject constructor(
         const val SUMMARY_NOTIFICATION_ID = 7300
 
         fun notificationId(itemId: Long): Int = 7400 + (itemId % 100_000).toInt()
+
+        /** Offset well clear of [notificationId] so a ready-to-play alert never replaces a progress row. */
+        fun streamReadyNotificationId(itemId: Long): Int = 207_400 + (itemId % 100_000).toInt()
     }
 }

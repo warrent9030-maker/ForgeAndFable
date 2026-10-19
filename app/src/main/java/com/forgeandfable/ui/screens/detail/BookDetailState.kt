@@ -14,6 +14,7 @@ import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.AudiobookStreamResult
 import com.forgeandfable.domain.player.CachedDebridStreamPolicy
+import com.forgeandfable.domain.player.DebridCacheAvailability
 import com.forgeandfable.domain.player.PlayerChapter
 import com.forgeandfable.domain.player.RemoteAudioUrlPolicy
 import kotlinx.coroutines.CancellationException
@@ -30,6 +31,8 @@ data class SourceResult(
     val items: List<LibraryItemEntity>,
     val error: String? = null,
     val isLoading: Boolean = false,
+    /** True when the source returned no usable exact hit and title-only fallback was used. */
+    val usedFallback: Boolean = false,
 )
 
 /**
@@ -150,11 +153,13 @@ object AudiobookSourceActionPolicy {
         sources: List<SourceResult>,
         torBoxEnabled: Boolean = false,
         realDebridEnabled: Boolean = false,
+        cacheAvailability: DebridCacheAvailability = DebridCacheAvailability.EMPTY,
     ): List<LibraryItemEntity> = SourceRecommendationPolicy.rankedCandidates(
         target = target,
         sources = sources,
         torBoxEnabled = torBoxEnabled,
         realDebridEnabled = realDebridEnabled,
+        cacheAvailability = cacheAvailability,
     )
         .map { it.second }
         .filter(::isStreamEligible)
@@ -238,6 +243,7 @@ data class BookDetailUiState(
     val isImportingArtwork: Boolean = false,
     val sources: List<SourceResult> = emptyList(),
     val sourcesLoading: Boolean = false,
+    val sourceQuery: String = "",
     /**
      * Set when the source search was skipped because this book already plays
      * from a settled source; null once the user asks for the other sources.
@@ -252,6 +258,36 @@ data class BookDetailUiState(
     val sourceActionError: String? = null,
     val streamResolvingSourceId: String? = null,
     val failedStreamSource: LibraryItemEntity? = null,
+    /**
+     * Epoch millis a debrid stream preparation started, or null when none is in
+     * flight. Drives the elapsed time next to the waiting message, so a wait
+     * that can run for minutes visibly moves instead of looking hung.
+     */
+    val streamPrepareStartedAt: Long? = null,
+    /**
+     * Row the in-flight preparation was written to. Not necessarily [item]: the
+     * user usually streams a *source candidate*, so cancelling has to target the
+     * row preparation actually touched rather than the book on screen.
+     */
+    val streamPrepareItemId: Long? = null,
+    /**
+     * Row id that stream preparation inserted, if it inserted one. Only this row
+     * may be deleted when a preparation is abandoned; a row the user saved
+     * themselves is never ours to remove.
+     */
+    val streamPrepareInsertedItemId: Long? = null,
+    /**
+     * True while the current stream resolution can still be called off. False
+     * once it has been handed to the background worker, where cancelling would
+     * throw away provider progress rather than save the user anything.
+     */
+    val canCancelStreamResolution: Boolean = false,
+    /** Live provider cache answers for the magnets on screen; see [DebridCacheAvailability]. */
+    val cacheAvailability: DebridCacheAvailability = DebridCacheAvailability.EMPTY,
+    /** True while the cache probe is still filling [cacheAvailability] in. */
+    val isProbingCache: Boolean = false,
+    /** Whether a pending file choice should play the file or download it. */
+    val pendingFileChoiceIntent: PendingFileChoiceIntent = PendingFileChoiceIntent.DOWNLOAD,
     val globalDeliveryPreference: AudiobookDeliveryPreference = AudiobookDeliveryPreference.STREAM_FIRST,
     val deliveryOverride: AudiobookDeliveryPreference? = null,
     val torBoxEnabled: Boolean = true,
@@ -277,6 +313,15 @@ data class LinkedEdition(
 )
 
 enum class DownloadProvider { TORBOX, REAL_DEBRID }
+
+/**
+ * What to do with the file the user picks from the multi-file chooser.
+ *
+ * The chooser used to be reachable only from the download path, so a
+ * multi-file torrent simply failed to stream. Streaming reuses the same picker
+ * and only differs in what happens after the pick.
+ */
+enum class PendingFileChoiceIntent { DOWNLOAD, STREAM }
 
 data class DebridDownloadableFile(
     val provider: DownloadProvider,

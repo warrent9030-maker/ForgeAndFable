@@ -7,6 +7,7 @@ plugins {
     id("com.google.dagger.hilt.android")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
+    id("androidx.baselineprofile") version "1.3.4"
 }
 
 android {
@@ -79,6 +80,13 @@ android {
             applicationIdSuffix = ".debug"
             signingConfig = signingConfigs.getByName("debug")
         }
+        create("performance") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
@@ -101,6 +109,10 @@ android {
 
     sourceSets {
         getByName("androidTest").assets.srcDir("$projectDir/schemas")
+        getByName("performance") {
+            java.srcDir("src/benchmark/java")
+            manifest.srcFile("src/benchmark/AndroidManifest.xml")
+        }
     }
 
     packaging {
@@ -135,6 +147,7 @@ hilt {
 }
 
 dependencies {
+    baselineProfile(project(":benchmark"))
     // ═══ Compose BOM ═══════════════════════════════════════════
     // K2 migration: bumped 2024.12.01 -> 2025.09.00 to pick up Material3 1.4+,
     // which exposes the `indicator` slot on NavigationBarItem (used by
@@ -202,6 +215,7 @@ dependencies {
 
     // ═══ Security (Encrypted Prefs) ═══════════════════════════
     implementation("androidx.security:security-crypto:1.1.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     // ═══ Play Billing ═════════════════════════════════════════
     // Current stable library. Its manifest merges com.android.vending.BILLING.
@@ -219,6 +233,20 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     androidTestImplementation("androidx.room:room-testing:$roomVersion")
     androidTestImplementation("androidx.navigation:navigation-testing:2.8.5")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+}
+
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    filter { exclude("com.forgeandfable.benchmark.**") }
+}
+
+// Promote measured rules from the isolated fixture app into the normal app's
+// profile source. Ordinary builds consume this file without running a device.
+tasks.register<Copy>("updateMeasuredBaselineProfile") {
+    dependsOn("generatePerformanceBaselineProfile")
+    from("src/performance/generated/baselineProfiles") { include("baseline-prof.txt") }
+    into("src/main")
 }

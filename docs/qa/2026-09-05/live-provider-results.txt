@@ -1,0 +1,8 @@
+INSTRUMENTATION_STATUS: stream=QA: Saved TorBox authentication passed
+INSTRUMENTATION_STATUS: stream=QA: Live torrent list parsed; cached audio found
+INSTRUMENTATION_STATUS: stream=QA: Media range request HTTP 206
+INSTRUMENTATION_STATUS: stream=QA: HTTPS media transfer passed; response contained audio bytes
+INSTRUMENTATION_STATUS: stream=QA: Cache endpoint HTTP 200
+INSTRUMENTATION_STATUS: stream=QA: Cache data is object=true; contains requested hash=true; contains cached field=false
+INSTRUMENTATION_STATUS: stream=QA: Production cache result for known ready torrent=false
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.

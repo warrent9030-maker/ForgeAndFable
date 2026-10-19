@@ -6,8 +6,9 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
-import com.forgeandfable.domain.player.DEBRID_STREAM_STILL_PREPARING
 import com.forgeandfable.domain.player.DebridStreamPreparePolicy
+import com.forgeandfable.domain.player.DebridStreamPreparation
+import com.forgeandfable.domain.player.DebridStreamPreparationMessages
 import com.forgeandfable.domain.player.TORRENT_SOURCE_NEEDS_DOWNLOAD
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -206,18 +207,13 @@ class BookDetailDownloadCoordinatorPolicyTest {
     }
 
     @Test
-    fun debridStreamFailureUsesGenericPreparingWhenAProviderIsEnabled() {
+    fun missingProviderIsStillTheOneCaseWithASingleAnswer() {
+        // Every other stream failure now carries its own reason via
+        // DebridStreamPreparation; this is the only outcome that legitimately
+        // has one fixed message, because no provider was configured at all.
         assertEquals(
             TORRENT_SOURCE_NEEDS_DOWNLOAD,
-            debridStreamFailureMessage(torBoxEnabled = false, realDebridEnabled = false),
-        )
-        assertEquals(
-            DEBRID_STREAM_STILL_PREPARING,
-            debridStreamFailureMessage(torBoxEnabled = true, realDebridEnabled = false),
-        )
-        assertEquals(
-            DEBRID_STREAM_STILL_PREPARING,
-            debridStreamFailureMessage(torBoxEnabled = false, realDebridEnabled = true),
+            DebridStreamPreparationMessages.message(DebridStreamPreparation.NotConfigured),
         )
     }
 

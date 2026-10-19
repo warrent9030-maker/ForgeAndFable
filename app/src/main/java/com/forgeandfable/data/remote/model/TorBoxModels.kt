@@ -10,6 +10,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -91,19 +92,36 @@ data class TorBoxQueuedTorrent(
 @Serializable
 data class TorBoxCacheResponse(
     val success: Boolean,
-    val data: TorBoxCacheData? = null,
+    /** TorBox returns this as either a normal object or a hash-keyed object. */
+    val data: JsonElement? = null,
     val detail: String? = null,
 )
 
-@Serializable
-data class TorBoxCacheData(
-    val hash: String? = null,
-    val cached: Boolean = false,
-    @SerialName("download_url")
-    val downloadUrl: String? = null,
-    @SerialName("expires_at")
-    val expiresAt: String? = null,
-)
+/** Interprets both generations of TorBox's cache-check response. */
+fun TorBoxCacheResponse.isCachedFor(hash: String): Boolean {
+    fun JsonObject.booleanField(name: String): Boolean? =
+        (this[name] as? JsonPrimitive)?.booleanOrNull
+
+    val objectData = data as? JsonObject
+    if (objectData != null) {
+        objectData.booleanField("cached")?.let { return it }
+        val requested = objectData.entries.firstOrNull { it.key.equals(hash, ignoreCase = true) }?.value
+        return when (requested) {
+            null, JsonNull -> false
+            is JsonPrimitive -> requested.booleanOrNull
+                ?: requested.contentOrNull.equals("cached", true)
+            is JsonObject -> if ("cached" in requested) requested.booleanField("cached") == true else true
+            else -> false
+        }
+    }
+    val arrayData = data as? JsonArray ?: return (data as? JsonPrimitive)?.booleanOrNull == true
+    return arrayData.any { element ->
+        val item = element as? JsonObject ?: return@any false
+        val itemHash = (item["hash"] as? JsonPrimitive)?.contentOrNull
+        if (!itemHash.equals(hash, ignoreCase = true)) return@any false
+        if ("cached" in item) item.booleanField("cached") == true else true
+    }
+}
 
 // ─── TorBox Download Request ────────────────────────────────────
 
@@ -151,13 +169,15 @@ data class TorBoxCreateTorrentData(
     val hash: String? = null,
     @SerialName("auth_id")
     val authId: String? = null,
+    @SerialName("webdownload_id")
+    val webDownloadId: Int? = null,
 )
 
 val TorBoxCreateTorrentData.resolvedTorrentId: Int?
     get() = torrentId ?: id
 
 val TorBoxCreateTorrentData.resolvedItemId: Int?
-    get() = torrentId ?: usenetId ?: webId ?: webDlId ?: id
+    get() = torrentId ?: usenetId ?: webId ?: webDlId ?: webDownloadId ?: id
 
 private object TorBoxDownloadResponseSerializer : KSerializer<TorBoxDownloadResponse> {
     override val descriptor = buildClassSerialDescriptor("TorBoxDownloadResponse") {
@@ -251,5 +271,6 @@ private object TorBoxCreateTorrentResponseSerializer : KSerializer<TorBoxCreateT
             ?: firstInt("usenet_id")
             ?: firstInt("web_id")
             ?: firstInt("webdl_id")
+            ?: firstInt("webdownload_id")
             ?: firstInt("id")
 }

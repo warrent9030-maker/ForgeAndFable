@@ -358,6 +358,9 @@ class LibraryViewModel @Inject constructor(
 
     /** Start playback immediately. */
     fun playItem(item: LibraryItemEntity) {
+        // Keep callers that are outside the detail screen from ever sending
+        // reader formats into the audio coordinator.
+        if (item.mediaType != MediaType.AUDIOBOOK) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(streamStartingItemId = item.id)
             try {
@@ -1136,6 +1139,7 @@ class LibraryViewModel @Inject constructor(
 
     fun removeItem(item: LibraryItemEntity) {
         viewModelScope.launch {
+            downloadQueueController.cancelItem(item.id)
             // Unload it wherever playback was started from; a player left
             // holding a removed book keeps saving progress against a row that
             // no longer exists.
@@ -1186,6 +1190,7 @@ class LibraryViewModel @Inject constructor(
                 playerManager.stop()
             }
             itemIds.forEach { itemId ->
+                downloadQueueController.cancelItem(itemId)
                 libraryRepository.getById(itemId)?.let { item -> deleteStoredFiles(item) }
                 libraryRepository.delete(itemId)
             }

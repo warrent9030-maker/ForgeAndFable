@@ -27,12 +27,13 @@ data class DebridCacheHints(
         }
     }
 
-    fun cacheScoreBoost(torBoxEnabled: Boolean, realDebridEnabled: Boolean): Int {
-        var boost = 0
-        if (torBoxEnabled && torBox == true) boost += CACHE_SCORE_BOOST
-        if (realDebridEnabled && realDebrid == true) boost += CACHE_SCORE_BOOST
-        return boost
-    }
+    /**
+     * Scored once, not once per provider: being cached on both TorBox and
+     * Real-Debrid starts no faster than being cached on one, so it must not
+     * outrank a single-provider hit by twice the margin.
+     */
+    fun cacheScoreBoost(torBoxEnabled: Boolean, realDebridEnabled: Boolean): Int =
+        if (isCachedOnEnabledProvider(torBoxEnabled, realDebridEnabled)) CACHE_SCORE_BOOST else 0
 
     fun isCachedOnEnabledProvider(torBoxEnabled: Boolean, realDebridEnabled: Boolean): Boolean =
         preferredProvider(torBoxEnabled, realDebridEnabled) != null

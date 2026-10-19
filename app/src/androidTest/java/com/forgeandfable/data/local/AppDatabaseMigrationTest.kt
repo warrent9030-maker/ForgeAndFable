@@ -25,6 +25,7 @@ class AppDatabaseMigrationTest {
     private val v25DatabaseName = "migration-v25-to-v26"
     private val v26DatabaseName = "migration-v26-to-v27"
     private val v27DatabaseName = "migration-v27-to-v28"
+    private val v28DatabaseName = "migration-v28-to-v29"
 
     @get:Rule
     val helper = MigrationTestHelper(
@@ -100,6 +101,7 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_25_26,
                 AppDatabase.MIGRATION_26_27,
                 AppDatabase.MIGRATION_27_28,
+                AppDatabase.MIGRATION_28_29,
             )
             .build()
 
@@ -441,6 +443,56 @@ class AppDatabaseMigrationTest {
             assertEquals(0.4f, cursor.getFloat(0), 0.0001f)
             assertEquals(1440000L, cursor.getLong(1))
             assertTrue(cursor.isNull(2))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrateV28ToV29_addsNullStreamPrepareColumnsWithoutTouchingRows() {
+        helper.createDatabase(v28DatabaseName, 28).apply {
+            execSQL(
+                """INSERT INTO library_items (
+                    id, title, author, narrator, language, abridged, edition, description, genres,
+                    series_name, series_number, cover_url, media_type, format, source, source_id,
+                    file_size, duration_ms, page_count, added_at, last_opened_at, is_finished,
+                    remote_url, local_file_path, local_part_paths, local_part_durations_ms,
+                    torbox_audio_parts, torbox_torrent_id, torbox_file_id, real_debrid_torrent_id,
+                    real_debrid_file_id, download_status, download_error, download_progress,
+                    retry_count, download_cancellation_requested, audiobookDeliveryOverride,
+                    release_date, edition_group_id
+                ) VALUES (
+                    91, 'v28 Book', 'v28 Author', '', 'en-US', 0, '', 'description', 'Fantasy',
+                    '', NULL, NULL, 'AUDIOBOOK', 'M4B', 'TORBOX', 'v28-91', 100, 3600000, 0,
+                    1700000000000, NULL, 0, 'magnet:?xt=urn:btih:abc', NULL, NULL, NULL, NULL,
+                    77, 3, NULL, NULL, 'DOWNLOADED', NULL, 1.0, 0, 0, NULL, '2019', NULL
+                )""".trimIndent(),
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            v28DatabaseName,
+            29,
+            true,
+            AppDatabase.MIGRATION_28_29,
+        )
+
+        // No book has a stream preparation in flight at upgrade time, so all
+        // three columns must arrive NULL. A non-null torrent id here would make
+        // DebridStreamPrepareWorker start polling a torrent that never existed.
+        migrated.query(
+            """SELECT title, download_status, torbox_torrent_id, stream_prepare_torrent_id,
+                stream_prepare_provider, stream_prepare_started_at
+                FROM library_items WHERE id = 91""".trimIndent(),
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("v28 Book", cursor.getString(0))
+            // The pre-existing download is untouched by the new columns.
+            assertEquals("DOWNLOADED", cursor.getString(1))
+            assertEquals(77, cursor.getInt(2))
+            assertTrue(cursor.isNull(3))
+            assertTrue(cursor.isNull(4))
+            assertTrue(cursor.isNull(5))
         }
         migrated.close()
     }

@@ -81,7 +81,7 @@ fun TorBoxQueueScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Live status from your TorBox torrents, Usenet, and WebDL queues.",
+                    "Track processing and download status in your TorBox account.",
                     style = MaterialTheme.typography.bodySmall,
                     color = OnSurfaceVariant,
                 )

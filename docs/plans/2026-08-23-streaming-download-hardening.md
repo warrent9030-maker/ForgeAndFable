@@ -137,3 +137,90 @@ is the existing precedent for a long-running provider-polling worker.
 Unrelated but live at time of writing: a closed-testing release (versionCode 4) is
 staged in Play Console awaiting a foreground-service declaration video. Do not
 renumber or rebuild that bundle as part of this work — next build is versionCode 5.
+
+---
+
+# Implementation note — 23 August 2026
+
+Implemented on `feature/cached-source-preference`. Three findings corrected the
+brief above; read this section in preference to the plan where they disagree.
+
+## Corrections to the diagnosis
+
+1. **"The waiting message is never cleared" was wrong on the main path.**
+   `runStream` already cleared `sourceActionMessage` on Started, DownloadRequired
+   and Failed. The single real leak was the `catch (_: Exception)` branch, which
+   set an error without clearing the message. Fixed as a one-liner.
+
+2. **The worse bug was that specific errors were being clobbered.**
+   `submitTorBoxTorrent` wrote a real redacted provider error to
+   `sourceActionError`, then returned null — and the caller overwrote it with the
+   generic "still preparing". The app already knew the real reason and threw it
+   away. Now carried through as `DebridStreamPreparation.SubmissionFailed`.
+
+3. **Tier 3 was largely unnecessary.** `BookDetailDownloadCoordinator` already
+   distinguished every case (provider failure, empty files, incompatible,
+   transient error, queued) and already handed long waits to WorkManager. It was
+   the model to copy, not a peer offender. Two genuine silent paths were closed:
+   `DownloadContentSelection.Single` used `?.let`, so a file the provider no
+   longer listed left the item parked in READY with no error, on both providers.
+
+## What the symptom actually was
+
+The user's sources were uncached on TorBox. The cache-preference machinery
+existed but nothing fed it: `SourceTrustMapper` read cache state from
+`DebridCacheHints.fromDescription`, i.e. text the *scraper* wrote, which only
+exists if the scraper config sets `debridCachePath`. The live
+`torBoxRepository.checkCached` was called in exactly one place — inside stream
+preparation, after the source was already chosen — so the app learned a source
+was uncached at the one moment that knowledge was useless. And
+`SourceRecommendationPolicy` explicitly filtered `NOT_CACHED_LABEL` out of the
+summary, hiding the one label that would have warned.
+
+Critically: **an uncached magnet costs the same provider-side download whether
+the user streams or downloads.** So "download instead" is not a faster
+alternative and was dropped from the plan. What differed was durability — the
+download wait survived navigation via WorkManager, the stream wait did not.
+
+## Delivered
+
+- **A. Live cache probe before ranking** — `BookDetailCacheProbe` checks magnet
+  info-hashes when source results land, capped at 24 hashes / 6 concurrent.
+  Failed lookups stay `UNKNOWN`, never `NOT_CACHED`.
+- **B. Cache state on every row including the negative** — `CacheStateLabel`,
+  three visually distinct states; `UNKNOWN` does not read as cached.
+- **C. Cache-first ranking** — `DebridCacheState.waitRank` is a primary sort key
+  ahead of score, for both stream and download since the wait is identical.
+  `cacheScoreBoost` no longer double-counts across providers.
+- **D'. Durable stream preparation** — schema **v29** adds
+  `stream_prepare_torrent_id` / `_provider` / `_started_at`;
+  `DebridStreamPrepareWorker` carries the wait in the background and notifies on
+  ready; re-entry rejoins rather than re-submitting. `downloadStatus` stays NONE
+  throughout, so none of it reads as a pending device download.
+- **E. Cancel and honest progress** — Cancel button plus a ticking elapsed time;
+  foreground window cut from 5 minutes to ~60s.
+- **Typed outcomes** — `DebridStreamPreparation` replaces the ten null returns;
+  one message per case, and `allowsRetry` so a dead torrent gets no Retry button.
+  `DEBRID_STREAM_STILL_PREPARING` and `debridStreamFailureMessage` are deleted.
+- **Multi-file streaming** — `DownloadContentSelection.Choose` previously failed
+  streaming outright. It now reuses the download path's picker via
+  `PendingFileChoiceIntent`.
+
+## Open question 1 answered
+
+Neither of the two options in the brief. The wait is unavoidable and identical
+for both actions, so the fix was to make it survivable rather than to offer a
+different action.
+
+## Known limits
+
+- Real-Debrid has no live cache check. `instantAvailability` is declared in
+  `RealDebridApi` but was never called from production code, and its current
+  usefulness is unverified. RD sources therefore fall back to description hints
+  and usually rank `UNKNOWN`.
+- The worker records its terminal reason in `downloadError`, but
+  `downloadStateLabel` ignores `downloadError` on a `NONE`-status row, so that
+  text is not currently surfaced anywhere. The ready-to-play notification is the
+  live channel; surfacing the failure reason on re-entry is still open.
+- TorBox `checkcached` is called one hash per request. If the API supports
+  batching, that is a worthwhile follow-up.

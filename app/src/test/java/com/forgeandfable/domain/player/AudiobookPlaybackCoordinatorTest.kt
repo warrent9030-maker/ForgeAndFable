@@ -14,6 +14,18 @@ import org.junit.Test
 
 class AudiobookPlaybackCoordinatorTest {
     @Test
+    fun `ordinary audiobook resume retains its exact saved position`() = runTest {
+        val player = RecordingPlayer()
+        val coordinator = coordinator(
+            resolver = RecordingResolver(mapOf("remote" to playable("https://audio/book.m4b"))),
+            player = player,
+            progress = ProgressEntity(libraryItemId = 1, progress = 0.25, positionMs = 12345),
+        )
+        coordinator.playDefault(item(id = 1, sourceId = "remote"))
+        assertEquals(12345L, player.calls.single().seekToMs)
+    }
+
+    @Test
     fun `missing settings safely use stream first`() = runTest {
         val source = item(id = 1, sourceId = "remote")
         val resolver = RecordingResolver(mapOf("remote" to playable("https://audio/book.m4b")))

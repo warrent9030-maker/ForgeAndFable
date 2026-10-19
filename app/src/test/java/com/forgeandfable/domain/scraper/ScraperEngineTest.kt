@@ -906,6 +906,98 @@ class ScraperEngineTest {
         )
     }
 
+    @Test
+    fun syncSkipsQueryOnlySourceWithoutMakingAnEmptySearch() {
+        val config = ScraperConfigEntity(
+            name = "Query only",
+            configJson = syncContract(server.url("/").toString().trimEnd('/'), browse = false),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking { testEngine().sync(config) }
+
+        assertTrue(result.isSuccess)
+        assertFalse(result.getOrThrow().attempted)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun syncUsesQuerylessBrowseEndpoint() {
+        server.enqueue(okResponse())
+        val config = ScraperConfigEntity(
+            name = "Browse source",
+            configJson = syncContract(server.url("/").toString().trimEnd('/'), browse = true),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking { testEngine().sync(config) }
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrThrow().attempted)
+        assertEquals(1, server.requestCount)
+        assertEquals("/new", server.takeRequest().path)
+    }
+
+    @Test
+    fun syncPropagatesBrowseEndpointFailure() {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("server error"))
+        val config = ScraperConfigEntity(
+            name = "Broken browse source",
+            configJson = syncContract(server.url("/").toString().trimEnd('/'), browse = true),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking { testEngine().sync(config) }
+
+        assertFalse(result.isSuccess)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun syncFallsBackWhenNewReleasesRequiresQuery() {
+        server.enqueue(okResponse())
+        val config = ScraperConfigEntity(
+            name = "Fallback browse source",
+            configJson = queryNewReleasesWithTrendingContract(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking { testEngine().sync(config) }
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrThrow().attempted)
+        assertEquals("/trending", server.takeRequest().path)
+    }
+
+    private fun syncContract(baseUrl: String, browse: Boolean): String =
+        """
+        {
+          "name": "Sync fixture",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "path": "/search",
+              "params": {"q": "{query}"},
+              "responseMapping": {"itemsPath": "$.results", "titlePath": "$.title", "authorPath": "$.author"}
+            }${if (browse) "," else ""}
+            ${if (browse) "\"newReleases\": {\"path\": \"/new\", \"responseMapping\": {\"itemsPath\": \"$.results\", \"titlePath\": \"$.title\", \"authorPath\": \"$.author\"}}" else ""}
+          }
+        }
+        """.trimIndent()
+
+    private fun queryNewReleasesWithTrendingContract(baseUrl: String): String =
+        """
+        {
+          "name": "Fallback fixture",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {"path": "/search", "params": {"q": "{query}"}, "responseMapping": {"itemsPath": "$.results", "titlePath": "$.title", "authorPath": "$.author"}},
+            "newReleases": {"path": "/new?q={query}", "responseMapping": {"itemsPath": "$.results", "titlePath": "$.title", "authorPath": "$.author"}},
+            "trending": {"path": "/trending", "responseMapping": {"itemsPath": "$.results", "titlePath": "$.title", "authorPath": "$.author"}}
+          }
+        }
+        """.trimIndent()
+
     private fun testEngine(): ScraperEngine =
         ScraperEngine(OkHttpClient(), allowPrivateHosts = true)
 

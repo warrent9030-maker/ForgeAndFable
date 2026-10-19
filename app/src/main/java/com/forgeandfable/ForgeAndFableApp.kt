@@ -8,6 +8,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.android.billingclient.api.BillingClient
 import com.forgeandfable.data.download.AppStorageDownloader
+import com.forgeandfable.data.download.TransferIdentityPolicy
 import com.forgeandfable.data.localimport.LocalFileImporter
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.repository.ScraperConfigRepository
@@ -16,6 +17,8 @@ import com.forgeandfable.domain.download.DownloadNotificationManager
 import com.forgeandfable.domain.sync.SyncWorker
 import com.forgeandfable.domain.player.PlaybackProgressTracker
 import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.domain.model.DownloadStatus
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +36,9 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
 
     @Inject
     lateinit var appStorageDownloader: AppStorageDownloader
+
+    @Inject
+    lateinit var libraryRepository: LibraryRepository
 
     @Inject
     lateinit var localFileImporter: LocalFileImporter
@@ -76,7 +82,7 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
             }
         }
         // A foreground transfer can be interrupted without running coroutine cleanup when
-        // Android kills the process. On every cold start, remove hidden partial files and
+        // Android kills the process. On every cold start, retain durable partial files and
         // enqueue the durable worker so QUEUED/WAITING/READY/DOWNLOADING rows resume.
         // User-paused rows stay PAUSED until an explicit resume.
         recoveryScope.launch {
@@ -84,7 +90,13 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
             // scheduled sync can read the definitions. Failures are represented on the
             // provider row; no credential value is logged or retained in Room.
             scraperConfigRepository.migrateLegacyCredentials()
-            appStorageDownloader.cleanUpIncompleteDownloads()
+            val retainedTransfers = libraryRepository.getAllItems()
+                .filter { !it.downloadCancellationRequested && it.downloadStatus in setOf(
+                    DownloadStatus.PAUSED, DownloadStatus.QUEUED, DownloadStatus.WAITING,
+                    DownloadStatus.READY, DownloadStatus.DOWNLOADING, DownloadStatus.FAILED,
+                ) }
+                .flatMapTo(mutableSetOf()) { TransferIdentityPolicy.forItem(it) }
+            appStorageDownloader.cleanUpIncompleteDownloads(retainedTransfers)
             localFileImporter.cleanUpIncompleteImports()
             val allowMobileData = userSettingsDao.get()?.allowMobileDataDownloads == true
             DebridDownloadRetryWorker.enqueue(this@ForgeAndFableApp, allowMobileData)

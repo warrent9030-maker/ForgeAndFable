@@ -1,7 +1,10 @@
 package com.forgeandfable.ui.screens.detail
 
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
 import com.forgeandfable.ui.components.DownloadStatusText
 import com.forgeandfable.domain.player.statusMessage
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -46,10 +49,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +76,8 @@ import com.forgeandfable.data.remote.AudibleDescriptionPolicy
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
+import com.forgeandfable.domain.player.DebridCacheAvailability
+import com.forgeandfable.domain.player.DebridCacheState
 import com.forgeandfable.domain.player.AudiobookDeliveryPreferenceResolver
 import com.forgeandfable.domain.player.CachedDebridStreamPolicy
 import com.forgeandfable.domain.player.PlaybackUx
@@ -393,11 +400,23 @@ fun BookDetailScreen(
                         onClick = onNavigateToSources,
                     )
                 } else {
+                    OutlinedTextField(
+                        value = uiState.sourceQuery,
+                        onValueChange = viewModel::setSourceQuery,
+                        label = { Text("Source search query") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { viewModel.retrySourceSearch() }),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = viewModel::retrySourceSearch) { Text("Retry search") }
                     val recommendation = SourceRecommendationPolicy.recommend(
                         target = uiState.item,
                         sources = uiState.sources,
                         torBoxEnabled = uiState.torBoxEnabled,
                         realDebridEnabled = uiState.realDebridEnabled,
+                        cacheAvailability = uiState.cacheAvailability,
                     )
                     if (item.mediaType == MediaType.AUDIOBOOK) {
                         DeliveryPreferenceSelector(
@@ -423,6 +442,7 @@ fun BookDetailScreen(
                             preference = effectivePreference,
                             torBoxEnabled = uiState.torBoxEnabled,
                             realDebridEnabled = uiState.realDebridEnabled,
+                            cacheAvailability = uiState.cacheAvailability,
                             onStreamRecommended = viewModel::streamRecommended,
                             onStreamExact = viewModel::streamSource,
                             onDownload = viewModel::downloadSource,
@@ -453,6 +473,7 @@ fun BookDetailScreen(
                                 preference = effectivePreference,
                                 torBoxEnabled = uiState.torBoxEnabled,
                                 realDebridEnabled = uiState.realDebridEnabled,
+                                cacheAvailability = uiState.cacheAvailability,
                                 onStream = viewModel::streamSource,
                                 onDownload = viewModel::downloadSource,
                             )
@@ -496,7 +517,13 @@ fun BookDetailScreen(
                     DownloadProgressStatus(
                         message = message,
                         progress = uiState.downloadProgress,
+                        startedAt = uiState.streamPrepareStartedAt,
                     )
+                    if (uiState.canCancelStreamResolution) {
+                        TextButton(onClick = viewModel::cancelStreamResolution) {
+                            Text("Cancel")
+                        }
+                    }
                 }
                 if (uiState.pendingFiles.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
@@ -1114,10 +1141,28 @@ internal object DetailPrimaryActionLabel {
 private fun DownloadProgressStatus(
     message: String,
     progress: Float?,
+    startedAt: Long? = null,
 ) {
+    // A provider caching a torrent reports no percentage, so without a ticking
+    // elapsed time the same sentence sat there unchanged for minutes and read
+    // as hung rather than working.
+    val elapsedLabel = startedAt?.let { start ->
+        val elapsed = remember { mutableLongStateOf(0L) }
+        LaunchedEffect(start) {
+            while (true) {
+                elapsed.longValue = (System.currentTimeMillis() - start).coerceAtLeast(0L)
+                delay(1_000L)
+            }
+        }
+        formatElapsed(elapsed.longValue)
+    }
     Column {
         Text(
-            if (progress != null) "$message • ${progress.formatPercent()}" else message,
+            listOfNotNull(
+                message,
+                progress?.formatPercent(),
+                elapsedLabel,
+            ).joinToString(" • "),
             style = MaterialTheme.typography.bodySmall,
             color = Primary,
         )
@@ -1139,6 +1184,13 @@ private fun DownloadProgressStatus(
             }
         }
     }
+}
+
+private fun formatElapsed(elapsedMs: Long): String {
+    val totalSeconds = elapsedMs / 1_000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return if (minutes > 0L) "${minutes}m ${seconds}s elapsed" else "${seconds}s elapsed"
 }
 
 /** Metadata pill, matching the chip treatment from the Home and Player passes
@@ -1506,6 +1558,7 @@ private fun SourceResultCard(
     preference: AudiobookDeliveryPreference,
     torBoxEnabled: Boolean,
     realDebridEnabled: Boolean,
+    cacheAvailability: DebridCacheAvailability,
     onStream: (LibraryItemEntity) -> Unit,
     onDownload: (LibraryItemEntity) -> Unit,
 ) {
@@ -1514,8 +1567,15 @@ private fun SourceResultCard(
     // query, often with the same book indexed under several slightly-different
     // titles, casings, or source labels. Without deduplication users see 5+
     // near-identical rows.
-    val dedupedItems = SourceResultDeduper.dedupe(source.items).filterNot { item ->
-        excludedCandidate?.let { item.matchesSource(it) } == true
+    // Ranked here as well as in the ViewModel: the live cache probe lands after the
+    // search, and a copy it reports as cached should take the top slot when it does.
+    val dedupedItems = remember(source.items, excludedCandidate, target, cacheAvailability, torBoxEnabled, realDebridEnabled) {
+        val visible = SourceResultDeduper.dedupe(source.items).filterNot { item ->
+            excludedCandidate?.let { item.matchesSource(it) } == true
+        }
+        target?.let {
+            SourceTrustMapper.rank(it, visible, torBoxEnabled, realDebridEnabled, cacheAvailability)
+        } ?: visible
     }
     if (!SourceSearchProgress.shouldShowCard(source, visibleItemCount = dedupedItems.size)) return
     val lowConfidenceItems = if (target == null) {
@@ -1585,6 +1645,15 @@ private fun SourceResultCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        } else if (source.usedFallback) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "No exact matches; showing broader title matches.",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         visiblePrimaryItems.forEach { item ->
@@ -1597,6 +1666,7 @@ private fun SourceResultCard(
                 preference = preference,
                 torBoxEnabled = torBoxEnabled,
                 realDebridEnabled = realDebridEnabled,
+                cacheAvailability = cacheAvailability,
                 onStream = onStream,
                 onDownload = onDownload,
             )
@@ -1626,6 +1696,7 @@ private fun SourceResultCard(
                 preference = preference,
                 torBoxEnabled = torBoxEnabled,
                 realDebridEnabled = realDebridEnabled,
+                cacheAvailability = cacheAvailability,
                 onStream = onStream,
                 onDownload = onDownload,
                 )
@@ -1643,6 +1714,7 @@ private fun RecommendedSourceCard(
     preference: AudiobookDeliveryPreference,
     torBoxEnabled: Boolean,
     realDebridEnabled: Boolean,
+    cacheAvailability: DebridCacheAvailability,
     onStreamRecommended: () -> Unit,
     onStreamExact: (LibraryItemEntity) -> Unit,
     onDownload: (LibraryItemEntity) -> Unit,
@@ -1658,7 +1730,7 @@ private fun RecommendedSourceCard(
             .padding(14.dp),
     ) {
         Text(
-            text = "RECOMMENDED",
+            text = "SUGGESTED MATCH",
             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
             color = Primary,
             fontWeight = FontWeight.Bold,
@@ -1671,7 +1743,7 @@ private fun RecommendedSourceCard(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Why this version: ${recommendation.summary}",
+            text = "Ranked using metadata and availability. ${recommendation.summary}",
             style = MaterialTheme.typography.bodySmall,
             color = OnSurfaceVariant,
         )
@@ -1685,6 +1757,7 @@ private fun RecommendedSourceCard(
             preference = preference,
             torBoxEnabled = torBoxEnabled,
             realDebridEnabled = realDebridEnabled,
+            cacheAvailability = cacheAvailability,
             onStream = onStreamExact,
             onDownload = onDownload,
             onPrimaryStream = onStreamRecommended,
@@ -1702,6 +1775,7 @@ private fun SourceItemRow(
     preference: AudiobookDeliveryPreference,
     torBoxEnabled: Boolean,
     realDebridEnabled: Boolean,
+    cacheAvailability: DebridCacheAvailability,
     onStream: (LibraryItemEntity) -> Unit,
     onDownload: (LibraryItemEntity) -> Unit,
     onPrimaryStream: (() -> Unit)? = null,
@@ -1738,6 +1812,9 @@ private fun SourceItemRow(
             SourceTrustLabels(
                 trustLabel = trustLabel,
                 stateLabel = item.downloadStateLabel(),
+            )
+            CacheStateLabel(
+                state = cacheAvailability.stateFor(item, torBoxEnabled, realDebridEnabled),
             )
             sourceDetailLines(item, source.scraperName).forEach { line ->
                 Spacer(Modifier.height(3.dp))
@@ -1810,6 +1887,36 @@ private fun LibraryItemEntity.matchesSource(other: LibraryItemEntity): Boolean =
         (remoteUrl.isNullOrBlank().not() && remoteUrl == other.remoteUrl)
 
 /**
+ * Says whether the provider already holds this torrent.
+ *
+ * Shown for every state including "not cached", which used to be filtered out
+ * of the recommendation summary — so an uncached pick looked identical to an
+ * instant one right up until the user tapped it and waited several minutes.
+ *
+ * Unknown is styled as its own muted state rather than borrowing the cached
+ * treatment: a source nobody has answered for must not read as ready to go.
+ */
+@Composable
+private fun CacheStateLabel(state: DebridCacheState) {
+    val label = state.label ?: return
+    val color = when (state) {
+        DebridCacheState.CACHED -> Primary
+        DebridCacheState.NOT_CACHED -> Warning
+        DebridCacheState.UNKNOWN -> OnSurfaceVariant
+        DebridCacheState.NOT_APPLICABLE -> OnSurfaceVariant
+    }
+    Spacer(Modifier.height(3.dp))
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        fontWeight = if (state == DebridCacheState.CACHED) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/**
  * Confidence reads as a coloured dot and label, with the download state trailing
  * it in the muted tone. The colours are the existing ones — gold, amber, red.
  */
@@ -1819,9 +1926,9 @@ private fun SourceTrustLabels(
     stateLabel: String,
 ) {
     val trustColor = when (trustLabel) {
-        "High confidence" -> Primary
-        "Medium confidence" -> Warning
-        "Low confidence" -> Error
+        "High match confidence" -> Primary
+        "Medium match confidence" -> Warning
+        "Low match confidence" -> Error
         else -> OnSurfaceVariant
     }
     Row(

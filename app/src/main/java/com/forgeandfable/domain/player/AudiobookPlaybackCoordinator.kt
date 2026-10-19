@@ -12,7 +12,17 @@ import kotlin.math.roundToLong
 sealed interface AudiobookPlaybackResult {
     data object Started : AudiobookPlaybackResult
     data class DownloadRequired(val source: LibraryItemEntity) : AudiobookPlaybackResult
-    data class Failed(val reason: AudiobookStreamResult) : AudiobookPlaybackResult
+    /**
+     * [retryable] is false where tapping Stream again cannot possibly work — a
+     * torrent the provider has declared failed, a release with no playable
+     * audio, or a preparation already continuing in the background. Offering a
+     * Retry button in those cases was the core of the old behaviour, where every
+     * distinct failure collapsed into "tap Stream again in a moment".
+     */
+    data class Failed(
+        val reason: AudiobookStreamResult,
+        val retryable: Boolean = true,
+    ) : AudiobookPlaybackResult
 }
 
 internal data class PlaybackCall(

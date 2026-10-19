@@ -57,4 +57,68 @@ class DebridStreamPreparePolicyTest {
         assertFalse(DebridStreamPreparePolicy.shouldPersistPreparedStream(filesReady = false))
         assertTrue(DebridStreamPreparePolicy.shouldPersistPreparedStream(filesReady = true))
     }
+
+    @Test
+    fun aPreparationWithATorrentIdIsRejoinedRatherThanRestarted() {
+        val now = 1_700_000_000_000L
+        assertTrue(
+            DebridStreamPreparePolicy.hasLivePreparation(
+                streamPrepareTorrentId = "42",
+                streamPrepareStartedAt = now - 10L * 60L * 1000L,
+                now = now,
+            ),
+        )
+    }
+
+    @Test
+    fun anExpiredPreparationIsStartedFresh() {
+        val now = 1_700_000_000_000L
+        assertFalse(
+            DebridStreamPreparePolicy.hasLivePreparation(
+                streamPrepareTorrentId = "42",
+                streamPrepareStartedAt = now - DebridStreamPreparePolicy.PREPARATION_EXPIRY_MS - 1L,
+                now = now,
+            ),
+        )
+    }
+
+    @Test
+    fun halfWrittenPreparationMarkersAreNotRejoined() {
+        val now = 1_700_000_000_000L
+        assertFalse(
+            DebridStreamPreparePolicy.hasLivePreparation(
+                streamPrepareTorrentId = null,
+                streamPrepareStartedAt = now,
+                now = now,
+            ),
+        )
+        assertFalse(
+            DebridStreamPreparePolicy.hasLivePreparation(
+                streamPrepareTorrentId = "  ",
+                streamPrepareStartedAt = now,
+                now = now,
+            ),
+        )
+        assertFalse(
+            DebridStreamPreparePolicy.hasLivePreparation(
+                streamPrepareTorrentId = "42",
+                streamPrepareStartedAt = null,
+                now = now,
+            ),
+        )
+    }
+
+    @Test
+    fun aClockThatMovedBackwardsStillRejoinsRatherThanDiscarding() {
+        // The torrent id is the provider own handle and is still valid even if
+        // the device clock disagrees about when the wait began.
+        val now = 1_700_000_000_000L
+        assertTrue(
+            DebridStreamPreparePolicy.hasLivePreparation(
+                streamPrepareTorrentId = "42",
+                streamPrepareStartedAt = now + 60_000L,
+                now = now,
+            ),
+        )
+    }
 }

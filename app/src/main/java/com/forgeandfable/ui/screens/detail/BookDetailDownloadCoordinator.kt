@@ -28,6 +28,7 @@ import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.RealDebridSourceIdentity
 import com.forgeandfable.domain.download.DownloadQueueControlPolicy
 import com.forgeandfable.domain.download.DownloadQueueController
+import com.forgeandfable.domain.player.DebridCacheProvider
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -56,6 +57,8 @@ internal class BookDetailDownloadCoordinator(
     private val downloadNetworkPolicy: DownloadNetworkPolicy,
     private val appContext: Context,
     private val downloadQueueController: DownloadQueueController,
+    /** Called once the user picks a file for a torrent they meant to stream. */
+    private val onStreamFileChosen: (LibraryItemEntity) -> Unit = {},
 ) {
     private val transferQueuer = BookDetailTransferQueuer(
         scope = scope,
@@ -79,11 +82,61 @@ internal class BookDetailDownloadCoordinator(
         }
     }
 
+    /**
+     * Offers the multi-file picker for a torrent the user wants to *stream*.
+     *
+     * The picker itself is the download path's, unchanged; only what happens
+     * after the pick differs. Before this, a multi-file torrent could be chosen
+     * for download but simply failed to stream, because the stream path had no
+     * way to ask the question.
+     */
+    suspend fun showStreamFileChoice(
+        item: LibraryItemEntity,
+        torrentId: String,
+        provider: DebridCacheProvider,
+    ) {
+        val files = when (provider) {
+            DebridCacheProvider.TORBOX -> {
+                val numeric = torrentId.toIntOrNull() ?: return
+                val torrent = torBoxRepository.fetchRemoteItem(
+                    TorBoxSourceType.TORRENT,
+                    numeric,
+                    TorBoxRepository.extractInfoHash(item.remoteUrl.orEmpty()),
+                ).getOrNull() ?: return
+                (torBoxRepository.readiness(torrent) as? TorBoxReadiness.Ready)
+                    ?.files
+                    ?.map { it.toPendingFile() }
+                    .orEmpty()
+            }
+            DebridCacheProvider.REAL_DEBRID -> {
+                val torrent = realDebridRepository.fetchTorrent(torrentId).getOrNull() ?: return
+                (realDebridRepository.readiness(torrent) as? RealDebridReadiness.Ready)
+                    ?.files
+                    ?.map { it.toPendingFile() }
+                    .orEmpty()
+            }
+        }
+        if (files.isEmpty()) return
+        uiState.update { it.copy(
+            sourceAddingId = null,
+            pendingFiles = files,
+            pendingLibraryItemId = item.id,
+            pendingTorrentId = torrentId,
+            pendingFileChoiceIntent = PendingFileChoiceIntent.STREAM,
+            sourceActionMessage = "Choose an audiobook file to play",
+            sourceActionError = null,
+        ) }
+    }
+
     fun chooseDebridFile(file: DebridDownloadableFile) {
         scope.launch {
             val itemId = uiState.value.pendingLibraryItemId ?: return@launch
             val torrentId = uiState.value.pendingTorrentId ?: return@launch
             val item = libraryRepository.getById(itemId) ?: return@launch
+            if (uiState.value.pendingFileChoiceIntent == PendingFileChoiceIntent.STREAM) {
+                chooseStreamFile(item, file)
+                return@launch
+            }
             runWithDownloadLock(item.id) {
                 when (file.provider) {
                     DownloadProvider.TORBOX -> {
@@ -98,6 +151,47 @@ internal class BookDetailDownloadCoordinator(
                 }
             }
         }
+    }
+
+    /**
+     * Records the picked file on the row and hands back to the stream path.
+     *
+     * Writing the provider file id is all that is needed: with a torrent id and
+     * a file id present the row satisfies
+     * [com.forgeandfable.ui.screens.detail.AudiobookSourceActionPolicy.isStreamEligible],
+     * so the ordinary stream flow can play it without preparing anything again.
+     */
+    private suspend fun chooseStreamFile(item: LibraryItemEntity, file: DebridDownloadableFile) {
+        val resolved = when (file.provider) {
+            DownloadProvider.TORBOX -> item.copy(
+                torBoxFileId = file.id,
+                mediaType = file.mediaType,
+                format = file.format,
+                fileSize = file.size,
+            )
+            DownloadProvider.REAL_DEBRID -> item.copy(
+                realDebridFileId = file.id,
+                mediaType = file.mediaType,
+                format = file.format,
+                fileSize = file.size,
+            )
+        }.copy(
+            streamPrepareTorrentId = null,
+            streamPrepareProvider = null,
+            streamPrepareStartedAt = null,
+        )
+        libraryRepository.update(resolved)
+        markMatchingSource(uiState, resolved)
+        uiState.update { it.copy(
+            item = it.item?.mergeDownloadState(resolved),
+            pendingFiles = emptyList(),
+            pendingLibraryItemId = null,
+            pendingTorrentId = null,
+            pendingFileChoiceIntent = PendingFileChoiceIntent.DOWNLOAD,
+            sourceActionMessage = null,
+            sourceActionError = null,
+        ) }
+        onStreamFileChosen(resolved)
     }
 
     fun retryPendingDownload() {
@@ -526,8 +620,21 @@ internal class BookDetailDownloadCoordinator(
                             files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
                             selectedFileId = currentItem.torBoxFileId,
                         )) {
-                            is DownloadContentSelection.Single -> readiness.files.firstOrNull { it.id == selection.fileId }
-                                ?.let { transferQueuer.maybeDownloadTorBoxFile(currentItem, torrent.id, it, manual) }
+                            is DownloadContentSelection.Single -> {
+                                val chosen = readiness.files.firstOrNull { it.id == selection.fileId }
+                                if (chosen == null) {
+                                    // Previously a `?.let`, so a selected file
+                                    // the provider no longer lists left the item
+                                    // parked in READY with no error and no
+                                    // transfer ever starting.
+                                    transferQueuer.markDownloadFailed(
+                                        currentItem,
+                                        "TorBox no longer lists the selected file. Try another version.",
+                                    )
+                                } else {
+                                    transferQueuer.maybeDownloadTorBoxFile(currentItem, torrent.id, chosen, manual)
+                                }
+                            }
                             is DownloadContentSelection.GroupedAudio -> transferQueuer.maybeDownloadGroupedTorBoxAudioParts(
                                 item = currentItem,
                                 torrentId = torrent.id,
@@ -678,8 +785,19 @@ internal class BookDetailDownloadCoordinator(
                             files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
                             selectedFileId = currentItem.realDebridFileId,
                         )) {
-                            is DownloadContentSelection.Single -> readiness.files.firstOrNull { it.id == selection.fileId }
-                                ?.let { transferQueuer.maybeDownloadRealDebridFile(currentItem, torrent.id, it, manual) }
+                            is DownloadContentSelection.Single -> {
+                                val chosen = readiness.files.firstOrNull { it.id == selection.fileId }
+                                if (chosen == null) {
+                                    // See the TorBox twin above: a `?.let` here
+                                    // swallowed the same failure silently.
+                                    transferQueuer.markDownloadFailed(
+                                        currentItem,
+                                        "Real-Debrid no longer lists the selected file. Try another version.",
+                                    )
+                                } else {
+                                    transferQueuer.maybeDownloadRealDebridFile(currentItem, torrent.id, chosen, manual)
+                                }
+                            }
                             is DownloadContentSelection.GroupedAudio -> transferQueuer.maybeDownloadGroupedRealDebridAudioParts(
                                 item = currentItem,
                                 torrentId = torrent.id,
@@ -721,6 +839,7 @@ internal class BookDetailDownloadCoordinator(
             pendingFiles = files.filter { it.id in compatibleIds }.map { it.toPendingFile() },
             pendingLibraryItemId = item.id,
             pendingTorrentId = torrentId.toString(),
+            pendingFileChoiceIntent = PendingFileChoiceIntent.DOWNLOAD,
             sourceActionMessage = "Choose an audiobook file to download",
             sourceActionError = null,
         ) }
@@ -737,6 +856,7 @@ internal class BookDetailDownloadCoordinator(
             pendingFiles = files.filter { it.id in compatibleIds }.map { it.toPendingFile() },
             pendingLibraryItemId = item.id,
             pendingTorrentId = torrentId,
+            pendingFileChoiceIntent = PendingFileChoiceIntent.DOWNLOAD,
             sourceActionMessage = "Choose an audiobook file to download",
             sourceActionError = null,
         ) }

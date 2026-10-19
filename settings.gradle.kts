@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "ForgeAndFable"
 include(":app")
+include(":benchmark")

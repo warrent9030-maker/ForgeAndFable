@@ -23,7 +23,12 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
@@ -31,6 +36,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.logging.Logger
+import kotlin.coroutines.resume
 import kotlin.math.max
 
 /**
@@ -63,6 +69,7 @@ class ScraperEngine(
      * @param query    The user's search term. Fills `{query}` and is the `{TITLE}` fallback.
      * @param title    Book title, when the caller has it separate from [query].
      * @param author   Book author. Used only to rank results; `{AUTHOR}` is always empty.
+     * @param maxPages Caps a paginated endpoint below its configured page count.
      * @return         List of parsed library items (not yet persisted).
      */
     suspend fun search(
@@ -70,9 +77,10 @@ class ScraperEngine(
         query: String,
         title: String? = null,
         author: String? = null,
+        maxPages: Int? = null,
     ): Result<List<LibraryItemEntity>> {
         val values = TemplateValues.resolve(query, title)
-        return executeSearch(config, values).map { items ->
+        return executeSearch(config, values, maxPages).map { items ->
             SourceResultRanker.rank(
                 items,
                 values.title,
@@ -86,16 +94,67 @@ class ScraperEngine(
     private suspend fun executeSearch(
         config: ScraperConfigEntity,
         values: TemplateValues,
-    ): Result<List<LibraryItemEntity>> = runCatching {
+        maxPages: Int?,
+    ): Result<List<LibraryItemEntity>> = cancellableResult {
         val contract = JsonScraperParser.parse(config.configJson)
             ?: throw IllegalArgumentException("Invalid source config JSON")
+        fetchEndpoint(contract, contract.endpoints.search, config, values, maxPages)
+    }
 
-        val endpoint = contract.endpoints.search
+    /**
+     * Whether the search endpoint sends the free-text `{query}`, as opposed to only
+     * `{TITLE}`/`{AUTHOR}`. An unreadable contract counts as true, so callers err
+     * toward sending a request rather than skipping one.
+     */
+    fun searchUsesQueryText(config: ScraperConfigEntity): Boolean {
+        val search = JsonScraperParser.parse(config.configJson)?.endpoints?.search ?: return true
+        return sequenceOf(search.path, search.body.orEmpty())
+            .plus(search.params.keys)
+            .plus(search.params.values)
+            .any { it.contains("{query}", ignoreCase = true) }
+    }
+
+    /**
+     * Fetch the source's configured browse feed for background synchronisation.
+     * Search-only contracts deliberately return an empty result: sending an
+     * empty query to their search endpoint commonly produces a 400 response.
+     */
+    suspend fun sync(config: ScraperConfigEntity): Result<SyncBatch> = cancellableResult {
+        val contract = JsonScraperParser.parse(config.configJson)
+            ?: throw IllegalArgumentException("Invalid source config JSON")
+        val endpoint = sequenceOf(contract.endpoints.newReleases, contract.endpoints.trending)
+            .filterNotNull()
+            .firstOrNull { !it.requiresNonEmptyQuery() }
+        if (endpoint == null) {
+            SyncBatch(emptyList(), attempted = false)
+        } else {
+            SyncBatch(fetchEndpoint(contract, endpoint, config, TemplateValues.resolve("", null)), attempted = true)
+        }
+    }
+
+    data class SyncBatch(val items: List<LibraryItemEntity>, val attempted: Boolean)
+
+    private suspend inline fun <T> cancellableResult(crossinline block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        Result.failure(error)
+    }
+
+    private suspend fun fetchEndpoint(
+        contract: ScraperContract,
+        endpoint: EndpointDef,
+        config: ScraperConfigEntity,
+        values: TemplateValues,
+        maxPagesOverride: Int? = null,
+    ): List<LibraryItemEntity> {
         val pagination = endpoint.pagination
             ?.normalized()
+            ?.let { pagination -> maxPagesOverride?.let { pagination.copy(maxPages = it.coerceIn(1, pagination.maxPages)) } ?: pagination }
             ?.takeUnless { it.strategy == PaginationStrategy.NONE }
 
-        if (pagination == null) {
+        return if (pagination == null) {
             fetchPage(
                 contract = contract,
                 endpoint = endpoint,
@@ -113,6 +172,15 @@ class ScraperEngine(
             )
         }
     }
+
+    private fun EndpointDef.requiresNonEmptyQuery(): Boolean =
+        sequenceOf(path, body.orEmpty())
+            .plus(params.keys)
+            .plus(params.values)
+            .any { value ->
+                value.contains("{query}", ignoreCase = true) ||
+                    value.contains("{title}", ignoreCase = true)
+            }
 
     // ── Private helpers ──────────────────────────────────────────
 
@@ -138,6 +206,8 @@ class ScraperEngine(
                     values = values,
                     pageParams = pageParams,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (pageIndex == 0) throw e
                 logger.warning(
@@ -206,7 +276,7 @@ class ScraperEngine(
             allowInlineCredential = config.id <= 0L,
         )
 
-        httpClient.newCall(request).await().use { response ->
+        httpClient.newCall(request).awaitBody().let { response ->
             if (response.isRedirect) {
                 throw IOException("Source redirects are not allowed")
             }
@@ -214,8 +284,7 @@ class ScraperEngine(
                 throw Exception("HTTP ${response.code}: ${response.message}")
             }
 
-            val body = response.body?.safeString(ScraperRequestPolicy.MAX_RESPONSE_BYTES)
-                ?: throw Exception("Empty response body")
+            val body = response.body ?: throw Exception("Empty response body")
             val rootJson = ScraperJsonBody.parse(body, json)
 
             val items = resolveJsonPath(rootJson, endpoint.responseMapping.itemsPath)?.let {
@@ -227,7 +296,7 @@ class ScraperEngine(
                     mapToLibraryItem(element, endpoint.responseMapping, config, contract)
                 },
                 rootJson = rootJson,
-                retryAfterDelayMs = response.header("Retry-After")?.toRetryAfterDelayMs(),
+                retryAfterDelayMs = response.retryAfter?.toRetryAfterDelayMs(),
             )
         }
     }
@@ -732,12 +801,45 @@ private fun okhttp3.ResponseBody.safeString(maxBytes: Long): String {
 }
 
 /**
- * Suspend-friendly wrapper for OkHttp's blocking execute().
- * In production, use a proper async HTTP client; this is kept simple
- * for the architecture sketch.
+ * Reads the complete response on OkHttp's dispatcher before resuming the
+ * coroutine. This keeps cancellation attached while the body is being read
+ * and closes the response on every path.
  */
-private suspend fun okhttp3.Call.await(): okhttp3.Response {
-    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        execute()
-    }
+private data class FetchedResponse(
+    val code: Int,
+    val message: String,
+    val isRedirect: Boolean,
+    val retryAfter: String?,
+    val body: String?,
+) {
+    val isSuccessful: Boolean get() = code in 200..299
+}
+
+private suspend fun Call.awaitBody(): FetchedResponse = suspendCancellableCoroutine { continuation ->
+    continuation.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            if (continuation.isActive) continuation.resumeWith(Result.failure(e))
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            try {
+                val body = response.body?.safeString(ScraperRequestPolicy.MAX_RESPONSE_BYTES)
+                val fetched = FetchedResponse(
+                    code = response.code,
+                    message = response.message,
+                    isRedirect = response.isRedirect,
+                    retryAfter = response.header("Retry-After"),
+                    body = body,
+                )
+                if (continuation.isActive) {
+                    continuation.resumeWith(Result.success(fetched))
+                }
+            } catch (error: Throwable) {
+                if (continuation.isActive) continuation.resumeWith(Result.failure(error))
+            } finally {
+                response.close()
+            }
+        }
+    })
 }

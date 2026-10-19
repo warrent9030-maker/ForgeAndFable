@@ -5,6 +5,7 @@ import com.forgeandfable.data.remote.TorBoxApi
 import com.forgeandfable.data.remote.model.TorBoxMyListResponse
 import com.forgeandfable.data.remote.model.TorBoxQueuedTorrent
 import com.forgeandfable.data.remote.model.TorBoxTorrent
+import com.forgeandfable.data.remote.model.isCachedFor
 import com.forgeandfable.data.remote.model.resolvedItemId
 import com.forgeandfable.data.remote.model.resolvedTorrentId
 import com.forgeandfable.domain.model.ContentSource
@@ -43,7 +44,7 @@ class TorBoxRepository(
     suspend fun checkCached(hash: String): Result<Boolean> = runCatching {
         val response = torBoxApi.checkCached(hash)
         if (response.success) {
-            response.data?.cached ?: false
+            response.isCachedFor(hash)
         } else {
             throw Exception(SensitiveDataRedactor.redactMessage(response.detail) ?: "Cache check failed")
         }
@@ -544,7 +545,9 @@ class TorBoxRepository(
         }
 
         return mappedItems + nonGroupedFiles.map { file ->
-            val fileBase = stripExt(file.name)
+            // Providers sometimes put the containing directory in the displayed name.
+            // Use the leaf so folder labels do not become part of inferred metadata.
+            val fileBase = stripExt(file.name.substringAfterLast('/').substringAfterLast('\\'))
             val (fileTitle, fileAuthor) = parseTitleAuthor(fileBase)
 
             LibraryItemEntity(
@@ -578,17 +581,36 @@ class TorBoxRepository(
     }
 
     private fun parseTitleAuthor(name: String): Pair<String, String> {
+        val cleanName = name.substringAfterLast('/').substringAfterLast('\\').trim()
         val byMatch = Regex("""^(.+?)\s+by\s+(.+)$""", RegexOption.IGNORE_CASE)
-            .find(name.trim())
+            .find(cleanName)
         if (byMatch != null) {
             return byMatch.destructured.let { (t, a) -> t.trim() to a.trim() }
         }
-        val dashMatch = Regex("""^(.+?)\s*[–—-]\s*(.+)$""")
-            .find(name.trim())
+        // Require whitespace around a hyphen: this preserves titles such as
+        // "looking-glass". En/em dashes are accepted in the same form.
+        val dashMatch = Regex("""^(.+?)\s+[–—-]\s+(.+)$""")
+            .find(cleanName)
         if (dashMatch != null) {
-            return dashMatch.destructured.let { (t, a) -> t.trim() to a.trim() }
+            val (left, right) = dashMatch.destructured.let { (t, a) -> t.trim() to a.trim() }
+            // Inbox names are occasionally author-first. Reverse only when the
+            // left side looks like a two-word personal name and the title is
+            // clearly longer; this avoids guessing for ordinary title-first names.
+            val leftWords = left.split(Regex("\\s+")).filter(String::isNotBlank)
+            val rightWords = right.split(Regex("\\s+")).filter(String::isNotBlank)
+            val looksLikePerson = leftWords.size in 2..3 && leftWords.all {
+                it.firstOrNull()?.isUpperCase() == true && it.any(Char::isLetter)
+            }
+            val rightLooksLikePerson = rightWords.size in 2..3 && rightWords.all {
+                it.firstOrNull()?.isUpperCase() == true && it.any(Char::isLetter)
+            }
+            val leftIsAllCaps = left.any(Char::isLetter) && left.filter(Char::isLetter).all(Char::isUpperCase)
+            if (looksLikePerson && !leftIsAllCaps && !rightLooksLikePerson && rightWords.size > leftWords.size) {
+                return right to left
+            }
+            return left to right
         }
-        return name.trim() to "Unknown"
+        return cleanName to "Unknown"
     }
 
     private fun inferMediaType(filename: String): MediaType {

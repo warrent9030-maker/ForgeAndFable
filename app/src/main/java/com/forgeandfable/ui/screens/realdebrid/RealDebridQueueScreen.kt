@@ -80,7 +80,7 @@ fun RealDebridQueueScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Live status from your Real-Debrid torrents.",
+                    "Track processing and download status in your Real-Debrid account.",
                     style = MaterialTheme.typography.bodySmall,
                     color = OnSurfaceVariant,
                 )

@@ -1,0 +1,7 @@
+INSTRUMENTATION_STATUS: stream=SOURCE QA: connection-test: total=24, audio=6, ebooks=18, usableLinks=24, ms=7356
+INSTRUMENTATION_STATUS: stream=SOURCE QA: dune-title-only: total=120, audio=27, ebooks=93, usableLinks=120, ms=8447
+INSTRUMENTATION_STATUS: stream=SOURCE QA: dune-author: total=11, audio=5, ebooks=6, usableLinks=11, ms=6102
+INSTRUMENTATION_STATUS: stream=SOURCE QA: dune-first-contributor: total=0, audio=0, ebooks=0, usableLinks=0, ms=10127
+INSTRUMENTATION_STATUS: stream=SOURCE QA: dune-six-contributors: total=0, audio=0, ebooks=0, usableLinks=0, ms=8218
+INSTRUMENTATION_STATUS: stream=SOURCE QA: alice-author: total=7, audio=2, ebooks=5, usableLinks=7, ms=7809
+OK (1 test)

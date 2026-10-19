@@ -188,6 +188,34 @@ class AppStorageDownloaderTest {
     }
 
     @Test
+    fun resumableTransferUsesValidatorAndAppends206() = withDownloader { downloader, server, directory ->
+        server.enqueue(MockResponse().setHeader("ETag", "\"v1\"").setBody("abcdef"))
+        val first = runBlocking {
+            downloader.downloadToAppStorage(server.url("/resume").toString(), "Resume.m4b", transferIdentity = "stable") { throw CancellationException("pause") }
+        }
+        assertTrue(first.isFailure)
+        val partial = directory.listFiles().orEmpty().single { it.name.endsWith(".part") }
+        val retainedLength = partial.length()
+        server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", "\"v1\"").setHeader("Content-Range", "bytes ${partial.length()}-${partial.length() + 2}/9").setBody("ghi"))
+        val result = runBlocking { downloader.downloadToAppStorage(server.url("/resume").toString(), "Resume.m4b", transferIdentity = "stable") }
+        assertTrue(result.isSuccess)
+        assertEquals("abcdefghi", java.io.File(result.getOrThrow()).readText())
+        server.takeRequest()
+        val request = server.takeRequest()
+        assertEquals("bytes=$retainedLength-", request.getHeader("Range"))
+        assertEquals("\"v1\"", request.getHeader("If-Range"))
+    }
+
+    @Test
+    fun unsolicited206IsRejectedAndDoesNotAppend() = withDownloader { downloader, server, directory ->
+        directory.resolve(".Resume.m4b.deadbeef.part").writeText("old")
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 0-2/3").setBody("new")) }
+        val result = runBlocking { downloader.downloadToAppStorage(server.url("/bad").toString(), "Resume.m4b", transferIdentity = "stable") }
+        assertTrue(result.isFailure)
+        assertEquals("old", directory.resolve(".Resume.m4b.deadbeef.part").readText())
+    }
+
+    @Test
     fun unknownSizeReportsBytesAndFinalizationBeforeCommitting() = withDownloader { downloader, server, directory ->
         server.enqueue(MockResponse().setChunkedBody("audio-bytes", 2))
         val events = mutableListOf<TransferProgress>()

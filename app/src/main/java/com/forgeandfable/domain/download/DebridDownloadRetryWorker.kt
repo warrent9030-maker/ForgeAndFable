@@ -23,6 +23,7 @@ import com.forgeandfable.data.download.DownloadContentSelection
 import com.forgeandfable.data.download.DownloadContentSelectionPolicy
 import com.forgeandfable.data.download.DownloadNetworkPolicy
 import com.forgeandfable.data.download.MultipartDownloadResumePolicy
+import com.forgeandfable.data.download.TransferIdentityPolicy
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.auth.DebridProviderKey
@@ -52,6 +53,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -91,11 +94,9 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         activeStates[id]?.copy(detail = activity.label(now))?.let { state ->
                             activeStates[id] = state
                             notifications.notifyItem(state)
+                            notifications.updateSummary(state)
                         }
                     }
-                }
-                synchronized(notificationLock) {
-                    if (activeStates.isNotEmpty()) notifications.notifySummary(activeStates.values)
                 }
             }
         }
@@ -178,10 +179,26 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         process = { processItem(it) == PendingResult.Waiting },
                     )) shouldRetry = true
             } finally {
-                DebridDownloadLocks.release(item.id)
+                releaseTransfer(item)
             }
         }
         return if (shouldRetry) Result.retry() else Result.success()
+    }
+
+    private suspend fun releaseTransfer(item: LibraryItemEntity) {
+        try {
+            // A WorkManager cancellation can bypass the normal transfer result fold.
+            // Keep the item lock until durable cancellation cleanup has completed.
+            withContext(NonCancellable) {
+                val latest = libraryRepository.getById(item.id)
+                if (latest == null || latest.downloadCancellationRequested) {
+                    discardPartialTransfers(latest ?: item)
+                    notifications.cancelItem(item.id)
+                }
+            }
+        } finally {
+            DebridDownloadLocks.release(item.id)
+        }
     }
 
     private suspend fun processItem(item: LibraryItemEntity): PendingResult {
@@ -359,6 +376,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             url = resolved.url,
             fileNameHint = file.name,
             bearerToken = torBoxDownloadToken(token, resolved.url),
+            transferIdentity = TransferIdentityPolicy.forItem(downloading, "TORBOX", file.id, sourceType.name),
             onTransfer = { reportTransfer(downloading, it) },
         ).fold(
             onSuccess = { path ->
@@ -433,6 +451,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                     url = resolved.url,
                     fileNameHint = groupedPartFileName(downloading, index, part),
                     bearerToken = torBoxDownloadToken(token, resolved.url),
+                    transferIdentity = TransferIdentityPolicy.forItem(downloading, "TORBOX", part.id, sourceType.name),
                     onTransfer = multipartReporter(downloading, index, downloadedParts),
                 ).fold(
                     onSuccess = { path ->
@@ -489,6 +508,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         appStorageDownloader.downloadToAppStorage(
             url = resolved.downloadUrl,
             fileNameHint = resolved.fileName ?: resolvedFile.name,
+            transferIdentity = TransferIdentityPolicy.forItem(resolvedItem, "REAL_DEBRID", resolvedFile.id),
             onTransfer = { reportTransfer(downloading, it) },
         ).fold(
             onSuccess = { path ->
@@ -556,6 +576,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 appStorageDownloader.downloadToAppStorage(
                     url = resolution.downloadUrl,
                     fileNameHint = resolution.fileName ?: groupedPartFileName(downloading, index, part),
+                    transferIdentity = TransferIdentityPolicy.forItem(downloading, "REAL_DEBRID", part.id),
                     onTransfer = multipartReporter(downloading, index, downloadedParts),
         ).fold(
                     onSuccess = { path ->
@@ -600,6 +621,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         appStorageDownloader.downloadToAppStorage(
             url = resolved.downloadUrl,
             fileNameHint = resolved.fileName ?: directFileName(downloading),
+            transferIdentity = TransferIdentityPolicy.forItem(downloading, "REAL_DEBRID_DIRECT", 0),
             onTransfer = { reportTransfer(downloading, it) },
         ).fold(
             onSuccess = { path ->
@@ -757,6 +779,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     }
 
     private suspend fun markCancelled(item: LibraryItemEntity) {
+        discardPartialTransfers(item)
         libraryRepository.updateTransferState(
             item.copy(
                 downloadStatus = DownloadStatus.NONE,
@@ -767,8 +790,13 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         clearDownloadNotification(item.id)
     }
 
+    private fun discardPartialTransfers(item: LibraryItemEntity) {
+        TransferIdentityPolicy.forItem(item).forEach(appStorageDownloader::discardPartialForIdentity)
+    }
+
     private fun startDownloadNotification(item: LibraryItemEntity) {
         activeStates[item.id] = DownloadProgressState(itemId = item.id, title = item.title)
+        notifications.updateSummary(activeStates.getValue(item.id), force = true)
         speedTrackers[item.id] = DownloadProgressState.SpeedTracker()
         lastProgressNotifyAt.remove(item.id)
         lastHaltCheckAt.remove(item.id)
@@ -810,7 +838,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             )
             activeStates[item.id] = state
             notifications.notifyItem(state)
-            notifications.notifySummary(activeStates.values)
+            notifications.updateSummary(state)
             runBlocking { libraryRepository.updateDownloadProgress(item.id, overall) }
         }
     }
@@ -833,11 +861,6 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             // through here, so this is the one place a stale bar can be retired.
             runBlocking { libraryRepository.updateDownloadProgress(itemId, 0f) }
             notifications.cancelItem(itemId)
-            if (activeStates.isEmpty()) {
-                notifications.cancelSummary()
-            } else {
-                notifications.notifySummary(activeStates.values)
-            }
         }
     }
 
@@ -849,11 +872,6 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             lastProgressNotifyAt.remove(item.id)
             lastHaltCheckAt.remove(item.id)
             notifications.notifyPaused(item)
-            if (activeStates.isEmpty()) {
-                notifications.cancelSummary()
-            } else {
-                notifications.notifySummary(activeStates.values)
-            }
         }
     }
 

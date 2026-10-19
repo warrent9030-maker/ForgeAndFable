@@ -45,7 +45,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ListeningPositionHistoryEntity::class,
         BulkExportJobEntity::class,
     ],
-    version = 28,
+    version = 29,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -71,7 +71,7 @@ abstract class AppDatabase : RoomDatabase() {
          * database was on 25, so backups were being labelled with a version
          * that was not theirs.
          */
-        const val VERSION = 28
+        const val VERSION = 29
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -572,6 +572,24 @@ abstract class AppDatabase : RoomDatabase() {
                         "ON `library_items` (`edition_group_id`)",
                 )
                 db.execSQL("ALTER TABLE `progress` ADD COLUMN `mirrored_from_item_id` INTEGER")
+            }
+        }
+
+        /**
+         * Makes debrid stream preparation durable, so the multi-minute wait for
+         * an uncached torrent survives leaving the detail screen.
+         *
+         * All three columns are added bare, with no `DEFAULT` clause, because
+         * SQLite does not record an added column's default in
+         * `PRAGMA table_info`; the matching entity fields therefore declare no
+         * `defaultValue` either. See MIGRATION_25_26 for what happens when the
+         * two disagree.
+         */
+        val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `library_items` ADD COLUMN `stream_prepare_torrent_id` TEXT")
+                db.execSQL("ALTER TABLE `library_items` ADD COLUMN `stream_prepare_provider` TEXT")
+                db.execSQL("ALTER TABLE `library_items` ADD COLUMN `stream_prepare_started_at` INTEGER")
             }
         }
     }

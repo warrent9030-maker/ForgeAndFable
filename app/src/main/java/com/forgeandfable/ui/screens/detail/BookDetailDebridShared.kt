@@ -19,9 +19,7 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.LibrarySynopsisPolicy
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
-import com.forgeandfable.domain.player.DEBRID_STREAM_STILL_PREPARING
 import com.forgeandfable.domain.player.DebridStreamPreparePolicy
-import com.forgeandfable.domain.player.TORRENT_SOURCE_NEEDS_DOWNLOAD
 import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -53,15 +51,6 @@ internal fun providerActionError(error: Throwable?, fallback: String): String =
 
 internal fun providerActionError(message: String): String =
     SensitiveDataRedactor.redactMessage(message)?.takeIf { it.isNotBlank() } ?: message
-
-internal fun debridStreamFailureMessage(
-    torBoxEnabled: Boolean,
-    realDebridEnabled: Boolean,
-): String = if (!torBoxEnabled && !realDebridEnabled) {
-    TORRENT_SOURCE_NEEDS_DOWNLOAD
-} else {
-    DEBRID_STREAM_STILL_PREPARING
-}
 
 /**
  * Runs [block] while holding the per-item download lock. Returns false (and

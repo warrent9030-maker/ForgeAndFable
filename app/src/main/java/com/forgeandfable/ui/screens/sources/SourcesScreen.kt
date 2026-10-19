@@ -341,6 +341,11 @@ fun SourcesScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
+                Text(
+                    "Test checks a small sample query to verify the source responds. Sync Now only uses browse feeds; search-only sources cannot populate the library from a search.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
 
                 if (uiState.providers.isEmpty()) {
                     Text(
@@ -391,7 +396,7 @@ fun SourcesScreen(
                             Text(provider.description, color = OnSurfaceVariant)
                         }
                         Text(
-                            "This source has been validated but is not saved yet. Add it only if you trust its provider and requested permissions.",
+                            "The source configuration passed format checks but is not saved yet. Its content and permissions have not been verified. Add it only if you trust its provider and requested permissions.",
                             style = MaterialTheme.typography.bodySmall,
                             color = OnSurfaceVariant,
                         )
