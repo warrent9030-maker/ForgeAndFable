@@ -239,7 +239,7 @@ class BookDetailViewModel @Inject constructor(
 
     /**
      * Run all active scrapers against this book's title to populate the Sources
-     * section. The author is kept for ranking the results. Each scraper publishes
+     * section. The author and trust score order the results. Each scraper publishes
      * its own row as soon as it finishes so a slow provider does not hide the others.
      */
     private suspend fun searchSources(
@@ -278,9 +278,15 @@ class BookDetailViewModel @Inject constructor(
                     val sourceResult = result?.fold(
                         onSuccess = { items ->
                             val filtered = items.filter { it.mediaType == targetMediaType }
+                            val state = _uiState.value
                             SourceResult(
                                 scraperName = scraper.name,
-                                items = SourceTrustMapper.collapseDuplicates(filtered),
+                                items = SourceTrustMapper.rank(
+                                    target = item,
+                                    items = SourceTrustMapper.collapseDuplicates(filtered),
+                                    torBoxEnabled = state.torBoxEnabled,
+                                    realDebridEnabled = state.realDebridEnabled,
+                                ),
                             )
                         },
                         onFailure = { error ->
