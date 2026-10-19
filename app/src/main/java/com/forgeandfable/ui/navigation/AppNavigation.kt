@@ -64,6 +64,7 @@ object Routes {
     const val SETTINGS_BACKUP = "settings/backup"
     const val SETTINGS_PRIVACY = "settings/privacy"
     const val SEARCH = "search"
+    const val DOWNLOADS = "downloads"
     const val PLAYER = "player"
     const val TORBOX_QUEUE = "torbox_queue"
     const val REALDEBRID_QUEUE = "realdebrid_queue"
@@ -101,6 +102,14 @@ fun AppNavigation(
         popEnterTransition = { fadeIn(animationSpec = tween(transitionMs)) },
         popExitTransition = { fadeOut(animationSpec = tween(transitionMs)) },
     ) {
+        composable(Routes.DOWNLOADS) {
+            val viewModel: LibraryViewModel = hiltViewModel()
+            com.forgeandfable.ui.screens.home.DownloadsScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onItemClick = { navController.navigate(Routes.bookDetailRoute(it)) },
+            )
+        }
         // ── Home (activity overview) ────────────────────────────
         composable(Routes.HOME) {
             val libraryViewModel: LibraryViewModel = hiltViewModel()
@@ -116,6 +125,7 @@ fun AppNavigation(
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                 onNavigateToDiscover = { navController.navigateToBottomTab(Routes.DISCOVER) },
                 onNavigateToLibrary = { navController.navigateToBottomTab(Routes.LIBRARY) },
+                onNavigateToDownloads = { navController.navigate(Routes.DOWNLOADS) },
             )
         }
 
@@ -316,6 +326,7 @@ fun AppNavigation(
             PlayerScreen(
                 viewModel = playerViewModel,
                 onNavigateBack = { navController.popBackStack() },
+                onOpenBook = { navController.navigate(Routes.bookDetailRoute(it)) },
             )
         }
     }

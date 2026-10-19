@@ -34,10 +34,11 @@ object AudiobookDeliveryPlanner {
         localMedia: AudiobookLocalMedia?,
         remoteStream: AudiobookRemoteStreamCapability,
     ): AudiobookDeliveryPlan = when (preference) {
-        AudiobookDeliveryPreference.STREAM_FIRST -> when (remoteStream) {
+        // A complete local copy wins under either preference; the preference
+        // only decides what happens when there is none.
+        AudiobookDeliveryPreference.STREAM_FIRST -> localMedia?.toPlan() ?: when (remoteStream) {
             AudiobookRemoteStreamCapability.Available -> AudiobookDeliveryPlan.Stream(source)
-            AudiobookRemoteStreamCapability.Unavailable ->
-                localMedia?.toPlan() ?: AudiobookDeliveryPlan.Unavailable
+            AudiobookRemoteStreamCapability.Unavailable -> AudiobookDeliveryPlan.Unavailable
         }
         AudiobookDeliveryPreference.DOWNLOAD_FIRST ->
             localMedia?.toPlan() ?: AudiobookDeliveryPlan.DownloadRequired(source)

@@ -77,6 +77,116 @@ class ScraperEngineTest {
     }
 
     @Test
+    fun searchFillsTitleAndAuthorPlaceholdersSeparately() {
+        server.enqueue(resultsResponse("inequality", "This is what inequality looks like"))
+        server.enqueue(resultsResponse("encoded", "Harry Potter & Dune"))
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val postConfig = ScraperConfigEntity(
+            name = "Title Author Source",
+            configJson = titleAuthorPostConfig(baseUrl),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+        val getConfig = ScraperConfigEntity(
+            name = "Title Author Query Source",
+            configJson = titleAuthorGetConfig(baseUrl),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val postResult = kotlinx.coroutines.runBlocking {
+            testEngine().search(
+                postConfig,
+                query = "This is what inequality looks like Youyenn Teo",
+                title = "This is what inequality looks like",
+                author = "Youyenn Teo",
+            )
+        }
+        val getResult = kotlinx.coroutines.runBlocking {
+            testEngine().search(
+                getConfig,
+                query = "Harry Potter & Dune Youyenn Teo",
+                title = "Harry Potter & Dune",
+                author = "Youyenn Teo",
+            )
+        }
+
+        assertTrue(postResult.isSuccess)
+        assertTrue(getResult.isSuccess)
+        val post = server.takeRequest()
+        assertEquals("POST", post.method)
+        assertEquals(
+            """{"title":"This is what inequality looks like","author":"","limit":20}""",
+            post.body.readUtf8(),
+        )
+        assertEquals(
+            "/search?title=Harry%20Potter%20%26%20Dune&author=&type=audiobook",
+            server.takeRequest().path,
+        )
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun searchUsesRawQueryForTitleWhenBookMetadataIsMissing() {
+        server.enqueue(emptyResultsResponse())
+
+        val config = ScraperConfigEntity(
+            name = "Title Author Source",
+            configJson = titleAuthorPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "This is what inequality looks like Youyenn Teo")
+        }
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrThrow().isEmpty())
+        assertEquals(1, server.requestCount)
+        assertEquals(
+            """{"title":"This is what inequality looks like Youyenn Teo","author":"","limit":20}""",
+            server.takeRequest().body.readUtf8(),
+        )
+    }
+
+    @Test
+    fun searchDecodesHtmlEntitiesInParsedTitleAndAuthor() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "results": [
+                        {
+                          "id": "greek-gods",
+                          "title": "Percy Jackson&#39;s Greek Gods",
+                          "author": "Rick &amp; Riordan",
+                          "url": "https://example.com/greek-gods.mp3",
+                          "format": "mp3"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val config = ScraperConfigEntity(
+            name = "Title Author Source",
+            configJson = titleAuthorPostConfig(server.url("/").toString().trimEnd('/')),
+            sourceType = ScraperSourceType.PASTED_JSON,
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            testEngine().search(config, "Percy Jackson's Greek Gods", title = "Percy Jackson's Greek Gods")
+        }
+
+        assertTrue(result.isSuccess)
+        val item = result.getOrThrow().single()
+        assertEquals("Percy Jackson's Greek Gods", item.title)
+        assertEquals("Rick & Riordan", item.author)
+    }
+
+    @Test
     fun searchResolvesRelativeMediaUrlAgainstScraperBaseUrl() {
         server.enqueue(
             MockResponse()
@@ -935,6 +1045,57 @@ class ScraperEngineTest {
                 "fileSizePath": "$.sizeBytes",
                 "debridCachePath": "$.debridCache",
                 "mediaTypeValue": "audiobook"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun titleAuthorPostConfig(baseUrl: String): String =
+        """
+        {
+          "name": "Title Author Source",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "POST",
+              "path": "/search",
+              "headers": {
+                "Content-Type": "application/json"
+              },
+              "body": "{\"title\":\"{TITLE}\",\"author\":\"{AUTHOR}\",\"limit\":20}",
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.id",
+                "mediaUrlPath": "$.url",
+                "formatPath": "$.format",
+                "mediaTypeValue": "audiobook"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+    private fun titleAuthorGetConfig(baseUrl: String): String =
+        """
+        {
+          "name": "Title Author Query Source",
+          "version": "1.0.0",
+          "baseUrl": "$baseUrl",
+          "endpoints": {
+            "search": {
+              "method": "GET",
+              "path": "/search?title={TITLE}&author={AUTHOR}&type=audiobook",
+              "responseMapping": {
+                "itemsPath": "$.results",
+                "titlePath": "$.title",
+                "authorPath": "$.author",
+                "idPath": "$.id",
+                "mediaUrlPath": "$.url",
+                "formatPath": "$.format"
               }
             }
           }

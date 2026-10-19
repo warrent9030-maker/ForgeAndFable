@@ -2,6 +2,8 @@ package com.forgeandfable.ui.screens.detail
 
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
+import com.forgeandfable.ui.components.DownloadStatusText
+import com.forgeandfable.domain.player.statusMessage
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -495,6 +497,21 @@ fun BookDetailScreen(
                         )
                     }
                 }
+                if (uiState.streamResolvingSourceId != null) {
+                    val elapsed by androidx.compose.runtime.produceState(0L, uiState.streamResolvingSourceId) {
+                        val start = android.os.SystemClock.elapsedRealtime()
+                        while (true) {
+                            value = (android.os.SystemClock.elapsedRealtime() - start) / 1_000L
+                            kotlinx.coroutines.delay(1_000L)
+                        }
+                    }
+                    Text("Preparing stream · ${elapsed}s elapsed", style = MaterialTheme.typography.bodySmall)
+                    androidx.compose.material3.TextButton(onClick = viewModel::cancelStreamPreparation) { Text("Cancel preparation") }
+                }
+                uiState.item?.takeIf { it.downloadStatus != DownloadStatus.NONE }?.let { stored ->
+                    Spacer(Modifier.height(8.dp))
+                    DownloadStatusText(stored)
+                }
                 uiState.sourceActionMessage?.let { message ->
                     Spacer(Modifier.height(8.dp))
                     DownloadProgressStatus(
@@ -605,7 +622,7 @@ fun BookDetailScreen(
         }
 
         if (MiniPlayerVisibility.shouldShow(
-                isPlaying = playerState.isPlaying,
+                isPlaying = playerState.playWhenReady,
                 durationMs = playerState.durationMs,
                 hasTitle = playerState.currentTitle.isNotBlank(),
             )
@@ -622,11 +639,14 @@ fun BookDetailScreen(
                     subtitle = currentChapterLabel.ifBlank { playerState.currentAuthor },
                     progressFraction = playbackProgress.chapterProgressFraction,
                     trailingSubtitle = PlaybackUx.bookRemainingLabel(playbackProgress.bookRemainingMs),
-                    isPlaying = playerState.isPlaying,
+                    isPlaying = playerState.playWhenReady,
+                    statusMessage = playerState.statusMessage,
                     coverUrl = playerState.coverUrl,
                     onPlayPauseClick = viewModel::togglePlayPause,
-                    onReplay10Click = { viewModel.previousChapter() },
-                    onForward10Click = { viewModel.nextChapter() },
+                    rewindSeconds = playerState.rewindSeconds,
+                    forwardSeconds = playerState.forwardSeconds,
+                    onReplayClick = { viewModel.seekBy(-playerState.rewindSeconds * 1_000L) },
+                    onForwardClick = { viewModel.seekBy(playerState.forwardSeconds * 1_000L) },
                     onCloseClick = viewModel::stopPlayback,
                     onClick = onNavigateToPlayer,
                 )
@@ -1547,8 +1567,15 @@ private fun SourceResultCard(
     // query, often with the same book indexed under several slightly-different
     // titles, casings, or source labels. Without deduplication users see 5+
     // near-identical rows.
-    val dedupedItems = SourceResultDeduper.dedupe(source.items).filterNot { item ->
-        excludedCandidate?.let { item.matchesSource(it) } == true
+    // Ranked here as well as in the ViewModel: the live cache probe lands after the
+    // search, and a copy it reports as cached should take the top slot when it does.
+    val dedupedItems = remember(source.items, excludedCandidate, target, cacheAvailability, torBoxEnabled, realDebridEnabled) {
+        val visible = SourceResultDeduper.dedupe(source.items).filterNot { item ->
+            excludedCandidate?.let { item.matchesSource(it) } == true
+        }
+        target?.let {
+            SourceTrustMapper.rank(it, visible, torBoxEnabled, realDebridEnabled, cacheAvailability)
+        } ?: visible
     }
     if (!SourceSearchProgress.shouldShowCard(source, visibleItemCount = dedupedItems.size)) return
     val lowConfidenceItems = if (target == null) {

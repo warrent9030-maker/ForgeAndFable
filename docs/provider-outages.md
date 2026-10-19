@@ -50,11 +50,11 @@ Do not ask the user to paste API keys, bearer tokens, or signed CDN URLs into ch
 
 Foreground downloads will not start without connectivity, and they stay on Wi-Fi unless Settings allows mobile data (`AutoDownloadPolicy`).
 
-A paused download is not an outage. It stays paused across process death until the user resumes it.
+A paused download is not an outage. It stays paused across process death until the user resumes it. Failed items remain in the Home queue and Downloads page with an explanation; an automatic retry pending message is distinct from a terminal failure. Provider request failures are not reported as normal file preparation.
 
 ### Streams
 
-Expired/unauthorized HTTP audio (401/403/404) gets **one** descriptor refresh (`StreamPlaybackErrorPolicy`). A second failure is shown to the user; it is not retried in a loop.
+Expired/unauthorized HTTP audio (401/403/404) gets **one** descriptor refresh (`StreamPlaybackErrorPolicy`). A second failure is shown persistently in the player and mini-player; the full player offers Retry and a route to book details for another source or download. Buffering, audio-focus waits, and stream refresh have distinct messages. It is not retried in a loop.
 
 HTTPS is required for remote playback in release builds. A cleartext stream URL is a policy failure, not a provider outage.
 

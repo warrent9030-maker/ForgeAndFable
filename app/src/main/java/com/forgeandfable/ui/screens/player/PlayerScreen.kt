@@ -1,5 +1,10 @@
 package com.forgeandfable.ui.screens.player
 
+import com.forgeandfable.domain.player.statusMessage
+import com.forgeandfable.domain.player.PlaybackPhase
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -72,11 +77,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,6 +123,7 @@ import kotlin.math.sin
 fun PlayerScreen(
     viewModel: PlayerViewModel,
     onNavigateBack: () -> Unit,
+    onOpenBook: (Long) -> Unit = {},
 ) {
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
@@ -169,6 +172,18 @@ fun PlayerScreen(
             )
 
             Spacer(Modifier.height(24.dp))
+
+            state.statusMessage?.let { message ->
+                Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (state.phase == PlaybackPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.phase == PlaybackPhase.FAILED) {
+                    androidx.compose.material3.TextButton(onClick = viewModel::togglePlayPause) { Text("Retry playback") }
+                    state.libraryItemId?.let { id ->
+                        androidx.compose.material3.TextButton(onClick = { onOpenBook(id) }) { Text("Choose source or download") }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
 
             ChapterScrubberBar(
                 state = state,
@@ -700,7 +715,7 @@ private fun TransportControls(
             contentDescription = "Replay ${state.rewindSeconds} seconds",
             onClick = onReplay,
         )
-        PlayPauseButton(isPlaying = state.isPlaying, onClick = onPlayPause)
+        PlayPauseButton(isPlaying = state.playWhenReady, onClick = onPlayPause)
         SeekByButton(
             icon = Icons.AutoMirrored.Filled.RotateRight,
             seconds = state.forwardSeconds,

@@ -253,9 +253,9 @@ class BookDetailViewModel @Inject constructor(
     }
 
     /**
-     * Run all active scrapers against this book's title + author
-     * to populate the Sources section. Each scraper publishes its own row as
-     * soon as it finishes so a slow provider does not hide the others.
+     * Run all active scrapers against this book's title to populate the Sources
+     * section. The author and trust score order the results. Each scraper publishes
+     * its own row as soon as it finishes so a slow provider does not hide the others.
      */
     private suspend fun searchSources(
         item: LibraryItemEntity,
@@ -289,16 +289,22 @@ class BookDetailViewModel @Inject constructor(
                         title = item.title,
                         author = item.author,
                         mediaType = targetMediaType,
-                        queryOverride = query,
+                        queryOverride = query.takeIf { it != defaultQuery },
                     )
                     if (!isCurrentSearch(generation, sourceSearchGeneration)) return@launch
                     val sourceResult = result?.fold(
                         onSuccess = { outcome ->
                             val filtered = outcome.items.filter { it.mediaType == targetMediaType }
+                            val state = _uiState.value
                             SourceResult(
                                 scraperName = scraper.name,
-                                items = SourceTrustMapper.collapseDuplicates(filtered)
-                                    .sortedWith(sourceItemComparator(item)),
+                                items = SourceTrustMapper.rank(
+                                    target = item,
+                                    items = SourceTrustMapper.collapseDuplicates(filtered),
+                                    torBoxEnabled = state.torBoxEnabled,
+                                    realDebridEnabled = state.realDebridEnabled,
+                                    cacheAvailability = state.cacheAvailability,
+                                ),
                                 usedFallback = outcome.usedFallback,
                             )
                         },
@@ -600,6 +606,12 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    fun cancelStreamPreparation() {
+        streamGeneration++
+        streamJob?.cancel()
+        _uiState.update { it.copy(streamResolvingSourceId = null, sourceActionMessage = "Stream preparation cancelled", sourceActionError = null) }
+    }
+
     private fun runStream(
         operationKey: String,
         cancellable: Boolean = false,
@@ -610,6 +622,7 @@ class BookDetailViewModel @Inject constructor(
         streamJob = viewModelScope.launch {
             _uiState.update { it.copy(
                 streamResolvingSourceId = operationKey,
+                sourceActionMessage = "Finding a playable audio link…",
                 failedStreamSource = null,
                 sourceActionError = null,
                 canCancelStreamResolution = cancellable,
@@ -675,12 +688,8 @@ class BookDetailViewModel @Inject constructor(
         playerManager.togglePlayPause()
     }
 
-    fun previousChapter() {
-        playerManager.seekToPreviousChapter()
-    }
-
-    fun nextChapter() {
-        playerManager.seekToNextChapter()
+    fun seekBy(offsetMs: Long) {
+        playerManager.seekBy(offsetMs)
     }
 
     fun stopPlayback() {
@@ -883,21 +892,6 @@ class BookDetailViewModel @Inject constructor(
             title == other.title &&
             author == other.author &&
             remoteUrl == other.remoteUrl
-    }
-
-    private fun sourceItemComparator(target: LibraryItemEntity): Comparator<LibraryItemEntity> =
-        compareByDescending<LibraryItemEntity> { sourceMatchScore(target, it) }
-            .thenBy { it.format.name }
-            .thenBy { it.title.lowercase() }
-
-    private fun sourceMatchScore(target: LibraryItemEntity, candidate: LibraryItemEntity): Int {
-        val state = _uiState.value
-        return SourceTrustMapper.score(
-            target = target,
-            candidate = candidate,
-            torBoxEnabled = state.torBoxEnabled,
-            realDebridEnabled = state.realDebridEnabled,
-        )
     }
 
     private companion object {

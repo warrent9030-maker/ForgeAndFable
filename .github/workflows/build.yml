@@ -72,13 +72,32 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Cache emulator data
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.android/avd
-            ~/.android/adb*
-          key: android-emulator-${{ runner.os }}-api-35-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'app/build.gradle.kts') }}
+      - name: Free disk space for the emulator
+        run: |
+          # Emulator 37.1.11 exits before adb sees the device unless $HOME can
+          # hold the userdata image. The default image is 6GB and the process
+          # requires ~1.2x that (~7.2GB). ubuntu-24.04 image 20260920 left
+          # ~7.0GB free (run 36757421978); image 20260831 still booted
+          # (run 33930713456). Delete unused preinstalled toolchains only.
+          # Do not apt-remove X11 or graphics libraries: headless emulator
+          # still links libX11.
+          echo "Disk before cleanup:"
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/share/powershell \
+            /usr/local/share/chromium \
+            /usr/local/share/boost \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/share/swift \
+            /opt/hostedtoolcache/CodeQL \
+            /opt/hostedtoolcache/go \
+            /opt/hostedtoolcache/Python \
+            /usr/local/lib/android/sdk/ndk
+          sudo apt-get clean
+          echo "Disk after cleanup:"
+          df -h /
 
       - name: Install Android emulator image
         run: |
@@ -101,7 +120,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          # Room migrations only need a small database. 2048M asks for ~2.4GB
+          # free (1.2x), which still fits if runner images shrink further.
+          disk-size: 2048M
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect
           disable-animations: true
           script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest --no-daemon --console=plain
 

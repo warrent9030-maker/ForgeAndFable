@@ -17,6 +17,8 @@ app/release/
 benchmark/build/
 # Generated device profiles are promoted into app/src/main/baseline-prof.txt.
 app/src/performance/generated/
+*.apk
+*.aab
 
 # Misc
 *.log

@@ -39,7 +39,10 @@ class CarMediaSessionCallback @Inject constructor(
     private val controller = CarMediaRequestController(
         observeItems = { libraryRepository.observeAll().first().map { it.item } },
         getItem = libraryRepository::getById,
-        getProgressMs = { libraryRepository.getProgress(it)?.positionMs },
+        // A finished book restarts from the beginning; see AudiobookPlaybackCoordinator.
+        getProgressMs = { id ->
+            libraryRepository.getProgress(id)?.let { if (it.isCompleted) 0L else it.positionMs }
+        },
         prepare = audiobookPlaybackCoordinator::prepareDefault,
         startPlayback = { preparation, seekToMs, refreshDescriptor ->
             playerManager.loadAndPlay(

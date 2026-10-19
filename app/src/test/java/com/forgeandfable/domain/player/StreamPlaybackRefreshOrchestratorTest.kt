@@ -21,14 +21,14 @@ class StreamPlaybackRefreshOrchestratorTest {
         val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
         recovery.beginExplicitLoad(descriptor)
 
-        assertTrue(recovery.recover(httpError(401), playWhenReady = true))
+        assertEquals(PlaybackRecoveryOutcome.RECOVERED, recovery.recover(httpError(401), playWhenReady = true))
         assertEquals(1, port.resolveCount)
         assertEquals(
             PlayerRecoveryLoadRequest(playable, positionMs = 42_500L, generation = 1L, playWhenReady = true),
             port.loads.single(),
         )
 
-        assertFalse(recovery.recover(httpError(403), playWhenReady = false))
+        assertEquals(PlaybackRecoveryOutcome.NOT_ELIGIBLE, recovery.recover(httpError(403), playWhenReady = false))
         assertEquals(1, port.resolveCount)
         assertEquals(1, port.loads.size)
     }
@@ -41,10 +41,10 @@ class StreamPlaybackRefreshOrchestratorTest {
         val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
         recovery.beginExplicitLoad(descriptor)
 
-        assertTrue(recovery.recover(httpError(404), playWhenReady = false))
+        assertEquals(PlaybackRecoveryOutcome.RECOVERED, recovery.recover(httpError(404), playWhenReady = false))
 
         assertFalse(port.loads.single().playWhenReady)
-        assertFalse(recovery.recover(httpError(500), playWhenReady = true))
+        assertEquals(PlaybackRecoveryOutcome.NOT_ELIGIBLE, recovery.recover(httpError(500), playWhenReady = true))
         assertEquals(1, port.resolveCount)
     }
 
@@ -67,6 +67,33 @@ class StreamPlaybackRefreshOrchestratorTest {
             thrown = actual === cancellation
         }
         assertTrue(thrown)
+    }
+
+    @Test
+    fun `failed refresh is terminal and cannot consume another automatic refresh`() = runTest {
+        val port = RecordingRecoveryPort(9000L, AudiobookStreamResult.NoPlayableAudio)
+        val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
+        recovery.beginExplicitLoad(descriptor())
+        assertEquals(PlaybackRecoveryOutcome.FAILED, recovery.recover(httpError(401), true))
+        assertEquals(PlaybackRecoveryOutcome.NOT_ELIGIBLE, recovery.recover(httpError(401), true))
+        assertEquals(1, port.resolveCount)
+        assertTrue(port.loads.isEmpty())
+    }
+
+    @Test
+    fun `failed old refresh cannot fail a newly selected book`() = runTest {
+        val session = StreamRefreshSessionController()
+        val port = object : PlayerErrorRecoveryPort {
+            override fun currentBookPositionMs() = 1L
+            override suspend fun resolve(descriptor: StreamRefreshDescriptor): AudiobookStreamResult {
+                session.beginExplicitLoad(null)
+                return AudiobookStreamResult.NoPlayableAudio
+            }
+            override suspend fun load(request: PlayerRecoveryLoadRequest) = error("Must not load old book")
+        }
+        val recovery = ForgePlayerErrorRecoveryController(session, port)
+        recovery.beginExplicitLoad(descriptor())
+        assertEquals(PlaybackRecoveryOutcome.SUPERSEDED, recovery.recover(httpError(401), true))
     }
 
     private class RecordingRecoveryPort(

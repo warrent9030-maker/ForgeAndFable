@@ -47,8 +47,13 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.automirrored.filled.RotateLeft
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Forward30
+import com.forgeandfable.domain.player.PlaybackControlPolicy
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
@@ -707,9 +712,12 @@ fun MiniPlayer(
     progressFraction: Float,   // 0f … 1f
     isPlaying: Boolean,
     onPlayPauseClick: () -> Unit,
-    onReplay10Click: () -> Unit,
-    onForward10Click: () -> Unit,
+    onReplayClick: () -> Unit,
+    onForwardClick: () -> Unit,
     modifier: Modifier = Modifier,
+    rewindSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
+    forwardSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
+    statusMessage: String? = null,
     trailingSubtitle: String? = null,
     coverUrl: String? = null,
     onClick: () -> Unit = {},
@@ -765,14 +773,14 @@ fun MiniPlayer(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = subtitle,
+                            text = statusMessage ?: subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = OnSurface.copy(alpha = 0.7f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (!trailingSubtitle.isNullOrBlank()) {
+                        if (statusMessage == null && !trailingSubtitle.isNullOrBlank()) {
                             Text(
                                 text = " · $trailingSubtitle",
                                 style = MaterialTheme.typography.bodySmall,
@@ -787,9 +795,9 @@ fun MiniPlayer(
                 Spacer(Modifier.width(4.dp))
 
                 MiniPlayerIconButton(
-                    icon = Icons.Filled.Replay10,
-                    contentDescription = "Replay 10s",
-                    onClick = onReplay10Click,
+                    icon = MiniPlayerSeekIcons.replay(rewindSeconds),
+                    contentDescription = PlaybackControlPolicy.accessibilityLabel("Replay", rewindSeconds),
+                    onClick = onReplayClick,
                 )
 
                 Spacer(Modifier.width(2.dp))
@@ -814,9 +822,9 @@ fun MiniPlayer(
                 Spacer(Modifier.width(2.dp))
 
                 MiniPlayerIconButton(
-                    icon = Icons.Filled.Forward10,
-                    contentDescription = "Forward 10s",
-                    onClick = onForward10Click,
+                    icon = MiniPlayerSeekIcons.forward(forwardSeconds),
+                    contentDescription = PlaybackControlPolicy.accessibilityLabel("Forward", forwardSeconds),
+                    onClick = onForwardClick,
                 )
 
                 if (onCloseClick != null) {
@@ -829,6 +837,25 @@ fun MiniPlayer(
                 }
             }
         }
+    }
+}
+
+/**
+ * The numbered skip icons only exist for some intervals. For the rest fall
+ * back to the plain circular arrow rather than show a number that is not the
+ * interval the button actually skips by.
+ */
+private object MiniPlayerSeekIcons {
+    fun replay(seconds: Int): ImageVector = when (PlaybackControlPolicy.validSeconds(seconds)) {
+        10 -> Icons.Filled.Replay10
+        30 -> Icons.Filled.Replay30
+        else -> Icons.AutoMirrored.Filled.RotateLeft
+    }
+
+    fun forward(seconds: Int): ImageVector = when (PlaybackControlPolicy.validSeconds(seconds)) {
+        10 -> Icons.Filled.Forward10
+        30 -> Icons.Filled.Forward30
+        else -> Icons.AutoMirrored.Filled.RotateRight
     }
 }
 

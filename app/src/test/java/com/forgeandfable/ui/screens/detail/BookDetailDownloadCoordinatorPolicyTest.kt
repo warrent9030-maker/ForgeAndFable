@@ -179,6 +179,18 @@ class BookDetailDownloadCoordinatorPolicyTest {
     }
 
     @Test
+    fun failedDownloadRetainsRetryBudgetAndClearsStaleQueuedMessage() {
+        val displayed = item(id = 5L)
+        val stored = displayed.copy(downloadStatus = DownloadStatus.FAILED, retryCount = 5)
+        val next = applyObservedDownload(BookDetailUiState(item = displayed, sourceAddingId = stored.sourceId,
+            sourceActionMessage = DOWNLOAD_QUEUED_MESSAGE), stored)
+        assertEquals(5, next.item?.retryCount)
+        assertNull(next.sourceAddingId)
+        assertNull(next.sourceActionMessage)
+        assertFalse(downloadObservationUnchanged(stored, stored.copy(retryCount = 4)))
+    }
+
+    @Test
     fun providerErrorsRedactBearerAndQueryCredentials() {
         val redacted = providerActionError(
             IllegalStateException("Bearer SYNTHETIC_BEARER https://cdn.example/file?token=SYNTHETIC_TOKEN"),

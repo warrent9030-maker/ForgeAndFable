@@ -58,6 +58,49 @@ class SourceTrustMapperTest {
         assertTrue(SourceTrustMapper.score(target, high) > SourceTrustMapper.score(target, low))
     }
 
+    @Test
+    fun rankPutsTheCachedCopyFirstWithinTheTopTier() {
+        val target = item("Project Hail Mary", "Andy Weir")
+        val uncached = item("Project Hail Mary", "Andy Weir", sourceId = "a", size = 100).copy(
+            description = "Not cached",
+        )
+        val cached = item("Project Hail Mary", "Andy Weir", sourceId = "b", size = 100).copy(
+            description = "TorBox cached",
+        )
+        val titleOnly = item("Project Hail Mary", "Someone Else", sourceId = "c", size = 100).copy(
+            description = "TorBox cached",
+        )
+
+        val ranked = SourceTrustMapper.rank(
+            target,
+            listOf(titleOnly, uncached, cached),
+            torBoxEnabled = true,
+        )
+
+        assertEquals(listOf(cached, uncached, titleOnly), ranked)
+    }
+
+    @Test
+    fun rankKeepsEveryResultEvenWhenNothingMatches() {
+        val target = item("Project Hail Mary", "Andy Weir")
+        val items = listOf(
+            item("Unrelated", "Nobody", sourceId = "x"),
+            item("Also Unrelated", "Unknown", sourceId = "y"),
+        )
+
+        assertEquals(items.toSet(), SourceTrustMapper.rank(target, items).toSet())
+        assertEquals(items.size, SourceTrustMapper.rank(target, items).size)
+    }
+
+    @Test
+    fun rankUsesTrustScoreWhenTheBookHasNoAuthor() {
+        val target = item("Dune", "")
+        val plain = item("Dune", "Frank Herbert", sourceId = "a")
+        val cached = item("Dune", "Frank Herbert", sourceId = "b").copy(description = "TorBox cached")
+
+        assertEquals(listOf(cached, plain), SourceTrustMapper.rank(target, listOf(plain, cached), torBoxEnabled = true))
+    }
+
     private fun item(
         title: String,
         author: String,

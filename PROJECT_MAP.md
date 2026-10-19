@@ -10,6 +10,7 @@ This is the authoritative quick orientation for the current application. Read it
 - Compose host/navigation: `MainActivity.kt`, `ui/navigation/AppNavigation.kt`.
 - Build prerequisites and exact commands: `BUILD.md`.
 - CI workflow: `.github/workflows/build.yml`.
+- Play Billing: `di/PlayBillingModule.kt` builds a `BillingClient` with Play Billing Library 9.1.0 so release manifests merge `com.android.vending.BILLING`. The client is not connected and does not query products or launch purchases.
 
 ## Database and local state
 
@@ -31,6 +32,7 @@ This is the authoritative quick orientation for the current application. Read it
 - Linked-edition audio resume carries mirrored percentage progress through to the player and waits for a known book duration before seeking; ordinary audio resume keeps its saved millisecond position.
 - Local/remote resolution: `DefaultAudiobookStreamResolver.kt`, `AudiobookStreamResolver.kt`, `RemoteAudioUrlPolicy.kt`.
 - Media3 service/player: `PlaybackService.kt`, `ForgePlayerManager.kt`, `PlaybackProgressTracker.kt`.
+- `PlaybackPhase.kt` exposes buffering, audio-focus wait, reconnecting, and terminal failures to the full player and mini-player; failed recovery offers retry and book/source navigation.
 - Android Auto / Automotive: the application declares `com.google.android.gms.car.application` → `@xml/automotive_app_desc`. `CarMediaSessionCallback` uses `CarMediaControllerPolicy` to accept trusted controllers, Android Auto / Automotive media hosts, and debug Media Controller Test packages. DHU/MCT testing steps are in `BUILD.md`.
 - `STREAM_FIRST`/`DOWNLOAD_FIRST` selection and per-book overrides are resolved by `AudiobookDeliveryPreferenceResolver.kt` and `AudiobookDeliveryPlan.kt`.
 - Remote playback requires HTTPS. Debug-only local development HTTP is limited to loopback/emulator hosts; local filesystem playback does not use this policy.
@@ -55,6 +57,8 @@ This is the authoritative quick orientation for the current application. Read it
 - Provider APIs/mapping: `TorBoxRepository.kt`, `RealDebridRepository.kt`, `data/remote/`.
 - Durable identities: provider IDs and `TorBoxSourceIdentity`/`RealDebridSourceIdentity` metadata. Provider-resolved URLs are response data only.
 - Download worker: `domain/download/DebridDownloadRetryWorker.kt` with `DebridDownloadLocks`, cancellation markers, pause/resume via `DownloadQueueController`, bounded retry, foreground promotion policy, and startup recovery. Paused rows are skipped by batch recovery; cancel still persists its marker before WorkManager is asked to stop.
+- `DownloadAttemptRunner` gives item-specific and batch work the same post-transfer retry decision. `DownloadStatusPresenter` supplies safe status copy; `DownloadActivityStore` shares transient byte/speed measurements with the app. Unknown-length responses retain actual bytes, and multipart progress uses byte totals rather than equal part weighting.
+- Home retains failed queue items and links to `DownloadsScreen`; book details share status and live activity. Download outcome notifications open the affected book, while the summary opens Downloads.
 - Storage/download safety: `data/download/AppStorageDownloader.kt`, `data/storage/ManagedStorageRoots.kt`, `DownloadRecordIntegrity.kt`, and `MultipartDownloadResumePolicy.kt`.
 - App-managed downloads are under `filesDir/downloads/`; transfers use temporary files and collision-safe finalisation. Multipart records retain file identity/local progress, not provider download URLs.
 - `TransferIdentityPolicy.kt` names durable private partials independently of resolved URL and filename. Strong ETag/Last-Modified sidecars support validated Range/If-Range resume; mismatched ranges restart safely. Startup retains pending/paused/failed transfers for retry, while cancellation/removal retires their partials under the download lock. Sidecars contain no credentials or URLs.

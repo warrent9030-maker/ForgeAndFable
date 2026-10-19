@@ -11,6 +11,9 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
+import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.model.MediaType
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -200,6 +203,57 @@ interface LibraryItemDao {
      */
     @Query("UPDATE library_items SET download_progress = :progress WHERE id = :itemId")
     suspend fun updateDownloadProgress(itemId: Long, progress: Float)
+
+    /**
+     * Writes only the columns a transfer owns. The worker holds a snapshot of
+     * the row for the whole download, so a full entity update would revert
+     * anything the user changed in the meantime (metadata, edition links,
+     * reading state).
+     */
+    @Query("""
+        UPDATE library_items
+        SET media_type = :mediaType,
+            format = :format,
+            file_size = :fileSize,
+            remote_url = :remoteUrl,
+            local_file_path = :localFilePath,
+            local_part_paths = :localPartPaths,
+            torbox_audio_parts = :torBoxAudioParts,
+            torbox_torrent_id = :torBoxTorrentId,
+            torbox_file_id = :torBoxFileId,
+            real_debrid_torrent_id = :realDebridTorrentId,
+            real_debrid_file_id = :realDebridFileId,
+            download_status = :downloadStatus,
+            download_error = :downloadError,
+            retry_count = :retryCount,
+            download_cancellation_requested = :downloadCancellationRequested
+        WHERE id = :id
+    """)
+    suspend fun updateTransferState(
+        id: Long,
+        mediaType: MediaType,
+        format: MediaFormat,
+        fileSize: Long,
+        remoteUrl: String?,
+        localFilePath: String?,
+        localPartPaths: String?,
+        torBoxAudioParts: String?,
+        torBoxTorrentId: Int?,
+        torBoxFileId: Int?,
+        realDebridTorrentId: String?,
+        realDebridFileId: Int?,
+        downloadStatus: DownloadStatus,
+        downloadError: String?,
+        retryCount: Int,
+        downloadCancellationRequested: Boolean,
+    )
+
+    /**
+     * Targeted reading-state write used when progress is saved, so it cannot
+     * overwrite a download status written between a read and a full update.
+     */
+    @Query("UPDATE library_items SET last_opened_at = :lastOpenedAt, is_finished = :isFinished WHERE id = :itemId")
+    suspend fun updateReadingState(itemId: Long, lastOpenedAt: Long, isFinished: Boolean)
 
     // ── Progress (convenience, embedded in item queries) ──
 

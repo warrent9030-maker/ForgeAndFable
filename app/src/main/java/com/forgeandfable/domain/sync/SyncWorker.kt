@@ -3,7 +3,9 @@ package com.forgeandfable.domain.sync
 import android.content.Context
 import android.util.Log
 import androidx.hilt.work.HiltWorker
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.NetworkType
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -130,6 +132,14 @@ class SyncWorker @AssistedInject constructor(
         private const val SYNC_MODE_MANUAL = "manual"
 
         /**
+         * Every sync is a network request. Run offline, each source fails and is
+         * marked as errored for a reason that has nothing to do with the source.
+         */
+        private val requiresNetwork = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        /**
          * Schedule recurring sync every 6 hours with a 15-minute initial delay.
          * Call this once — it enqueues a unique periodic work.
          */
@@ -139,12 +149,15 @@ class SyncWorker @AssistedInject constructor(
                 flexTimeInterval = 30, TimeUnit.MINUTES,
             )
                 .addTag(TAG)
+                .setConstraints(requiresNetwork)
                 .setInitialDelay(15, TimeUnit.MINUTES)
                 .build()
 
+            // UPDATE rather than KEEP so installs that already have the work
+            // scheduled pick up the network constraint; it keeps their schedule.
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request,
             )
         }
@@ -153,6 +166,7 @@ class SyncWorker @AssistedInject constructor(
         fun enqueueOneShot(context: Context) {
             val request = androidx.work.OneTimeWorkRequestBuilder<SyncWorker>()
                 .addTag(TAG)
+                .setConstraints(requiresNetwork)
                 .setInputData(workDataOf(KEY_SYNC_MODE to SYNC_MODE_MANUAL))
                 .build()
 

@@ -153,7 +153,7 @@ class ScraperConfigImporterTest {
         )
         assertEquals("POST", contract.endpoints.search.method.name)
         assertEquals(
-            """{"title":"{query}","author":"","limit":500,"contentType":"audiobook"}""",
+            """{"title":"{TITLE}","author":"{AUTHOR}","limit":500,"contentType":"audiobook"}""",
             contract.endpoints.search.body,
         )
         assertEquals("$.infoHash", contract.endpoints.search.responseMapping.idPath)
@@ -173,7 +173,7 @@ class ScraperConfigImporterTest {
         val parsed = JsonScraperParser.validate(config.configJson)
         assertTrue(parsed is JsonScraperParser.ValidationResult.Valid)
         val contract = (parsed as JsonScraperParser.ValidationResult.Valid).contract
-        assertEquals("/search?title={query}&author=&type=audiobook", contract.endpoints.search.path)
+        assertEquals("/search?title={TITLE}&author={AUTHOR}&type=audiobook", contract.endpoints.search.path)
     }
 
     @Test
