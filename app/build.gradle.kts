@@ -24,6 +24,12 @@ android {
         versionCode = ciVersionCode
         versionName = "0.1.0-alpha"
 
+        // Public licensing verification key, not a Developer API secret. Missing/invalid keys
+        // disable purchase launch safely. Confirm against WAR-11 before production rollout.
+        val playPublicKey = providers.gradleProperty("PLAY_BILLING_PUBLIC_KEY").orElse("").get()
+        require(playPublicKey.all { it.isWhitespace() || it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it in "+/=" }) { "Use the base64 Play licensing public key" }
+        buildConfigField("String", "PLAY_BILLING_PUBLIC_KEY", "\"${playPublicKey.filterNot(Char::isWhitespace)}\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
@@ -222,3 +228,4 @@ dependencies {
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
+

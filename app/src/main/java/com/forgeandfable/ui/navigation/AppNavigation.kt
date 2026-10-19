@@ -27,6 +27,7 @@ import com.forgeandfable.ui.screens.settings.PrivacySettingsScreen
 import com.forgeandfable.ui.screens.settings.ReadingGoalsSettingsScreen
 import com.forgeandfable.ui.screens.settings.ReadingSettingsScreen
 import com.forgeandfable.ui.screens.settings.SettingsSection
+import com.forgeandfable.ui.screens.settings.LifetimePurchaseScreen
 import com.forgeandfable.ui.screens.settings.SettingsScreen
 import com.forgeandfable.ui.screens.settings.SettingsViewModel
 import com.forgeandfable.ui.screens.reader.ReaderScreen
@@ -55,6 +56,7 @@ object Routes {
     const val DISCOVER = "discover"
     const val SOURCES = "sources"
     const val STATS = "stats"
+    const val LIFETIME = "settings/lifetime"
     const val SETTINGS = "settings"
     const val SETTINGS_PLAYBACK = "settings/playback"
     const val SETTINGS_READING = "settings/reading"
@@ -201,10 +203,15 @@ fun AppNavigation(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToStats = { navController.navigate(Routes.STATS) },
                 onNavigateToSources = { navController.navigate(Routes.SOURCES) },
+                onOpenLifetime = { navController.navigate(Routes.LIFETIME) { launchSingleTop = true } },
                 onOpenSection = { section ->
                     navController.navigate(settingsSectionRoute(section))
                 },
             )
+        }
+
+        composable(Routes.LIFETIME) {
+            LifetimePurchaseScreen(onNavigateBack = { navController.popBackStack() })
         }
 
         // ── Settings sub-screens ────────────────────────────────
@@ -268,6 +275,7 @@ fun AppNavigation(
             val readerViewModel: ReaderViewModel = hiltViewModel()
             ReaderScreen(
                 viewModel = readerViewModel,
+                onUnlock = { navController.navigate(Routes.LIFETIME) { launchSingleTop = true } },
                 onNavigateBack = { navController.popBackStack() },
             )
         }
@@ -339,3 +347,4 @@ private fun settingsSectionRoute(section: SettingsSection): String = when (secti
     SettingsSection.BACKUP -> Routes.SETTINGS_BACKUP
     SettingsSection.PRIVACY -> Routes.SETTINGS_PRIVACY
 }
+

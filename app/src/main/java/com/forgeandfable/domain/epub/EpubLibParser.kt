@@ -197,7 +197,10 @@ class EpubLibParser @Inject constructor() : EpubParser {
     }
 
     private fun resolveZipPath(baseDir: String, href: String): String {
-        val decoded = URLDecoder.decode(href.substringBefore('#'), StandardCharsets.UTF_8.name())
+        // Manifest hrefs are URI paths, not form data: a literal '+' is a filename
+        // character. Protect it from URLDecoder's form-style '+' -> space conversion.
+        val encodedPath = href.substringBefore('#').replace("+", "%2B")
+        val decoded = URLDecoder.decode(encodedPath, StandardCharsets.UTF_8.name())
         val raw = if (baseDir.isBlank()) decoded else "$baseDir$decoded"
         val parts = raw.split('/').fold(mutableListOf<String>()) { acc, part ->
             when (part) {
@@ -297,3 +300,4 @@ class EpubLibParser @Inject constructor() : EpubParser {
 
 internal fun isPathInside(root: java.nio.file.Path, target: java.nio.file.Path): Boolean =
     target.normalize().startsWith(root.normalize())
+

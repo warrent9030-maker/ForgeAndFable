@@ -1,12 +1,11 @@
 package com.forgeandfable
 
 import android.app.Application
-import androidx.annotation.Keep
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
-import com.android.billingclient.api.BillingClient
+import com.forgeandfable.data.billing.PlayBillingGateway
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.localimport.LocalFileImporter
 import com.forgeandfable.data.local.dao.UserSettingsDao
@@ -52,20 +51,13 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     @Inject
     lateinit var audiobookPlaybackCoordinator: com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 
-    /** Present so release minify keeps Play Billing. Not connected and not used to purchase. */
-    @field:Keep
-    @Inject
-    lateinit var billingClient: BillingClient
-
-    @field:Keep
-    private var playBillingClientReady: Boolean = false
+    @Inject lateinit var billing: PlayBillingGateway
 
     private val recoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
-        // Record readiness so R8 keeps the client. False until a later milestone connects.
-        playBillingClientReady = billingClient.isReady
+        billing.start()
         playbackProgressTracker.start()
         audiobookPlaybackCoordinator.initialize()
         playerManager.restorePersistedPlayback()
@@ -113,3 +105,4 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
             .setWorkerFactory(workerFactory)
             .build()
 }
+

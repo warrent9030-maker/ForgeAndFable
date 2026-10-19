@@ -11,6 +11,10 @@ import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.data.billing.EntitlementRepository
+import com.forgeandfable.domain.billing.MediaMode
+import com.forgeandfable.domain.billing.TrialStatus
+import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.epub.EpubParseResult
 import com.forgeandfable.domain.epub.EpubParser
 import com.forgeandfable.domain.epub.ReaderCssProvider
@@ -55,6 +59,8 @@ data class ReaderUiState(
     val highlights: List<HighlightEntity> = emptyList(),
     val isLoading: Boolean = true,
     val isAudio: Boolean = false,
+    val accessDenied: Boolean = false,
+    val accessMessage: String = "",
     val error: String? = null,
 )
 
@@ -67,16 +73,23 @@ class ReaderViewModel @Inject constructor(
     private val mobiParser: MobiParser,
     private val readerCssProvider: ReaderCssProvider,
     private val pdfPageRenderer: PdfPageRenderer,
+    private val entitlementRepository: EntitlementRepository,
+    private val playerManager: ForgePlayerManager,
 ) : ViewModel() {
 
     private val itemId: Long = savedStateHandle.get<Long>("itemId") ?: 0L
+    private val leaseOwner = Any() // This navigation entry, never persisted in SavedStateHandle.
 
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
     private var epubSession: EpubParseResult.Success? = null
     private var progressSaveJob: Job? = null
+    private var loadJob: Job? = null
+    private var closed = false
 
     init {
+        // A new navigation entry (including process restoration) must authorize
+        // anew. Rotation reuses this ViewModel and does not execute this again.
         loadItem()
         observeBookmarks()
     }
@@ -95,7 +108,9 @@ class ReaderViewModel @Inject constructor(
     }
 
     private fun loadItem() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        closed = false
+        loadJob = viewModelScope.launch {
             val item = libraryRepository.getById(itemId)
             if (item == null) {
                 _uiState.value = _uiState.value.copy(
@@ -105,6 +120,7 @@ class ReaderViewModel @Inject constructor(
                 return@launch
             }
 
+            if (item.mediaType != MediaType.AUDIOBOOK && !authorizeOpening()) return@launch
             val progress = libraryRepository.getProgress(itemId)
 
             _uiState.value = _uiState.value.copy(
@@ -128,7 +144,51 @@ class ReaderViewModel @Inject constructor(
                     error = unsupportedReaderFormatMessage(item.format),
                 )
             }
+            if (_uiState.value.error != null) {
+                entitlementRepository.endSession(itemId, MediaMode.READER, leaseOwner)
+            }
         }
+    }
+
+    private suspend fun authorizeOpening(): Boolean {
+        if (closed) return false
+        // Mode changes stop the old audio before acquiring the reader lease.
+        // A scoped audio end cannot accidentally terminate this reader lease.
+        if (!entitlementRepository.hasSession(itemId, MediaMode.READER, leaseOwner)) playerManager.pauseForModeSwitch()
+        val allowed = entitlementRepository.authorizeSession(itemId, MediaMode.READER, leaseOwner)
+        if (closed) {
+            entitlementRepository.endSession(itemId, MediaMode.READER, leaseOwner)
+            return false
+        }
+        val message = when (entitlementRepository.state.value.trialStatus) {
+            TrialStatus.EXPIRED -> "Your trial has ended. Unlock lifetime access to open this book. Your books and progress are safe."
+            TrialStatus.UNAVAILABLE -> "Reading access could not be verified. Restore your purchase or try again. Your books and progress are safe."
+            else -> "Start your free trial or unlock lifetime access to open this book. Your books and progress are safe."
+        }
+        _uiState.value = _uiState.value.copy(accessDenied = !allowed, accessMessage = message, isLoading = allowed)
+        return allowed
+    }
+
+    /** Backgrounding/rotation alone retain the lease; a mode switch does not. */
+    fun onReaderResumed() {
+        if (loadJob?.isActive == true || _uiState.value.isAudio) return
+        if (closed) {
+            retry()
+            return
+        }
+        if (entitlementRepository.hasSession(itemId, MediaMode.READER, leaseOwner)) return
+        retry()
+    }
+
+    private fun allowReaderInteraction(): Boolean {
+        if (closed || _uiState.value.accessDenied || _uiState.value.isLoading) return false
+        if (!entitlementRepository.hasSession(itemId, MediaMode.READER, leaseOwner)) {
+            // Audio may have been started from Bluetooth while this entry was
+            // visible. Its new mode ended the reader's lease; authorize again.
+            onReaderResumed()
+            return false
+        }
+        return true
     }
 
     private suspend fun loadEpub(item: LibraryItemEntity, progress: ProgressEntity?) {
@@ -336,6 +396,7 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun updateEpubScrollFraction(fraction: Double) {
+        if (!allowReaderInteraction()) return
         _uiState.value = _uiState.value.copy(
             epubScrollFraction = fraction.coerceIn(0.0, 1.0),
         )
@@ -348,7 +409,7 @@ class ReaderViewModel @Inject constructor(
 
     fun retry() {
         epubSession = null
-        _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+        _uiState.value = _uiState.value.copy(isLoading = true, error = null, accessDenied = false)
         loadItem()
     }
 
@@ -453,6 +514,7 @@ class ReaderViewModel @Inject constructor(
     }
 
     private fun goToChapter(requestedIndex: Int, scrollFraction: Double = 0.0) {
+        if (!allowReaderInteraction()) return
         val state = _uiState.value
         val parsed = epubSession ?: return
         val chapterIndex = ReaderNavigation.clampChapter(requestedIndex, parsed.chapters.size)
@@ -479,6 +541,7 @@ class ReaderViewModel @Inject constructor(
     }
 
     private fun goToPdfPage(requestedPage: Int) {
+        if (!allowReaderInteraction()) return
         val path = _uiState.value.item?.localFilePath ?: return
         val page = PdfPaging.clampPage(requestedPage, _uiState.value.totalPages)
         if (page == _uiState.value.currentPage) return
@@ -524,12 +587,17 @@ class ReaderViewModel @Inject constructor(
         }
 
     fun close() {
+        closed = true
+        loadJob?.cancel()
+        entitlementRepository.endSession(itemId, MediaMode.READER, leaseOwner)
         progressSaveJob?.cancel()
         saveProgress()
         cleanupEpubResources()
     }
 
     override fun onCleared() {
+        closed = true
+        entitlementRepository.endSession(itemId, MediaMode.READER, leaseOwner)
         cleanupEpubResources()
         super.onCleared()
     }
@@ -556,3 +624,4 @@ internal fun unsupportedReaderFormatMessage(format: MediaFormat): String =
             "AZW3 books are downloaded, but the reader does not support AZW3 yet. Choose an EPUB or PDF source."
         else -> "The reader does not support ${format.name} files yet. Choose an EPUB or PDF source."
     }
+

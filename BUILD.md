@@ -63,11 +63,11 @@ With a booted API 35+ emulator or connected device:
 
 ```bash
 ./gradlew :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.domain.player.EntitlementPlayerTest,com.forgeandfable.ui.screens.settings.LifetimePurchaseScreenTest \
   --no-daemon --console=plain
 ```
 
-The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. The CI workflow runs this class in a dedicated API 35 emulator job.
+The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. The CI workflow runs this class plus `EntitlementPlayerTest` and `LifetimePurchaseScreenTest` in a dedicated API 35 emulator job. The access tests cover raw Media3 resume boundaries and purchase-screen semantics at normal and 2× font scale. This is not the real Play licence-test matrix or a physical-device TalkBack/Android Auto pass; those release gates remain in `docs/BILLING_IMPLEMENTATION.md`.
 
 ## Android Auto
 
@@ -113,3 +113,4 @@ CI does not hold the Play upload key. Release artifacts in CI are unsigned unles
 ## Network and local development
 
 Release builds disable cleartext traffic. Remote audiobook playback requires HTTPS; debug builds permit only loopback/emulator-host HTTP through the playback policy for local development. Local filesystem playback is independent of this network setting.
+

@@ -101,6 +101,7 @@ fun SettingsScreen(
     onNavigateToStats: (() -> Unit)? = null,
     onNavigateToSources: () -> Unit = {},
     onOpenSection: (SettingsSection) -> Unit = {},
+    onOpenLifetime: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -113,6 +114,8 @@ fun SettingsScreen(
             titleCount = uiState.storageState.downloadedItemCount,
             onOpenStats = onNavigateToStats,
         )
+
+        LifetimeSettingsStatus(onClick = onOpenLifetime)
 
         SettingsGroupHeader("Content")
         SettingsCard {
@@ -1431,3 +1434,4 @@ private fun HourPicker(
         }
     }
 }
+

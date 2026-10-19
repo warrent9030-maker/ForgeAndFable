@@ -53,6 +53,9 @@ class CarMediaSessionCallback @Inject constructor(
                 seekToMs = seekToMs,
                 libraryItemId = preparation.source.id,
                 partDurationsMs = preparation.partDurationsMs,
+                // This is queue preparation. Media3's subsequent play request
+                // obtains a lease at the actual start, including cold-car starts.
+                playWhenReady = false,
                 refreshDescriptor = preparation.refreshDescriptor,
             )
         },
@@ -360,3 +363,4 @@ private object CarPlayableMediaPolicy {
         }
     }
 }
+
