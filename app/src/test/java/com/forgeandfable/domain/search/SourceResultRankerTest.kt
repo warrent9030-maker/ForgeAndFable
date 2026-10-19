@@ -118,6 +118,71 @@ class SourceResultRankerTest {
         assertSame(items, rank(items, "Percy Jackson", "   "))
     }
 
+    @Test
+    fun shortTitleOnlyMatchesWholeWords() {
+        assertEquals(false, SourceResultRanker.titlesMatch("It", "Little Women"))
+        assertEquals(false, SourceResultRanker.titlesMatch("Us", "Ulysses"))
+        assertEquals(true, SourceResultRanker.titlesMatch("It", "It (Unabridged)"))
+    }
+
+    @Test
+    fun resultWithoutTheQuerySubtitleStillMatches() {
+        assertEquals(true, SourceResultRanker.titlesMatch("Project Hail Mary: A Novel", "Project Hail Mary"))
+        assertEquals(
+            true,
+            SourceResultRanker.titlesMatch("The Way of Kings (Stormlight Archive, Book 1)", "The Way of Kings"),
+        )
+        assertEquals(false, SourceResultRanker.titlesMatch("It Ends with Us", "It"))
+        assertEquals(false, SourceResultRanker.titlesMatch("Dune Messiah", "Dune"))
+    }
+
+    @Test
+    fun sharedFirstNameOrParticleIsNotAnAuthorMatch() {
+        assertEquals(false, SourceResultRanker.authorsMatch("Rick Riordan", "Rick Smith"))
+        assertEquals(false, SourceResultRanker.authorsMatch("Miguel de Cervantes", "Jean de La Fontaine"))
+        assertEquals(false, SourceResultRanker.authorsMatch("Unknown", "Unknown"))
+        assertEquals(true, SourceResultRanker.authorsMatch("Rick Riordan", "Riordan, Rick"))
+        assertEquals(true, SourceResultRanker.authorsMatch("J.R.R. Tolkien", "Tolkien"))
+        assertEquals(true, SourceResultRanker.authorsMatch("Miguel de Cervantes", "Cervantes Saavedra, Miguel de"))
+    }
+
+    @Test
+    fun authorWordInsideTheMatchedTitleIsNotAnAuthorCredit() {
+        assertEquals(
+            1,
+            SourceResultRanker.tier("The King of Kings", "Stephen King", "The King of Kings", "Anonymous"),
+        )
+    }
+
+    @Test
+    fun thenByOrdersWithinATierWithoutCrossingTiers() {
+        val items = listOf(
+            Hit("Unrelated", "Nobody"),
+            Hit("Percy Jackson", "Someone Else"),
+            Hit("Percy Jackson", "Rick Riordan"),
+            Hit("Percy Jackson Box Set", "Rick Riordan"),
+        )
+
+        val ranked = SourceResultRanker.rank(
+            items,
+            "Percy Jackson",
+            "Rick Riordan",
+            Hit::title,
+            Hit::author,
+            thenBy = compareByDescending { it.title.length },
+        )
+
+        assertEquals(
+            listOf(
+                Hit("Percy Jackson Box Set", "Rick Riordan"),
+                Hit("Percy Jackson", "Rick Riordan"),
+                Hit("Percy Jackson", "Someone Else"),
+                Hit("Unrelated", "Nobody"),
+            ),
+            ranked,
+        )
+    }
+
     private fun rank(items: List<Hit>, title: String, author: String?): List<Hit> =
         SourceResultRanker.rank(items, title, author, Hit::title, Hit::author)
 }
