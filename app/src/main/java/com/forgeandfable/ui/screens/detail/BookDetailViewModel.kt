@@ -238,9 +238,9 @@ class BookDetailViewModel @Inject constructor(
     }
 
     /**
-     * Run all active scrapers against this book's title + author
-     * to populate the Sources section. Each scraper publishes its own row as
-     * soon as it finishes so a slow provider does not hide the others.
+     * Run all active scrapers against this book's title to populate the Sources
+     * section. The author is kept for ranking the results. Each scraper publishes
+     * its own row as soon as it finishes so a slow provider does not hide the others.
      */
     private suspend fun searchSources(
         item: LibraryItemEntity,
@@ -262,18 +262,13 @@ class BookDetailViewModel @Inject constructor(
         ) }
         if (activeScrapers.isEmpty()) return
 
-        val query = listOfNotNull(
-            item.title,
-            item.author.takeIf { it.isNotBlank() },
-        ).joinToString(" ")
-
         coroutineScope {
             activeScrapers.forEach { scraper ->
                 launch {
                     val result = withTimeoutOrNull(SCRAPER_SEARCH_TIMEOUT_MS) {
                         scraperEngine.search(
                             scraper,
-                            query,
+                            query = item.title,
                             title = item.title,
                             author = item.author,
                         )
@@ -285,8 +280,7 @@ class BookDetailViewModel @Inject constructor(
                             val filtered = items.filter { it.mediaType == targetMediaType }
                             SourceResult(
                                 scraperName = scraper.name,
-                                items = SourceTrustMapper.collapseDuplicates(filtered)
-                                    .sortedWith(sourceItemComparator(item)),
+                                items = SourceTrustMapper.collapseDuplicates(filtered),
                             )
                         },
                         onFailure = { error ->
@@ -796,21 +790,6 @@ class BookDetailViewModel @Inject constructor(
             title == other.title &&
             author == other.author &&
             remoteUrl == other.remoteUrl
-    }
-
-    private fun sourceItemComparator(target: LibraryItemEntity): Comparator<LibraryItemEntity> =
-        compareByDescending<LibraryItemEntity> { sourceMatchScore(target, it) }
-            .thenBy { it.format.name }
-            .thenBy { it.title.lowercase() }
-
-    private fun sourceMatchScore(target: LibraryItemEntity, candidate: LibraryItemEntity): Int {
-        val state = _uiState.value
-        return SourceTrustMapper.score(
-            target = target,
-            candidate = candidate,
-            torBoxEnabled = state.torBoxEnabled,
-            realDebridEnabled = state.realDebridEnabled,
-        )
     }
 
     private companion object {

@@ -9,6 +9,7 @@ import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.domain.player.DebridCacheHints
 import com.forgeandfable.domain.search.SourceQuality
+import com.forgeandfable.domain.search.SourceResultRanker
 import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -60,7 +61,7 @@ class ScraperEngine(
      * @param config   The saved Room entity whose [configJson] holds the contract.
      * @param query    The user's search term. Fills `{query}` and is the `{TITLE}` fallback.
      * @param title    Book title, when the caller has it separate from [query].
-     * @param author   Book author, when the caller has it separate from [query].
+     * @param author   Book author. Used only to rank results; `{AUTHOR}` is always empty.
      * @return         List of parsed library items (not yet persisted).
      */
     suspend fun search(
@@ -69,10 +70,16 @@ class ScraperEngine(
         title: String? = null,
         author: String? = null,
     ): Result<List<LibraryItemEntity>> {
-        val values = TemplateValues.resolve(query, title, author)
-        val first = executeSearch(config, values)
-        if (!shouldRetryTitleOnly(first, values)) return first
-        return executeSearch(config, values.titleOnly())
+        val values = TemplateValues.resolve(query, title)
+        return executeSearch(config, values).map { items ->
+            SourceResultRanker.rank(
+                items,
+                values.title,
+                author,
+                LibraryItemEntity::title,
+                LibraryItemEntity::author,
+            )
+        }
     }
 
     private suspend fun executeSearch(
@@ -104,20 +111,6 @@ class ScraperEngine(
                 pagination = pagination,
             )
         }
-    }
-
-    private fun shouldRetryTitleOnly(
-        result: Result<List<LibraryItemEntity>>,
-        values: TemplateValues,
-    ): Boolean {
-        val items = result.getOrNull() ?: return false
-        if (items.isNotEmpty()) return false
-        if (values.author.isNotBlank()) return true
-        val title = values.title.trim()
-        val query = values.query.trim()
-        return title.isNotEmpty() &&
-            !query.equals(title, ignoreCase = true) &&
-            query.contains(title, ignoreCase = true)
     }
 
     // ── Private helpers ──────────────────────────────────────────
@@ -642,8 +635,8 @@ class ScraperEngine(
             .replace("{QUERY}", values.query)
             .replace("{TITLE}", values.title)
             .replace("{title}", values.title)
-            .replace("{AUTHOR}", values.author)
-            .replace("{author}", values.author)
+            .replace("{AUTHOR}", "")
+            .replace("{author}", "")
 
     private fun String.toUrlTemplate(): String =
         replace("{query}", QUERY_PLACEHOLDER_TOKEN)
@@ -661,41 +654,19 @@ class ScraperEngine(
     private fun String.applyUrlTokens(values: TemplateValues): String =
         replace(QUERY_PLACEHOLDER_TOKEN, values.query)
             .replace(TITLE_PLACEHOLDER_TOKEN, values.title)
-            .replace(AUTHOR_PLACEHOLDER_TOKEN, values.author)
+            .replace(AUTHOR_PLACEHOLDER_TOKEN, "")
 
     private data class TemplateValues(
         val query: String,
         val title: String,
-        val author: String,
     ) {
-        fun titleOnly(): TemplateValues {
-            val cleanTitle = stripMixedAuthor(title, author)
-            val cleanQuery = if (author.isNotBlank()) {
-                stripMixedAuthor(query, author).ifBlank { cleanTitle }
-            } else {
-                cleanTitle
-            }
-            return copy(query = cleanQuery, title = cleanTitle, author = "")
-        }
-
         companion object {
-            fun resolve(query: String, title: String?, author: String?): TemplateValues {
+            fun resolve(query: String, title: String?): TemplateValues {
                 val structuredTitle = title?.trim()?.takeIf { it.isNotEmpty() }
                 return TemplateValues(
                     query = query,
                     title = structuredTitle ?: query,
-                    author = author?.trim().orEmpty(),
                 )
-            }
-
-            private fun stripMixedAuthor(value: String, author: String): String {
-                val trimmedAuthor = author.trim()
-                if (trimmedAuthor.isEmpty()) return value.trim()
-                val stripped = Regex("(?i)(^|\\s)${Regex.escape(trimmedAuthor)}(?=\\s|$)")
-                    .replace(value, " ")
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                return stripped.ifBlank { value.trim() }
             }
         }
     }
