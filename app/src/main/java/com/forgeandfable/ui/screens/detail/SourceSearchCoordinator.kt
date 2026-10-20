@@ -22,12 +22,14 @@ class SourceSearchCoordinator(
         mediaType: MediaType,
         queryOverride: String? = null,
     ): Result<Outcome>? = withTimeoutOrNull(deadlineMs) {
-        val exactQuery = queryOverride?.trim()?.takeIf { it.isNotEmpty() } ?: listOf(title.trim(), author.trim().takeIf { it.isNotEmpty() })
-            .filterNotNull()
+        val editedQuery = queryOverride?.trim()?.takeIf { it.isNotEmpty() }
+        val titleQuery = title.trim()
+        val exactQuery = editedQuery ?: listOf(titleQuery, author.trim())
             .filter { it.isNotEmpty() }
             .joinToString(" ")
-        val titleQuery = title.trim()
-        val exact = engine.search(config, exactQuery, maxPages = 1)
+        // `{TITLE}` sources get the bare book title, or the user's edited query as typed.
+        val exactTitle = if (editedQuery == null) titleQuery.takeIf { it.isNotEmpty() } else null
+        val exact = engine.search(config, exactQuery, title = exactTitle, author = author, maxPages = 1)
         exact.exceptionOrNull()?.let { error ->
             if (error is CancellationException) throw error
             return@withTimeoutOrNull Result.failure(error)
@@ -36,8 +38,8 @@ class SourceSearchCoordinator(
         if (exactItems.any { it.mediaType == mediaType && it.hasUsableLink() }) {
             return@withTimeoutOrNull Result.success(Outcome(exactItems, usedFallback = false))
         }
-        if (titleQuery.isMeaningful() && titleQuery.normalizedSearchText() != exactQuery.normalizedSearchText()) {
-            val broader = engine.search(config, titleQuery, maxPages = 1)
+        if (titleQuery.isMeaningful() && fallbackDiffers(config, exactQuery, exactTitle ?: exactQuery, titleQuery)) {
+            val broader = engine.search(config, titleQuery, title = titleQuery, author = author, maxPages = 1)
             broader.exceptionOrNull()?.let { error ->
                 if (error is CancellationException) throw error
                 return@withTimeoutOrNull Result.failure(error)
@@ -45,6 +47,23 @@ class SourceSearchCoordinator(
             return@withTimeoutOrNull Result.success(Outcome(broader.getOrThrow(), usedFallback = true))
         }
         Result.success(Outcome(exactItems, usedFallback = false))
+    }
+
+    /**
+     * The title-only retry is worth a request only when it would send something
+     * new: different free text to a `{query}` source, or a different `{TITLE}`.
+     * A title-and-author source such as the builder presets already got the bare
+     * title on the first request.
+     */
+    private fun fallbackDiffers(
+        config: ScraperConfigEntity,
+        exactQuery: String,
+        exactTitle: String,
+        titleQuery: String,
+    ): Boolean {
+        val title = titleQuery.normalizedSearchText()
+        val queryDiffers = exactQuery.normalizedSearchText() != title && engine.searchUsesQueryText(config)
+        return queryDiffers || exactTitle.normalizedSearchText() != title
     }
 
     private fun LibraryItemEntity.hasUsableLink(): Boolean =

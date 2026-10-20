@@ -1547,8 +1547,15 @@ private fun SourceResultCard(
     // query, often with the same book indexed under several slightly-different
     // titles, casings, or source labels. Without deduplication users see 5+
     // near-identical rows.
-    val dedupedItems = SourceResultDeduper.dedupe(source.items).filterNot { item ->
-        excludedCandidate?.let { item.matchesSource(it) } == true
+    // Ranked here as well as in the ViewModel: the live cache probe lands after the
+    // search, and a copy it reports as cached should take the top slot when it does.
+    val dedupedItems = remember(source.items, excludedCandidate, target, cacheAvailability, torBoxEnabled, realDebridEnabled) {
+        val visible = SourceResultDeduper.dedupe(source.items).filterNot { item ->
+            excludedCandidate?.let { item.matchesSource(it) } == true
+        }
+        target?.let {
+            SourceTrustMapper.rank(it, visible, torBoxEnabled, realDebridEnabled, cacheAvailability)
+        } ?: visible
     }
     if (!SourceSearchProgress.shouldShowCard(source, visibleItemCount = dedupedItems.size)) return
     val lowConfidenceItems = if (target == null) {

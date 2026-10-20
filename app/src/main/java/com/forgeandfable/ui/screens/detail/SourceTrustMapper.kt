@@ -4,6 +4,7 @@ import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.player.DebridCacheAvailability
+import com.forgeandfable.domain.search.SourceResultRanker
 import java.util.Locale
 
 object SourceTrustMapper {
@@ -38,6 +39,33 @@ object SourceTrustMapper {
         if (candidate.title.contains("collection", ignoreCase = true)) score -= 20
         if (candidate.title.contains("complete", ignoreCase = true) && !target.title.contains("complete", ignoreCase = true)) score -= 10
         return score
+    }
+
+    /**
+     * Orders one source's hits for [target]: title-and-author matches first, then
+     * title matches, then the rest. Inside each tier the trust [score] decides, so a
+     * cached, well-formed copy leads its tier instead of whatever the source sent first.
+     */
+    fun rank(
+        target: LibraryItemEntity,
+        items: List<LibraryItemEntity>,
+        torBoxEnabled: Boolean = false,
+        realDebridEnabled: Boolean = false,
+        cacheAvailability: DebridCacheAvailability = DebridCacheAvailability.EMPTY,
+    ): List<LibraryItemEntity> {
+        val scores = items.associateWith {
+            score(target, it, torBoxEnabled, realDebridEnabled, cacheAvailability)
+        }
+        return SourceResultRanker.rank(
+            items = items,
+            title = target.title,
+            author = target.author,
+            titleOf = LibraryItemEntity::title,
+            authorOf = LibraryItemEntity::author,
+            thenBy = compareByDescending<LibraryItemEntity> { scores.getValue(it) }
+                .thenBy { it.format.name }
+                .thenBy { it.title.lowercase() },
+        )
     }
 
     fun confidenceLabel(score: Int): String = when {

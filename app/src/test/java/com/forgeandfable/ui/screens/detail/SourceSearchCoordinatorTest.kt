@@ -104,6 +104,39 @@ class SourceSearchCoordinatorTest {
         assertEquals(2, server.requestCount)
     }
 
+    @Test fun titleAuthorSourceGetsTheBareTitleAndNoRepeatRequest() = runBlocking {
+        server.enqueue(empty())
+        val result = coordinator().search(titleAuthorConfig(), "Dune", "Frank Herbert", MediaType.AUDIOBOOK)
+        assertTrue(result!!.isSuccess)
+        assertFalse(result.getOrThrow().usedFallback)
+        assertEquals(1, server.requestCount)
+        assertEquals("""{"title":"Dune","author":""}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test fun editedQueryFillsTheTitleAsTypedThenFallsBackToTheBookTitle() = runBlocking {
+        server.enqueue(empty())
+        server.enqueue(results("broad", "Dune", "Frank Herbert", "audiobook"))
+        val result = coordinator().search(
+            titleAuthorConfig(), "Dune", "Frank Herbert", MediaType.AUDIOBOOK, queryOverride = "Dune unabridged",
+        )
+        assertTrue(result!!.isSuccess)
+        assertTrue(result.getOrThrow().usedFallback)
+        assertEquals("""{"title":"Dune unabridged","author":""}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"title":"Dune","author":""}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test fun searchUsesQueryTextOnlyForFreeTextSources() {
+        assertTrue(engine().searchUsesQueryText(config()))
+        assertFalse(engine().searchUsesQueryText(titleAuthorConfig()))
+    }
+
+    private fun titleAuthorConfig() = ScraperConfigEntity(
+        name = "Title Author",
+        sourceType = com.forgeandfable.domain.model.ScraperSourceType.PASTED_JSON,
+        configJson = """
+            {"name":"Title Author","baseUrl":"${server.url("/")}","endpoints":{"search":{"method":"POST","path":"/search","headers":{"Content-Type":"application/json"},"body":"{\"title\":\"{TITLE}\",\"author\":\"{AUTHOR}\"}","responseMapping":{"itemsPath":"$.results","titlePath":"$.title","authorPath":"$.author","idPath":"$.id","mediaUrlPath":"$.url","formatPath":"$.format","mediaTypePath":"$.mediaType"}}}}
+        """.trimIndent(),
+    )
     private fun coordinator() = SourceSearchCoordinator(engine(), deadlineMs = 2_000)
     private fun engine() = ScraperEngine(OkHttpClient(), allowPrivateHosts = true)
     private fun config() = ScraperConfigEntity(name = "Test", configJson = configJson(), sourceType = com.forgeandfable.domain.model.ScraperSourceType.PASTED_JSON)
