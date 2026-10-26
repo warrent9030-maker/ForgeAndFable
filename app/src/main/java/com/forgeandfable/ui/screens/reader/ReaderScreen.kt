@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.TextFormat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +53,7 @@ import com.forgeandfable.ui.components.ForgeCircleIconButton
 import com.forgeandfable.ui.components.EpubWebView
 import com.forgeandfable.ui.components.ForgeErrorState
 import com.forgeandfable.ui.components.PdfPageView
-import com.forgeandfable.ui.theme.Background
+import com.forgeandfable.domain.epub.ReaderTheme
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
@@ -60,6 +61,16 @@ import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.PrimaryFixed
 import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.WhiteOverlay10
+
+/**
+ * The reader page colours live on [ReaderTheme] as CSS hex so the WebView and
+ * the native chrome around it cannot drift apart. Parsed here rather than held
+ * as Compose colours because the domain layer stays framework-agnostic.
+ */
+private fun String.toReaderColor(): Color = Color(("FF" + removePrefix("#")).toLong(16))
+
+private val ReaderTheme.pageColor: Color get() = backgroundColor.toReaderColor()
+private val ReaderTheme.inkColor: Color get() = textColor.toReaderColor()
 
 /**
  * EPUB / PDF reader screen.
@@ -75,6 +86,7 @@ fun ReaderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showBookmarks by remember { mutableStateOf(false) }
+    var showPageStyle by remember { mutableStateOf(false) }
     val navigateBack = {
         viewModel.close()
         onNavigateBack()
@@ -91,9 +103,12 @@ fun ReaderScreen(
         else -> 0f
     }
 
+    val pageColor = uiState.readerTheme.pageColor
+    val inkColor = uiState.readerTheme.inkColor
+
     if (uiState.isLoading) {
         Box(
-            modifier = Modifier.fillMaxSize().background(Background),
+            modifier = Modifier.fillMaxSize().background(pageColor),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -113,7 +128,7 @@ fun ReaderScreen(
 
     if (uiState.error != null) {
         Box(
-            modifier = Modifier.fillMaxSize().background(Background),
+            modifier = Modifier.fillMaxSize().background(pageColor),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -129,7 +144,7 @@ fun ReaderScreen(
         return
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Background)) {
+    Box(modifier = Modifier.fillMaxSize().background(pageColor)) {
 
         // ── Reading Surface ─────────────────────────────────────
         Column(
@@ -151,11 +166,13 @@ fun ReaderScreen(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back to library",
                     onClick = navigateBack,
+                    tint = inkColor,
+                    background = inkColor.copy(alpha = 0.08f),
                 )
                 Text(
                     text = uiState.chapterTitle.ifBlank { uiState.item?.title.orEmpty() },
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
-                    color = OnSurfaceVariant,
+                    color = inkColor.copy(alpha = 0.7f),
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
@@ -168,6 +185,8 @@ fun ReaderScreen(
                     icon = Icons.Filled.BookmarkAdd,
                     contentDescription = "Bookmark this position",
                     onClick = { viewModel.addBookmark() },
+                    tint = inkColor,
+                    background = inkColor.copy(alpha = 0.08f),
                 )
             }
 
@@ -176,7 +195,7 @@ fun ReaderScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .background(Background)
+                    .background(pageColor)
                     .padding(horizontal = 12.dp, vertical = 16.dp),
             ) {
                 if (uiState.chapterContent.isNotBlank()) {
@@ -259,16 +278,30 @@ fun ReaderScreen(
                     canGoForward = canGoForward,
                     showFontControls = uiState.chapterContent.isNotBlank(),
                     fontSize = uiState.fontSize,
+                    pageColor = pageColor,
                     onPrevious = viewModel::previousPage,
                     onNext = viewModel::nextPage,
                     onSmallerFont = { viewModel.adjustFontSize(-1) },
                     onLargerFont = { viewModel.adjustFontSize(1) },
+                    onOpenPageStyle = { showPageStyle = true },
                     onOpenNotes = { showBookmarks = true },
                 )
             }
         }
     }
 
+
+    if (showPageStyle) {
+        ReaderPageStyleSheet(
+            theme = uiState.readerTheme,
+            margin = uiState.readerMargin,
+            lineSpacing = uiState.readerLineSpacing,
+            onTheme = viewModel::setReaderTheme,
+            onMargin = viewModel::setReaderMargin,
+            onLineSpacing = viewModel::setReaderLineSpacing,
+            onDismiss = { showPageStyle = false },
+        )
+    }
 
     if (showBookmarks) {
         BookmarkSheet(
@@ -308,16 +341,21 @@ private fun ReaderControlPill(
     canGoForward: Boolean,
     showFontControls: Boolean,
     fontSize: Int,
+    pageColor: Color,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSmallerFont: () -> Unit,
     onLargerFont: () -> Unit,
+    onOpenPageStyle: () -> Unit,
     onOpenNotes: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Background)))
+            // Fades into the page, not the app background, so the pill does not
+            // sit on a dark wash when the page is light. The pill itself keeps
+            // its dark surface: it reads as a toolbar over the page.
+            .background(Brush.verticalGradient(listOf(Color.Transparent, pageColor)))
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp),
     ) {
@@ -383,6 +421,12 @@ private fun ReaderControlPill(
                     onClick = onPrevious,
                 )
                 if (showFontControls) {
+                    ReaderControlButton(
+                        icon = Icons.Filled.TextFormat,
+                        contentDescription = "Page style",
+                        enabled = true,
+                        onClick = onOpenPageStyle,
+                    )
                     ReaderControlButton(
                         icon = Icons.Filled.Remove,
                         contentDescription = "Smaller text",

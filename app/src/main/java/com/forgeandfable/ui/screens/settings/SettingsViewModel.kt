@@ -29,6 +29,10 @@ import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import com.forgeandfable.domain.player.ResumeRewindResolver
 import com.forgeandfable.domain.export.KindleEmailValidator
+import com.forgeandfable.domain.epub.ReaderLineSpacing
+import com.forgeandfable.domain.epub.ReaderMargin
+import com.forgeandfable.domain.epub.ReaderTheme
+import com.forgeandfable.ui.screens.reader.ReaderThemePreferences
 import com.forgeandfable.ui.screens.stats.StatsCalculator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -57,6 +61,9 @@ data class SettingsUiState(
     val forwardSeconds: Int = 10,
     val fontSize: Int = 16,
     val fontFamily: String = "Inter",
+    val readerTheme: ReaderTheme = ReaderTheme.DARK,
+    val readerMargin: ReaderMargin = ReaderMargin.NORMAL,
+    val readerLineSpacing: ReaderLineSpacing = ReaderLineSpacing.NORMAL,
     val dailyPageGoalText: String = "0",
     val dailyMinutesGoalText: String = "0",
     val weeklyPageGoalText: String = "0",
@@ -166,7 +173,15 @@ class SettingsViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SettingsUiState())
+    private val readerPagePreferences = ReaderThemePreferences.from(appContext)
+
+    private val _uiState = MutableStateFlow(
+        SettingsUiState(
+            readerTheme = readerPagePreferences.read(),
+            readerMargin = readerPagePreferences.readMargin(),
+            readerLineSpacing = readerPagePreferences.readLineSpacing(),
+        ),
+    )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     init {
@@ -283,6 +298,18 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(fontFamily = family)
     }
 
+    fun updateReaderTheme(theme: ReaderTheme) {
+        _uiState.value = _uiState.value.copy(readerTheme = theme)
+    }
+
+    fun updateReaderMargin(margin: ReaderMargin) {
+        _uiState.value = _uiState.value.copy(readerMargin = margin)
+    }
+
+    fun updateReaderLineSpacing(lineSpacing: ReaderLineSpacing) {
+        _uiState.value = _uiState.value.copy(readerLineSpacing = lineSpacing)
+    }
+
     fun updateDailyPageGoal(value: String) {
         _uiState.value = _uiState.value.copy(dailyPageGoalText = value.filter(Char::isDigit).take(5))
     }
@@ -394,6 +421,9 @@ class SettingsViewModel @Inject constructor(
                     kindleEmail = trimmedKindle,
                 ))
                 userSettingsDao.upsert(entity)
+                readerPagePreferences.write(state.readerTheme)
+                readerPagePreferences.writeMargin(state.readerMargin)
+                readerPagePreferences.writeLineSpacing(state.readerLineSpacing)
                 playerManager.setShakeWindow(
                     start = if (state.shakeResetEnabled) state.shakeResetWindowStart else null,
                     end = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,

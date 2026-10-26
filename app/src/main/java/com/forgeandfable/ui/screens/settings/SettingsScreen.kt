@@ -78,6 +78,7 @@ import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.PlaybackControlPolicy
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.ResumeRewindResolver
+import com.forgeandfable.ui.screens.reader.ReaderPageStyleOptions
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.Error
 import com.forgeandfable.ui.theme.OnSurface
@@ -579,6 +580,17 @@ internal fun ReadingSettingsSection(
             }
         }
     }
+
+    Spacer(Modifier.height(12.dp))
+
+    ReaderPageStyleOptions(
+        theme = uiState.readerTheme,
+        margin = uiState.readerMargin,
+        lineSpacing = uiState.readerLineSpacing,
+        onTheme = viewModel::updateReaderTheme,
+        onMargin = viewModel::updateReaderMargin,
+        onLineSpacing = viewModel::updateReaderLineSpacing,
+    )
 }
 
 @Composable
