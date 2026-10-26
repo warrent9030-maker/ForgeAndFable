@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Toc
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.TextFormat
 import androidx.compose.material3.Icon
@@ -58,10 +59,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
 import com.forgeandfable.ui.components.BookmarkSheet
 import com.forgeandfable.ui.components.ForgeCircleIconButton
+import com.forgeandfable.ui.components.EpubPageHandle
 import com.forgeandfable.ui.components.EpubWebView
 import com.forgeandfable.ui.components.ForgeErrorState
 import com.forgeandfable.ui.components.PdfPageView
 import com.forgeandfable.ui.components.epubHighlightsJson
+import com.forgeandfable.ui.components.epubSpeakingJson
 import com.forgeandfable.domain.epub.ReaderTheme
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
@@ -94,6 +97,9 @@ fun ReaderScreen(
     onNavigateBack: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val readAloud by viewModel.readAloud.collectAsStateWithLifecycle()
+    val isReadingAloud = readAloud.itemId != null && readAloud.itemId == uiState.item?.id
+    val pageHandle = remember { EpubPageHandle() }
     var showBookmarks by remember { mutableStateOf(false) }
     var showPageStyle by remember { mutableStateOf(false) }
     var showContents by remember { mutableStateOf(false) }
@@ -196,6 +202,18 @@ fun ReaderScreen(
                         .weight(1f)
                         .padding(horizontal = 12.dp),
                 )
+                if (uiState.totalChapters > 0 && !isReadingAloud) {
+                    ForgeCircleIconButton(
+                        icon = Icons.Filled.Headphones,
+                        contentDescription = "Read aloud",
+                        onClick = {
+                            pageHandle.firstVisibleTextOffset { offset -> viewModel.startReadAloud(offset) }
+                        },
+                        tint = inkColor,
+                        background = inkColor.copy(alpha = 0.08f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 if (uiState.toc.isNotEmpty()) {
                     ForgeCircleIconButton(
                         icon = Icons.AutoMirrored.Filled.Toc,
@@ -240,6 +258,10 @@ fun ReaderScreen(
                         scrollTarget = uiState.epubScrollTarget,
                         onSelectionAction = viewModel::onTextSelected,
                         onHighlightTapped = viewModel::editHighlight,
+                        speakingJson = readAloud
+                            .takeIf { isReadingAloud && it.chapterIndex == uiState.chapterIndex && it.sentenceStart >= 0 }
+                            ?.let { epubSpeakingJson(it.sentenceStart, it.sentenceEnd, it.sentenceText) },
+                        pageHandle = pageHandle,
                     )
                 } else if (uiState.totalPages > 0) {
                     val bitmap = uiState.pdfBitmap
@@ -286,6 +308,19 @@ fun ReaderScreen(
                         )
                     }
                 }
+            }
+
+            if (isReadingAloud) {
+                ReadAloudBar(
+                    state = readAloud,
+                    onPrevious = viewModel::previousSentence,
+                    onPlayPause = viewModel::toggleReadAloud,
+                    onNext = viewModel::nextSentence,
+                    onCycleRate = viewModel::cycleReadAloudRate,
+                    onSleepTimer = viewModel::setReadAloudSleepTimer,
+                    onStop = viewModel::stopReadAloud,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
 
             // ── Floating reader controls ────────────────────────

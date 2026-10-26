@@ -10,6 +10,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Read aloud binds the device's text-to-speech engine, which package
+         visibility on Android 11+ hides unless it is declared here. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <!-- Android Auto (phone projection) only.
 
          Do NOT add a uses-feature for the Automotive OS hardware type here.

@@ -2,10 +2,17 @@ package com.forgeandfable.domain.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.media3.common.Player
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.forgeandfable.MainActivity
+import com.forgeandfable.domain.readaloud.ReadAloudController
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
@@ -19,8 +26,10 @@ import javax.inject.Inject
 class PlaybackService : MediaLibraryService() {
 
     private lateinit var mediaLibrarySession: MediaLibrarySession
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     @Inject lateinit var playerManager: ForgePlayerManager
     @Inject lateinit var carMediaSessionCallback: CarMediaSessionCallback
+    @Inject lateinit var readAloudController: ReadAloudController
 
     override fun onCreate() {
         super.onCreate()
@@ -34,13 +43,25 @@ class PlaybackService : MediaLibraryService() {
         )
 
         mediaLibrarySession =
-            MediaLibrarySession.Builder(this, playerManager.exoPlayer, carMediaSessionCallback)
+            MediaLibrarySession.Builder(this, sessionPlayer(), carMediaSessionCallback)
                 .setSessionActivity(pendingIntent)
                 .setId("forge_and_fable_playback")
                 .build()
 
         addSession(mediaLibrarySession)
+
+        // Read-aloud lends the session its own player while it runs, so the
+        // notification, lock screen and headset buttons control speech; the
+        // audiobook player comes back when it stops.
+        serviceScope.launch {
+            readAloudController.sessionPlayer.collect {
+                val player = sessionPlayer()
+                if (mediaLibrarySession.player !== player) mediaLibrarySession.player = player
+            }
+        }
     }
+
+    private fun sessionPlayer(): Player = readAloudController.sessionPlayer.value ?: playerManager.exoPlayer
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaLibrarySession
@@ -56,6 +77,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         mediaLibrarySession.release()
         carMediaSessionCallback.cancel()
         // Audit fix B4: do NOT release playerManager here. ForgePlayerManager

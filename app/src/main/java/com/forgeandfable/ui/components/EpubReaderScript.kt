@@ -81,6 +81,15 @@ sealed interface EpubScrollTarget {
     }
 }
 
+/** The sentence being read aloud, for `forgeReader.showSpeaking()`; null clears the mark. */
+internal fun epubSpeakingJson(start: Int, end: Int, text: String): String =
+    buildJsonObject {
+        put("id", 0)
+        put("start", start)
+        put("end", end)
+        put("text", text)
+    }.toString()
+
 /** Name the page script uses to call back into the app. */
 internal const val EPUB_BRIDGE_NAME = "ForgeReaderBridge"
 
@@ -178,6 +187,41 @@ internal val EPUB_READER_SCRIPT = """
       mark.setAttribute('data-ff-id', String(h.id));
       mark.style.background = h.fill;
     };
+  }
+
+  function speakingMark(mark) {
+    mark.className = 'ff-tts';
+    mark.style.background = 'rgba(128, 128, 128, 0.24)';
+  }
+
+  // Marks the sentence being read aloud and keeps it on screen.
+  function showSpeaking(sentence) {
+    unwrap('mark.ff-tts');
+    if (!sentence) return false;
+    var span = resolve(sentence, document.body.textContent);
+    if (!span) return false;
+    var mark = wrap(span[0], span[1], speakingMark);
+    if (!mark) return false;
+    var rect = mark.getBoundingClientRect();
+    if (rect.top < 0 || rect.bottom > window.innerHeight) mark.scrollIntoView({ block: 'center' });
+    return true;
+  }
+
+  // Body-text offset of the first text at the top of the screen, so read-aloud starts where the reader is.
+  function firstVisibleOffset() {
+    if (!document.caretRangeFromPoint) return null;
+    var left = document.body.getBoundingClientRect().left;
+    var xs = [left + 28, window.innerWidth / 2];
+    for (var y = 6; y < window.innerHeight; y += 18) {
+      for (var i = 0; i < xs.length; i++) {
+        var range = document.caretRangeFromPoint(xs[i], y);
+        if (range && range.startContainer.nodeType === Node.TEXT_NODE &&
+            document.body.contains(range.startContainer)) {
+          return offsetOf(range.startContainer, range.startOffset);
+        }
+      }
+    }
+    return null;
   }
 
   function findMark(mark) {
@@ -287,6 +331,8 @@ internal val EPUB_READER_SCRIPT = """
         .sort(function (a, b) { return (b.span[1] - b.span[0]) - (a.span[1] - a.span[0]); })
         .forEach(function (entry) { wrap(entry.span[0], entry.span[1], highlightMark(entry.h)); });
     },
+    showSpeaking: showSpeaking,
+    firstVisibleOffset: firstVisibleOffset,
     // Returns whether the target was found; the app falls back to a scroll fraction.
     scrollTo: function (target) {
       if (!target) return false;

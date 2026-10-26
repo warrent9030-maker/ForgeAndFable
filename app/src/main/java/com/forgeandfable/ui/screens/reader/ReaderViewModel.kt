@@ -24,6 +24,11 @@ import com.forgeandfable.domain.epub.ReaderTheme
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.model.SnackbarController
+import com.forgeandfable.domain.player.SleepTimerPreset
+import com.forgeandfable.domain.readaloud.ReadAloudBook
+import com.forgeandfable.domain.readaloud.ReadAloudController
+import com.forgeandfable.domain.readaloud.ReadAloudPreferences
+import com.forgeandfable.domain.readaloud.ReadAloudState
 import com.forgeandfable.domain.mobi.MobiParser
 import com.forgeandfable.domain.pdf.PdfPageRenderer
 import com.forgeandfable.domain.pdf.PdfPaging
@@ -119,8 +124,12 @@ class ReaderViewModel @Inject constructor(
     private val readerCssProvider: ReaderCssProvider,
     private val pdfPageRenderer: PdfPageRenderer,
     private val snackbarController: SnackbarController,
+    private val readAloudController: ReadAloudController,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
+
+    /** Read-aloud state for any book; the screen shows its controls when it is this one. */
+    val readAloud: StateFlow<ReadAloudState> = readAloudController.state
 
     private val itemId: Long = savedStateHandle.get<Long>("itemId") ?: 0L
     private val pagePreferences = ReaderThemePreferences.from(appContext)
@@ -144,7 +153,69 @@ class ReaderViewModel @Inject constructor(
     init {
         loadItem()
         observeBookmarks()
+        followReadAloud()
     }
+
+    /**
+     * Keeps the page with the voice: when read-aloud moves on to the next
+     * chapter while the page shows the one it just finished, open the new one.
+     * A reader who has browsed elsewhere is left where they are.
+     */
+    private fun followReadAloud() {
+        viewModelScope.launch {
+            var previous: ReadAloudState? = null
+            readAloudController.state.collect { state ->
+                val last = previous
+                previous = state
+                if (state.error != null && state.error != last?.error) snackbarController.show(state.error)
+                if (state.itemId != itemId) return@collect
+                val prior = last?.takeIf { it.itemId == itemId } ?: return@collect
+                if (state.chapterIndex != prior.chapterIndex && _uiState.value.chapterIndex == prior.chapterIndex) {
+                    goToChapter(state.chapterIndex)
+                }
+            }
+        }
+    }
+
+    /**
+     * Starts reading this book aloud from the sentence at [visibleTextOffset],
+     * the first text on screen; without it, from the scroll position.
+     */
+    fun startReadAloud(visibleTextOffset: Int?) {
+        val state = _uiState.value
+        val item = state.item ?: return
+        val parsed = epubSession ?: return
+        val chapter = parsed.chapters.getOrNull(state.chapterIndex) ?: return
+        viewModelScope.launch {
+            val offset = visibleTextOffset ?: withContext(Dispatchers.Default) {
+                (BookSearch.chapterText(chapter.html).length * state.epubScrollFraction).toInt()
+            }
+            readAloudController.start(
+                book = ReadAloudBook(
+                    itemId = item.id,
+                    title = item.title,
+                    author = item.author,
+                    chapterHtml = parsed.chapters.map { it.html },
+                    chapterTitles = state.chapterTitles.ifEmpty { parsed.chapters.map { it.title } },
+                ),
+                chapterIndex = state.chapterIndex,
+                textOffset = offset,
+            )
+        }
+    }
+
+    fun toggleReadAloud() = readAloudController.togglePlayPause()
+
+    fun stopReadAloud() = readAloudController.stop()
+
+    fun nextSentence() = readAloudController.nextSentence()
+
+    fun previousSentence() = readAloudController.previousSentence()
+
+    fun cycleReadAloudRate() =
+        readAloudController.setSpeechRate(ReadAloudPreferences.nextRate(readAloud.value.speechRate))
+
+    fun setReadAloudSleepTimer(preset: SleepTimerPreset) = readAloudController.setSleepTimer(preset)
 
     private fun observeBookmarks() {
         viewModelScope.launch {
