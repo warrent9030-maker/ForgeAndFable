@@ -77,15 +77,28 @@ object BookSearch {
     }
 
     /** Visible text of a chapter: the body, without markup, scripts or styles, with entities decoded. */
-    fun chapterText(html: String): String {
-        val body = BODY.find(html)?.groupValues?.get(1) ?: html
+    fun chapterText(html: String): String = chapterTextWithBreaks(html).text
+
+    /**
+     * [chapterText] plus the offsets where block elements (paragraphs, headings,
+     * list items, line breaks) began or ended, which read-aloud treats as pauses.
+     */
+    fun chapterTextWithBreaks(html: String): ChapterText {
+        val body = (BODY.find(html)?.groupValues?.get(1) ?: html)
+            .replace(INVISIBLE_ELEMENTS, "")
+            .replace(COMMENTS, "")
         // Tags vanish without leaving a space, as they do in the page's own text,
         // so a word split by inline markup (<i>, <span>) still matches.
-        return decodeEntities(
-            body.replace(INVISIBLE_ELEMENTS, "")
-                .replace(COMMENTS, "")
-                .replace(TAG, ""),
-        )
+        val text = StringBuilder(body.length)
+        val breaks = sortedSetOf<Int>()
+        var from = 0
+        TAG.findAll(body).forEach { tag ->
+            text.append(decodeEntities(body.substring(from, tag.range.first)))
+            if (BLOCK_TAG.containsMatchIn(tag.value)) breaks += text.length
+            from = tag.range.last + 1
+        }
+        text.append(decodeEntities(body.substring(from)))
+        return ChapterText(text.toString(), breaks.filter { it in 1 until text.length })
     }
 
     internal fun fold(text: String): FoldedText {
@@ -135,6 +148,9 @@ object BookSearch {
     private val INVISIBLE_ELEMENTS = Regex("""(?is)<(script|style)\b[^>]*>.*?</\1>""")
     private val COMMENTS = Regex("""(?s)<!--.*?-->""")
     private val TAG = Regex("""<[^>]*>""")
+    private val BLOCK_TAG = Regex(
+        """(?i)^</?(p|div|h[1-6]|li|ul|ol|dl|dt|dd|br|hr|blockquote|pre|tr|td|th|table|section|article|aside|header|footer|figure|figcaption|nav)\b""",
+    )
     private val ENTITY = Regex("""&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});""")
     private val NAMED_ENTITIES = mapOf(
         "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to "\u00A0",
@@ -142,6 +158,9 @@ object BookSearch {
         "ldquo" to "“", "rdquo" to "”",
     )
 }
+
+/** A chapter's visible text and the offsets where its block elements break. */
+data class ChapterText(val text: String, val blockBreaks: List<Int>)
 
 /** Folded text plus, for each of its characters, the index of the raw character it came from. */
 internal class FoldedText(val text: String, val rawIndex: IntArray)

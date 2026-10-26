@@ -28,6 +28,14 @@ Those services receive the network information needed to fulfil the request, suc
 
 Images, catalogue metadata, source results, stream resolution, and downloads may therefore involve third-party network requests. The app does not add a Forge & Fable analytics, advertising, or telemetry service. When a third-party provider is down, handling stays on the device; see [provider-outages.md](provider-outages.md).
 
+## Read aloud
+
+Read aloud hands book text, a sentence at a time, to the text-to-speech engine installed on the device (for example, Speech Services by Google). Forge & Fable makes no network request of its own for this. Some engines and voices synthesise speech online, so for those voices the engine may send the text to its provider under that provider's policy. Settings → Reading marks which voices need a network connection and recommends offline voices; when no voice is chosen, the app picks an offline one where the engine offers it.
+
+## Highlight exports
+
+Exporting highlights builds a Markdown document on the device. It leaves the device only when the user shares it with an app they choose or saves it to a location they pick.
+
 ## Credentials
 
 TorBox and Real-Debrid credentials are kept in Android Keystore-backed encrypted preferences rather than the Room database. They are used to authenticate requests to the corresponding provider.

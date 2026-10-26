@@ -591,6 +591,10 @@ internal fun ReadingSettingsSection(
         onMargin = viewModel::updateReaderMargin,
         onLineSpacing = viewModel::updateReaderLineSpacing,
     )
+
+    Spacer(Modifier.height(16.dp))
+
+    ReadAloudSettings(uiState = uiState, viewModel = viewModel)
 }
 
 @Composable

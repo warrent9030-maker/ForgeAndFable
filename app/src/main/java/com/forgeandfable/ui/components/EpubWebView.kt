@@ -44,6 +44,9 @@ fun EpubWebView(
     scrollTarget: EpubScrollTarget? = null,
     onSelectionAction: (EpubSelectionAction, EpubSelection) -> Unit = { _, _ -> },
     onHighlightTapped: (Long) -> Unit = {},
+    /** The sentence being read aloud ([epubSpeakingJson]), kept marked and on screen; null for none. */
+    speakingJson: String? = null,
+    pageHandle: EpubPageHandle? = null,
 ) {
     val currentOnSelectionAction by rememberUpdatedState(onSelectionAction)
     val currentOnHighlightTapped by rememberUpdatedState(onHighlightTapped)
@@ -99,6 +102,7 @@ fun EpubWebView(
                                 } else {
                                     view.scrollToFraction(requestedFraction)
                                 }
+                                state.speakingJson?.let(view::showSpeaking)
                                 // A chapter that fits on screen never scrolls, so it
                                 // would never report being read to the end. Without
                                 // this a book whose last chapter is a single short
@@ -135,6 +139,7 @@ fun EpubWebView(
                         val scrollable = webView.scrollableContentHeight().coerceAtLeast(1)
                         onScrollFractionChanged(scrollY.toDouble() / scrollable)
                     }
+                    pageHandle?.webView = this
                 }
             },
             update = { webView ->
@@ -161,6 +166,7 @@ fun EpubWebView(
                             scrollRequestId = scrollRequestId,
                             scrollTarget = scrollTarget,
                             highlightsJson = highlightsJson,
+                            speakingJson = speakingJson,
                         )
                         webView.loadDataWithBaseURL(
                             epubChapterBase(chapterHref),
@@ -174,6 +180,10 @@ fun EpubWebView(
                         if (state.highlightsJson != highlightsJson) {
                             state.highlightsJson = highlightsJson
                             if (state.loaded) webView.renderHighlights(highlightsJson)
+                        }
+                        if (state.speakingJson != speakingJson) {
+                            state.speakingJson = speakingJson
+                            if (state.loaded) webView.showSpeaking(speakingJson)
                         }
                         if (state.scrollRequestId != scrollRequestId) {
                             state.scrollRequestId = scrollRequestId
@@ -193,6 +203,7 @@ fun EpubWebView(
                 }
             },
             onRelease = { webView ->
+                pageHandle?.let { if (it.webView === webView) it.webView = null }
                 webView.stopLoading()
                 webView.removeJavascriptInterface(EPUB_BRIDGE_NAME)
                 webView.destroy()
@@ -252,6 +263,19 @@ private class ReaderWebView(context: Context) : WebView(context) {
     }
 }
 
+/** Lets the reader screen ask the page a question; holds the WebView only while it is shown. */
+class EpubPageHandle {
+    internal var webView: WebView? = null
+
+    /** The body-text offset at the top of the screen, or null when the page cannot tell. */
+    fun firstVisibleTextOffset(callback: (Int?) -> Unit) {
+        val view = webView ?: return callback(null)
+        view.evaluateJavascript("window.forgeReader ? forgeReader.firstVisibleOffset() : null") { result ->
+            callback(result?.toIntOrNull())
+        }
+    }
+}
+
 /** The only object the page script can reach. It accepts a highlight id and nothing else. */
 private class ReaderBridge(private val onTapped: (Long) -> Unit) {
     @JavascriptInterface
@@ -270,12 +294,17 @@ private class EpubDocumentState(
     var scrollRequestId: Long,
     var scrollTarget: EpubScrollTarget?,
     var highlightsJson: String,
+    var speakingJson: String?,
     var loaded: Boolean = false,
 )
 
 private fun newScriptNonce(): String {
     val bytes = ByteArray(16).also(SecureRandom()::nextBytes)
     return bytes.joinToString("") { "%02x".format(it) }
+}
+
+private fun WebView.showSpeaking(json: String?) {
+    evaluateJavascript("window.forgeReader && forgeReader.showSpeaking(${json ?: "null"})", null)
 }
 
 private fun WebView.renderHighlights(json: String) {

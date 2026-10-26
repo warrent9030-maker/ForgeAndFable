@@ -32,6 +32,9 @@ import com.forgeandfable.domain.export.KindleEmailValidator
 import com.forgeandfable.domain.epub.ReaderLineSpacing
 import com.forgeandfable.domain.epub.ReaderMargin
 import com.forgeandfable.domain.epub.ReaderTheme
+import com.forgeandfable.domain.readaloud.ReadAloudController
+import com.forgeandfable.domain.readaloud.ReadAloudPreferences
+import com.forgeandfable.domain.readaloud.ReadAloudVoice
 import com.forgeandfable.ui.screens.reader.ReaderThemePreferences
 import com.forgeandfable.ui.screens.stats.StatsCalculator
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -64,6 +67,11 @@ data class SettingsUiState(
     val readerTheme: ReaderTheme = ReaderTheme.DARK,
     val readerMargin: ReaderMargin = ReaderMargin.NORMAL,
     val readerLineSpacing: ReaderLineSpacing = ReaderLineSpacing.NORMAL,
+    val readAloudRate: Float = ReadAloudPreferences.DEFAULT_RATE,
+    /** Null lets the app choose an offline voice. */
+    val readAloudVoiceName: String? = null,
+    /** Loaded when the voice picker opens; null until then. */
+    val readAloudVoices: List<ReadAloudVoice>? = null,
     val dailyPageGoalText: String = "0",
     val dailyMinutesGoalText: String = "0",
     val weeklyPageGoalText: String = "0",
@@ -170,6 +178,8 @@ class SettingsViewModel @Inject constructor(
     private val backupExportUseCase: BackupExportUseCase,
     private val backupImportUseCase: BackupImportUseCase,
     private val playerManager: ForgePlayerManager,
+    private val readAloudController: ReadAloudController,
+    private val readAloudPreferences: ReadAloudPreferences,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -180,6 +190,8 @@ class SettingsViewModel @Inject constructor(
             readerTheme = readerPagePreferences.read(),
             readerMargin = readerPagePreferences.readMargin(),
             readerLineSpacing = readerPagePreferences.readLineSpacing(),
+            readAloudRate = readAloudPreferences.speechRate(),
+            readAloudVoiceName = readAloudPreferences.voiceName(),
         ),
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -310,6 +322,21 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(readerLineSpacing = lineSpacing)
     }
 
+    fun updateReadAloudRate(rate: Float) {
+        _uiState.value = _uiState.value.copy(readAloudRate = ReadAloudPreferences.clampRate(rate))
+    }
+
+    fun updateReadAloudVoice(name: String?) {
+        _uiState.value = _uiState.value.copy(readAloudVoiceName = name)
+    }
+
+    fun loadReadAloudVoices() {
+        if (_uiState.value.readAloudVoices != null) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(readAloudVoices = readAloudController.voices())
+        }
+    }
+
     fun updateDailyPageGoal(value: String) {
         _uiState.value = _uiState.value.copy(dailyPageGoalText = value.filter(Char::isDigit).take(5))
     }
@@ -424,6 +451,9 @@ class SettingsViewModel @Inject constructor(
                 readerPagePreferences.write(state.readerTheme)
                 readerPagePreferences.writeMargin(state.readerMargin)
                 readerPagePreferences.writeLineSpacing(state.readerLineSpacing)
+                readAloudPreferences.setVoiceName(state.readAloudVoiceName)
+                readAloudController.reloadVoice()
+                readAloudController.setSpeechRate(state.readAloudRate)
                 playerManager.setShakeWindow(
                     start = if (state.shakeResetEnabled) state.shakeResetWindowStart else null,
                     end = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
