@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.Toc
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Remove
@@ -35,8 +37,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +96,8 @@ fun ReaderScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showBookmarks by remember { mutableStateOf(false) }
     var showPageStyle by remember { mutableStateOf(false) }
+    var showContents by remember { mutableStateOf(false) }
+    var contentsTab by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
     val saveHighlightsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown"),
@@ -190,6 +196,16 @@ fun ReaderScreen(
                         .weight(1f)
                         .padding(horizontal = 12.dp),
                 )
+                if (uiState.toc.isNotEmpty()) {
+                    ForgeCircleIconButton(
+                        icon = Icons.AutoMirrored.Filled.Toc,
+                        contentDescription = "Contents and search",
+                        onClick = { showContents = true },
+                        tint = inkColor,
+                        background = inkColor.copy(alpha = 0.08f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 ForgeCircleIconButton(
                     icon = Icons.Filled.BookmarkAdd,
                     contentDescription = "Bookmark this position",
@@ -221,7 +237,7 @@ fun ReaderScreen(
                         onScrollFractionChanged = viewModel::updateEpubScrollFraction,
                         modifier = Modifier.fillMaxSize(),
                         highlightsJson = highlightsJson,
-                        scrollToHighlightId = uiState.epubScrollToHighlightId,
+                        scrollTarget = uiState.epubScrollTarget,
                         onSelectionAction = viewModel::onTextSelected,
                         onHighlightTapped = viewModel::editHighlight,
                     )
@@ -306,6 +322,27 @@ fun ReaderScreen(
         }
     }
 
+
+    if (showContents) {
+        ReaderContentsSheet(
+            toc = uiState.toc,
+            currentChapter = uiState.chapterIndex,
+            chapterTitles = uiState.chapterTitles,
+            search = uiState.search,
+            tab = contentsTab,
+            onTabChange = { contentsTab = it },
+            onOpenEntry = { entry ->
+                viewModel.openTocEntry(entry)
+                showContents = false
+            },
+            onQueryChange = viewModel::updateSearchQuery,
+            onOpenHit = { hit ->
+                viewModel.openSearchHit(hit)
+                showContents = false
+            },
+            onDismiss = { showContents = false },
+        )
+    }
 
     if (showPageStyle) {
         ReaderPageStyleSheet(

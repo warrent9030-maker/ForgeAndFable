@@ -15,6 +15,8 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.domain.epub.EpubParseResult
 import com.forgeandfable.domain.epub.EpubParser
+import com.forgeandfable.domain.epub.EpubTocEntry
+import com.forgeandfable.domain.epub.spineToc
 import com.forgeandfable.domain.epub.ReaderCssProvider
 import com.forgeandfable.domain.epub.ReaderLineSpacing
 import com.forgeandfable.domain.epub.ReaderMargin
@@ -25,10 +27,14 @@ import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.mobi.MobiParser
 import com.forgeandfable.domain.pdf.PdfPageRenderer
 import com.forgeandfable.domain.pdf.PdfPaging
+import com.forgeandfable.domain.reader.BookSearch
+import com.forgeandfable.domain.reader.BookSearchHit
 import com.forgeandfable.domain.reader.EpubTextLocator
+import com.forgeandfable.domain.reader.SearchableChapter
 import com.forgeandfable.domain.reader.HighlightColor
 import com.forgeandfable.domain.reader.HighlightMarkdownExporter
 import com.forgeandfable.domain.reader.ReaderNavigation
+import com.forgeandfable.ui.components.EpubScrollTarget
 import com.forgeandfable.ui.components.EpubSelection
 import com.forgeandfable.ui.components.EpubSelectionAction
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -39,6 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -69,11 +76,24 @@ data class ReaderUiState(
     val bookmarks: List<BookmarkEntity> = emptyList(),
     val highlights: List<HighlightEntity> = emptyList(),
     val highlightEditor: HighlightEditorState? = null,
-    /** With [epubScrollRequestId], scrolls to this highlight instead of [epubScrollFraction]. */
-    val epubScrollToHighlightId: Long? = null,
+    /** With [epubScrollRequestId], scrolls here instead of to [epubScrollFraction]. */
+    val epubScrollTarget: EpubScrollTarget? = null,
+    val toc: List<EpubTocEntry> = emptyList(),
+    /** Display title per chapter position, preferring the book's own contents. */
+    val chapterTitles: List<String> = emptyList(),
+    val search: ReaderSearchState = ReaderSearchState(),
     val isLoading: Boolean = true,
     val isAudio: Boolean = false,
     val error: String? = null,
+)
+
+data class ReaderSearchState(
+    val query: String = "",
+    val isSearching: Boolean = false,
+    val hits: List<BookSearchHit> = emptyList(),
+    val truncated: Boolean = false,
+    /** True once a search for [query] has finished, so "no matches" can be told from "not yet". */
+    val completed: Boolean = false,
 )
 
 /**
@@ -117,6 +137,9 @@ class ReaderViewModel @Inject constructor(
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
     private var epubSession: EpubParseResult.Success? = null
     private var progressSaveJob: Job? = null
+    private var searchJob: Job? = null
+    // Built off the main thread on the first search and reused; a reload clears it.
+    @Volatile private var searchableChapters: List<SearchableChapter>? = null
 
     init {
         loadItem()
@@ -246,6 +269,8 @@ class ReaderViewModel @Inject constructor(
         progress: ProgressEntity?,
     ) {
         epubSession = parsed
+        searchableChapters = null
+        val toc = parsed.toc.ifEmpty { spineToc(parsed.chapters) }
         val settings = userSettingsDao.get() ?: UserSettingsEntity()
         // A mirrored position carries a trustworthy fraction but a chapter index
         // written without knowledge of this book's spine, so derive the chapter
@@ -272,6 +297,11 @@ class ReaderViewModel @Inject constructor(
                 totalChapters = parsed.chapters.size,
             ),
             epubScrollRequestId = _uiState.value.epubScrollRequestId + 1L,
+            toc = toc,
+            chapterTitles = parsed.chapters.mapIndexed { position, spineChapter ->
+                toc.firstOrNull { it.chapterIndex == position }?.title
+                    ?: spineChapter.title.replace(Regex("""\s+"""), " ").trim()
+            },
             fontSize = settings.fontSize,
             currentPage = 0,
             totalPages = 0,
@@ -408,7 +438,7 @@ class ReaderViewModel @Inject constructor(
                 fontSize = newSize,
                 epubCss = pageCss(updated),
                 // The reload should keep the reader's place, not jump back to a highlight.
-                epubScrollToHighlightId = null,
+                epubScrollTarget = null,
             )
         }
     }
@@ -440,7 +470,7 @@ class ReaderViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 epubCss = pageCss(settings),
                 // The reload should keep the reader's place, not jump back to a highlight.
-                epubScrollToHighlightId = null,
+                epubScrollTarget = null,
             )
         }
     }
@@ -615,7 +645,7 @@ class ReaderViewModel @Inject constructor(
                 // Older highlights only knew roughly where they were.
                 scrollFraction = LEGACY_SCROLL.find(highlight.locator)
                     ?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0,
-                scrollToHighlightId = highlight.id,
+                scrollTarget = EpubScrollTarget.Highlight(highlight.id),
             )
             state.totalPages > 0 && highlight.pageNumber > 0 -> goToPdfPage(highlight.pageNumber)
         }
@@ -661,10 +691,59 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    fun openTocEntry(entry: EpubTocEntry) {
+        goToChapter(
+            requestedIndex = entry.chapterIndex,
+            scrollTarget = entry.fragment?.let(EpubScrollTarget::Anchor),
+        )
+    }
+
+    /**
+     * Searches the whole book as the reader types. Each keystroke cancels the
+     * search before it, and the work runs off the main thread, so a large book
+     * never blocks the page.
+     */
+    fun updateSearchQuery(query: String) {
+        searchJob?.cancel()
+        val tooShort = query.trim().length < BookSearch.MIN_QUERY_LENGTH
+        _uiState.value = _uiState.value.copy(
+            search = ReaderSearchState(query = query, isSearching = !tooShort),
+        )
+        val parsed = epubSession ?: return
+        if (tooShort) return
+        searchJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
+            val result = withContext(Dispatchers.Default) {
+                val chapters = searchableChapters ?: parsed.chapters
+                    .mapIndexed { position, chapter ->
+                        ensureActive()
+                        SearchableChapter(position, chapter.html)
+                    }
+                    .also { searchableChapters = it }
+                BookSearch.search(chapters, query, checkCancelled = { ensureActive() })
+            }
+            _uiState.value = _uiState.value.copy(
+                search = ReaderSearchState(
+                    query = query,
+                    hits = result.hits,
+                    truncated = result.truncated,
+                    completed = true,
+                ),
+            )
+        }
+    }
+
+    fun openSearchHit(hit: BookSearchHit) {
+        goToChapter(
+            requestedIndex = hit.chapterIndex,
+            scrollTarget = EpubScrollTarget.TextMatch(_uiState.value.search.query, hit.ordinal),
+        )
+    }
+
     private fun goToChapter(
         requestedIndex: Int,
         scrollFraction: Double = 0.0,
-        scrollToHighlightId: Long? = null,
+        scrollTarget: EpubScrollTarget? = null,
     ) {
         val state = _uiState.value
         val parsed = epubSession ?: return
@@ -673,7 +752,7 @@ class ReaderViewModel @Inject constructor(
             _uiState.value = state.copy(
                 epubScrollFraction = scrollFraction.coerceIn(0.0, 1.0),
                 epubScrollRequestId = state.epubScrollRequestId + 1L,
-                epubScrollToHighlightId = scrollToHighlightId,
+                epubScrollTarget = scrollTarget,
             )
             return
         }
@@ -688,7 +767,7 @@ class ReaderViewModel @Inject constructor(
             epubChapterHref = chapter.href,
             epubScrollFraction = scrollFraction.coerceIn(0.0, 1.0),
             epubScrollRequestId = state.epubScrollRequestId + 1L,
-            epubScrollToHighlightId = scrollToHighlightId,
+            epubScrollTarget = scrollTarget,
         )
         saveProgress()
     }
@@ -763,6 +842,7 @@ class ReaderViewModel @Inject constructor(
         const val MOBI_PARSE_TIMEOUT_MS = 30_000L
         const val PROGRESS_SAVE_DEBOUNCE_MS = 750L
         val LEGACY_SCROLL = Regex("""scroll:([0-9.]+)""")
+        const val SEARCH_DEBOUNCE_MS = 300L
     }
 }
 

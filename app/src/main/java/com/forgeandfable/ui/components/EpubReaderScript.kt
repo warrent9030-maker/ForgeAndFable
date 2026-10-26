@@ -52,6 +52,35 @@ internal fun epubHighlightsJson(highlights: List<HighlightEntity>, chapterIndex:
             }
     }.toString()
 
+/** Where to scroll once a chapter page is showing, instead of a plain scroll fraction. */
+sealed interface EpubScrollTarget {
+    fun toJson(): String
+
+    data class Highlight(val id: Long) : EpubScrollTarget {
+        override fun toJson() = buildJsonObject {
+            put("type", "highlight")
+            put("id", id)
+        }.toString()
+    }
+
+    /** An element id inside the chapter, from a table-of-contents link. */
+    data class Anchor(val id: String) : EpubScrollTarget {
+        override fun toJson() = buildJsonObject {
+            put("type", "anchor")
+            put("id", id)
+        }.toString()
+    }
+
+    /** The [ordinal]-th match of [query] in the chapter, from a search result. */
+    data class TextMatch(val query: String, val ordinal: Int) : EpubScrollTarget {
+        override fun toJson() = buildJsonObject {
+            put("type", "match")
+            put("query", query)
+            put("ordinal", ordinal)
+        }.toString()
+    }
+}
+
 /** Name the page script uses to call back into the app. */
 internal const val EPUB_BRIDGE_NAME = "ForgeReaderBridge"
 
@@ -121,7 +150,8 @@ internal val EPUB_READER_SCRIPT = """
     return [index.map[at], index.map[at + needle.length - 1] + 1];
   }
 
-  function wrap(start, end, h) {
+  // Wraps the text in raw [start, end) in <mark> elements, one per text node.
+  function wrap(start, end, decorate) {
     var pos = 0, first = null;
     textNodes().forEach(function (node) {
       var length = node.data.length, nodeStart = pos;
@@ -132,11 +162,9 @@ internal val EPUB_READER_SCRIPT = """
       if (from > 0) { node = node.splitText(from); to -= from; }
       if (to < node.data.length) node.splitText(to);
       var mark = document.createElement('mark');
-      mark.className = 'ff-hl';
-      mark.setAttribute('data-ff-id', String(h.id));
-      mark.style.background = h.fill;
       mark.style.color = 'inherit';
       mark.style.borderRadius = '2px';
+      decorate(mark);
       node.parentNode.insertBefore(mark, node);
       mark.appendChild(node);
       if (!first) first = mark;
@@ -144,14 +172,85 @@ internal val EPUB_READER_SCRIPT = """
     return first;
   }
 
-  function clear() {
-    var marks = document.querySelectorAll('mark.ff-hl');
+  function highlightMark(h) {
+    return function (mark) {
+      mark.className = 'ff-hl';
+      mark.setAttribute('data-ff-id', String(h.id));
+      mark.style.background = h.fill;
+    };
+  }
+
+  function findMark(mark) {
+    mark.className = 'ff-find';
+    mark.style.background = 'transparent';
+    mark.style.outline = '2px solid currentColor';
+    mark.style.outlineOffset = '1px';
+  }
+
+  function unwrap(selector) {
+    var marks = document.querySelectorAll(selector);
     for (var i = 0; i < marks.length; i++) {
       var mark = marks[i], parent = mark.parentNode;
       while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
       parent.removeChild(mark);
     }
     document.body.normalize();
+  }
+
+  // Search folding, matching BookSearch.fold in Kotlin: per character, lower-case,
+  // drop combining accents, collapse whitespace. Text inside <style> and
+  // <script> is skipped, as the Kotlin side strips those elements.
+  function foldedBody() {
+    var chars = [], map = [], pos = 0, lastWasSpace = true;
+    textNodes().forEach(function (node) {
+      var data = node.data, parent = node.parentNode;
+      var hidden = parent && /^(STYLE|SCRIPT)$/i.test(parent.nodeName);
+      if (!hidden) {
+        for (var i = 0; i < data.length; i++) {
+          var c = data.charAt(i);
+          if (/\s/.test(c)) {
+            if (!lastWasSpace) { chars.push(' '); map.push(pos + i); lastWasSpace = true; }
+            continue;
+          }
+          var folded = c.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          for (var j = 0; j < folded.length; j++) { chars.push(folded.charAt(j)); map.push(pos + i); }
+          lastWasSpace = false;
+        }
+      }
+      pos += data.length;
+    });
+    return { text: chars.join(''), map: map };
+  }
+
+  function fold(text) {
+    return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  }
+
+  // Outlines the ordinal-th match of query (the last one if there are fewer) and scrolls to it.
+  function showMatch(query, ordinal) {
+    unwrap('mark.ff-find');
+    var needle = fold(query);
+    if (!needle) return false;
+    var body = foldedBody(), found = -1, count = 0;
+    var at = body.text.indexOf(needle);
+    while (at !== -1) {
+      found = at;
+      if (count === ordinal) break;
+      count++;
+      at = body.text.indexOf(needle, at + needle.length);
+    }
+    if (found === -1) return false;
+    var mark = wrap(body.map[found], body.map[found + needle.length - 1] + 1, findMark);
+    if (!mark) return false;
+    mark.scrollIntoView({ block: 'center' });
+    return true;
+  }
+
+  function showAnchor(id) {
+    var element = document.getElementById(id) || document.getElementsByName(id)[0];
+    if (!element) return false;
+    element.scrollIntoView({ block: 'start' });
+    return true;
   }
 
   function scrollToHighlight(id) {
@@ -178,7 +277,7 @@ internal val EPUB_READER_SCRIPT = """
       if (selection) selection.removeAllRanges();
     },
     render: function (highlights) {
-      clear();
+      unwrap('mark.ff-hl');
       var raw = document.body.textContent;
       // Longest first, so a shorter highlight inside a longer one ends up as the
       // inner mark: it shows on top and a tap on it reaches it, not its parent.
@@ -186,9 +285,16 @@ internal val EPUB_READER_SCRIPT = """
         .map(function (h) { return { h: h, span: resolve(h, raw) }; })
         .filter(function (entry) { return entry.span; })
         .sort(function (a, b) { return (b.span[1] - b.span[0]) - (a.span[1] - a.span[0]); })
-        .forEach(function (entry) { wrap(entry.span[0], entry.span[1], entry.h); });
+        .forEach(function (entry) { wrap(entry.span[0], entry.span[1], highlightMark(entry.h)); });
     },
-    scrollToHighlight: scrollToHighlight
+    // Returns whether the target was found; the app falls back to a scroll fraction.
+    scrollTo: function (target) {
+      if (!target) return false;
+      if (target.type === 'highlight') return scrollToHighlight(target.id);
+      if (target.type === 'anchor') return showAnchor(target.id);
+      if (target.type === 'match') return showMatch(target.query, target.ordinal);
+      return false;
+    }
   };
 
   document.addEventListener('click', function (event) {

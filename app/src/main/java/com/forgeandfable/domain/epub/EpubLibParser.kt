@@ -82,7 +82,7 @@ class EpubLibParser @Inject constructor() : EpubParser {
                 .mapNotNull { itemref -> manifest[itemref.getAttribute("idref")] }
                 .mapIndexedNotNull { index, item ->
                     val href = item.getAttribute("href").takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-                    val entryPath = resolveZipPath(opfDir, href)
+                    val entryPath = resolveEpubPath(opfDir, href)
                     val entry = zip.getEntry(entryPath) ?: return@mapIndexedNotNull null
                     val html = zip.getInputStream(entry).use { input ->
                         input.readBytesLimited(MAX_CHAPTER_BYTES, "EPUB chapter")
@@ -100,13 +100,49 @@ class EpubLibParser @Inject constructor() : EpubParser {
                 return EpubParseResult.Error("EPUB contains no readable chapters.")
             }
 
+            val chapterByPath = buildMap {
+                chapters.forEachIndexed { position, chapter -> putIfAbsent(chapter.href, position) }
+            }
             return EpubParseResult.Success(
                 chapters = chapters,
                 resourceBaseUrl = resourceBase,
                 resourceDirectory = resourceDir.absolutePath,
                 isRightToLeft = isRightToLeft,
+                toc = readToc(zip, opfDir, manifest, spineElement, chapterByPath)
+                    .ifEmpty { spineToc(chapters) },
             )
         }
+    }
+
+    /**
+     * The EPUB 3 navigation document, else the EPUB 2 NCX. A contents file that
+     * is missing or will not parse is skipped rather than failing the book.
+     */
+    private fun readToc(
+        zip: ZipFile,
+        opfDir: String,
+        manifest: Map<String, Element>,
+        spine: Element?,
+        chapterByPath: Map<String, Int>,
+    ): List<EpubTocEntry> {
+        fun read(item: Element?, parse: (Document, String) -> List<EpubTocEntry>): List<EpubTocEntry> {
+            val href = item?.getAttribute("href")?.takeIf { it.isNotBlank() } ?: return emptyList()
+            val path = resolveEpubPath(opfDir, href)
+            val entry = zip.getEntry(path) ?: return emptyList()
+            return runCatching { parse(zip.getInputStream(entry).use(::parseXml), path) }
+                .getOrDefault(emptyList())
+        }
+
+        val nav = manifest.values.firstOrNull { item ->
+            item.getAttribute("properties").split(Regex("""\s+""")).contains("nav")
+        }
+        read(nav) { doc, path -> EpubTocParser.fromNav(doc, path, chapterByPath) }
+            .takeIf { it.isNotEmpty() }
+            ?.let { return it }
+
+        val ncx = spine?.getAttribute("toc")?.takeIf { it.isNotBlank() }?.let(manifest::get)
+            ?: manifest.values.firstOrNull { it.getAttribute("media-type") == NCX_MEDIA_TYPE }
+        return read(ncx) { doc, path -> EpubTocParser.fromNcx(doc, path, chapterByPath) }
     }
 
     private fun parseXml(input: InputStream): Document {
@@ -196,19 +232,6 @@ class EpubLibParser @Inject constructor() : EpubParser {
             .orEmpty()
     }
 
-    private fun resolveZipPath(baseDir: String, href: String): String {
-        val decoded = URLDecoder.decode(href.substringBefore('#'), StandardCharsets.UTF_8.name())
-        val raw = if (baseDir.isBlank()) decoded else "$baseDir$decoded"
-        val parts = raw.split('/').fold(mutableListOf<String>()) { acc, part ->
-            when (part) {
-                "", "." -> acc
-                ".." -> if (acc.isNotEmpty()) acc.removeAt(acc.lastIndex).let { acc } else acc
-                else -> acc.apply { add(part) }
-            }
-        }
-        return parts.joinToString("/")
-    }
-
     private fun extractResources(zip: ZipFile, targetDir: File) {
         val root = targetDir.canonicalFile
         val rootPath = root.toPath()
@@ -292,7 +315,22 @@ class EpubLibParser @Inject constructor() : EpubParser {
         const val MAX_ENTRY_BYTES = 50L * 1024L * 1024L
         const val MAX_EXPANDED_BYTES = 250L * 1024L * 1024L
         const val MAX_COMPRESSION_RATIO = 200L
+        const val NCX_MEDIA_TYPE = "application/x-dtbncx+xml"
     }
+}
+
+/** Resolves [href] (fragment dropped) against a zip directory, collapsing `.` and `..`. */
+internal fun resolveEpubPath(baseDir: String, href: String): String {
+    val decoded = URLDecoder.decode(href.substringBefore('#'), StandardCharsets.UTF_8.name())
+    val raw = if (baseDir.isBlank()) decoded else "$baseDir$decoded"
+    val parts = raw.split('/').fold(mutableListOf<String>()) { acc, part ->
+        when (part) {
+            "", "." -> acc
+            ".." -> if (acc.isNotEmpty()) acc.removeAt(acc.lastIndex).let { acc } else acc
+            else -> acc.apply { add(part) }
+        }
+    }
+    return parts.joinToString("/")
 }
 
 internal fun isPathInside(root: java.nio.file.Path, target: java.nio.file.Path): Boolean =

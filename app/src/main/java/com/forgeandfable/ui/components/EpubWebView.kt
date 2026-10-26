@@ -41,7 +41,7 @@ fun EpubWebView(
     onScrollFractionChanged: (Double) -> Unit,
     modifier: Modifier = Modifier,
     highlightsJson: String = "[]",
-    scrollToHighlightId: Long? = null,
+    scrollTarget: EpubScrollTarget? = null,
     onSelectionAction: (EpubSelectionAction, EpubSelection) -> Unit = { _, _ -> },
     onHighlightTapped: (Long) -> Unit = {},
 ) {
@@ -93,9 +93,9 @@ fun EpubWebView(
                             val requestedFraction = state.initialScrollFraction.coerceIn(0.0, 1.0)
                             view.post {
                                 view.renderHighlights(state.highlightsJson)
-                                val target = state.scrollToHighlightId
+                                val target = state.scrollTarget
                                 if (target != null) {
-                                    view.scrollToHighlight(target, fallbackFraction = requestedFraction)
+                                    view.scrollToTarget(target, fallbackFraction = requestedFraction)
                                 } else {
                                     view.scrollToFraction(requestedFraction)
                                 }
@@ -159,7 +159,7 @@ fun EpubWebView(
                             documentKey = documentKey,
                             initialScrollFraction = initialScrollFraction,
                             scrollRequestId = scrollRequestId,
-                            scrollToHighlightId = scrollToHighlightId,
+                            scrollTarget = scrollTarget,
                             highlightsJson = highlightsJson,
                         )
                         webView.loadDataWithBaseURL(
@@ -178,11 +178,11 @@ fun EpubWebView(
                         if (state.scrollRequestId != scrollRequestId) {
                             state.scrollRequestId = scrollRequestId
                             state.initialScrollFraction = initialScrollFraction
-                            state.scrollToHighlightId = scrollToHighlightId
+                            state.scrollTarget = scrollTarget
                             if (state.loaded) {
                                 webView.post {
-                                    if (scrollToHighlightId != null) {
-                                        webView.scrollToHighlight(scrollToHighlightId, initialScrollFraction)
+                                    if (scrollTarget != null) {
+                                        webView.scrollToTarget(scrollTarget, initialScrollFraction)
                                     } else {
                                         webView.scrollToFraction(initialScrollFraction)
                                     }
@@ -268,7 +268,7 @@ private class EpubDocumentState(
     val documentKey: Int,
     var initialScrollFraction: Double,
     var scrollRequestId: Long,
-    var scrollToHighlightId: Long?,
+    var scrollTarget: EpubScrollTarget?,
     var highlightsJson: String,
     var loaded: Boolean = false,
 )
@@ -282,8 +282,8 @@ private fun WebView.renderHighlights(json: String) {
     evaluateJavascript("window.forgeReader && forgeReader.render($json)", null)
 }
 
-private fun WebView.scrollToHighlight(id: Long, fallbackFraction: Double) {
-    evaluateJavascript("window.forgeReader && forgeReader.scrollToHighlight($id)") { found ->
+private fun WebView.scrollToTarget(target: EpubScrollTarget, fallbackFraction: Double) {
+    evaluateJavascript("window.forgeReader && forgeReader.scrollTo(${target.toJson()})") { found ->
         if (found != "true") scrollToFraction(fallbackFraction)
     }
 }
