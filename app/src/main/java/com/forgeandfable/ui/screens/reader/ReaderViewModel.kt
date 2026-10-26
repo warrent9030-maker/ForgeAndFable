@@ -252,7 +252,8 @@ class ReaderViewModel @Inject constructor(
             when {
                 // EPUB — parse and load first chapter
                 item.format == MediaFormat.EPUB -> loadEpub(item, progress)
-                item.format == MediaFormat.MOBI -> loadMobi(item, progress)
+                // MOBI, AZW3 (KF8) and joint MOBI/KF8 files share the Kindle parser.
+                item.format == MediaFormat.MOBI || item.format == MediaFormat.AZW3 -> loadMobi(item, progress)
                 // PDF — prepare page count
                 item.format == MediaFormat.PDF -> loadPdf(item, progress)
                 // Audio — no reader, just metadata
@@ -312,7 +313,7 @@ class ReaderViewModel @Inject constructor(
         if (path.isNullOrBlank()) {
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
-                error = "MOBI file is not downloaded yet.",
+                error = "This ${item.format.name} book is not downloaded yet.",
             )
             return
         }
@@ -322,7 +323,7 @@ class ReaderViewModel @Inject constructor(
         if (parsed == null) {
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
-                error = "This MOBI is taking too long to open. The file may be damaged or use unsupported compression.",
+                error = "This ${item.format.name} book is taking too long to open. The file may be damaged or use unsupported compression.",
             )
             return
         }
@@ -918,8 +919,4 @@ class ReaderViewModel @Inject constructor(
 }
 
 internal fun unsupportedReaderFormatMessage(format: MediaFormat): String =
-    when (format) {
-        MediaFormat.AZW3 ->
-            "AZW3 books are downloaded, but the reader does not support AZW3 yet. Choose an EPUB or PDF source."
-        else -> "The reader does not support ${format.name} files yet. Choose an EPUB or PDF source."
-    }
+    "The reader does not support ${format.name} files yet. Choose an EPUB, AZW3, MOBI or PDF source."

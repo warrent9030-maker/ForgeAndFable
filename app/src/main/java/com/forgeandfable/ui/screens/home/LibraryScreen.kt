@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.home
 
+import com.forgeandfable.data.localimport.LocalFileImportMetadata
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -213,12 +214,7 @@ fun LibraryScreen(
     }
     val launchImportPicker = {
         importLauncher.launch(
-            arrayOf(
-                "application/epub+zip",
-                "application/pdf",
-                "audio/*",
-                "application/octet-stream",
-            ),
+            LocalFileImportMetadata.PICKER_MIME_TYPES,
         )
     }
 
