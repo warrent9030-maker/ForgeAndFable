@@ -1,22 +1,35 @@
 package com.forgeandfable.ui.components
 
 import android.annotation.SuppressLint
-
+import android.content.Context
+import android.graphics.Rect
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
+import java.security.SecureRandom
 import kotlin.math.roundToInt
 
-@SuppressLint("SetJavaScriptEnabled")
+/** What the reader asked to do with a text selection. */
+enum class EpubSelectionAction { HIGHLIGHT, NOTE }
+
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 fun EpubWebView(
     html: String,
@@ -27,9 +40,18 @@ fun EpubWebView(
     scrollRequestId: Long,
     onScrollFractionChanged: (Double) -> Unit,
     modifier: Modifier = Modifier,
+    highlightsJson: String = "[]",
+    scrollToHighlightId: Long? = null,
+    onSelectionAction: (EpubSelectionAction, EpubSelection) -> Unit = { _, _ -> },
+    onHighlightTapped: (Long) -> Unit = {},
 ) {
+    val currentOnSelectionAction by rememberUpdatedState(onSelectionAction)
+    val currentOnHighlightTapped by rememberUpdatedState(onHighlightTapped)
     // The path handler is immutable, so recreate the WebView when switching books.
     key(resourceDirectory) {
+        // One nonce per WebView: it is part of the document, so a fresh one on
+        // every recomposition would reload the page each time.
+        val nonce = remember { newScriptNonce() }
         AndroidView(
             modifier = modifier,
             factory = { context ->
@@ -50,7 +72,7 @@ fun EpubWebView(
                     )
                     .build()
 
-                WebView(context).apply {
+                ReaderWebView(context).apply {
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(
                             view: WebView,
@@ -66,12 +88,17 @@ fun EpubWebView(
                         ): Boolean = true
 
                         override fun onPageFinished(view: WebView, url: String?) {
-                            val requestedFraction = (view.tag as? EpubDocumentTag)
-                                ?.initialScrollFraction
-                                ?.coerceIn(0.0, 1.0)
-                                ?: return
+                            val state = view.tag as? EpubDocumentState ?: return
+                            state.loaded = true
+                            val requestedFraction = state.initialScrollFraction.coerceIn(0.0, 1.0)
                             view.post {
-                                view.scrollToFraction(requestedFraction)
+                                view.renderHighlights(state.highlightsJson)
+                                val target = state.scrollToHighlightId
+                                if (target != null) {
+                                    view.scrollToHighlight(target, fallbackFraction = requestedFraction)
+                                } else {
+                                    view.scrollToFraction(requestedFraction)
+                                }
                                 // A chapter that fits on screen never scrolls, so it
                                 // would never report being read to the end. Without
                                 // this a book whose last chapter is a single short
@@ -82,12 +109,27 @@ fun EpubWebView(
                             }
                         }
                     }
-                    settings.javaScriptEnabled = false
+                    // Script runs only for the reader's own nonce'd page script; the
+                    // page CSP blocks anything the book markup might carry.
+                    settings.javaScriptEnabled = true
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
                     settings.domStorageEnabled = false
                     settings.blockNetworkLoads = true
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    addJavascriptInterface(
+                        ReaderBridge { id -> post { currentOnHighlightTapped(id) } },
+                        EPUB_BRIDGE_NAME,
+                    )
+                    onSelectionMenuItem = { action, finish ->
+                        // Read the selection before closing the toolbar: closing it
+                        // clears the selection.
+                        evaluateJavascript("window.forgeReader && forgeReader.capture()") { result ->
+                            finish()
+                            evaluateJavascript("window.forgeReader && forgeReader.clearSelection()", null)
+                            parseEpubSelection(result)?.let { currentOnSelectionAction(action, it) }
+                        }
+                    }
                     setOnScrollChangeListener { view, _, scrollY, _, _ ->
                         val webView = view as WebView
                         val scrollable = webView.scrollableContentHeight().coerceAtLeast(1)
@@ -101,21 +143,25 @@ fun EpubWebView(
                     <!doctype html>
                     <html>
                       <head>
+                        <meta http-equiv="Content-Security-Policy" content="${epubContentSecurityPolicy(nonce)}">
                         <meta name="viewport" content="width=device-width, initial-scale=1.0">
                         <style>$css</style>
+                        <script nonce="$nonce">$EPUB_READER_SCRIPT</script>
                       </head>
                       <body>$sanitized</body>
                     </html>
                 """.trimIndent()
-                val documentTag = EpubDocumentTag(
-                    documentKey = document.hashCode(),
-                    initialScrollFraction = initialScrollFraction,
-                    scrollRequestId = scrollRequestId,
-                )
-                val previousTag = webView.tag as? EpubDocumentTag
+                val documentKey = document.hashCode()
+                val state = webView.tag as? EpubDocumentState
                 when {
-                    previousTag?.documentKey != documentTag.documentKey -> {
-                        webView.tag = documentTag
+                    state == null || state.documentKey != documentKey -> {
+                        webView.tag = EpubDocumentState(
+                            documentKey = documentKey,
+                            initialScrollFraction = initialScrollFraction,
+                            scrollRequestId = scrollRequestId,
+                            scrollToHighlightId = scrollToHighlightId,
+                            highlightsJson = highlightsJson,
+                        )
                         webView.loadDataWithBaseURL(
                             epubChapterBase(chapterHref),
                             document,
@@ -124,17 +170,93 @@ fun EpubWebView(
                             null,
                         )
                     }
-                    previousTag?.scrollRequestId != documentTag.scrollRequestId -> {
-                        webView.tag = documentTag
-                        webView.post { webView.scrollToFraction(initialScrollFraction) }
+                    else -> {
+                        if (state.highlightsJson != highlightsJson) {
+                            state.highlightsJson = highlightsJson
+                            if (state.loaded) webView.renderHighlights(highlightsJson)
+                        }
+                        if (state.scrollRequestId != scrollRequestId) {
+                            state.scrollRequestId = scrollRequestId
+                            state.initialScrollFraction = initialScrollFraction
+                            state.scrollToHighlightId = scrollToHighlightId
+                            if (state.loaded) {
+                                webView.post {
+                                    if (scrollToHighlightId != null) {
+                                        webView.scrollToHighlight(scrollToHighlightId, initialScrollFraction)
+                                    } else {
+                                        webView.scrollToFraction(initialScrollFraction)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             },
             onRelease = { webView ->
                 webView.stopLoading()
+                webView.removeJavascriptInterface(EPUB_BRIDGE_NAME)
                 webView.destroy()
             },
         )
+    }
+}
+
+/**
+ * Adds Highlight and Add note to the floating text-selection toolbar, ahead of
+ * the system's own Copy / Share / Select all.
+ */
+private class ReaderWebView(context: Context) : WebView(context) {
+    /** Called with the chosen action and a callback that closes the selection toolbar. */
+    var onSelectionMenuItem: (EpubSelectionAction, finish: () -> Unit) -> Unit = { _, finish -> finish() }
+
+    override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
+        super.startActionMode(SelectionCallback(callback), type)
+
+    private inner class SelectionCallback(
+        private val wrapped: ActionMode.Callback,
+    ) : ActionMode.Callback2() {
+        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+            // Added first so, at equal order, they lead the system's items.
+            menu.add(Menu.NONE, MENU_HIGHLIGHT, 0, "Highlight")
+            menu.add(Menu.NONE, MENU_NOTE, 0, "Add note")
+            return wrapped.onCreateActionMode(mode, menu)
+        }
+
+        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean =
+            wrapped.onPrepareActionMode(mode, menu)
+
+        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+            val action = when (item.itemId) {
+                MENU_HIGHLIGHT -> EpubSelectionAction.HIGHLIGHT
+                MENU_NOTE -> EpubSelectionAction.NOTE
+                else -> return wrapped.onActionItemClicked(mode, item)
+            }
+            onSelectionMenuItem(action) { mode.finish() }
+            return true
+        }
+
+        override fun onDestroyActionMode(mode: ActionMode) = wrapped.onDestroyActionMode(mode)
+
+        override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
+            if (wrapped is ActionMode.Callback2) {
+                wrapped.onGetContentRect(mode, view, outRect)
+            } else {
+                super.onGetContentRect(mode, view, outRect)
+            }
+        }
+    }
+
+    private companion object {
+        const val MENU_HIGHLIGHT = 0x4646_0001
+        const val MENU_NOTE = 0x4646_0002
+    }
+}
+
+/** The only object the page script can reach. It accepts a highlight id and nothing else. */
+private class ReaderBridge(private val onTapped: (Long) -> Unit) {
+    @JavascriptInterface
+    fun onHighlightTapped(id: String?) {
+        id?.toLongOrNull()?.let(onTapped)
     }
 }
 
@@ -142,11 +264,29 @@ private const val EPUB_PATH = "/epub/"
 private const val ASSET_PATH = "/assets/"
 private const val EPUB_ORIGIN = "https://appassets.androidplatform.net$EPUB_PATH"
 
-private data class EpubDocumentTag(
+private class EpubDocumentState(
     val documentKey: Int,
-    val initialScrollFraction: Double,
-    val scrollRequestId: Long,
+    var initialScrollFraction: Double,
+    var scrollRequestId: Long,
+    var scrollToHighlightId: Long?,
+    var highlightsJson: String,
+    var loaded: Boolean = false,
 )
+
+private fun newScriptNonce(): String {
+    val bytes = ByteArray(16).also(SecureRandom()::nextBytes)
+    return bytes.joinToString("") { "%02x".format(it) }
+}
+
+private fun WebView.renderHighlights(json: String) {
+    evaluateJavascript("window.forgeReader && forgeReader.render($json)", null)
+}
+
+private fun WebView.scrollToHighlight(id: Long, fallbackFraction: Double) {
+    evaluateJavascript("window.forgeReader && forgeReader.scrollToHighlight($id)") { found ->
+        if (found != "true") scrollToFraction(fallbackFraction)
+    }
+}
 
 private fun WebView.scrollableContentHeight(): Int =
     (contentHeight * resources.displayMetrics.density - height).roundToInt().coerceAtLeast(0)

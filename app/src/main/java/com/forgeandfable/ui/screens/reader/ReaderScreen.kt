@@ -1,6 +1,9 @@
 package com.forgeandfable.ui.screens.reader
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +57,7 @@ import com.forgeandfable.ui.components.ForgeCircleIconButton
 import com.forgeandfable.ui.components.EpubWebView
 import com.forgeandfable.ui.components.ForgeErrorState
 import com.forgeandfable.ui.components.PdfPageView
+import com.forgeandfable.ui.components.epubHighlightsJson
 import com.forgeandfable.domain.epub.ReaderTheme
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
@@ -87,6 +92,10 @@ fun ReaderScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showBookmarks by remember { mutableStateOf(false) }
     var showPageStyle by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val saveHighlightsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { uri -> if (uri != null) viewModel.saveHighlightsExport(uri) }
     val navigateBack = {
         viewModel.close()
         onNavigateBack()
@@ -199,6 +208,9 @@ fun ReaderScreen(
                     .padding(horizontal = 12.dp, vertical = 16.dp),
             ) {
                 if (uiState.chapterContent.isNotBlank()) {
+                    val highlightsJson = remember(uiState.highlights, uiState.chapterIndex) {
+                        epubHighlightsJson(uiState.highlights, uiState.chapterIndex)
+                    }
                     EpubWebView(
                         html = uiState.chapterContent,
                         css = uiState.epubCss,
@@ -208,6 +220,10 @@ fun ReaderScreen(
                         scrollRequestId = uiState.epubScrollRequestId,
                         onScrollFractionChanged = viewModel::updateEpubScrollFraction,
                         modifier = Modifier.fillMaxSize(),
+                        highlightsJson = highlightsJson,
+                        scrollToHighlightId = uiState.epubScrollToHighlightId,
+                        onSelectionAction = viewModel::onTextSelected,
+                        onHighlightTapped = viewModel::editHighlight,
                     )
                 } else if (uiState.totalPages > 0) {
                     val bitmap = uiState.pdfBitmap
@@ -317,8 +333,33 @@ fun ReaderScreen(
             onSaveBookmarkNote = viewModel::updateBookmarkNote,
             onDeleteBookmark = viewModel::deleteBookmark,
             onAddHighlight = viewModel::addHighlight,
-            onSaveHighlightNote = viewModel::updateHighlightNote,
             onDeleteHighlight = viewModel::deleteHighlight,
+            manualHighlightEntry = uiState.totalChapters <= 0,
+            onJumpToHighlight = { highlight ->
+                viewModel.jumpToHighlight(highlight)
+                showBookmarks = false
+            },
+            onEditHighlight = { highlight -> viewModel.editHighlight(highlight.id) },
+            onShareHighlights = {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, viewModel.highlightsExportFileName().removeSuffix(".md"))
+                    putExtra(Intent.EXTRA_TEXT, viewModel.highlightsMarkdown())
+                }
+                context.startActivity(Intent.createChooser(share, "Share highlights"))
+            },
+            onSaveHighlights = { saveHighlightsLauncher.launch(viewModel.highlightsExportFileName()) },
+        )
+    }
+
+    uiState.highlightEditor?.let { editor ->
+        HighlightEditorSheet(
+            editor = editor,
+            onColor = { viewModel.updateHighlightEditor(color = it) },
+            onNote = { viewModel.updateHighlightEditor(note = it) },
+            onSave = viewModel::saveHighlightEditor,
+            onDelete = viewModel::deleteHighlightFromEditor,
+            onDismiss = viewModel::dismissHighlightEditor,
         )
     }
 }

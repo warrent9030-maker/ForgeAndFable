@@ -47,6 +47,8 @@ This is the authoritative quick orientation for the current application. Read it
 - Manual metadata editing: `ui/screens/detail/MetadataEditForm.kt` and the editor dialog in `BookDetailScreen.kt` cover title, author, narrator, language, edition, release date, description, series, and artwork. `domain/metadata/ReleaseDateFormat.kt` parses and displays partial publication dates; `domain/metadata/ArtworkCandidates.kt` builds the cover picker's options from the item and the provider search already running on the detail screen.
 - Cover artwork picked from the device is copied by `data/storage/ArtworkStore.kt` into `filesDir/artwork/` and referenced as a `file://` URL, because the picker's grant is one-shot. That directory is deliberately outside the FileProvider boundary — nothing shares artwork outward.
 - EPUB/PDF/MOBI readers: `domain/epub/`, `domain/pdf/`, `domain/mobi/`, and `ui/screens/reader/`.
+- Reader page style (theme, margins, line spacing) persists in the `reader_preferences` SharedPreferences store (`ReaderThemePreferences`), not Room.
+- Reflowable pages run only the reader's own script (`ui/components/EpubReaderScript.kt`), admitted by a per-WebView CSP nonce; book scripts are stripped by `sanitizeEpubHtml` and blocked by the CSP, and the JS bridge accepts only a highlight id. Selection highlights store `epub:v1;chapter=…;start=…;end=…` body-text offsets (`domain/reader/HighlightLocator.kt`) in the existing `highlights.locator` column; older typed-in highlights are found by their text. `HighlightMarkdownExporter` builds the share/save export locally.
 
 ## Debrid and download architecture
 

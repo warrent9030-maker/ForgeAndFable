@@ -2,6 +2,7 @@ package com.forgeandfable.ui.screens.reader
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,10 +21,16 @@ import com.forgeandfable.domain.epub.ReaderMargin
 import com.forgeandfable.domain.epub.ReaderTheme
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.mobi.MobiParser
 import com.forgeandfable.domain.pdf.PdfPageRenderer
 import com.forgeandfable.domain.pdf.PdfPaging
+import com.forgeandfable.domain.reader.EpubTextLocator
+import com.forgeandfable.domain.reader.HighlightColor
+import com.forgeandfable.domain.reader.HighlightMarkdownExporter
 import com.forgeandfable.domain.reader.ReaderNavigation
+import com.forgeandfable.ui.components.EpubSelection
+import com.forgeandfable.ui.components.EpubSelectionAction
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,9 +68,25 @@ data class ReaderUiState(
     val pdfBitmap: Bitmap? = null,
     val bookmarks: List<BookmarkEntity> = emptyList(),
     val highlights: List<HighlightEntity> = emptyList(),
+    val highlightEditor: HighlightEditorState? = null,
+    /** With [epubScrollRequestId], scrolls to this highlight instead of [epubScrollFraction]. */
+    val epubScrollToHighlightId: Long? = null,
     val isLoading: Boolean = true,
     val isAudio: Boolean = false,
     val error: String? = null,
+)
+
+/**
+ * The highlight being created from a selection ([highlightId] null, [locator]
+ * set) or edited ([highlightId] set).
+ */
+data class HighlightEditorState(
+    val highlightId: Long?,
+    val text: String,
+    val locator: EpubTextLocator?,
+    val color: HighlightColor,
+    val note: String,
+    val focusNote: Boolean,
 )
 
 @HiltViewModel
@@ -75,7 +98,8 @@ class ReaderViewModel @Inject constructor(
     private val mobiParser: MobiParser,
     private val readerCssProvider: ReaderCssProvider,
     private val pdfPageRenderer: PdfPageRenderer,
-    @ApplicationContext appContext: Context,
+    private val snackbarController: SnackbarController,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     private val itemId: Long = savedStateHandle.get<Long>("itemId") ?: 0L
@@ -383,6 +407,8 @@ class ReaderViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 fontSize = newSize,
                 epubCss = pageCss(updated),
+                // The reload should keep the reader's place, not jump back to a highlight.
+                epubScrollToHighlightId = null,
             )
         }
     }
@@ -411,7 +437,11 @@ class ReaderViewModel @Inject constructor(
         _uiState.value = change(_uiState.value)
         viewModelScope.launch {
             val settings = userSettingsDao.get() ?: UserSettingsEntity()
-            _uiState.value = _uiState.value.copy(epubCss = pageCss(settings))
+            _uiState.value = _uiState.value.copy(
+                epubCss = pageCss(settings),
+                // The reload should keep the reader's place, not jump back to a highlight.
+                epubScrollToHighlightId = null,
+            )
         }
     }
 
@@ -494,19 +524,148 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    fun updateHighlightNote(highlight: HighlightEntity, note: String) {
-        viewModelScope.launch {
-            libraryRepository.updateHighlight(highlight.copy(note = note))
-        }
-    }
-
     fun deleteHighlight(highlightId: Long) {
         viewModelScope.launch {
             libraryRepository.deleteHighlight(highlightId)
         }
     }
 
-    private fun goToChapter(requestedIndex: Int, scrollFraction: Double = 0.0) {
+    /** Opens the highlight editor for text the reader just selected in the page. */
+    fun onTextSelected(action: EpubSelectionAction, selection: EpubSelection) {
+        val state = _uiState.value
+        if (state.totalChapters <= 0) return
+        _uiState.value = state.copy(
+            highlightEditor = HighlightEditorState(
+                highlightId = null,
+                text = selection.text.trim(),
+                locator = EpubTextLocator(state.chapterIndex, selection.start, selection.end),
+                color = HighlightColor.YELLOW,
+                note = "",
+                focusNote = action == EpubSelectionAction.NOTE,
+            ),
+        )
+    }
+
+    /** Opens the editor for a saved highlight, from a tap on it in the page or in the notes sheet. */
+    fun editHighlight(highlightId: Long) {
+        val highlight = _uiState.value.highlights.firstOrNull { it.id == highlightId } ?: return
+        _uiState.value = _uiState.value.copy(
+            highlightEditor = HighlightEditorState(
+                highlightId = highlight.id,
+                text = highlight.selectedText,
+                locator = null,
+                color = HighlightColor.fromId(highlight.color),
+                note = highlight.note,
+                focusNote = false,
+            ),
+        )
+    }
+
+    fun updateHighlightEditor(color: HighlightColor? = null, note: String? = null) {
+        val editor = _uiState.value.highlightEditor ?: return
+        _uiState.value = _uiState.value.copy(
+            highlightEditor = editor.copy(
+                color = color ?: editor.color,
+                note = note ?: editor.note,
+            ),
+        )
+    }
+
+    fun dismissHighlightEditor() {
+        _uiState.value = _uiState.value.copy(highlightEditor = null)
+    }
+
+    fun saveHighlightEditor() {
+        val state = _uiState.value
+        val editor = state.highlightEditor ?: return
+        val item = state.item ?: return
+        _uiState.value = state.copy(highlightEditor = null)
+        viewModelScope.launch {
+            val existing = editor.highlightId?.let { id -> state.highlights.firstOrNull { it.id == id } }
+            if (existing != null) {
+                libraryRepository.updateHighlight(
+                    existing.copy(color = editor.color.id, note = editor.note.trim()),
+                )
+            } else if (editor.locator != null) {
+                libraryRepository.addHighlight(
+                    HighlightEntity(
+                        libraryItemId = item.id,
+                        chapterIndex = editor.locator.chapterIndex,
+                        selectedText = editor.text,
+                        locator = editor.locator.encode(),
+                        color = editor.color.id,
+                        note = editor.note.trim(),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun deleteHighlightFromEditor() {
+        val id = _uiState.value.highlightEditor?.highlightId ?: return
+        _uiState.value = _uiState.value.copy(highlightEditor = null)
+        deleteHighlight(id)
+    }
+
+    fun jumpToHighlight(highlight: HighlightEntity) {
+        val state = _uiState.value
+        when {
+            state.totalChapters > 0 -> goToChapter(
+                requestedIndex = highlight.chapterIndex,
+                // Older highlights only knew roughly where they were.
+                scrollFraction = LEGACY_SCROLL.find(highlight.locator)
+                    ?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0,
+                scrollToHighlightId = highlight.id,
+            )
+            state.totalPages > 0 && highlight.pageNumber > 0 -> goToPdfPage(highlight.pageNumber)
+        }
+    }
+
+    /** The book's highlights as Markdown, for sharing or saving. */
+    fun highlightsMarkdown(): String {
+        val state = _uiState.value
+        val chapters = epubSession?.chapters
+        return HighlightMarkdownExporter.export(
+            title = state.item?.title.orEmpty(),
+            author = state.item?.author,
+            highlights = state.highlights,
+            chapterLabel = { highlight ->
+                when {
+                    chapters != null -> {
+                        val title = chapters.getOrNull(highlight.chapterIndex)?.title.orEmpty().trim()
+                        val number = "Chapter ${highlight.chapterIndex + 1}"
+                        if (title.isBlank() || title.equals(number, ignoreCase = true)) number else "$number: $title"
+                    }
+                    highlight.pageNumber > 0 -> "Page ${highlight.pageNumber}"
+                    else -> "Highlights"
+                }
+            },
+        )
+    }
+
+    fun highlightsExportFileName(): String =
+        HighlightMarkdownExporter.fileName(_uiState.value.item?.title.orEmpty())
+
+    /** Writes the Markdown export to a document the reader picked. Nothing leaves the device. */
+    fun saveHighlightsExport(uri: Uri) {
+        val markdown = highlightsMarkdown()
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    appContext.contentResolver.openOutputStream(uri, "wt")?.use { stream ->
+                        stream.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error("no output stream")
+                }.isSuccess
+            }
+            snackbarController.show(if (saved) "Highlights saved" else "Couldn't save highlights")
+        }
+    }
+
+    private fun goToChapter(
+        requestedIndex: Int,
+        scrollFraction: Double = 0.0,
+        scrollToHighlightId: Long? = null,
+    ) {
         val state = _uiState.value
         val parsed = epubSession ?: return
         val chapterIndex = ReaderNavigation.clampChapter(requestedIndex, parsed.chapters.size)
@@ -514,6 +673,7 @@ class ReaderViewModel @Inject constructor(
             _uiState.value = state.copy(
                 epubScrollFraction = scrollFraction.coerceIn(0.0, 1.0),
                 epubScrollRequestId = state.epubScrollRequestId + 1L,
+                epubScrollToHighlightId = scrollToHighlightId,
             )
             return
         }
@@ -528,6 +688,7 @@ class ReaderViewModel @Inject constructor(
             epubChapterHref = chapter.href,
             epubScrollFraction = scrollFraction.coerceIn(0.0, 1.0),
             epubScrollRequestId = state.epubScrollRequestId + 1L,
+            epubScrollToHighlightId = scrollToHighlightId,
         )
         saveProgress()
     }
@@ -601,6 +762,7 @@ class ReaderViewModel @Inject constructor(
         const val EPUB_PARSE_TIMEOUT_MS = 30_000L
         const val MOBI_PARSE_TIMEOUT_MS = 30_000L
         const val PROGRESS_SAVE_DEBOUNCE_MS = 750L
+        val LEGACY_SCROLL = Regex("""scroll:([0-9.]+)""")
     }
 }
 
