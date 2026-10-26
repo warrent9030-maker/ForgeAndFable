@@ -523,7 +523,7 @@ internal class BookDetailDownloadCoordinator(
 
                         when (val selection = DownloadContentSelectionPolicy.select(
                             requestedMediaType = currentItem.mediaType,
-                            files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
+                            files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType, it.format) },
                             selectedFileId = currentItem.torBoxFileId,
                         )) {
                             is DownloadContentSelection.Single -> readiness.files.firstOrNull { it.id == selection.fileId }
@@ -675,7 +675,7 @@ internal class BookDetailDownloadCoordinator(
                         }
                         when (val selection = DownloadContentSelectionPolicy.select(
                             requestedMediaType = currentItem.mediaType,
-                            files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
+                            files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType, it.format) },
                             selectedFileId = currentItem.realDebridFileId,
                         )) {
                             is DownloadContentSelection.Single -> readiness.files.firstOrNull { it.id == selection.fileId }

@@ -21,6 +21,32 @@ class SourceTrustMapperTest {
     }
 
     @Test
+    fun epubResultOutranksTheSameBookAsAzw3OrMobi() {
+        val target = item("Dune", "Frank Herbert")
+        val epub = item("Dune", "Frank Herbert", size = 100)
+        val azw3 = epub.copy(format = MediaFormat.AZW3, sourceId = "azw3")
+        val mobi = epub.copy(format = MediaFormat.MOBI, sourceId = "mobi")
+
+        val ranked = SourceTrustMapper.rank(target, listOf(azw3, mobi, epub))
+
+        assertEquals(listOf(MediaFormat.EPUB, MediaFormat.MOBI, MediaFormat.AZW3), ranked.map { it.format })
+    }
+
+    /** The preference is a nudge: a cached Kindle copy still beats an uncached EPUB. */
+    @Test
+    fun formatPreferenceDoesNotOverrideACachedSource() {
+        val target = item("Dune", "Frank Herbert")
+        val uncachedEpub = item("Dune", "Frank Herbert", size = 100).copy(description = "Not cached")
+        val cachedAzw3 = item("Dune", "Frank Herbert", sourceId = "k", size = 100)
+            .copy(format = MediaFormat.AZW3, description = "Real-Debrid cached")
+
+        assertTrue(
+            SourceTrustMapper.score(target, cachedAzw3, realDebridEnabled = true) >
+                SourceTrustMapper.score(target, uncachedEpub, realDebridEnabled = true),
+        )
+    }
+
+    @Test
     fun collapseDuplicatesKeepsDistinctFilesOnly() {
         val first = item("Book", "Author", sourceId = "same", size = 100)
         val duplicate = item("Book", "Author", sourceId = "same", size = 100)

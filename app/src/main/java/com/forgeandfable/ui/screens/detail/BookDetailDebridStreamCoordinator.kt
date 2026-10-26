@@ -166,7 +166,7 @@ internal class BookDetailDebridStreamCoordinator(
                         return when (
                             val selection = DownloadContentSelectionPolicy.select(
                                 requestedMediaType = current.mediaType,
-                                files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
+                                files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType, it.format) },
                                 selectedFileId = current.torBoxFileId,
                             )
                         ) {
@@ -261,7 +261,7 @@ internal class BookDetailDebridStreamCoordinator(
                     return when (
                         val selection = DownloadContentSelectionPolicy.select(
                             requestedMediaType = current.mediaType,
-                            files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
+                            files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType, it.format) },
                             selectedFileId = current.realDebridFileId,
                         )
                     ) {

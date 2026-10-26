@@ -3,7 +3,9 @@ package com.forgeandfable.ui.screens.detail
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.player.DebridCacheHints
+import com.forgeandfable.domain.search.EbookFormatPreference
 import com.forgeandfable.domain.search.SourceResultRanker
 import java.util.Locale
 
@@ -29,6 +31,7 @@ object SourceTrustMapper {
         if (targetAuthor.isNotBlank() && candidateTitle.contains(targetAuthor)) score += 8
         if (candidate.format == target.format) score += 18
         if (candidate.format == MediaFormat.M4B) score += 8
+        if (candidate.mediaType == MediaType.EBOOK) score += EbookFormatPreference.sourceScore(candidate.format)
         if (candidate.fileSize > 0L) score += 10
         if (candidate.downloadStatus == DownloadStatus.READY || candidate.downloadStatus == DownloadStatus.DOWNLOADED) score += 20
         score += DebridCacheHints.fromDescription(candidate.description)
