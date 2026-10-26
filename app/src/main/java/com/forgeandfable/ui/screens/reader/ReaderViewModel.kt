@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.reader
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -14,6 +15,9 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.domain.epub.EpubParseResult
 import com.forgeandfable.domain.epub.EpubParser
 import com.forgeandfable.domain.epub.ReaderCssProvider
+import com.forgeandfable.domain.epub.ReaderLineSpacing
+import com.forgeandfable.domain.epub.ReaderMargin
+import com.forgeandfable.domain.epub.ReaderTheme
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.mobi.MobiParser
@@ -21,6 +25,7 @@ import com.forgeandfable.domain.pdf.PdfPageRenderer
 import com.forgeandfable.domain.pdf.PdfPaging
 import com.forgeandfable.domain.reader.ReaderNavigation
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +53,9 @@ data class ReaderUiState(
     val epubScrollRequestId: Long = 0L,
     val epubIsRtl: Boolean = false,
     val fontSize: Int = 16,
+    val readerTheme: ReaderTheme = ReaderTheme.DARK,
+    val readerMargin: ReaderMargin = ReaderMargin.NORMAL,
+    val readerLineSpacing: ReaderLineSpacing = ReaderLineSpacing.NORMAL,
     val currentPage: Int = 0,
     val totalPages: Int = 0,
     val pdfBitmap: Bitmap? = null,
@@ -67,11 +75,21 @@ class ReaderViewModel @Inject constructor(
     private val mobiParser: MobiParser,
     private val readerCssProvider: ReaderCssProvider,
     private val pdfPageRenderer: PdfPageRenderer,
+    @ApplicationContext appContext: Context,
 ) : ViewModel() {
 
     private val itemId: Long = savedStateHandle.get<Long>("itemId") ?: 0L
+    private val pagePreferences = ReaderThemePreferences.from(appContext)
 
-    private val _uiState = MutableStateFlow(ReaderUiState())
+    // Seeded before init so the first generateCss call already uses the saved
+    // page style; loading it afterwards would flash the default on every open.
+    private val _uiState = MutableStateFlow(
+        ReaderUiState(
+            readerTheme = pagePreferences.read(),
+            readerMargin = pagePreferences.readMargin(),
+            readerLineSpacing = pagePreferences.readLineSpacing(),
+        ),
+    )
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
     private var epubSession: EpubParseResult.Success? = null
     private var progressSaveJob: Job? = null
@@ -219,10 +237,7 @@ class ReaderViewModel @Inject constructor(
             totalChapters = parsed.chapters.size,
             chapterTitle = chapter.title,
             chapterContent = chapter.html,
-            epubCss = readerCssProvider.generateCss(
-                settings = settings,
-                direction = if (parsed.isRightToLeft) "rtl" else "ltr",
-            ),
+            epubCss = pageCss(settings, isRtl = parsed.isRightToLeft),
             epubBaseUrl = parsed.resourceBaseUrl,
             epubResourceDirectory = parsed.resourceDirectory,
             epubChapterHref = chapter.href,
@@ -367,12 +382,51 @@ class ReaderViewModel @Inject constructor(
             userSettingsDao.upsert(updated)
             _uiState.value = _uiState.value.copy(
                 fontSize = newSize,
-                epubCss = readerCssProvider.generateCss(
-                    settings = updated,
-                    direction = if (_uiState.value.epubIsRtl) "rtl" else "ltr",
-                ),
+                epubCss = pageCss(updated),
             )
         }
+    }
+
+    fun setReaderTheme(theme: ReaderTheme) {
+        pagePreferences.write(theme)
+        restylePage { it.copy(readerTheme = theme) }
+    }
+
+    fun setReaderMargin(margin: ReaderMargin) {
+        pagePreferences.writeMargin(margin)
+        restylePage { it.copy(readerMargin = margin) }
+    }
+
+    fun setReaderLineSpacing(lineSpacing: ReaderLineSpacing) {
+        pagePreferences.writeLineSpacing(lineSpacing)
+        restylePage { it.copy(readerLineSpacing = lineSpacing) }
+    }
+
+    /**
+     * Applies a page-style change and regenerates the stylesheet. The WebView
+     * reloads on the new CSS and scrolls back to the current fraction, as it
+     * does for a font-size change, so the reader keeps their place.
+     */
+    private fun restylePage(change: (ReaderUiState) -> ReaderUiState) {
+        _uiState.value = change(_uiState.value)
+        viewModelScope.launch {
+            val settings = userSettingsDao.get() ?: UserSettingsEntity()
+            _uiState.value = _uiState.value.copy(epubCss = pageCss(settings))
+        }
+    }
+
+    private fun pageCss(
+        settings: UserSettingsEntity,
+        isRtl: Boolean = _uiState.value.epubIsRtl,
+    ): String {
+        val state = _uiState.value
+        return readerCssProvider.generateCss(
+            settings = settings,
+            direction = if (isRtl) "rtl" else "ltr",
+            theme = state.readerTheme,
+            margin = state.readerMargin,
+            lineSpacing = state.readerLineSpacing,
+        )
     }
 
     fun addBookmark(note: String = "") {
