@@ -11,6 +11,8 @@ sealed class EpubParseResult {
         val resourceDirectory: String,
         val isFixedLayout: Boolean = false,
         val isRightToLeft: Boolean = false,
+        /** The book's own table of contents; empty when the source has none (MOBI). */
+        val toc: List<EpubTocEntry> = emptyList(),
     ) : EpubParseResult()
 
     data class Error(
@@ -24,3 +26,24 @@ data class EpubChapter(
     val href: String,
     val html: String,
 )
+
+/**
+ * One table-of-contents line, flattened from the book's nested contents.
+ * [chapterIndex] is a position in [EpubParseResult.Success.chapters];
+ * [fragment] is the anchor inside that chapter, if the entry points at one.
+ */
+data class EpubTocEntry(
+    val title: String,
+    val chapterIndex: Int,
+    val fragment: String? = null,
+    val depth: Int = 0,
+)
+
+/** Spine order as a table of contents, for books whose own contents are missing or unreadable. */
+fun spineToc(chapters: List<EpubChapter>): List<EpubTocEntry> =
+    chapters.mapIndexed { position, chapter ->
+        EpubTocEntry(
+            title = chapter.title.replace(Regex("""\s+"""), " ").trim().ifBlank { "Chapter ${position + 1}" },
+            chapterIndex = position,
+        )
+    }
