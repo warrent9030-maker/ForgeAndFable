@@ -611,7 +611,7 @@ fun BookDetailScreen(
                     title = playerState.currentTitle.ifBlank { "Nothing playing" },
                     subtitle = currentChapterLabel.ifBlank { playerState.currentAuthor },
                     progressFraction = playbackProgress.chapterProgressFraction,
-                    trailingSubtitle = PlaybackUx.bookRemainingLabel(playbackProgress.bookRemainingMs),
+                    trailingSubtitle = PlaybackUx.compactRemainingLabel(playbackProgress.bookRemainingMs),
                     isPlaying = playerState.playWhenReady,
                     statusMessage = playerState.statusMessage,
                     coverUrl = playerState.coverUrl,

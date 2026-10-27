@@ -180,6 +180,10 @@ object PlaybackUx {
     fun bookRemainingLabel(remainingMs: Long): String =
         "${formatTime(remainingMs)} left in book"
 
+    /** The mini player's short form: its one line has no room for "in book". */
+    fun compactRemainingLabel(remainingMs: Long): String =
+        "${formatTime(remainingMs)} left"
+
     fun formatSpeed(speed: Float): String =
         if (speed.nearlyEquals(speed.toInt().toFloat())) {
             "${speed.toInt()}x"

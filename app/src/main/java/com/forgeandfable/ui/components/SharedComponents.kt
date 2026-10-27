@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -703,6 +704,22 @@ enum class ProviderStatus { ACTIVE, TESTING, WARNING, ERROR, DISABLED }
 object MiniPlayerVisibility {
     fun shouldShow(isPlaying: Boolean, durationMs: Long, hasTitle: Boolean = false): Boolean =
         isPlaying || durationMs > 0L || hasTitle
+
+    /** Below this width the skip buttons give way so the title and subtitle stay readable. */
+    val COMPACT_WIDTH = 360.dp
+
+    /**
+     * One line, time left first: the ellipsis then cuts the chapter name, never
+     * the time, and there is no separator left dangling when either is missing.
+     */
+    fun subtitleLine(subtitle: String, trailingSubtitle: String?, statusMessage: String?): String {
+        statusMessage?.takeIf { it.isNotBlank() }?.let { return it }
+        return listOf(trailingSubtitle.orEmpty(), subtitle)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString(" · ")
+    }
 }
 
 @Composable
@@ -723,13 +740,14 @@ fun MiniPlayer(
     onClick: () -> Unit = {},
     onCloseClick: (() -> Unit)? = null,
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .background(SurfaceContainer),
     ) {
+        val compact = maxWidth < MiniPlayerVisibility.COMPACT_WIDTH
         Column {
             // Progress bar
             Box(
@@ -771,36 +789,29 @@ fun MiniPlayer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    val line = MiniPlayerVisibility.subtitleLine(subtitle, trailingSubtitle, statusMessage)
+                    if (line.isNotEmpty()) {
                         Text(
-                            text = statusMessage ?: subtitle,
+                            text = line,
                             style = MaterialTheme.typography.bodySmall,
                             color = OnSurface.copy(alpha = 0.7f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (statusMessage == null && !trailingSubtitle.isNullOrBlank()) {
-                            Text(
-                                text = " · $trailingSubtitle",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = OnSurface.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
                 }
 
                 Spacer(Modifier.width(4.dp))
 
-                MiniPlayerIconButton(
-                    icon = MiniPlayerSeekIcons.replay(rewindSeconds),
-                    contentDescription = PlaybackControlPolicy.accessibilityLabel("Replay", rewindSeconds),
-                    onClick = onReplayClick,
-                )
+                if (!compact) {
+                    MiniPlayerIconButton(
+                        icon = MiniPlayerSeekIcons.replay(rewindSeconds),
+                        contentDescription = PlaybackControlPolicy.accessibilityLabel("Replay", rewindSeconds),
+                        onClick = onReplayClick,
+                    )
 
-                Spacer(Modifier.width(2.dp))
+                    Spacer(Modifier.width(2.dp))
+                }
 
                 // Play / Pause
                 Box(
@@ -819,13 +830,15 @@ fun MiniPlayer(
                     )
                 }
 
-                Spacer(Modifier.width(2.dp))
+                if (!compact) {
+                    Spacer(Modifier.width(2.dp))
 
-                MiniPlayerIconButton(
-                    icon = MiniPlayerSeekIcons.forward(forwardSeconds),
-                    contentDescription = PlaybackControlPolicy.accessibilityLabel("Forward", forwardSeconds),
-                    onClick = onForwardClick,
-                )
+                    MiniPlayerIconButton(
+                        icon = MiniPlayerSeekIcons.forward(forwardSeconds),
+                        contentDescription = PlaybackControlPolicy.accessibilityLabel("Forward", forwardSeconds),
+                        onClick = onForwardClick,
+                    )
+                }
 
                 if (onCloseClick != null) {
                     Spacer(Modifier.width(2.dp))

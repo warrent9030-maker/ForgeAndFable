@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -66,7 +67,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         notificationItemId = notificationTarget(intent)
         requestNotificationPermissionIfNeeded()
-        enableEdgeToEdge()
+        // The app is dark-only, so the system bars always get light icons. Left
+        // to follow the system theme, a light system theme drew dark icons on
+        // the app's near-black background.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
 
         setContent {
             ForgeAndFableTheme {
@@ -120,7 +127,7 @@ class MainActivity : ComponentActivity() {
                                                 playerState.currentAuthor
                                             },
                                             progressFraction = playbackProgress.chapterProgressFraction,
-                                            trailingSubtitle = PlaybackUx.bookRemainingLabel(
+                                            trailingSubtitle = PlaybackUx.compactRemainingLabel(
                                                 playbackProgress.bookRemainingMs,
                                             ),
                                             isPlaying = playerState.playWhenReady,
