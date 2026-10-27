@@ -74,7 +74,8 @@ class OpenLibraryApi(
             "${it.key}=${it.value.encodeUrl()}"
         }
         val url = "$BASE_URL/search.json?$queryString"
-        val body = httpGet(url) ?: return@runCatching emptyList()
+        // No body means the request failed; an empty list would read as "no results".
+        val body = httpGet(url) ?: throw IOException("the catalogue didn't respond")
 
         val response = json.decodeFromString<OpenLibrarySearchResponse>(body)
         if (response.docs.isNullOrEmpty()) return@runCatching emptyList()
