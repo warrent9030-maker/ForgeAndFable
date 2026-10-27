@@ -76,6 +76,52 @@ class DetailPrimaryActionPolicyTest {
         assertFalse(state.enabled)
     }
 
+    @Test
+    fun `audiobook with no sources configured offers Set up a source`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.NONE),
+            progress = null,
+            noSourcesConfigured = true,
+        )
+        assertEquals("Set up a source", state.label)
+        assertTrue(state.enabled)
+        assertTrue(state.opensSources)
+        assertFalse(state.resumable)
+    }
+
+    @Test
+    fun `ebook with no sources configured offers Set up a source`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.NONE, mediaType = MediaType.EBOOK, format = MediaFormat.EPUB),
+            progress = null,
+            noSourcesConfigured = true,
+        )
+        assertEquals("Set up a source", state.label)
+        assertTrue(state.opensSources)
+    }
+
+    @Test
+    fun `no sources does not hide an active download`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.DOWNLOADING),
+            progress = 0.4f,
+            noSourcesConfigured = true,
+        )
+        assertEquals("Downloading\n40%", state.label)
+        assertFalse(state.opensSources)
+    }
+
+    @Test
+    fun `failed download keeps Retry when no sources are configured`() {
+        val state = DetailPrimaryActionPolicy.resolve(
+            item(DownloadStatus.FAILED, mediaType = MediaType.EBOOK, format = MediaFormat.EPUB),
+            progress = null,
+            noSourcesConfigured = true,
+        )
+        assertEquals("Retry", state.label)
+        assertFalse(state.opensSources)
+    }
+
     private fun item(
         status: DownloadStatus,
         mediaType: MediaType = MediaType.AUDIOBOOK,
