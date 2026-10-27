@@ -33,6 +33,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -44,7 +47,6 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
@@ -52,8 +54,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -154,7 +154,6 @@ fun LibraryScreen(
     viewModel: LibraryViewModel,
     onNavigateToBookDetail: (Long) -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateToSearch: () -> Unit,
     onNavigateToDiscover: () -> Unit,
     onNavigateToSources: () -> Unit,
     onNavigateToPeople: () -> Unit,
@@ -232,7 +231,8 @@ fun LibraryScreen(
             // the shared bar's uppercase treatment. The author/narrator browser
             // moves up here from a text link buried above the content.
             LibraryHeader(
-                onSearchClick = onNavigateToSearch,
+                importEnabled = !uiState.isImporting,
+                onImportClick = launchImportPicker,
                 onPeopleClick = onNavigateToPeople,
                 onSettingsClick = onNavigateToSettings,
             )
@@ -254,6 +254,141 @@ fun LibraryScreen(
             if (uiState.isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Loading library…", color = OnSurfaceVariant)
+                }
+                return@Column
+            }
+
+            // Browse is one lazy grid: the search, filter and import rows are
+            // full-width items that scroll away, so books start near the top
+            // instead of below a fixed stack of controls.
+            if (selectedLibraryTab == LibraryTab.Grid) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(LibraryGridMinCellWidth),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isSelectionActive) {
+                                Modifier.pointerInput(Unit) {
+                                    detectTapGestures(onTap = { viewModel.exitSelectionMode() })
+                                }
+                            } else Modifier
+                        ),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
+                        Column {
+                            LibrarySearchField(
+                                query = uiState.librarySearchQuery,
+                                onQueryChange = viewModel::onLibrarySearchQueryChanged,
+                                onClear = viewModel::clearLibrarySearch,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            LibraryFinishedFilterRow(
+                                selected = uiState.finishedFilter,
+                                onSelect = viewModel::setFinishedFilter,
+                            )
+                            ImportStatus(
+                                uiState = uiState,
+                                onDismiss = viewModel::clearImportSummary,
+                            )
+                            uiState.kindleExportStatus?.let { status ->
+                                Spacer(Modifier.height(12.dp))
+                                KindleExportProgressCard(
+                                    status = status,
+                                    onDismiss = viewModel::dismissKindleExportStatus,
+                                    onRetry = viewModel::retryKindleExport,
+                                    onOpenSettings = onNavigateToSettings,
+                                )
+                            }
+                        }
+                    }
+                    if (uiState.libraryEntries.isEmpty()) {
+                        item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                            if (uiState.librarySearchQuery.trim().length >= 2) {
+                                ForgeEmptyState(
+                                    icon = Icons.Filled.SearchOff,
+                                    title = "No results found",
+                                    subtitle = "No items match \"${uiState.librarySearchQuery.trim()}\".",
+                                )
+                            } else {
+                                OnboardingScreen(
+                                    onImportFiles = launchImportPicker,
+                                    onAddDebridToken = onNavigateToSettings,
+                                    onBrowseDiscover = onNavigateToDiscover,
+                                    onAddSource = onNavigateToSources,
+                                )
+                            }
+                        }
+                    }
+
+                    items(
+                        items = uiState.libraryEntries,
+                        key = { it.libraryGridKey() },
+                    ) { entry ->
+                        when (entry) {
+                            is LibraryDisplayEntry.Book -> {
+                                val wp = entry.item
+                                val selected = selectionState.isSelected(entry)
+                                SelectableItemOverlay(
+                                    isSelected = selected,
+                                    isSelectionActive = isSelectionActive,
+                                    contentDescriptionLabel = wp.item.title,
+                                    onToggleSelection = {
+                                        viewModel.toggleBookSelection(wp.item.id)
+                                    },
+                                    onLongPress = {
+                                        viewModel.enterSelectionAndToggleBook(wp.item.id)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    LibraryGridItem(
+                                        item = wp.item,
+                                        progress = wp.progress?.progress ?: 0.0,
+                                        onClick = {
+                                            if (isSelectionActive) {
+                                                viewModel.toggleBookSelection(wp.item.id)
+                                            } else {
+                                                viewModel.onItemTap(wp.item, onNavigateToBookDetail)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            viewModel.enterSelectionAndToggleBook(wp.item.id)
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                            is LibraryDisplayEntry.Series -> {
+                                val selected = selectionState.isSelected(entry)
+                                SelectableItemOverlay(
+                                    isSelected = selected,
+                                    isSelectionActive = isSelectionActive,
+                                    contentDescriptionLabel = entry.shelf.name,
+                                    onToggleSelection = {
+                                        viewModel.toggleSeriesSelection(entry.shelf.name)
+                                    },
+                                    onLongPress = {
+                                        viewModel.enterSelectionAndToggleSeries(entry.shelf.name)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    SeriesGridItem(
+                                        shelf = entry.shelf,
+                                        onClick = {
+                                            if (isSelectionActive) {
+                                                viewModel.toggleSeriesSelection(entry.shelf.name)
+                                            } else {
+                                                selectedSeries = entry.shelf
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 return@Column
             }
@@ -331,217 +466,6 @@ fun LibraryScreen(
                     )
                 }
 
-                // ── My Library Grid ───────────────────────────
-                // UI UX Batch 8: only render on Grid tab (the canonical
-                // browse view). Reading/Shelves/Inbox tabs each get
-                // their own specialised content; no aggregator view.
-                if (selectedLibraryTab == LibraryTab.Grid) {
-                    ForgeSectionHeader(title = "All titles")
-                Text(
-                    uiState.librarySummaryLabel(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = uiState.librarySearchQuery,
-                    onValueChange = { viewModel.onLibrarySearchQueryChanged(it) },
-                    placeholder = {
-                        Text(
-                            "Search by title, author, or filename…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = OnSurfaceVariant.copy(alpha = 0.5f),
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = null,
-                            tint = OnSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    trailingIcon = {
-                        if (uiState.librarySearchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.clearLibrarySearch() }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Clear,
-                                    contentDescription = "Clear search",
-                                    tint = OnSurfaceVariant,
-                                )
-                            }
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = SurfaceContainerLow,
-                        unfocusedContainerColor = SurfaceContainerLow,
-                        focusedBorderColor = Primary.copy(alpha = 0.45f),
-                        unfocusedBorderColor = WhiteOverlay5,
-                        cursorColor = Primary,
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                LibraryFinishedFilterRow(
-                    selected = uiState.finishedFilter,
-                    onSelect = viewModel::setFinishedFilter,
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    // Same picker, wearing the brass gradient the restyle uses
-                    // for primary actions everywhere else.
-                    Button(
-                        onClick = launchImportPicker,
-                        enabled = !uiState.isImporting,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.Transparent,
-                            contentColor = OnPrimary,
-                            disabledContainerColor = SurfaceContainerHigh,
-                            disabledContentColor = OnSurfaceVariant,
-                        ),
-                        elevation = null,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .then(
-                                if (uiState.isImporting) {
-                                    Modifier
-                                } else {
-                                    Modifier.background(
-                                        Brush.linearGradient(listOf(PrimaryFixed, PrimaryContainer)),
-                                    )
-                                },
-                            ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.FolderOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Import Files",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-
-                ImportStatus(
-                    uiState = uiState,
-                    onDismiss = viewModel::clearImportSummary,
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                if (uiState.libraryEntries.isEmpty()) {
-                    if (uiState.librarySearchQuery.trim().length >= 2) {
-                        ForgeEmptyState(
-                            icon = Icons.Filled.SearchOff,
-                            title = "No results found",
-                            subtitle = "No items match \"${uiState.librarySearchQuery.trim()}\".",
-                        )
-                    } else {
-                        OnboardingScreen(
-                            onImportFiles = launchImportPicker,
-                            onAddDebridToken = onNavigateToSettings,
-                            onBrowseDiscover = onNavigateToDiscover,
-                            onAddSource = onNavigateToSources,
-                        )
-                    }
-                    Spacer(Modifier.height(24.dp))
-                } else {
-                    // 3-column lazy grid with selection support. The fixed
-                    // viewport keeps this nested scroller bounded while the
-                    // outer library page still owns the surrounding content.
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(640.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        items(
-                            items = uiState.libraryEntries,
-                            key = { it.libraryGridKey() },
-                        ) { entry ->
-                            when (entry) {
-                                is LibraryDisplayEntry.Book -> {
-                                    val wp = entry.item
-                                    val selected = selectionState.isSelected(entry)
-                                    SelectableItemOverlay(
-                                        isSelected = selected,
-                                        isSelectionActive = isSelectionActive,
-                                        contentDescriptionLabel = wp.item.title,
-                                        onToggleSelection = {
-                                            viewModel.toggleBookSelection(wp.item.id)
-                                        },
-                                        onLongPress = {
-                                            viewModel.enterSelectionAndToggleBook(wp.item.id)
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        LibraryGridItem(
-                                            item = wp.item,
-                                            progress = wp.progress?.progress ?: 0.0,
-                                            onClick = {
-                                                if (isSelectionActive) {
-                                                    viewModel.toggleBookSelection(wp.item.id)
-                                                } else {
-                                                    viewModel.onItemTap(wp.item, onNavigateToBookDetail)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                viewModel.enterSelectionAndToggleBook(wp.item.id)
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
-                                }
-                                is LibraryDisplayEntry.Series -> {
-                                    val selected = selectionState.isSelected(entry)
-                                    SelectableItemOverlay(
-                                        isSelected = selected,
-                                        isSelectionActive = isSelectionActive,
-                                        contentDescriptionLabel = entry.shelf.name,
-                                        onToggleSelection = {
-                                            viewModel.toggleSeriesSelection(entry.shelf.name)
-                                        },
-                                        onLongPress = {
-                                            viewModel.enterSelectionAndToggleSeries(entry.shelf.name)
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        SeriesGridItem(
-                                            shelf = entry.shelf,
-                                            onClick = {
-                                                if (isSelectionActive) {
-                                                    viewModel.toggleSeriesSelection(entry.shelf.name)
-                                                } else {
-                                                    selectedSeries = entry.shelf
-                                                }
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                }
 
                 Spacer(Modifier.height(24.dp))
 
@@ -754,6 +678,61 @@ private fun LibraryDisplayEntry.libraryGridKey(): String = when (this) {
     is LibraryDisplayEntry.Series -> "series:${shelf.name}"
 }
 
+/** Covers stay at least this wide: three across on a phone, more on a tablet. */
+private val LibraryGridMinCellWidth = 104.dp
+private const val IMPORT_SUMMARY_VISIBLE_MS = 6_000L
+
+@Composable
+private fun LibrarySearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = {
+            Text(
+                "Search your library",
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant.copy(alpha = 0.5f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = null,
+                tint = OnSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = onClear) {
+                    Icon(
+                        imageVector = Icons.Filled.Clear,
+                        contentDescription = "Clear search",
+                        tint = OnSurfaceVariant,
+                    )
+                }
+            }
+        },
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = SurfaceContainerLow,
+            unfocusedContainerColor = SurfaceContainerLow,
+            focusedBorderColor = Primary.copy(alpha = 0.45f),
+            unfocusedBorderColor = WhiteOverlay5,
+            cursorColor = Primary,
+        ),
+    )
+}
+
 @Composable
 private fun ImportStatus(
     uiState: LibraryUiState,
@@ -786,6 +765,13 @@ private fun ImportStatus(
 
     val summary = uiState.importSummary ?: return
     if (!summary.hasWork) return
+    // A clean import needs no reading; failures stay until tapped away.
+    if (summary.failures.isEmpty()) {
+        LaunchedEffect(summary) {
+            delay(IMPORT_SUMMARY_VISIBLE_MS)
+            onDismiss()
+        }
+    }
     Spacer(Modifier.height(12.dp))
     Column(
         modifier = Modifier
@@ -1518,15 +1504,6 @@ private fun SeriesChooserItem(
     }
 }
 
-private fun LibraryUiState.librarySummaryLabel(): String {
-    val seriesCount = libraryEntries.count { it is LibraryDisplayEntry.Series }
-    val itemLabel = "${items.size} ${if (items.size == 1) "item" else "items"}"
-    return if (seriesCount == 0) {
-        itemLabel
-    } else {
-        "$itemLabel · $seriesCount ${if (seriesCount == 1) "series" else "series"}"
-    }
-}
 @Composable
 private fun TorBoxInboxSection(
     uiState: LibraryUiState,
@@ -2509,7 +2486,8 @@ private fun LibraryChip(
 
 @Composable
 private fun LibraryHeader(
-    onSearchClick: () -> Unit,
+    importEnabled: Boolean,
+    onImportClick: () -> Unit,
     onPeopleClick: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
@@ -2533,10 +2511,12 @@ private fun LibraryHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        // The search field on Browse is the one library search; this slot
+        // holds Import, which used to be a full-width button in the page.
         ForgeCircleIconButton(
-            icon = Icons.Filled.Search,
-            contentDescription = "Search",
-            onClick = onSearchClick,
+            icon = Icons.Filled.Add,
+            contentDescription = "Import files",
+            onClick = { if (importEnabled) onImportClick() },
         )
         ForgeCircleIconButton(
             icon = Icons.Filled.People,
