@@ -38,6 +38,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.cancel
@@ -78,6 +80,8 @@ data class PlaybackState(
     val sleepTimerIsFading: Boolean = false,
     val rewindSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
     val forwardSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
+    /** Volume boost for the loaded book. */
+    val volumeBoost: VolumeBoost = VolumeBoost.OFF,
 )
 
 data class PlayerChapter(
@@ -114,6 +118,7 @@ class ForgePlayerManager @Inject constructor(
     private val playbackControlPreferences: PlaybackControlPreferences,
     private val libraryRepository: com.forgeandfable.data.repository.LibraryRepository,
     private val playbackDescriptorStore: PlaybackDescriptorStore,
+    private val volumeBoostPreferences: VolumeBoostPreferences,
 ) {
 
     private val _playbackState = MutableStateFlow(
@@ -193,6 +198,7 @@ class ForgePlayerManager @Inject constructor(
     private var sensorManager: android.hardware.SensorManager? = null
     private var accelerometerListener: android.hardware.SensorEventListener? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessNormalizationEnabled = true
     private var sessionStartMs: Long = 0L
     private var shakeWindowStart: Int? = null  // cached from settings
     private var shakeWindowEnd: Int? = null    // cached from settings
@@ -270,6 +276,14 @@ class ForgePlayerManager @Inject constructor(
             }
             setLoudnessNormalizationEnabled(savedValue)
         }
+        // Each book keeps its own boost; re-read it whenever a different book loads.
+        scope.launch {
+            _playbackState.map { it.libraryItemId }.distinctUntilChanged().collect { itemId ->
+                val boost = volumeBoostPreferences.boostFor(itemId)
+                _playbackState.value = _playbackState.value.copy(volumeBoost = boost)
+                applyLoudnessGain()
+            }
+        }
         scope.launch {
             val settings = withContext(Dispatchers.IO) { userSettingsDao.get() }
             shakeWindowStart = settings?.shakeResetWindowStart
@@ -338,6 +352,12 @@ class ForgePlayerManager @Inject constructor(
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 initLoudnessEnhancer()
+            }
+
+            // Parts of a multi-file book share the session, so the effect stays;
+            // re-applying is cheap and covers devices that reset effects per track.
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                applyLoudnessGain()
             }
         })
         applyPlaybackSpeed(playbackSpeed)
@@ -513,6 +533,9 @@ class ForgePlayerManager @Inject constructor(
                 sleepTimerChapterTargetIndex = _playbackState.value.sleepTimerChapterTargetIndex,
                 rewindSeconds = playbackControlPreferences.rewindSeconds(),
                 forwardSeconds = playbackControlPreferences.forwardSeconds(),
+                // Read here, not only on book change: reloading the same book
+                // (stream to local copy) rebuilds this state from scratch.
+                volumeBoost = volumeBoostPreferences.boostFor(pending.libraryItemId),
             )
             pending.libraryItemId?.let { itemId ->
                 playbackDescriptorStore.write(
@@ -1142,23 +1165,47 @@ class ForgePlayerManager @Inject constructor(
         _playbackState.value = _playbackState.value.copy(playbackSpeed = playbackSpeed)
     }
 
+    /**
+     * The effect belongs to an audio session, so it is rebuilt whenever ExoPlayer
+     * gets a new one; the current normalization and boost are applied again then.
+     */
     private fun initLoudnessEnhancer() {
         loudnessEnhancer?.release()
         loudnessEnhancer = try {
-            LoudnessEnhancer(exoPlayer.audioSessionId).apply {
-                setTargetGain(200) // +2 LU
-                enabled = true
-            }
+            LoudnessEnhancer(exoPlayer.audioSessionId)
         } catch (e: Exception) {
             // Audit fix B24: was silently swallowed with no log. LoudnessEnhancer
             // construction can fail on devices without an audio effect engine.
             android.util.Log.w("ForgePlayerManager", "LoudnessEnhancer unavailable", e)
             null
         }
+        applyLoudnessGain()
+    }
+
+    /** One effect, one gain: normalization's lift plus the book's boost, capped. */
+    private fun applyLoudnessGain() {
+        val enhancer = loudnessEnhancer ?: return
+        val gainMb = LoudnessGainPolicy.targetGainMb(loudnessNormalizationEnabled, _playbackState.value.volumeBoost)
+        runCatching {
+            enhancer.setTargetGain(gainMb)
+            enhancer.enabled = LoudnessGainPolicy.enabled(gainMb)
+        }.onFailure { android.util.Log.w("ForgePlayerManager", "Could not apply loudness gain", it) }
+        android.util.Log.i(
+            "ForgePlayerManager",
+            "Loudness gain ${enhancer.targetGain.toInt()} mB, enabled=${enhancer.enabled}, session=${exoPlayer.audioSessionId}",
+        )
     }
 
     fun setLoudnessNormalizationEnabled(enabled: Boolean) {
-        loudnessEnhancer?.enabled = enabled
+        loudnessNormalizationEnabled = enabled
+        applyLoudnessGain()
+    }
+
+    /** Sets the boost for the loaded book (or the default when none is loaded) and applies it at once. */
+    fun setVolumeBoost(boost: VolumeBoost) {
+        volumeBoostPreferences.setBoost(_playbackState.value.libraryItemId, boost)
+        _playbackState.value = _playbackState.value.copy(volumeBoost = boost)
+        applyLoudnessGain()
     }
 
     fun setShakeWindow(start: Int?, end: Int?) {

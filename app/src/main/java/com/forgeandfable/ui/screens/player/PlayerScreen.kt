@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -93,6 +94,7 @@ import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.PlayerChapter
 import com.forgeandfable.domain.player.ScrubberSegment
 import com.forgeandfable.domain.player.SleepTimerPreset
+import com.forgeandfable.domain.player.VolumeBoost
 import com.forgeandfable.ui.components.BookmarkSheet
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.theme.Background
@@ -210,6 +212,7 @@ fun PlayerScreen(
                 onSelectSpeed = viewModel::selectPlaybackSpeed,
                 onSetSleepTimer = viewModel::setSleepTimer,
                 onExtendSleepTimer = viewModel::extendSleepTimer,
+                onSetVolumeBoost = viewModel::setVolumeBoost,
                 onOpenNotes = { showBookmarks = true },
                 onOpenChapters = { showChapters = true },
                 pageScroll = pageScroll,
@@ -822,6 +825,7 @@ private fun PlayerUtilityChips(
     onSelectSpeed: (Float) -> Unit,
     onSetSleepTimer: (SleepTimerPreset) -> Unit,
     onExtendSleepTimer: () -> Unit,
+    onSetVolumeBoost: (VolumeBoost) -> Unit,
     onOpenNotes: () -> Unit,
     onOpenChapters: () -> Unit,
     pageScroll: ScrollState,
@@ -864,6 +868,14 @@ private fun PlayerUtilityChips(
                     state.sleepTimerIsEndOfChapter,
                 accessibilityLabel = "Sleep timer, ${PlaybackUx.sleepTimerStatus(state)}",
                 onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.SleepTimer) },
+            )
+            val boostLabel = if (state.volumeBoost == VolumeBoost.OFF) "Boost" else state.volumeBoost.label
+            PlayerChip(
+                label = boostLabel,
+                icon = Icons.AutoMirrored.Filled.VolumeUp,
+                selected = expandedPanel == PlayerOptionPanel.VolumeBoost || state.volumeBoost != VolumeBoost.OFF,
+                accessibilityLabel = "Volume boost, ${state.volumeBoost.label}",
+                onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.VolumeBoost) },
             )
             PlayerChip(
                 label = if (bookmarkCount == 0) "Note" else "Notes $bookmarkCount",
@@ -951,8 +963,30 @@ private fun PlayerUtilityChips(
                             )
                         }
                     }
+                    PlayerOptionPanel.VolumeBoost -> {
+                        VolumeBoost.entries.forEach { boost ->
+                            PlayerChip(
+                                label = boost.label,
+                                selected = boost == state.volumeBoost,
+                                accessibilityLabel = "Set volume boost to ${boost.label}",
+                                onClick = {
+                                    onSetVolumeBoost(boost)
+                                    expandedPanel = null
+                                },
+                            )
+                        }
+                    }
                     null -> Unit
                 }
+            }
+            if (expandedPanel == PlayerOptionPanel.VolumeBoost) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Raises quiet recordings for this book. High boost can distort loud passages.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
 
@@ -1186,6 +1220,7 @@ internal fun chapterCountLabel(count: Int): String =
 private enum class PlayerOptionPanel {
     Speed,
     SleepTimer,
+    VolumeBoost,
 }
 
 private fun PlayerOptionPanel?.toggle(panel: PlayerOptionPanel): PlayerOptionPanel? =
