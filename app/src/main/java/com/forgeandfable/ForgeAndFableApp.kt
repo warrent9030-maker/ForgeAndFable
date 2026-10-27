@@ -11,7 +11,10 @@ import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.localimport.LocalFileImporter
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.repository.ScraperConfigRepository
+import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.domain.download.DebridDownloadRecoveryPolicy
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
+import com.forgeandfable.data.download.DownloadAttemptPolicy
 import com.forgeandfable.domain.download.DownloadNotificationManager
 import com.forgeandfable.domain.sync.SyncWorker
 import com.forgeandfable.domain.player.PlaybackProgressTracker
@@ -31,17 +34,22 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     @Inject
     lateinit var downloadNotificationManager: DownloadNotificationManager
 
+    // Lazy: only the background recovery below uses these. Building them in
+    // onCreate cost about 2s of main thread on a cold start (OkHttp, Room).
     @Inject
-    lateinit var appStorageDownloader: AppStorageDownloader
+    lateinit var appStorageDownloader: dagger.Lazy<AppStorageDownloader>
 
     @Inject
-    lateinit var localFileImporter: LocalFileImporter
+    lateinit var localFileImporter: dagger.Lazy<LocalFileImporter>
 
     @Inject
-    lateinit var userSettingsDao: UserSettingsDao
+    lateinit var userSettingsDao: dagger.Lazy<UserSettingsDao>
 
     @Inject
-    lateinit var scraperConfigRepository: ScraperConfigRepository
+    lateinit var scraperConfigRepository: dagger.Lazy<ScraperConfigRepository>
+
+    @Inject
+    lateinit var libraryRepository: dagger.Lazy<LibraryRepository>
 
     @Inject
     lateinit var playbackProgressTracker: PlaybackProgressTracker
@@ -55,7 +63,7 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     /** Present so release minify keeps Play Billing. Not connected and not used to purchase. */
     @field:Keep
     @Inject
-    lateinit var billingClient: BillingClient
+    lateinit var billingClient: dagger.Lazy<BillingClient>
 
     @field:Keep
     private var playBillingClientReady: Boolean = false
@@ -64,14 +72,16 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
 
     override fun onCreate() {
         super.onCreate()
-        // Record readiness so R8 keeps the client. False until a later milestone connects.
-        playBillingClientReady = billingClient.isReady
         playbackProgressTracker.start()
         audiobookPlaybackCoordinator.initialize()
         playerManager.restorePersistedPlayback()
         downloadNotificationManager.createChannels()
         recoveryScope.launch {
-            userSettingsDao.observe().collect { settings ->
+            // Record readiness so R8 keeps the client. False until a later milestone connects.
+            playBillingClientReady = billingClient.get().isReady
+        }
+        recoveryScope.launch {
+            userSettingsDao.get().observe().collect { settings ->
                 com.forgeandfable.domain.download.DownloadActivityStore.allowMobileData.value = settings?.allowMobileDataDownloads == true
             }
         }
@@ -83,11 +93,21 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
             // Move any legacy inline scraper credentials into encrypted storage before
             // scheduled sync can read the definitions. Failures are represented on the
             // provider row; no credential value is logged or retained in Room.
-            scraperConfigRepository.migrateLegacyCredentials()
-            appStorageDownloader.cleanUpIncompleteDownloads()
-            localFileImporter.cleanUpIncompleteImports()
-            val allowMobileData = userSettingsDao.get()?.allowMobileDataDownloads == true
-            DebridDownloadRetryWorker.enqueue(this@ForgeAndFableApp, allowMobileData)
+            scraperConfigRepository.get().migrateLegacyCredentials()
+            appStorageDownloader.get().cleanUpIncompleteDownloads()
+            localFileImporter.get().cleanUpIncompleteImports()
+            val allowMobileData = userSettingsDao.get().get()?.allowMobileDataDownloads == true
+            // Only when there is a row to resume. An empty run still started a
+            // foreground service, and its job arrived while the main thread was
+            // busy starting up, which Android reported as "isn't responding".
+            val library = libraryRepository.get()
+            if (DebridDownloadRecoveryPolicy.hasBatchWork(
+                    pending = library.getPendingDebridDownloads(),
+                    retryable = library.getRetryableFailedDownloads(DownloadAttemptPolicy.MAX_AUTO_RETRY_ATTEMPTS),
+                )
+            ) {
+                DebridDownloadRetryWorker.enqueue(this@ForgeAndFableApp, allowMobileData)
+            }
             // Schedule scraper sync only after legacy credentials have been migrated or marked
             // as requiring re-entry, so a worker cannot race the persistence boundary.
             SyncWorker.schedule(this@ForgeAndFableApp)
