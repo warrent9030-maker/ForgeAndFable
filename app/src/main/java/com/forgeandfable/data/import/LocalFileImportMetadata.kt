@@ -5,6 +5,21 @@ import com.forgeandfable.domain.model.MediaType
 import java.util.Locale
 
 object LocalFileImportMetadata {
+    /**
+     * What the import pickers offer. Android files .mobi and .azw3 under
+     * Kindle MIME types, so without them those books could not be picked.
+     */
+    val PICKER_MIME_TYPES = arrayOf(
+        "application/epub+zip",
+        "application/pdf",
+        "application/x-mobipocket-ebook",
+        "application/vnd.amazon.ebook",
+        "application/vnd.amazon.mobi8-ebook",
+        "application/x-mobi8-ebook",
+        "audio/*",
+        "application/octet-stream",
+    )
+
     private val extensionFormats = mapOf(
         "epub" to MediaFormat.EPUB,
         "pdf" to MediaFormat.PDF,
@@ -35,7 +50,9 @@ object LocalFileImportMetadata {
             mimeType == "application/epub+zip" -> MediaFormat.EPUB
             mimeType == "application/pdf" -> MediaFormat.PDF
             mimeType == "application/x-mobipocket-ebook" || mimeType == "application/mobi" -> MediaFormat.MOBI
-            mimeType == "application/vnd.amazon.ebook" || mimeType == "application/x-mobi8-ebook" -> MediaFormat.AZW3
+            mimeType == "application/vnd.amazon.ebook" ||
+                mimeType == "application/vnd.amazon.mobi8-ebook" ||
+                mimeType == "application/x-mobi8-ebook" -> MediaFormat.AZW3
             mimeType == "audio/mpeg" || mimeType == "audio/mp3" -> MediaFormat.MP3
             mimeType == "audio/mp4" || mimeType == "audio/x-m4a" -> MediaFormat.M4A
             mimeType == "audio/aac" -> MediaFormat.AAC

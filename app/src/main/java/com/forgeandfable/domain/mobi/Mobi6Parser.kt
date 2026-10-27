@@ -3,6 +3,7 @@ package com.forgeandfable.domain.mobi
 import android.content.Context
 import com.forgeandfable.domain.epub.EpubChapter
 import com.forgeandfable.domain.epub.EpubParseResult
+import com.forgeandfable.domain.epub.EpubTocEntry
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -53,7 +54,18 @@ class Mobi6Parser internal constructor(
         val declaredTextLength = u32(record0, 4)
         val textRecordCount = u16(record0, 8)
         val encryption = u16(record0, 12)
-        require(encryption == 0) { "DRM-protected MOBI books cannot be opened." }
+        require(encryption == 0) { DRM_MESSAGE }
+
+        // KF8 (AZW3) is read in full, whether it is the whole file or sits
+        // after a MOBI6 copy in a joint .mobi; it keeps chapters and images
+        // that the MOBI6 copy flattens or drops.
+        val pdb = PdbFile(bytes, offsets)
+        val version = if (record0.size >= 40) u32(record0, 36) else 0
+        val firstResource = if (record0.size >= 0x70) u32(record0, 0x6C) else 0
+        if (version >= 8) return parseKf8(file, pdb, base = 0, firstResource = firstResource)
+        kf8Boundary(record0, pdb)?.let { boundary ->
+            return parseKf8(file, pdb, base = boundary, firstResource = firstResource)
+        }
         require(compression == COMPRESSION_NONE || compression == COMPRESSION_PALMDOC) {
             if (compression == COMPRESSION_HUFFDIC) {
                 "HuffDic-compressed MOBI books are not supported yet."
@@ -98,6 +110,70 @@ class Mobi6Parser internal constructor(
             resourceBaseUrl = "",
             resourceDirectory = resourceDirectory.absolutePath,
         )
+    }
+
+    private fun parseKf8(file: File, pdb: PdbFile, base: Int, firstResource: Int): EpubParseResult {
+        val kf8Header = pdb.record(base)
+        require(kf8Header.size >= 20 && ascii(kf8Header, 16, 4) == "MOBI") { "This Kindle book's KF8 header is invalid." }
+        require(u16(kf8Header, 12) == 0) { DRM_MESSAGE }
+        val book = Kf8Reader(pdb, base, firstResource).read()
+
+        val directory = sessionDirectory(file)
+        val imagePaths = book.images.mapValues { (number, data) ->
+            val name = "images/kf8-%04d.%s".format(number, Kf8Reader.imageExtension(data))
+            File(directory, name).apply {
+                parentFile?.mkdirs()
+                writeBytes(data)
+            }
+            name
+        }
+        val chapters = book.parts.mapIndexed { index, part ->
+            val html = Kf8Reader.EMBED.replace(part.html) { match ->
+                Kf8Reader.decodeBase32(match.groupValues[1])?.let(imagePaths::get).orEmpty()
+            }
+            val tocTitle = book.toc.filter { it.fileNumber == part.fileNumber }.minByOrNull { it.depth }?.title
+            val heading = HEADING_REGEX.find(html)?.groupValues?.getOrNull(1)
+                ?.replace(Regex("<[^>]+>"), "")
+                ?.replace(Regex("""\s+"""), " ")
+                ?.trim()
+                ?.take(120)
+            EpubChapter(
+                index = index,
+                title = tocTitle ?: heading?.takeIf { it.isNotBlank() } ?: "Part ${index + 1}",
+                href = "part%04d.html".format(index),
+                html = html,
+            )
+        }
+        require(chapters.any { it.html.isNotBlank() }) { "This Kindle book contains no readable text." }
+        return EpubParseResult.Success(
+            chapters = chapters,
+            resourceBaseUrl = directory.toURI().toString(),
+            resourceDirectory = directory.absolutePath,
+            toc = book.toc.map { entry ->
+                EpubTocEntry(entry.title, entry.fileNumber.coerceIn(0, chapters.lastIndex), depth = entry.depth)
+            },
+        )
+    }
+
+    /** EXTH 121 in a joint .mobi names the record holding the KF8 header; null when there is none. */
+    private fun kf8Boundary(record0: ByteArray, pdb: PdbFile): Int? {
+        if (record0.size < 0x84 || u32(record0, 0x80) and EXTH_PRESENT == 0) return null
+        val exth = 16 + u32(record0, 20)
+        if (exth + 12 > record0.size || ascii(record0, exth, 4) != "EXTH") return null
+        var position = exth + 12
+        repeat(u32(record0, exth + 8)) {
+            if (position + 8 > record0.size) return null
+            val type = u32(record0, position)
+            val length = u32(record0, position + 4)
+            if (length < 8 || position + length > record0.size) return null
+            if (type == EXTH_KF8_BOUNDARY && length == 12) {
+                val boundary = u32(record0, position + 8)
+                val header = boundary.takeIf { it in 1 until pdb.count }?.let(pdb::record) ?: return null
+                return boundary.takeIf { header.size >= 40 && ascii(header, 16, 4) == "MOBI" && u32(header, 36) >= 8 }
+            }
+            position += length
+        }
+        return null
     }
 
     private fun splitIntoChapters(html: String): List<EpubChapter> {
@@ -151,6 +227,11 @@ class Mobi6Parser internal constructor(
         private const val MAX_CHAPTER_CHARS = 160_000
         private const val MIN_CHAPTER_CHARS = 40_000
         private val HEADING_REGEX = Regex("(?is)<h[1-3]\\b[^>]*>(.*?)</h[1-3]>")
+        private const val EXTH_PRESENT = 0x40
+        private const val EXTH_KF8_BOUNDARY = 121
+        internal const val DRM_MESSAGE =
+            "This Kindle book is DRM-protected, so it can't be opened. Forge & Fable doesn't remove DRM; " +
+                "use a DRM-free EPUB, AZW3 or MOBI copy instead."
 
         internal fun decompressPalmDoc(input: ByteArray, start: Int = 0, end: Int = input.size): ByteArray {
             require(start in 0..end && end <= input.size) { "Invalid PalmDOC record bounds." }
