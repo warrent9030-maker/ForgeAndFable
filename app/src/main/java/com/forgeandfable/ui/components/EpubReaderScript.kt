@@ -344,12 +344,18 @@ internal val EPUB_READER_SCRIPT = """
   };
 
   document.addEventListener('click', function (event) {
-    var target = event.target;
-    var mark = target && target.closest ? target.closest('mark.ff-hl') : null;
-    if (!mark || !bridge) return;
+    if (!bridge) return;
     var selection = window.getSelection();
     if (selection && !selection.isCollapsed) return;
-    bridge.onHighlightTapped(mark.getAttribute('data-ff-id'));
+    var target = event.target;
+    var mark = target && target.closest ? target.closest('mark.ff-hl') : null;
+    if (mark) {
+      bridge.onHighlightTapped(mark.getAttribute('data-ff-id'));
+      return;
+    }
+    // A plain tap on the page shows or hides the reader's controls; links keep their own tap.
+    var link = target && target.closest ? target.closest('a[href]') : null;
+    if (!link) bridge.onPageTapped();
   });
 })();
 """.trimIndent()
