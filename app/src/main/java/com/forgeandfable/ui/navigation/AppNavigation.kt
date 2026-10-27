@@ -123,6 +123,7 @@ fun AppNavigation(
                 onNavigateToDiscover = { navController.navigateToBottomTab(Routes.DISCOVER) },
                 onNavigateToLibrary = { navController.navigateToBottomTab(Routes.LIBRARY) },
                 onNavigateToDownloads = { navController.navigate(Routes.DOWNLOADS) },
+                onNavigateToReader = { itemId -> navController.navigate(Routes.readerRoute(itemId)) },
             )
         }
 

@@ -96,6 +96,7 @@ fun HomeScreen(
     onNavigateToDiscover: () -> Unit,
     onNavigateToLibrary: () -> Unit = {},
     onNavigateToDownloads: () -> Unit = {},
+    onNavigateToReader: (Long) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -142,6 +143,7 @@ fun HomeScreen(
                             items = recentlyPlayed,
                             onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
                             onPlayClick = { item -> viewModel.playItem(item) },
+                            onReadClick = { item -> onNavigateToReader(item.id) },
                             streamStartingItemId = uiState.streamStartingItemId,
                         )
 
@@ -281,6 +283,7 @@ fun HomeContinueSection(
     items: List<LibraryWithProgress>,
     onItemClick: (LibraryItemEntity) -> Unit,
     onPlayClick: (LibraryItemEntity) -> Unit = {},
+    onReadClick: (LibraryItemEntity) -> Unit = {},
     streamStartingItemId: Long? = null,
 ) {
     if (items.isEmpty()) {
@@ -289,25 +292,35 @@ fun HomeContinueSection(
         return
     }
 
+    // An ebook picks up in the reader, an audiobook plays; each item is decided on its own.
+    fun open(item: LibraryItemEntity, kind: ContinueKind) =
+        if (kind == ContinueKind.READ) onReadClick(item) else onItemClick(item)
+    fun resume(item: LibraryItemEntity, kind: ContinueKind) =
+        if (kind == ContinueKind.READ) onReadClick(item) else onPlayClick(item)
+
     val hero = items.first()
+    val heroKind = ContinueCardPolicy.kindFor(hero.item)
     HomeContinueHeroCard(
         entry = hero,
+        kind = heroKind,
         isStarting = streamStartingItemId == hero.item.id,
-        onClick = { onItemClick(hero.item) },
-        onPlayClick = { onPlayClick(hero.item) },
+        onClick = { open(hero.item, heroKind) },
+        onActionClick = { resume(hero.item, heroKind) },
     )
 
     val rest = items.drop(1)
     if (rest.isNotEmpty()) {
+        val kinds = rest.map { ContinueCardPolicy.kindFor(it.item) }
         Spacer(Modifier.height(20.dp))
-        ForgeSectionHeader("Recently played")
+        ForgeSectionHeader(ContinueCardPolicy.recentSectionTitle(kinds))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            rest.forEach { entry ->
+            rest.zip(kinds).forEach { (entry, kind) ->
                 RecentlyPlayedRow(
                     entry = entry,
+                    kind = kind,
                     isStarting = streamStartingItemId == entry.item.id,
-                    onClick = { onItemClick(entry.item) },
-                    onPlayClick = { onPlayClick(entry.item) },
+                    onClick = { open(entry.item, kind) },
+                    onActionClick = { resume(entry.item, kind) },
                 )
             }
         }
@@ -317,9 +330,10 @@ fun HomeContinueSection(
 @Composable
 private fun HomeContinueHeroCard(
     entry: LibraryWithProgress,
+    kind: ContinueKind,
     isStarting: Boolean,
     onClick: () -> Unit,
-    onPlayClick: () -> Unit,
+    onActionClick: () -> Unit,
 ) {
     val progress = (entry.progress?.progress ?: 0.0).toFloat().coerceIn(0f, 1f)
     Row(
@@ -351,7 +365,7 @@ private fun HomeContinueHeroCard(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "CONTINUE LISTENING",
+                text = ContinueCardPolicy.heading(kind),
                 style = MaterialTheme.typography.labelSmall,
                 color = Primary,
                 fontWeight = FontWeight.Bold,
@@ -381,12 +395,12 @@ private fun HomeContinueHeroCard(
                         .size(44.dp)
                         .clip(RoundedCornerShape(22.dp))
                         .background(Brush.linearGradient(listOf(PrimaryFixed, PrimaryContainer)))
-                        .clickable(enabled = !isStarting, onClick = onPlayClick),
+                        .clickable(enabled = !isStarting, onClick = onActionClick),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = if (isStarting) "Starting" else "Play ${entry.item.title}",
+                        continueIcon(kind),
+                        contentDescription = if (isStarting) "Starting" else ContinueCardPolicy.actionDescription(kind, entry.item.title),
                         tint = OnPrimary,
                         modifier = Modifier.size(22.dp),
                     )
@@ -520,9 +534,9 @@ fun HomeRailSection(
     }
 }
 
-/** Play badge for started titles, download badge for queued ones; nothing otherwise. */
+/** Started titles show how they continue (read or play), queued ones a download badge; nothing otherwise. */
 private fun railBadgeFor(entry: LibraryWithProgress): ImageVector? = when {
-    (entry.progress?.progress ?: 0.0) > 0.0 -> Icons.Filled.PlayArrow
+    (entry.progress?.progress ?: 0.0) > 0.0 -> continueIcon(ContinueCardPolicy.kindFor(entry.item))
     entry.item.downloadStatus in ActiveDownloadStatuses -> Icons.Filled.Download
     else -> null
 }
@@ -688,9 +702,10 @@ private fun QueueIconButton(
 @Composable
 private fun RecentlyPlayedRow(
     entry: LibraryWithProgress,
+    kind: ContinueKind,
     isStarting: Boolean,
     onClick: () -> Unit,
-    onPlayClick: () -> Unit,
+    onActionClick: () -> Unit,
 ) {
     val progress = (entry.progress?.progress ?: 0.0).toFloat().coerceIn(0f, 1f)
     Row(
@@ -742,17 +757,22 @@ private fun RecentlyPlayedRow(
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .clickable(enabled = !isStarting, onClick = onPlayClick),
+                .clickable(enabled = !isStarting, onClick = onActionClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Filled.PlayArrow,
-                contentDescription = if (isStarting) "Starting" else "Play ${entry.item.title}",
+                continueIcon(kind),
+                contentDescription = if (isStarting) "Starting" else ContinueCardPolicy.actionDescription(kind, entry.item.title),
                 tint = if (isStarting) OnSurfaceVariant else Primary,
                 modifier = Modifier.size(24.dp),
             )
         }
     }
+}
+
+private fun continueIcon(kind: ContinueKind): ImageVector = when (kind) {
+    ContinueKind.READ -> Icons.AutoMirrored.Filled.MenuBook
+    ContinueKind.LISTEN -> Icons.Filled.PlayArrow
 }
 
 @Composable
