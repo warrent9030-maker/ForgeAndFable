@@ -18,6 +18,8 @@ data class LocalImportSummary(
     val importedCount: Int,
     val duplicateCount: Int,
     val failures: List<String>,
+    /** Library ids of the books imported, repaired or already present, in import order. */
+    val itemIds: List<Long> = emptyList(),
 ) {
     val hasWork: Boolean = importedCount > 0 || duplicateCount > 0 || failures.isNotEmpty()
 }
@@ -34,6 +36,7 @@ class ImportLocalFilesUseCase @Inject constructor(
         var importedCount = 0
         var duplicateCount = 0
         val failures = result.failures.toMutableList()
+        val itemIds = mutableListOf<Long>()
 
         result.items.forEachIndexed { index, imported ->
             onProgress(if (result.items.isEmpty()) 1f else index.toFloat() / result.items.size)
@@ -50,7 +53,10 @@ class ImportLocalFilesUseCase @Inject constructor(
                             persistChapters(existing.id, imported)
                         }
                     }.fold(
-                        onSuccess = { importedCount++ },
+                        onSuccess = {
+                            importedCount++
+                            itemIds += existing.id
+                        },
                         onFailure = { error ->
                             imported.copiedPaths.forEach { path -> File(path).delete() }
                             failures += "${imported.title}: ${error.message ?: "could not repair existing entry"}"
@@ -58,6 +64,7 @@ class ImportLocalFilesUseCase @Inject constructor(
                     )
                 } else {
                     duplicateCount++
+                    itemIds += existing.id
                     imported.copiedPaths.forEach { path -> File(path).delete() }
                 }
                 return@forEachIndexed
@@ -67,14 +74,16 @@ class ImportLocalFilesUseCase @Inject constructor(
             runCatching {
                 db.withTransaction {
                     val duplicate = libraryRepository.findBySource(ContentSource.LOCAL.name, imported.sourceId)
-                    if (duplicate != null) return@withTransaction false
+                    if (duplicate != null) return@withTransaction -duplicate.id
                     val newId = libraryRepository.insert(entity)
                     persistChapters(newId, imported)
-                    true
+                    newId
                 }
             }.fold(
-                onSuccess = { inserted ->
-                    if (inserted) {
+                onSuccess = { id ->
+                    // A negative id is the duplicate that won a race with this insert.
+                    itemIds += kotlin.math.abs(id)
+                    if (id > 0) {
                         importedCount++
                     } else {
                         duplicateCount++
@@ -93,6 +102,7 @@ class ImportLocalFilesUseCase @Inject constructor(
             importedCount = importedCount,
             duplicateCount = duplicateCount,
             failures = failures,
+            itemIds = itemIds,
         )
     }
 

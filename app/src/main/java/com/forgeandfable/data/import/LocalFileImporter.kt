@@ -25,8 +25,13 @@ class LocalFileImporter @Inject constructor(
         val failures = mutableListOf<String>()
 
         uris.distinct().forEach { uri ->
-            val displayName = displayNameFor(uri)
-            val mimeType = context.contentResolver.getType(uri)
+            // A shared file's read grant can be withdrawn at any moment; that fails
+            // this one file, not the whole import.
+            val displayName = runCatching { displayNameFor(uri) }.getOrElse {
+                failures += "${uri.lastPathSegment ?: "file"}: could not be read"
+                return@forEach
+            }
+            val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
             val format = LocalFileImportMetadata.inferFormat(displayName, mimeType)
             if (format == null) {
                 failures += "$displayName: unsupported file type"
