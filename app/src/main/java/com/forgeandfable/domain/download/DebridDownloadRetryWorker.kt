@@ -242,7 +242,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             is TorBoxReadiness.Ready -> {
                 when (val selection = DownloadContentSelectionPolicy.select(
                     requestedMediaType = item.mediaType,
-                    files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
+                    files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType, it.format) },
                     selectedFileId = item.torBoxFileId,
                 )) {
                     is DownloadContentSelection.Single -> readiness.files.firstOrNull { it.id == selection.fileId }
@@ -306,7 +306,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             is RealDebridReadiness.Ready -> {
                 when (val selection = DownloadContentSelectionPolicy.select(
                     requestedMediaType = item.mediaType,
-                    files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
+                    files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType, it.format) },
                     selectedFileId = item.realDebridFileId,
                 )) {
                     is DownloadContentSelection.Single -> readiness.files.firstOrNull { it.id == selection.fileId }

@@ -1,10 +1,13 @@
 package com.forgeandfable.data.download
 
+import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.search.EbookFormatPreference
 
 data class DownloadContentCandidate(
     val id: Int,
     val mediaType: MediaType,
+    val format: MediaFormat = MediaFormat.UNKNOWN,
 )
 
 sealed interface DownloadContentSelection {
@@ -26,12 +29,19 @@ object DownloadContentSelectionPolicy {
             ?.let { id -> compatible.firstOrNull { it.id == id } }
             ?.let { return DownloadContentSelection.Single(it.id) }
 
+        // The same ebook shipped as EPUB plus AZW3/MOBI is one book, not a
+        // choice to put to the reader: take the EPUB.
+        val preferred = if (requestedMediaType == MediaType.EBOOK) {
+            EbookFormatPreference.preferEpub(compatible) { it.format }
+        } else {
+            compatible
+        }
         return when {
-            compatible.isEmpty() -> DownloadContentSelection.Incompatible
-            requestedMediaType == MediaType.AUDIOBOOK && compatible.size >= 2 ->
-                DownloadContentSelection.GroupedAudio(compatible.map { it.id })
-            compatible.size == 1 -> DownloadContentSelection.Single(compatible.single().id)
-            else -> DownloadContentSelection.Choose(compatible.map { it.id })
+            preferred.isEmpty() -> DownloadContentSelection.Incompatible
+            requestedMediaType == MediaType.AUDIOBOOK && preferred.size >= 2 ->
+                DownloadContentSelection.GroupedAudio(preferred.map { it.id })
+            preferred.size == 1 -> DownloadContentSelection.Single(preferred.single().id)
+            else -> DownloadContentSelection.Choose(preferred.map { it.id })
         }
     }
 
