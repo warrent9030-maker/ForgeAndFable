@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -232,6 +234,40 @@ fun ForgeBottomNavBar(
 
 private val NavPillHeight = 64.dp
 private val NavPillRadius = 26.dp
+
+/** Bottom bar on phones; a side rail once the window is wide enough to spare the width. */
+object NavigationLayout {
+    const val RAIL_MIN_WIDTH_DP = 600
+
+    fun useRail(windowWidthDp: Int): Boolean = windowWidthDp >= RAIL_MIN_WIDTH_DP
+}
+
+/** [ForgeBottomNavBar]'s destinations as a vertical rail, for wide windows. */
+@Composable
+fun ForgeNavigationRail(
+    selected: BottomNavDestination,
+    onSelect: (BottomNavDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .background(SurfaceContainer.copy(alpha = 0.94f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        BottomNavDestination.entries.forEach { dest ->
+            ForgeBottomNavItem(
+                destination = dest,
+                isSelected = dest == selected,
+                onClick = { onSelect(dest) },
+            )
+        }
+    }
+}
 
 @Composable
 private fun ForgeBottomNavItem(

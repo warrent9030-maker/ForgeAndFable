@@ -15,6 +15,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Box
+import com.forgeandfable.ui.components.NavigationLayout
+import com.forgeandfable.ui.components.ForgeNavigationRail
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -160,6 +165,7 @@ class MainActivity : ComponentActivity() {
                     val currentRoute = backStackEntry?.destination?.route
                     val selectedDestination = currentRoute.toBottomNavDestination()
                     val showBottomNav = selectedDestination != null
+                    val useRail = NavigationLayout.useRail(LocalConfiguration.current.screenWidthDp)
                     val playerState by playerManager.playbackState.collectAsStateWithLifecycle()
                     val showMiniPlayer = showBottomNav &&
                         MiniPlayerVisibility.shouldShow(
@@ -207,11 +213,12 @@ class MainActivity : ComponentActivity() {
                                             onCloseClick = playerManager::stop,
                                             onClick = { navController.navigate(Routes.PLAYER) },
                                             modifier = Modifier
+                                                .then(if (useRail) Modifier.navigationBarsPadding() else Modifier)
                                                 .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
                                         )
                                     }
 
-                                    ForgeBottomNavBar(
+                                    if (!useRail) ForgeBottomNavBar(
                                         selected = destination,
                                         onSelect = { dest ->
                                             when (dest) {
@@ -230,16 +237,26 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                     ) { innerPadding ->
-                        Box(
+                        // Always a Row, so showing or hiding the rail never moves
+                        // AppNavigation to a new slot and resets the NavHost.
+                        Row(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding),
                         ) {
-                            AppNavigation(
-                                navController = navController,
-                            )
-                            (sharedImport as? SharedImportState.Importing)?.let { importing ->
-                                SharedImportProgress(importing)
+                            if (useRail && selectedDestination != null) {
+                                ForgeNavigationRail(
+                                    selected = selectedDestination,
+                                    onSelect = { dest -> navController.navigateToBottomTab(dest.route) },
+                                )
+                            }
+                            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                                AppNavigation(
+                                    navController = navController,
+                                )
+                                (sharedImport as? SharedImportState.Importing)?.let { importing ->
+                                    SharedImportProgress(importing)
+                                }
                             }
                         }
                     }
