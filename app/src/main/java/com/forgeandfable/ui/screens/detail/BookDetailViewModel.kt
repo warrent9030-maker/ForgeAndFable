@@ -122,6 +122,7 @@ class BookDetailViewModel @Inject constructor(
     private var chapterCountJob: Job? = null
     private var overrideWriteGeneration = 0L
     private var sourceSearchJob: Job? = null
+    private var loadedItemId: Long? = null
     private var sourceSearchGeneration = 0L
 
     init {
@@ -135,6 +136,9 @@ class BookDetailViewModel @Inject constructor(
     fun loadItem(itemId: Long) {
         viewModelScope.launch {
             stopLoadedItemObservers()
+            val shownItem = _uiState.value.item
+            val previousItemId = loadedItemId
+            loadedItemId = itemId
             val settings = userSettingsDao.get()
             val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.normalize(
                 torBoxEnabled = settings?.torBoxEnabled == true,
@@ -168,7 +172,12 @@ class BookDetailViewModel @Inject constructor(
             }
 
             // 2. Fall back to the shared holder (search result, not yet in library)
-            val pendingItem = selectedItemHolder.item
+            val pendingItem = pendingCatalogueItem(
+                handedOver = selectedItemHolder.item,
+                shown = shownItem,
+                shownForItemId = previousItemId,
+                requestedItemId = itemId,
+            )
             if (pendingItem != null) {
                 selectedItemHolder.item = null // consume
                 val mediaFilter = selectedItemHolder.searchMediaFilter
@@ -800,7 +809,20 @@ class BookDetailViewModel @Inject constructor(
             remoteUrl == other.remoteUrl
     }
 
-    private companion object {
-        const val SCRAPER_SEARCH_TIMEOUT_MS = 15_000L
+    internal companion object {
+        private const val SCRAPER_SEARCH_TIMEOUT_MS = 15_000L
+
+        /**
+         * The holder hands a catalogue result over once and is then cleared. Coming
+         * back to the same detail entry (re-selecting its tab, or returning from
+         * Sources) loads the same id again, so the book already shown is reused
+         * instead of the page turning into "Book not found".
+         */
+        fun pendingCatalogueItem(
+            handedOver: LibraryItemEntity?,
+            shown: LibraryItemEntity?,
+            shownForItemId: Long?,
+            requestedItemId: Long,
+        ): LibraryItemEntity? = handedOver ?: shown?.takeIf { shownForItemId == requestedItemId }
     }
 }
