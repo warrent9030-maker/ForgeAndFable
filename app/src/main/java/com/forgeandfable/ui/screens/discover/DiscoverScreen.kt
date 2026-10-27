@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -114,6 +115,8 @@ fun DiscoverScreen(
         moreLikeThis = uiState.moreLikeThis,
         continueSeries = uiState.continueSeries,
         personalization = uiState.personalization,
+        audiobookCatalogueOffline = uiState.audiobookCatalogueOffline,
+        ebookCatalogueOffline = uiState.ebookCatalogueOffline,
     )
 
     // Navigate when a search result is selected
@@ -209,14 +212,27 @@ fun DiscoverScreen(
                 // same thing as the control itself, so the line was repeating
                 // it a row later.
                 Spacer(modifier = Modifier.height(4.dp))
+                // A failed search shows its own Retry; one banner is enough.
+                if (landing.catalogueOffline && uiState.searchError == null) {
+                    FeedbackMessage(
+                        message = "Can't reach the catalogue. You're seeing offline suggestions.",
+                        isError = true,
+                        actionLabel = "Retry",
+                        onAction = viewModel::refresh,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    )
+                }
                 }
 
                 item {
                 // ── Search results ───────────────────────────────
                 if (uiState.searchError != null) {
+                    val failed = uiState.searchResults.isEmpty()
                     FeedbackMessage(
                         message = uiState.searchError.orEmpty(),
-                        isError = uiState.searchResults.isEmpty(),
+                        isError = failed,
+                        actionLabel = "Retry".takeIf { failed },
+                        onAction = viewModel::submitSearch,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                     )
                 }
@@ -740,19 +756,26 @@ private fun FeedbackMessage(
     message: String,
     isError: Boolean,
     modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: () -> Unit = {},
 ) {
-    Box(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(if (isError) Error.copy(alpha = 0.14f) else SurfaceContainerLow)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = message,
             style = MaterialTheme.typography.bodySmall,
             color = if (isError) Error else Primary,
+            modifier = Modifier.weight(1f).padding(vertical = 6.dp),
         )
+        if (actionLabel != null) {
+            TextButton(onClick = onAction) { Text(actionLabel) }
+        }
     }
 }
 

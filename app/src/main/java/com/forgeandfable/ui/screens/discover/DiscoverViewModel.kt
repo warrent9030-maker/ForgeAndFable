@@ -37,6 +37,12 @@ data class DiscoverUiState(
     val ebookPopular: List<LibraryItemEntity> = emptyList(),
     val popularLoading: Boolean = false,
     val popularError: String? = null,
+    /**
+     * The Popular feed for that media type failed, so its rows are bundled
+     * samples. Drives the offline banner and the "Offline suggestions" title.
+     */
+    val audiobookCatalogueOffline: Boolean = false,
+    val ebookCatalogueOffline: Boolean = false,
     val audiobookNewReleases: List<LibraryItemEntity> = emptyList(),
     val ebookNewReleases: List<LibraryItemEntity> = emptyList(),
     val newReleasesLoading: Boolean = false,
@@ -126,16 +132,14 @@ class DiscoverViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(
                         audiobookPopular = items.ifEmpty { fallbackPopularAudiobooks() },
                         popularError = if (showLoading) null else _uiState.value.popularError,
+                        audiobookCatalogueOffline = false,
                     )
                 },
-                onFailure = { error ->
+                onFailure = {
+                    // The banner explains the failure; the row is retitled.
                     _uiState.value = _uiState.value.copy(
                         audiobookPopular = fallbackPopularAudiobooks(),
-                        popularError = if (showLoading) {
-                            "Using sample popular titles. Audible feed failed: ${error.message ?: "request failed"}"
-                        } else {
-                            _uiState.value.popularError
-                        },
+                        audiobookCatalogueOffline = true,
                     )
                 },
             )
@@ -159,11 +163,11 @@ class DiscoverViewModel @Inject constructor(
                         newReleasesError = if (showLoading) null else _uiState.value.newReleasesError,
                     )
                 },
-                onFailure = { error ->
+                onFailure = {
                     _uiState.value = _uiState.value.copy(
                         audiobookNewReleases = fallbackNewAudiobooks(),
                         newReleasesError = if (showLoading) {
-                            "Using sample new releases. Audible feed failed: ${error.message ?: "request failed"}"
+                            "Offline samples, not this week's releases."
                         } else {
                             _uiState.value.newReleasesError
                         },
@@ -188,16 +192,13 @@ class DiscoverViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(
                         ebookPopular = items.ifEmpty { fallbackPopularEbooks() },
                         popularError = if (showLoading) null else _uiState.value.popularError,
+                        ebookCatalogueOffline = false,
                     )
                 },
-                onFailure = { error ->
+                onFailure = {
                     _uiState.value = _uiState.value.copy(
                         ebookPopular = fallbackPopularEbooks(),
-                        popularError = if (showLoading) {
-                            "Using sample popular titles. Open Library feed failed: ${error.message ?: "request failed"}"
-                        } else {
-                            _uiState.value.popularError
-                        },
+                        ebookCatalogueOffline = true,
                     )
                 },
             )
@@ -221,11 +222,11 @@ class DiscoverViewModel @Inject constructor(
                         newReleasesError = if (showLoading) null else _uiState.value.newReleasesError,
                     )
                 },
-                onFailure = { error ->
+                onFailure = {
                     _uiState.value = _uiState.value.copy(
                         ebookNewReleases = fallbackNewEbooks(),
                         newReleasesError = if (showLoading) {
-                            "Using sample new releases. Open Library feed failed: ${error.message ?: "request failed"}"
+                            "Offline samples, not this week's releases."
                         } else {
                             _uiState.value.newReleasesError
                         },
@@ -306,10 +307,10 @@ class DiscoverViewModel @Inject constructor(
                                 highlyRatedError = null,
                             )
                         },
-                        onFailure = { error ->
+                        onFailure = {
                             _uiState.value = _uiState.value.copy(
                                 audiobookHighlyRated = fallbackPopularAudiobooks(),
-                                highlyRatedError = "Using sample titles. Rated feed failed: ${error.message ?: "request failed"}",
+                                highlyRatedError = "Offline samples, not live ratings.",
                             )
                         },
                     )
@@ -322,10 +323,10 @@ class DiscoverViewModel @Inject constructor(
                                 highlyRatedError = null,
                             )
                         },
-                        onFailure = { error ->
+                        onFailure = {
                             _uiState.value = _uiState.value.copy(
                                 ebookHighlyRated = fallbackPopularEbooks(),
-                                highlyRatedError = "Using sample titles. Rated feed failed: ${error.message ?: "request failed"}",
+                                highlyRatedError = "Offline samples, not live ratings.",
                             )
                         },
                     )

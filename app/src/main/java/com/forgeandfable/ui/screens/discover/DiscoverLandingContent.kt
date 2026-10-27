@@ -10,6 +10,8 @@ data class DiscoverLandingRows(
     val moreLikeThis: List<LibraryItemEntity>,
     val continueSeries: List<LibraryItemEntity>,
     val popularTitle: String,
+    /** The catalogue for this filter is unreachable and its rows are bundled samples. */
+    val catalogueOffline: Boolean,
     val highlyRatedTitle: String,
     val recommendedTitle: String?,
     val moreLikeTitle: String?,
@@ -29,6 +31,8 @@ fun resolveDiscoverLandingRows(
     moreLikeThis: List<LibraryItemEntity> = emptyList(),
     continueSeries: List<LibraryItemEntity> = emptyList(),
     personalization: DiscoverPersonalizationPlan = DiscoverPersonalizationPlan(),
+    audiobookCatalogueOffline: Boolean = false,
+    ebookCatalogueOffline: Boolean = false,
 ): DiscoverLandingRows =
     when (filter) {
         SearchMediaFilter.AUDIOBOOKS -> DiscoverLandingRows(
@@ -38,7 +42,8 @@ fun resolveDiscoverLandingRows(
             recommended = recommended,
             moreLikeThis = moreLikeThis,
             continueSeries = continueSeries,
-            popularTitle = "Popular Audiobooks",
+            popularTitle = if (audiobookCatalogueOffline) OFFLINE_SUGGESTIONS_TITLE else "Popular Audiobooks",
+            catalogueOffline = audiobookCatalogueOffline,
             highlyRatedTitle = "Highly Rated",
             recommendedTitle = personalization.recommendedTitle,
             moreLikeTitle = personalization.moreLikeTitle,
@@ -52,7 +57,8 @@ fun resolveDiscoverLandingRows(
             recommended = recommended,
             moreLikeThis = moreLikeThis,
             continueSeries = continueSeries,
-            popularTitle = "Popular Ebooks",
+            popularTitle = if (ebookCatalogueOffline) OFFLINE_SUGGESTIONS_TITLE else "Popular Ebooks",
+            catalogueOffline = ebookCatalogueOffline,
             highlyRatedTitle = "Highly Rated",
             recommendedTitle = personalization.recommendedTitle,
             moreLikeTitle = personalization.moreLikeTitle,
@@ -60,3 +66,6 @@ fun resolveDiscoverLandingRows(
             searchPlaceholder = "Search ebooks…",
         )
     }
+
+/** Bundled sample titles are not what is popular now, so they are not called that. */
+const val OFFLINE_SUGGESTIONS_TITLE = "Offline suggestions"
