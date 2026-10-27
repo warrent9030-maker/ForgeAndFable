@@ -459,6 +459,8 @@ class SettingsViewModel @Inject constructor(
                     end = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
                 )
                 playerManager.setFadeOutAtChapterEnd(state.fadeOutAtChapterEnd)
+                // Applied now, not only at the next start, as the other playback settings are.
+                playerManager.setLoudnessNormalizationEnabled(state.loudnessNormalizationEnabled)
                 // Also save the API key to the encrypted token provider
                 if (state.torBoxApiKey.isNotBlank()) {
                     tokenProvider.saveToken(state.torBoxApiKey)

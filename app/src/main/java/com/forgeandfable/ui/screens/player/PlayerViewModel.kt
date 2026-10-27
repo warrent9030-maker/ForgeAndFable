@@ -8,6 +8,7 @@ import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.SleepTimerPreset
+import com.forgeandfable.domain.player.VolumeBoost
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -98,6 +99,10 @@ class PlayerViewModel @Inject constructor(
 
     fun setSleepTimer(preset: SleepTimerPreset) {
         playerManager.setSleepTimer(preset)
+    }
+
+    fun setVolumeBoost(boost: VolumeBoost) {
+        playerManager.setVolumeBoost(boost)
     }
 
     fun addBookmark(note: String = "") {
