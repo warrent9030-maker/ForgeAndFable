@@ -44,6 +44,27 @@ import com.forgeandfable.ui.navigation.Routes
 import com.forgeandfable.ui.navigation.navigateToBottomTab
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.ForgeAndFableTheme
+import android.net.Uri
+import androidx.core.content.IntentCompat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import com.forgeandfable.data.localimport.SharedFileImporter
+import com.forgeandfable.data.localimport.SharedFileIntent
+import com.forgeandfable.data.localimport.SharedFileRequest
+import com.forgeandfable.data.localimport.SharedImportState
+import com.forgeandfable.data.localimport.SharedImportTarget
+import com.forgeandfable.ui.theme.OnSurface
+import com.forgeandfable.ui.theme.Primary
+import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -51,6 +72,7 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
     @Inject lateinit var playerManager: ForgePlayerManager
     @Inject lateinit var snackbarController: SnackbarController
+    @Inject lateinit var sharedFileImporter: SharedFileImporter
 
     private var notificationItemId by mutableStateOf<Long?>(null)
 
@@ -58,6 +80,37 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         notificationItemId = notificationTarget(intent)
+        handleSharedFiles(intent)
+    }
+
+    /**
+     * Starts importing files sent by "Open with" or "Share". Each intent is
+     * handled once: it is marked afterwards, so a rotation or a relaunch from
+     * Recents does not import it again.
+     */
+    private fun handleSharedFiles(intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_SHARE_HANDLED, false)) return
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val request = SharedFileIntent.parse(intent.action, intent.dataString, streamUris(intent))
+        if (request != SharedFileRequest.None) intent.putExtra(EXTRA_SHARE_HANDLED, true)
+        when (request) {
+            is SharedFileRequest.Import -> sharedFileImporter.import(request)
+            is SharedFileRequest.Rejected -> snackbarController.show(request.message)
+            SharedFileRequest.None -> Unit
+        }
+    }
+
+    private fun streamUris(intent: Intent): List<String> {
+        val extras = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(
+                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java),
+            )
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> emptyList()
+        }
+        val clip = intent.clipData?.let { data -> (0 until data.itemCount).mapNotNull { data.getItemAt(it).uri } }.orEmpty()
+        return (extras + clip).map(Uri::toString)
     }
 
     private val requestNotificationPermission =
@@ -66,6 +119,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         notificationItemId = notificationTarget(intent)
+        handleSharedFiles(intent)
         requestNotificationPermissionIfNeeded()
         // The app is dark-only, so the system bars always get light icons. Left
         // to follow the system theme, a light system theme drew dark icons on
@@ -89,6 +143,18 @@ class MainActivity : ComponentActivity() {
                             intent.removeExtra(EXTRA_OPEN_ITEM)
                             intent.removeExtra(EXTRA_OPEN_DOWNLOADS)
                         }
+                    }
+                    val sharedImport by sharedFileImporter.state.collectAsStateWithLifecycle()
+                    LaunchedEffect(sharedImport) {
+                        val finished = sharedImport as? SharedImportState.Finished ?: return@LaunchedEffect
+                        when (val target = finished.target) {
+                            is SharedImportTarget.Reader -> navController.navigate(Routes.readerRoute(target.itemId))
+                            is SharedImportTarget.BookDetail -> navController.navigate(Routes.bookDetailRoute(target.itemId))
+                            SharedImportTarget.Library -> navController.navigateToBottomTab(Routes.LIBRARY)
+                            null -> Unit
+                        }
+                        finished.message?.let(snackbarController::show)
+                        sharedFileImporter.acknowledge()
                     }
                     val backStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = backStackEntry?.destination?.route
@@ -172,6 +238,9 @@ class MainActivity : ComponentActivity() {
                             AppNavigation(
                                 navController = navController,
                             )
+                            (sharedImport as? SharedImportState.Importing)?.let { importing ->
+                                SharedImportProgress(importing)
+                            }
                         }
                     }
                 }
@@ -199,6 +268,39 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_ITEM = "open_item_id"
         const val EXTRA_OPEN_TAB = "open_tab"
         const val OPEN_TAB_LIBRARY = "library"
+        private const val EXTRA_SHARE_HANDLED = "com.forgeandfable.share_handled"
+    }
+}
+
+/** A blocking card while shared files are copied in; it clears itself when the import finishes. */
+@androidx.compose.runtime.Composable
+private fun SharedImportProgress(state: SharedImportState.Importing) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Background.copy(alpha = 0.72f))
+            .clickable(enabled = true, onClick = {}),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(SurfaceContainerHigh)
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                if (state.fileCount == 1) "Importing book…" else "Importing ${state.fileCount} files…",
+                style = MaterialTheme.typography.titleMedium,
+                color = OnSurface,
+            )
+            Spacer(Modifier.height(14.dp))
+            LinearProgressIndicator(
+                progress = { state.progress.coerceIn(0f, 1f) },
+                modifier = Modifier.width(220.dp),
+                color = Primary,
+            )
+        }
     }
 }
 
