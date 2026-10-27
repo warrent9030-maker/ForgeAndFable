@@ -243,6 +243,8 @@ data class BookDetailUiState(
      * from a settled source; null once the user asks for the other sources.
      */
     val settledSource: SettledSourceReason? = null,
+    /** True once a search finds no active source to ask, so nothing can play or download. */
+    val noSourcesConfigured: Boolean = false,
     val sourceAddingId: String? = null,
     val pendingFiles: List<DebridDownloadableFile> = emptyList(),
     val pendingLibraryItemId: Long? = null,

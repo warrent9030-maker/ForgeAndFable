@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
@@ -125,6 +127,11 @@ fun BookDetailScreen(
     }
 
     val scrollState = rememberScrollState()
+    val showMiniPlayer = MiniPlayerVisibility.shouldShow(
+        isPlaying = playerState.playWhenReady,
+        durationMs = playerState.durationMs,
+        hasTitle = playerState.currentTitle.isNotBlank(),
+    )
     val washTint by rememberCoverWashColor(uiState.item?.coverUrl)
 
     // OpenDocument rather than the photo picker: covers are as likely to sit in
@@ -150,7 +157,12 @@ fun BookDetailScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(scrollState)
-                .padding(top = DetailTopBarHeight, bottom = 96.dp),
+                .navigationBarsPadding()
+                // The floating mini-player covers the last rows otherwise.
+                .padding(
+                    top = DetailTopBarHeight,
+                    bottom = if (showMiniPlayer) DetailMiniPlayerClearance else 16.dp,
+                ),
         ) {
             if (uiState.isLoading) {
                 DetailPlaceholderMessage("Loading…")
@@ -159,6 +171,8 @@ fun BookDetailScreen(
                 if (item == null) {
                     DetailPlaceholderMessage("Book not found")
                 } else {
+            val showAlternativeSources = remember(item.id) { mutableStateOf(false) }
+
             // ── Centred hero ───────────────────────────────────
             Column(
                 modifier = Modifier
@@ -278,7 +292,9 @@ fun BookDetailScreen(
                     isCompleted = uiState.isCompleted,
                     isSavingMetadata = uiState.isSavingMetadata,
                     isStreamResolving = uiState.streamResolvingSourceId != null,
+                    noSourcesConfigured = uiState.noSourcesConfigured,
                     onLibraryClick = viewModel::saveToLibrary,
+                    onSetUpSourceClick = onNavigateToSources,
                     onPrimaryClick = {
                         when {
                             uiState.streamResolvingSourceId != null -> Unit
@@ -307,6 +323,104 @@ fun BookDetailScreen(
                     },
                     onEditClick = viewModel::openMetadataEditor,
                 )
+
+                // Feedback for the action above sits right under it, so a
+                // failed Play is seen without scrolling to the source list.
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    if (uiState.streamResolvingSourceId != null) {
+                        val elapsed by androidx.compose.runtime.produceState(0L, uiState.streamResolvingSourceId) {
+                            val start = android.os.SystemClock.elapsedRealtime()
+                            while (true) {
+                                value = (android.os.SystemClock.elapsedRealtime() - start) / 1_000L
+                                kotlinx.coroutines.delay(1_000L)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("Preparing stream · ${elapsed}s elapsed", style = MaterialTheme.typography.bodySmall)
+                        androidx.compose.material3.TextButton(onClick = viewModel::cancelStreamPreparation) { Text("Cancel preparation") }
+                    }
+                    uiState.item?.takeIf { it.downloadStatus != DownloadStatus.NONE }?.let { stored ->
+                        Spacer(Modifier.height(8.dp))
+                        DownloadStatusText(stored)
+                    }
+                    uiState.sourceActionMessage?.let { message ->
+                        Spacer(Modifier.height(8.dp))
+                        DownloadProgressStatus(
+                            message = message,
+                            progress = uiState.downloadProgress,
+                        )
+                    }
+                    if (uiState.pendingFiles.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        PendingFilePicker(
+                            files = uiState.pendingFiles,
+                            onSelect = viewModel::chooseDebridFile,
+                        )
+                    }
+                    uiState.sourceActionError?.let { message ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = SourceErrorPresenter.safePrimaryMessage(raw = message, fallback = message),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Error,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        uiState.failedStreamSource?.let { failedSource ->
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                RetryActionButton(
+                                    label = when {
+                                        AudiobookSourceActionPolicy.isStreamEligible(failedSource) -> "Retry Stream"
+                                        CachedDebridStreamPolicy.canAttemptDebridStream(
+                                            source = failedSource,
+                                            torBoxEnabled = uiState.torBoxEnabled,
+                                            realDebridEnabled = uiState.realDebridEnabled,
+                                        ) -> "Retry Stream"
+                                        else -> "Add & Download"
+                                    },
+                                    enabled = uiState.streamResolvingSourceId == null &&
+                                        (
+                                            AudiobookSourceActionPolicy.isStreamEligible(failedSource) ||
+                                                CachedDebridStreamPolicy.canAttemptDebridStream(
+                                                    source = failedSource,
+                                                    torBoxEnabled = uiState.torBoxEnabled,
+                                                    realDebridEnabled = uiState.realDebridEnabled,
+                                                ) ||
+                                                DownloadSourcePolicy.canStartDownload(
+                                                    failedSource,
+                                                    uiState.torBoxEnabled,
+                                                    uiState.realDebridEnabled,
+                                                )
+                                            ),
+                                    onClick = viewModel::retryFailedStream,
+                                )
+                                ActionButton(
+                                    label = "Download this source",
+                                    enabled = DownloadSourcePolicy.canStartDownload(
+                                        failedSource,
+                                        uiState.torBoxEnabled,
+                                        uiState.realDebridEnabled,
+                                    ),
+                                    onClick = { viewModel.downloadSource(failedSource) },
+                                )
+                            }
+                            TextButton(onClick = { showAlternativeSources.value = true }) {
+                                Text("Choose another version")
+                            }
+                        } ?: RetryActionButton(
+                            enabled = true,
+                            onClick = viewModel::retryPendingDownload,
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(26.dp))
@@ -344,7 +458,6 @@ fun BookDetailScreen(
                 val settledSource = uiState.settledSource
                 val hasSourceItems = uiState.sources.any { it.items.isNotEmpty() }
                 val failedSourceCount = uiState.sources.count { it.error != null }
-                val showAlternativeSources = remember(item.id) { mutableStateOf(false) }
                 val searchStatus = SourceSearchProgress.statusLine(uiState.sources)
 
                 if (settledSource != null) {
@@ -476,95 +589,6 @@ fun BookDetailScreen(
                         )
                     }
                 }
-                if (uiState.streamResolvingSourceId != null) {
-                    val elapsed by androidx.compose.runtime.produceState(0L, uiState.streamResolvingSourceId) {
-                        val start = android.os.SystemClock.elapsedRealtime()
-                        while (true) {
-                            value = (android.os.SystemClock.elapsedRealtime() - start) / 1_000L
-                            kotlinx.coroutines.delay(1_000L)
-                        }
-                    }
-                    Text("Preparing stream · ${elapsed}s elapsed", style = MaterialTheme.typography.bodySmall)
-                    androidx.compose.material3.TextButton(onClick = viewModel::cancelStreamPreparation) { Text("Cancel preparation") }
-                }
-                uiState.item?.takeIf { it.downloadStatus != DownloadStatus.NONE }?.let { stored ->
-                    Spacer(Modifier.height(8.dp))
-                    DownloadStatusText(stored)
-                }
-                uiState.sourceActionMessage?.let { message ->
-                    Spacer(Modifier.height(8.dp))
-                    DownloadProgressStatus(
-                        message = message,
-                        progress = uiState.downloadProgress,
-                    )
-                }
-                if (uiState.pendingFiles.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    PendingFilePicker(
-                        files = uiState.pendingFiles,
-                        onSelect = viewModel::chooseDebridFile,
-                    )
-                }
-                uiState.sourceActionError?.let { message ->
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = SourceErrorPresenter.safePrimaryMessage(raw = message, fallback = message),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Error,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    uiState.failedStreamSource?.let { failedSource ->
-                        Spacer(Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            RetryActionButton(
-                                label = when {
-                                    AudiobookSourceActionPolicy.isStreamEligible(failedSource) -> "Retry Stream"
-                                    CachedDebridStreamPolicy.canAttemptDebridStream(
-                                        source = failedSource,
-                                        torBoxEnabled = uiState.torBoxEnabled,
-                                        realDebridEnabled = uiState.realDebridEnabled,
-                                    ) -> "Retry Stream"
-                                    else -> "Add & Download"
-                                },
-                                enabled = uiState.streamResolvingSourceId == null &&
-                                    (
-                                        AudiobookSourceActionPolicy.isStreamEligible(failedSource) ||
-                                            CachedDebridStreamPolicy.canAttemptDebridStream(
-                                                source = failedSource,
-                                                torBoxEnabled = uiState.torBoxEnabled,
-                                                realDebridEnabled = uiState.realDebridEnabled,
-                                            ) ||
-                                            DownloadSourcePolicy.canStartDownload(
-                                                failedSource,
-                                                uiState.torBoxEnabled,
-                                                uiState.realDebridEnabled,
-                                            )
-                                        ),
-                                onClick = viewModel::retryFailedStream,
-                            )
-                            ActionButton(
-                                label = "Download this source",
-                                enabled = DownloadSourcePolicy.canStartDownload(
-                                    failedSource,
-                                    uiState.torBoxEnabled,
-                                    uiState.realDebridEnabled,
-                                ),
-                                onClick = { viewModel.downloadSource(failedSource) },
-                            )
-                        }
-                        TextButton(onClick = { showAlternativeSources.value = true }) {
-                            Text("Choose another version")
-                        }
-                    } ?: RetryActionButton(
-                        enabled = true,
-                        onClick = viewModel::retryPendingDownload,
-                    )
-                }
             }
 
             Spacer(Modifier.height(32.dp))
@@ -594,17 +618,13 @@ fun BookDetailScreen(
             )
         }
 
-        if (MiniPlayerVisibility.shouldShow(
-                isPlaying = playerState.playWhenReady,
-                durationMs = playerState.durationMs,
-                hasTitle = playerState.currentTitle.isNotBlank(),
-            )
-        ) {
+        if (showMiniPlayer) {
             val playbackProgress = PlaybackUx.progressMetrics(playerState)
             val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(playerState)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
                     .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             ) {
                 MiniPlayer(
@@ -676,6 +696,9 @@ fun BookDetailScreen(
 
 /** 44dp button plus the 4dp padding either side of the fixed bar. */
 private val DetailTopBarHeight = 52.dp
+
+// Mini-player card height plus its 16dp gap, so the last row clears it.
+private val DetailMiniPlayerClearance = 112.dp
 
 /** Hero cover width; the mockup's 150dp on a 390dp frame. */
 private val HeroCoverWidth = 156.dp
@@ -762,11 +785,18 @@ private fun BookDetailActionRow(
     isCompleted: Boolean,
     isSavingMetadata: Boolean,
     isStreamResolving: Boolean,
+    noSourcesConfigured: Boolean,
     onLibraryClick: () -> Unit,
     onPrimaryClick: () -> Unit,
+    onSetUpSourceClick: () -> Unit,
     onEditClick: () -> Unit,
 ) {
-    val primaryState = item.primaryPanelAction(downloadProgress, isStreamResolving)
+    val primaryState = DetailPrimaryActionPolicy.resolve(
+        item = item,
+        progress = downloadProgress,
+        isStreamResolving = isStreamResolving,
+        noSourcesConfigured = noSourcesConfigured,
+    )
     val isInLibrary = item.isSavedInLibrary()
 
     Row(
@@ -781,7 +811,7 @@ private fun BookDetailActionRow(
                 readingProgress = readingProgress,
                 isCompleted = isCompleted,
             ),
-            onClick = onPrimaryClick,
+            onClick = if (primaryState.opensSources) onSetUpSourceClick else onPrimaryClick,
             modifier = Modifier.weight(1f),
         )
         SquareIconButton(
@@ -2092,19 +2122,16 @@ internal data class DetailPrimaryActionState(
     val indeterminateProgress: Boolean = false,
     /** Play/read actions, which [DetailPrimaryActionLabel] may relabel Resume. */
     val resumable: Boolean = false,
+    /** Opens Sources instead of acting on the book. */
+    val opensSources: Boolean = false,
 )
-
-private fun LibraryItemEntity.primaryPanelAction(
-    progress: Float?,
-    isStreamResolving: Boolean = false,
-): DetailPrimaryActionState =
-    DetailPrimaryActionPolicy.resolve(this, progress, isStreamResolving)
 
 internal object DetailPrimaryActionPolicy {
     fun resolve(
         item: LibraryItemEntity,
         progress: Float?,
         isStreamResolving: Boolean = false,
+        noSourcesConfigured: Boolean = false,
     ): DetailPrimaryActionState {
         val hasLocalFile = item.canOpenLocalMedia()
         val isAudio = item.mediaType == MediaType.AUDIOBOOK
@@ -2155,6 +2182,16 @@ internal object DetailPrimaryActionPolicy {
                 icon = Icons.Filled.Download,
                 contentDescription = "Waiting to download",
                 enabled = false,
+            )
+
+            // Nothing to search, so Play or Download could only fail; send the
+            // user to where a source is added instead.
+            noSourcesConfigured && item.downloadStatus == DownloadStatus.NONE -> DetailPrimaryActionState(
+                label = "Set up a source",
+                icon = Icons.Filled.Add,
+                contentDescription = "Set up a source",
+                enabled = true,
+                opensSources = true,
             )
 
             // Stream-first: idle audiobooks Play the ranked best match. Download / alternate

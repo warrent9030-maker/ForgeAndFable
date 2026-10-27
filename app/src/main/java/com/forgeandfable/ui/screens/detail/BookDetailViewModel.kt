@@ -252,6 +252,7 @@ class BookDetailViewModel @Inject constructor(
             sources = emptyList(),
             sourcesLoading = true,
             settledSource = null,
+            noSourcesConfigured = false,
         ) }
         val activeScrapers = scraperConfigRepository.observeActive().first()
         if (!isCurrentSearch(generation, sourceSearchGeneration)) return
@@ -259,6 +260,7 @@ class BookDetailViewModel @Inject constructor(
             sources = SourceSearchProgress.placeholders(activeScrapers.map { it.name }),
             sourcesLoading = activeScrapers.isNotEmpty(),
             settledSource = null,
+            noSourcesConfigured = activeScrapers.isEmpty(),
         ) }
         if (activeScrapers.isEmpty()) return
 
