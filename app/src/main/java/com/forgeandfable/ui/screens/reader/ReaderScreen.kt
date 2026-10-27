@@ -50,6 +50,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -104,6 +111,9 @@ fun ReaderScreen(
     var showPageStyle by remember { mutableStateOf(false) }
     var showContents by remember { mutableStateOf(false) }
     var contentsTab by rememberSaveable { mutableIntStateOf(0) }
+    // Tapping the page hides the reader's chrome and the system bars; tapping again brings them back.
+    var controlsVisible by rememberSaveable { mutableStateOf(true) }
+    ImmersiveSystemBars(hidden = !controlsVisible)
     val context = LocalContext.current
     val saveHighlightsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown"),
@@ -155,10 +165,11 @@ fun ReaderScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 ForgeErrorState(
                     message = uiState.error.orEmpty(),
-                    onRetry = viewModel::retry,
+                    onRetry = viewModel::retry.takeIf { uiState.errorRetryable },
                 )
+                // Back returns to wherever the reader was opened from (usually the book page).
                 TextButton(onClick = navigateBack) {
-                    Text("Back to library")
+                    Text("Go back")
                 }
             }
         }
@@ -176,7 +187,7 @@ fun ReaderScreen(
             // chapter centred between them. The font controls and the progress
             // bar that used to stack under this row now live in the single
             // floating pill at the foot of the screen.
-            Row(
+            if (controlsVisible) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
@@ -185,13 +196,13 @@ fun ReaderScreen(
             ) {
                 ForgeCircleIconButton(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back to library",
+                    contentDescription = "Back",
                     onClick = navigateBack,
                     tint = inkColor,
                     background = inkColor.copy(alpha = 0.08f),
                 )
                 Text(
-                    text = uiState.chapterTitle.ifBlank { uiState.item?.title.orEmpty() },
+                    text = readerTitleLine(uiState.chapterTitle.ifBlank { uiState.item?.title.orEmpty() }),
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
                     color = inkColor.copy(alpha = 0.7f),
                     fontWeight = FontWeight.Bold,
@@ -239,6 +250,7 @@ fun ReaderScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .background(pageColor)
+                    .then(if (controlsVisible) Modifier else Modifier.statusBarsPadding())
                     .padding(horizontal = 12.dp, vertical = 16.dp),
             ) {
                 if (uiState.chapterContent.isNotBlank()) {
@@ -258,6 +270,7 @@ fun ReaderScreen(
                         scrollTarget = uiState.epubScrollTarget,
                         onSelectionAction = viewModel::onTextSelected,
                         onHighlightTapped = viewModel::editHighlight,
+                        onPageTapped = { controlsVisible = !controlsVisible },
                         speakingJson = readAloud
                             .takeIf { isReadingAloud && it.chapterIndex == uiState.chapterIndex && it.sentenceStart >= 0 }
                             ?.let { epubSpeakingJson(it.sentenceStart, it.sentenceEnd, it.sentenceText) },
@@ -268,7 +281,11 @@ fun ReaderScreen(
                     if (bitmap != null) {
                         PdfPageView(
                             bitmap = bitmap,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    detectTapGestures(onTap = { controlsVisible = !controlsVisible })
+                                },
                         )
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -310,7 +327,7 @@ fun ReaderScreen(
                 }
             }
 
-            if (isReadingAloud) {
+            if (isReadingAloud && controlsVisible) {
                 ReadAloudBar(
                     state = readAloud,
                     onPrevious = viewModel::previousSentence,
@@ -326,7 +343,7 @@ fun ReaderScreen(
             // ── Floating reader controls ────────────────────────
             val isEpub = uiState.totalChapters > 0
             val isPdf = uiState.totalPages > 0 && uiState.chapterContent.isBlank()
-            if (isEpub || isPdf) {
+            if ((isEpub || isPdf) && controlsVisible) {
                 val canGoBack = if (isEpub) uiState.chapterIndex > 0 else uiState.currentPage > 1
                 val canGoForward = if (isEpub) {
                     uiState.chapterIndex < uiState.totalChapters - 1
@@ -433,6 +450,31 @@ fun ReaderScreen(
             onDelete = viewModel::deleteHighlightFromEditor,
             onDismiss = viewModel::dismissHighlightEditor,
         )
+    }
+}
+
+/**
+ * One-line form of a chapter title. EPUB headings often break the line
+ * ("CHAPTER II.<br/>The Pool of Tears"), and a one-line label would otherwise
+ * stop at the break.
+ */
+internal fun readerTitleLine(title: String): String =
+    title.lines().map(String::trim).filter(String::isNotEmpty).joinToString(" · ")
+        .replace(Regex("\\s+"), " ")
+
+/** Hides the status and navigation bars while [hidden]; a swipe from the edge shows them briefly. */
+@Composable
+private fun ImmersiveSystemBars(hidden: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(hidden) {
+        val window = (view.context as? android.app.Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (controller != null) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (hidden) controller.hide(WindowInsetsCompat.Type.systemBars())
+            else controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
     }
 }
 

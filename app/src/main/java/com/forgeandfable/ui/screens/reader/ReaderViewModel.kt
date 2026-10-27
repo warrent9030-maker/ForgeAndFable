@@ -90,6 +90,11 @@ data class ReaderUiState(
     val isLoading: Boolean = true,
     val isAudio: Boolean = false,
     val error: String? = null,
+    /**
+     * Whether trying again could help. Unsupported formats, DRM and missing
+     * files fail the same way every time, so they get no Retry button.
+     */
+    val errorRetryable: Boolean = false,
 )
 
 data class ReaderSearchState(
@@ -294,6 +299,7 @@ class ReaderViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 error = "This EPUB is taking too long to open. The file may be damaged or unusually large.",
+                errorRetryable = true,
             )
             return
         }
@@ -324,6 +330,7 @@ class ReaderViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 error = "This ${item.format.name} book is taking too long to open. The file may be damaged or use unsupported compression.",
+                errorRetryable = true,
             )
             return
         }
@@ -449,6 +456,7 @@ class ReaderViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     error = message,
+                    errorRetryable = message.startsWith("Failed to load PDF"),
                 )
             },
         )
@@ -489,7 +497,7 @@ class ReaderViewModel @Inject constructor(
 
     fun retry() {
         epubSession = null
-        _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+        _uiState.value = _uiState.value.copy(isLoading = true, error = null, errorRetryable = false)
         loadItem()
     }
 

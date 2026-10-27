@@ -44,12 +44,15 @@ fun EpubWebView(
     scrollTarget: EpubScrollTarget? = null,
     onSelectionAction: (EpubSelectionAction, EpubSelection) -> Unit = { _, _ -> },
     onHighlightTapped: (Long) -> Unit = {},
+    /** A plain tap on the page (no highlight, link or selection under it). */
+    onPageTapped: () -> Unit = {},
     /** The sentence being read aloud ([epubSpeakingJson]), kept marked and on screen; null for none. */
     speakingJson: String? = null,
     pageHandle: EpubPageHandle? = null,
 ) {
     val currentOnSelectionAction by rememberUpdatedState(onSelectionAction)
     val currentOnHighlightTapped by rememberUpdatedState(onHighlightTapped)
+    val currentOnPageTapped by rememberUpdatedState(onPageTapped)
     // The path handler is immutable, so recreate the WebView when switching books.
     key(resourceDirectory) {
         // One nonce per WebView: it is part of the document, so a fresh one on
@@ -122,7 +125,10 @@ fun EpubWebView(
                     settings.blockNetworkLoads = true
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
                     addJavascriptInterface(
-                        ReaderBridge { id -> post { currentOnHighlightTapped(id) } },
+                        ReaderBridge(
+                            onTapped = { id -> post { currentOnHighlightTapped(id) } },
+                            onPage = { post { currentOnPageTapped() } },
+                        ),
                         EPUB_BRIDGE_NAME,
                     )
                     onSelectionMenuItem = { action, finish ->
@@ -277,11 +283,18 @@ class EpubPageHandle {
 }
 
 /** The only object the page script can reach. It accepts a highlight id and nothing else. */
-private class ReaderBridge(private val onTapped: (Long) -> Unit) {
+private class ReaderBridge(
+    private val onTapped: (Long) -> Unit,
+    private val onPage: () -> Unit,
+) {
     @JavascriptInterface
     fun onHighlightTapped(id: String?) {
         id?.toLongOrNull()?.let(onTapped)
     }
+
+    /** A tap on the page that hit no highlight or link. */
+    @JavascriptInterface
+    fun onPageTapped() = onPage()
 }
 
 private const val EPUB_PATH = "/epub/"
