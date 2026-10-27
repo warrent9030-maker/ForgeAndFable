@@ -257,10 +257,7 @@ class SettingsViewModel @Inject constructor(
             enabled = enabled,
             currentRealDebridEnabled = _uiState.value.realDebridEnabled,
         )
-        _uiState.value = _uiState.value.copy(
-            torBoxEnabled = torBoxEnabled,
-            realDebridEnabled = realDebridEnabled,
-        )
+        setProviderSelection(torBoxEnabled, realDebridEnabled)
     }
 
     fun updateRealDebridApiKey(key: String) {
@@ -276,10 +273,47 @@ class SettingsViewModel @Inject constructor(
             enabled = enabled,
             currentTorBoxEnabled = _uiState.value.torBoxEnabled,
         )
+        setProviderSelection(torBoxEnabled, realDebridEnabled)
+    }
+
+    /**
+     * The provider switch takes effect at once, like any other switch, rather
+     * than waiting for a save. [saveSettings] leaves these flags alone, so a
+     * Settings screen opened earlier cannot write back a stale value.
+     */
+    private fun setProviderSelection(torBoxEnabled: Boolean, realDebridEnabled: Boolean) {
         _uiState.value = _uiState.value.copy(
             torBoxEnabled = torBoxEnabled,
             realDebridEnabled = realDebridEnabled,
         )
+        viewModelScope.launch {
+            val existing = userSettingsDao.get() ?: UserSettingsEntity()
+            userSettingsDao.upsert(
+                existing.copy(torBoxEnabled = torBoxEnabled, realDebridEnabled = realDebridEnabled),
+            )
+        }
+    }
+
+    /** Stores the TorBox key as typed (blank clears it), then checks it. */
+    fun saveAndTestTorBox() {
+        val apiKey = _uiState.value.torBoxApiKey.trim()
+        viewModelScope.launch {
+            if (apiKey.isNotBlank()) tokenProvider.saveToken(apiKey) else tokenProvider.clearToken()
+            testTorBoxConnection()
+        }
+    }
+
+    /** Stores the Real-Debrid token as typed (blank clears it), then checks it. */
+    fun saveAndTestRealDebrid() {
+        val apiKey = _uiState.value.realDebridApiKey.trim()
+        viewModelScope.launch {
+            if (apiKey.isNotBlank()) {
+                tokenProvider.saveToken(DebridProviderKey.REAL_DEBRID, apiKey)
+            } else {
+                tokenProvider.clearToken(DebridProviderKey.REAL_DEBRID)
+            }
+            testRealDebridConnection()
+        }
     }
 
     fun updatePlaybackSpeed(speed: Float) {
@@ -426,9 +460,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val existing = userSettingsDao.get()
+                // Provider switches and keys are saved where they are edited,
+                // on Sources; writing this screen's copy back would undo them.
                 val entity = normalizeDownloadProvider((existing ?: UserSettingsEntity()).copy(
-                    torBoxEnabled = state.torBoxEnabled,
-                    realDebridEnabled = state.realDebridEnabled,
                     playbackSpeed = PlaybackSpeedResolver.settingsSpeed(state.playbackSpeed),
                     resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(state.resumeRewindSeconds),
                     fontSize = state.fontSize,
@@ -461,17 +495,6 @@ class SettingsViewModel @Inject constructor(
                 playerManager.setFadeOutAtChapterEnd(state.fadeOutAtChapterEnd)
                 // Applied now, not only at the next start, as the other playback settings are.
                 playerManager.setLoudnessNormalizationEnabled(state.loudnessNormalizationEnabled)
-                // Also save the API key to the encrypted token provider
-                if (state.torBoxApiKey.isNotBlank()) {
-                    tokenProvider.saveToken(state.torBoxApiKey)
-                } else {
-                    tokenProvider.clearToken()
-                }
-                if (state.realDebridApiKey.isNotBlank()) {
-                    tokenProvider.saveToken(DebridProviderKey.REAL_DEBRID, state.realDebridApiKey)
-                } else {
-                    tokenProvider.clearToken(DebridProviderKey.REAL_DEBRID)
-                }
                 _uiState.value = _uiState.value.copy(isSaving = false, saveSuccess = true)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(

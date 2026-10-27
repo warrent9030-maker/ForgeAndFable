@@ -196,7 +196,7 @@ enum class SettingsSection { PLAYBACK, READING, GOALS, DOWNLOADS, KINDLE, BACKUP
 
 
 
-/** TorBox credentials, toggle and connection test. */
+/** TorBox key, then Save & test, then the one switch that turns it on. */
 @Composable
 internal fun TorBoxProviderSection(
     uiState: SettingsUiState,
@@ -246,18 +246,8 @@ internal fun TorBoxProviderSection(
 
     Spacer(Modifier.height(12.dp))
 
-    // Enabled toggle
-    ToggleSetting(
-        label = "Enable TorBox",
-        subtitle = "Use TorBox for magnet and hosted source downloads",
-        checked = uiState.torBoxEnabled,
-        onCheckedChange = { viewModel.toggleTorBox(it) },
-    )
-
-    Spacer(Modifier.height(12.dp))
-
     Button(
-        onClick = { viewModel.testTorBoxConnection() },
+        onClick = { viewModel.saveAndTestTorBox() },
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp),
@@ -271,7 +261,7 @@ internal fun TorBoxProviderSection(
         shape = RoundedCornerShape(10.dp),
     ) {
         Text(
-            if (uiState.isTestingTorBoxConnection) "Testing…" else "Test TorBox Connection",
+            if (uiState.isTestingTorBoxConnection) "Testing…" else "Save & test",
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
         )
@@ -284,9 +274,18 @@ internal fun TorBoxProviderSection(
             isError = uiState.torBoxConnectionError,
         )
     }
+
+    Spacer(Modifier.height(12.dp))
+    // The only switch for this provider.
+    ToggleSetting(
+        label = "Enable TorBox",
+        subtitle = "Use TorBox for magnet and hosted source downloads",
+        checked = uiState.torBoxEnabled,
+        onCheckedChange = { viewModel.toggleTorBox(it) },
+    )
 }
 
-/** Real-Debrid credentials, toggle and connection test. */
+/** Real-Debrid token, then Save & test, then the one switch that turns it on. */
 @Composable
 internal fun RealDebridProviderSection(
     uiState: SettingsUiState,
@@ -334,17 +333,8 @@ internal fun RealDebridProviderSection(
 
     Spacer(Modifier.height(12.dp))
 
-    ToggleSetting(
-        label = "Enable Real-Debrid",
-        subtitle = "Use Real-Debrid for magnet and hosted source downloads",
-        checked = uiState.realDebridEnabled,
-        onCheckedChange = { viewModel.toggleRealDebrid(it) },
-    )
-
-    Spacer(Modifier.height(12.dp))
-
     Button(
-        onClick = { viewModel.testRealDebridConnection() },
+        onClick = { viewModel.saveAndTestRealDebrid() },
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp),
@@ -358,7 +348,7 @@ internal fun RealDebridProviderSection(
         shape = RoundedCornerShape(10.dp),
     ) {
         Text(
-            if (uiState.isTestingRealDebridConnection) "Testing..." else "Test Real-Debrid",
+            if (uiState.isTestingRealDebridConnection) "Testing…" else "Save & test",
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
         )
@@ -371,6 +361,15 @@ internal fun RealDebridProviderSection(
             isError = uiState.realDebridConnectionError,
         )
     }
+
+    Spacer(Modifier.height(12.dp))
+    // The only switch for this provider.
+    ToggleSetting(
+        label = "Enable Real-Debrid",
+        subtitle = "Use Real-Debrid for magnet and hosted source downloads",
+        checked = uiState.realDebridEnabled,
+        onCheckedChange = { viewModel.toggleRealDebrid(it) },
+    )
 }
 
 @Composable
