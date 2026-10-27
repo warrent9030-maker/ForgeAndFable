@@ -1,5 +1,6 @@
 package com.forgeandfable.domain.download
 
+import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
 
@@ -18,5 +19,18 @@ object DebridDownloadRecoveryPolicy {
     ): Boolean {
         if (downloadStatus == DownloadStatus.PAUSED) return false
         return !(mediaType == MediaType.AUDIOBOOK && downloadStatus == DownloadStatus.READY)
+    }
+
+    /**
+     * Whether a cold start has anything for the batch worker to pick up. The
+     * worker filters further; this only spares an empty run, which still
+     * promoted itself to a foreground service.
+     */
+    fun hasBatchWork(
+        pending: List<LibraryItemEntity>,
+        retryable: List<LibraryItemEntity>,
+    ): Boolean = retryable.isNotEmpty() || pending.any { item ->
+        item.localFilePath.isNullOrBlank() &&
+            includeInBatchRecovery(mediaType = item.mediaType, downloadStatus = item.downloadStatus)
     }
 }
