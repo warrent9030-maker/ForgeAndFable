@@ -29,6 +29,40 @@ class EpubLibParser @Inject constructor() : EpubParser {
             }
     }
 
+    /**
+     * Title and author from the package document's Dublin Core metadata, or
+     * null when [file] is not a readable EPUB. Reads only container.xml and
+     * the OPF, so it is cheap enough to run on import.
+     */
+    fun readBookInfo(file: File): EpubBookInfo? = runCatching {
+        ZipFile(file).use { zip ->
+            val containerEntry = zip.getEntry("META-INF/container.xml") ?: return null
+            val opfPath = zip.getInputStream(containerEntry).use(::parseXml)
+                .allElements("rootfile")
+                .firstOrNull()
+                ?.getAttribute("full-path")
+                ?.takeIf { it.isNotBlank() }
+                ?: return null
+            val opfEntry = zip.getEntry(opfPath) ?: return null
+            val opfDoc = zip.getInputStream(opfEntry).use(::parseXml)
+            val dublinCore = { localName: String ->
+                opfDoc.allElements(localName).filter { it.namespaceURI == DUBLIN_CORE_NS }
+            }
+            val title = dublinCore("title").firstNotNullOfOrNull { it.textContent.collapsedOrNull() }
+            val creators = dublinCore("creator")
+            // EPUB 2 marks authors with opf:role="aut"; prefer them over editors
+            // and illustrators when the role is given.
+            val authors = creators.filter { it.getAttributeNS(OPF_NS, "role").equals("aut", ignoreCase = true) }
+                .ifEmpty { creators }
+                .mapNotNull { it.textContent.collapsedOrNull() }
+                .distinct()
+            EpubBookInfo(title = title, author = authors.joinToString(", ").ifBlank { null })
+        }
+    }.getOrNull()
+
+    private fun String.collapsedOrNull(): String? =
+        replace(WHITESPACE_RUN, " ").trim().takeIf { it.isNotEmpty() }
+
     private fun parseBlocking(file: File): EpubParseResult {
         if (!file.exists()) return EpubParseResult.Error("EPUB file was not found.")
         if (!file.isFile) return EpubParseResult.Error("EPUB path is not a file.")
@@ -304,6 +338,9 @@ class EpubLibParser @Inject constructor() : EpubParser {
 
     private companion object {
         val ENTITY_DECLARATION = Regex("""(?is)<!\s*ENTITY\b""")
+        val WHITESPACE_RUN = Regex("""\s+""")
+        const val DUBLIN_CORE_NS = "http://purl.org/dc/elements/1.1/"
+        const val OPF_NS = "http://www.idpf.org/2007/opf"
         const val EXTERNAL_GENERAL_ENTITIES = "http://xml.org/sax/features/external-general-entities"
         const val EXTERNAL_PARAMETER_ENTITIES = "http://xml.org/sax/features/external-parameter-entities"
         const val LOAD_EXTERNAL_DTD = "http://apache.org/xml/features/nonvalidating/load-external-dtd"
