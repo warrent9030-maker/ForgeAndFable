@@ -210,6 +210,30 @@ class CatalogSearchProgressTest {
         )
     }
 
+    @Test
+    fun `a search that reaches an offline catalogue recovers its feeds`() {
+        assertEquals(
+            SearchMediaFilter.EBOOKS,
+            CatalogSearchProgress.feedsToRecover(
+                filter = SearchMediaFilter.EBOOKS,
+                audiobookCatalogueOffline = false,
+                ebookCatalogueOffline = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `nothing to recover when that catalogue's feeds are live`() {
+        assertEquals(
+            null,
+            CatalogSearchProgress.feedsToRecover(
+                filter = SearchMediaFilter.AUDIOBOOKS,
+                audiobookCatalogueOffline = false,
+                ebookCatalogueOffline = true,
+            ),
+        )
+    }
+
     private fun audiobook(title: String, sourceId: String) = LibraryItemEntity(
         title = title,
         author = "Frank Herbert",

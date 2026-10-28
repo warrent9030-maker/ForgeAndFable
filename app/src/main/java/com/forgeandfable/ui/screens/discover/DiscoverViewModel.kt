@@ -88,6 +88,7 @@ class DiscoverViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(DiscoverUiState())
     val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
     private var searchJob: Job? = null
+    private val recoveringFeeds = mutableSetOf<SearchMediaFilter>()
     private var searchGeneration = 0L
 
     init {
@@ -121,7 +122,7 @@ class DiscoverViewModel @Inject constructor(
     }
 
     /** Load popular + new audiobooks from Audible. */
-    private fun loadAudiobookFeeds() {
+    private fun loadAudiobookFeeds(onPopularLoaded: () -> Unit = {}) {
         viewModelScope.launch {
             val showLoading = _uiState.value.searchMediaFilter == SearchMediaFilter.AUDIOBOOKS
             if (showLoading) {
@@ -143,6 +144,7 @@ class DiscoverViewModel @Inject constructor(
                     )
                 },
             )
+            onPopularLoaded()
             if (showLoading) {
                 _uiState.value = _uiState.value.copy(popularLoading = false)
             }
@@ -181,7 +183,7 @@ class DiscoverViewModel @Inject constructor(
     }
 
     /** Load popular + new ebooks from Open Library. */
-    private fun loadEbookFeeds() {
+    private fun loadEbookFeeds(onPopularLoaded: () -> Unit = {}) {
         viewModelScope.launch {
             val showLoading = _uiState.value.searchMediaFilter == SearchMediaFilter.EBOOKS
             if (showLoading) {
@@ -202,6 +204,7 @@ class DiscoverViewModel @Inject constructor(
                     )
                 },
             )
+            onPopularLoaded()
             if (showLoading) {
                 _uiState.value = _uiState.value.copy(popularLoading = false)
             }
@@ -554,6 +557,26 @@ class DiscoverViewModel @Inject constructor(
         publishCatalog(query, filter, generation) { providers ->
             CatalogSearchProgress.succeed(providers, name, items)
         }
+        val state = _uiState.value
+        CatalogSearchProgress.feedsToRecover(
+            filter = filter,
+            audiobookCatalogueOffline = state.audiobookCatalogueOffline,
+            ebookCatalogueOffline = state.ebookCatalogueOffline,
+        )?.let(::recoverOfflineFeeds)
+    }
+
+    /**
+     * The catalogue answered a search, so refetch the rows that fell back to
+     * samples. Their loaders clear the offline flag, and with it the banner
+     * and the "Offline suggestions" title, once the real feed arrives.
+     */
+    private fun recoverOfflineFeeds(filter: SearchMediaFilter) {
+        if (!recoveringFeeds.add(filter)) return
+        when (filter) {
+            SearchMediaFilter.AUDIOBOOKS -> loadAudiobookFeeds { recoveringFeeds.remove(filter) }
+            SearchMediaFilter.EBOOKS -> loadEbookFeeds { recoveringFeeds.remove(filter) }
+        }
+        if (_uiState.value.searchMediaFilter == filter) loadHighlyRatedFeeds()
     }
 
     private fun publishCatalogFailure(
