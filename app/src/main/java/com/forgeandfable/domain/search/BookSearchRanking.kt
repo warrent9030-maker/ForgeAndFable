@@ -8,11 +8,17 @@ object BookSearchRanking {
         val ebookCount: Int = 0,
     )
 
+    // Compiled once: normalize runs for every title, author and query a
+    // ranking pass looks at, and compiling these per call dominated the sort.
+    private val NON_ALPHANUMERIC = Regex("[^a-z0-9]+")
+    private val WHITESPACE = Regex("\\s+")
+    private val AUTHOR_SEPARATORS = Regex("\\s+(?:and|&)\\s+|,")
+
     fun normalize(text: String): String =
         text.lowercase()
-            .replace(Regex("[^a-z0-9]+"), " ")
+            .replace(NON_ALPHANUMERIC, " ")
             .trim()
-            .replace(Regex("\\s+"), " ")
+            .replace(WHITESPACE, " ")
 
     fun comparableTitleForQuery(query: String, title: String): String {
         val normalizedQuery = normalize(query)
@@ -277,7 +283,7 @@ object BookSearchRanking {
 
     private fun authorKeys(author: String?): List<String> =
         author.orEmpty()
-            .split(Regex("\\s+(?:and|&)\\s+|,"))
+            .split(AUTHOR_SEPARATORS)
             .map { normalize(it) }
             .filter { it.isNotBlank() && it != "unknown author" }
 
