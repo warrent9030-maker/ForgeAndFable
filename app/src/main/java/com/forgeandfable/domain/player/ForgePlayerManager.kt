@@ -15,6 +15,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import android.media.audiofx.LoudnessEnhancer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -82,6 +84,10 @@ data class PlaybackState(
     val forwardSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
     /** Volume boost for the loaded book. */
     val volumeBoost: VolumeBoost = VolumeBoost.OFF,
+    /** The book about to start after this one ended; null when nothing is queued. */
+    val upNext: UpNextCountdown? = null,
+    /** Why the next book did not start, shown until something else is played. */
+    val upNextError: String? = null,
 )
 
 data class PlayerChapter(
@@ -329,6 +335,13 @@ class ForgePlayerManager @Inject constructor(
                 if (playbackState == Player.STATE_READY) adoptMirroredPositionIfPending()
                 if (playbackState == Player.STATE_ENDED) {
                     publishFinishedPosition()
+                    // Read before the timer is cleared: a timer that called
+                    // time at the end of the book also stops "Up next".
+                    _playbackState.value.libraryItemId?.let { itemId ->
+                        bookEndedEvents.tryEmit(
+                            BookEnded(itemId, suppressed = UpNextPolicy.suppressedBySleepTimer(_playbackState.value)),
+                        )
+                    }
                     if (_playbackState.value.sleepTimerIsEndOfChapter) clearSleepTimer()
                 }
             }
@@ -1320,6 +1333,43 @@ class ForgePlayerManager @Inject constructor(
         if (chapters.none { it.startMs == chapter.startMs && it.title == chapter.title }) {
             chapters.add(chapter)
         }
+    }
+
+    private val bookEndedEvents = MutableSharedFlow<BookEnded>(extraBufferCapacity = 4)
+
+    /** Emits when a loaded book plays to its end. */
+    val bookEnded: SharedFlow<BookEnded> = bookEndedEvents.asSharedFlow()
+
+    /**
+     * Shows or clears the "Up next" countdown, in the app and in the media
+     * session, so the notification and lock screen show it too.
+     */
+    fun setUpNext(countdown: UpNextCountdown?) {
+        _playbackState.value = _playbackState.value.copy(upNext = countdown, upNextError = null)
+        val currentItem = exoPlayer.currentMediaItem ?: return
+        val state = _playbackState.value
+        val chapterLine = countdown?.let { "Up next: ${it.title} in ${it.secondsLeft}s" }
+            ?: state.chapters.getOrNull(state.currentChapterIndex)
+                ?.let { PlaybackUx.displayChapterTitle(it, state.currentChapterIndex) }
+                .orEmpty()
+        exoPlayer.replaceMediaItem(
+            exoPlayer.currentMediaItemIndex,
+            currentItem.buildUpon()
+                .setMediaMetadata(
+                    buildMediaMetadata(
+                        title = currentMediaTitle,
+                        author = currentMediaAuthor,
+                        chapter = chapterLine,
+                        artworkUri = currentArtworkUri,
+                    ),
+                )
+                .build(),
+        )
+    }
+
+    fun reportUpNextFailure(message: String) {
+        setUpNext(null)
+        _playbackState.value = _playbackState.value.copy(upNextError = message)
     }
 
     private fun updateMediaMetadataForChapter(currentChapterIndex: Int, currentChapter: PlayerChapter?) {

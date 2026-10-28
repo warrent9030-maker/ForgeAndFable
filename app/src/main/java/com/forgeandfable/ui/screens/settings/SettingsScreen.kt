@@ -517,6 +517,15 @@ internal fun PlaybackSettingsSection(
         checked = uiState.fadeOutAtChapterEnd,
         onCheckedChange = viewModel::toggleFadeOutAtChapterEnd,
     )
+
+    Spacer(Modifier.height(12.dp))
+
+    ToggleSetting(
+        label = "Continue to next book in series",
+        subtitle = "When a book ends, start the next unfinished one in its series after a short countdown. A sleep timer still stops playback.",
+        checked = uiState.continueToNextInSeries,
+        onCheckedChange = viewModel::toggleContinueToNextInSeries,
+    )
 }
 
 @Composable

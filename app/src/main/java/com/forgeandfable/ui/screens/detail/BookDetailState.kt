@@ -249,6 +249,8 @@ data class BookDetailUiState(
     val removableDownloadBytes: Long? = null,
     val showRemoveDownloadConfirmation: Boolean = false,
     val isRemovingDownload: Boolean = false,
+    /** This book is the one chosen to play after the current book ends. */
+    val isPlayNextPick: Boolean = false,
     val sourceAddingId: String? = null,
     val pendingFiles: List<DebridDownloadableFile> = emptyList(),
     val pendingLibraryItemId: Long? = null,

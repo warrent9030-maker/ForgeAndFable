@@ -53,6 +53,7 @@ import com.forgeandfable.data.download.DownloadRemovalEligibility
 import com.forgeandfable.data.download.DownloadRemovalResult
 import com.forgeandfable.data.download.DownloadRemover
 import com.forgeandfable.data.storage.StorageFormatting
+import com.forgeandfable.domain.player.UpNextPreferences
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -76,6 +77,7 @@ class BookDetailViewModel @Inject constructor(
     private val artworkStore: ArtworkStore,
     private val downloadQueueController: DownloadQueueController,
     private val downloadRemover: DownloadRemover,
+    private val upNextPreferences: UpNextPreferences,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -135,6 +137,11 @@ class BookDetailViewModel @Inject constructor(
 
     init {
         audiobookPlaybackCoordinator.initialize()
+        viewModelScope.launch {
+            _uiState.map { it.item?.id }.distinctUntilChanged().collect { id ->
+                _uiState.update { it.copy(isPlayNextPick = id != null && id == upNextPreferences.explicitNextId) }
+            }
+        }
         // Re-evaluated whenever the row changes: a finished download becomes
         // removable, and a removed one stops being offered.
         viewModelScope.launch {
@@ -269,6 +276,15 @@ class BookDetailViewModel @Inject constructor(
             // 3. Nothing found
             _uiState.update { it.copy(isLoading = false) }
         }
+    }
+
+    /** "Play next": queue this book after the one playing now, or take it off again. */
+    fun togglePlayNext() {
+        val id = _uiState.value.item?.id?.takeIf { it > 0 } ?: return
+        val picked = upNextPreferences.explicitNextId == id
+        upNextPreferences.explicitNextId = if (picked) null else id
+        _uiState.update { it.copy(isPlayNextPick = !picked) }
+        snackbarController.show(if (picked) "Removed from Play next" else "Plays after the current book")
     }
 
     private fun parseTargetMediaType(filterName: String?): MediaType? = when (filterName) {

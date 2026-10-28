@@ -24,6 +24,7 @@ val PlaybackState.statusMessage: String?
         PlaybackPhase.BUFFERING -> "Buffering audio… You can pause while waiting."
         PlaybackPhase.RECONNECTING -> if (playWhenReady) "Refreshing the stream…" else "Refreshing the stream · playback paused"
         PlaybackPhase.FAILED -> playbackError ?: "Playback stopped. Retry or choose another source."
+        PlaybackPhase.ENDED -> upNext?.let { "Up next: ${it.title} in ${it.secondsLeft}s" } ?: upNextError
         else -> null
     }
 

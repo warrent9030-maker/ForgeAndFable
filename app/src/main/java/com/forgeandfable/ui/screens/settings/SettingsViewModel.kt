@@ -21,6 +21,7 @@ import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.download.DownloadRemovalPreferences
 import com.forgeandfable.data.storage.StorageManager
+import com.forgeandfable.domain.player.UpNextPreferences
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.data.storage.DownloadRecordFileState
@@ -79,6 +80,7 @@ data class SettingsUiState(
     val weeklyMinutesGoalText: String = "0",
     val allowMobileDataDownloads: Boolean = false,
     val removeDownloadsWhenFinished: Boolean = false,
+    val continueToNextInSeries: Boolean = true,
     val audiobookDeliveryPreference: AudiobookDeliveryPreference = AudiobookDeliveryPreference.STREAM_FIRST,
     val loudnessNormalizationEnabled: Boolean = true,
     val shakeResetEnabled: Boolean = false,
@@ -189,11 +191,13 @@ class SettingsViewModel @Inject constructor(
 
     private val readerPagePreferences = ReaderThemePreferences.from(appContext)
     private val downloadRemovalPreferences = DownloadRemovalPreferences(appContext)
+    private val upNextPreferences = UpNextPreferences(appContext)
 
     private val _uiState = MutableStateFlow(
         SettingsUiState(
             readerTheme = readerPagePreferences.read(),
             removeDownloadsWhenFinished = downloadRemovalPreferences.removeWhenFinished,
+            continueToNextInSeries = upNextPreferences.continueSeries,
             readerMargin = readerPagePreferences.readMargin(),
             readerLineSpacing = readerPagePreferences.readLineSpacing(),
             readAloudRate = readAloudPreferences.speechRate(),
@@ -430,6 +434,12 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleLoudnessNormalization(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(loudnessNormalizationEnabled = enabled)
+    }
+
+    /** Saved at once; it only changes what happens when a book ends. */
+    fun toggleContinueToNextInSeries(enabled: Boolean) {
+        upNextPreferences.continueSeries = enabled
+        _uiState.value = _uiState.value.copy(continueToNextInSeries = enabled)
     }
 
     fun toggleFadeOutAtChapterEnd(enabled: Boolean) {
