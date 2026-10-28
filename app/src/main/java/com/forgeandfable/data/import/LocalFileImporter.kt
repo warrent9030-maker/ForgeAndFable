@@ -3,8 +3,10 @@ package com.forgeandfable.data.localimport
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.forgeandfable.data.metadata.AudioFileMetadata
 import com.forgeandfable.data.metadata.AudioMetadataReader
 import com.forgeandfable.data.storage.ManagedStorageRoots
+import com.forgeandfable.domain.epub.EpubLibParser
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -19,6 +21,7 @@ import javax.inject.Singleton
 @Singleton
 class LocalFileImporter @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val epubParser: EpubLibParser,
 ) {
     suspend fun importFiles(uris: List<Uri>): LocalFileImportResult = withContext(Dispatchers.IO) {
         val copiedFiles = mutableListOf<CopiedLocalFile>()
@@ -44,13 +47,18 @@ class LocalFileImporter @Inject constructor(
                 onSuccess = { copied ->
                     // Enrich audiobooks with tag-derived metadata + embedded chapters.
                     // Failures are non-fatal: import proceeds with whatever we could read.
-                    val enriched = if (copied.mediaType == MediaType.AUDIOBOOK) {
-                        val audioMeta = runCatching {
-                            AudioMetadataReader.read(File(copied.copiedPath), copied.format)
-                        }.getOrNull() ?: copied.metadata
-                        copied.copy(metadata = audioMeta)
-                    } else {
-                        copied
+                    val enriched = when {
+                        copied.mediaType == MediaType.AUDIOBOOK -> {
+                            val audioMeta = runCatching {
+                                AudioMetadataReader.read(File(copied.copiedPath), copied.format)
+                            }.getOrNull() ?: copied.metadata
+                            copied.copy(metadata = audioMeta)
+                        }
+                        // EPUBs carry their own title and author; without this a
+                        // Gutenberg file was named after "pg1342-images.epub" (WAR-50).
+                        copied.format == MediaFormat.EPUB ->
+                            copied.copy(metadata = epubMetadata(File(copied.copiedPath)) ?: copied.metadata)
+                        else -> copied
                     }
                     copiedFiles += enriched
                 },
@@ -65,6 +73,12 @@ class LocalFileImporter @Inject constructor(
             failures = failures,
         )
     }
+
+    /** Title and author from the EPUB's OPF, or null so the filename is used instead. */
+    internal fun epubMetadata(file: File): AudioFileMetadata? =
+        epubParser.readBookInfo(file)
+            ?.takeIf { it.title != null || it.author != null }
+            ?.let { AudioFileMetadata(title = it.title, author = it.author, format = MediaFormat.EPUB) }
 
     fun cleanUpIncompleteImports(): Int =
         LocalImportFilePolicy.cleanUpStalePartials(ManagedStorageRoots.imports(context.filesDir))

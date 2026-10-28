@@ -4,6 +4,12 @@ interface EpubParser {
     suspend fun parse(filePath: String): EpubParseResult
 }
 
+/** Book-level metadata from an EPUB's package document; either field may be missing. */
+data class EpubBookInfo(
+    val title: String?,
+    val author: String?,
+)
+
 sealed class EpubParseResult {
     data class Success(
         val chapters: List<EpubChapter>,
