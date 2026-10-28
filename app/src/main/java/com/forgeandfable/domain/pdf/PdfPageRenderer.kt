@@ -6,6 +6,9 @@ import android.graphics.pdf.PdfRenderer
 import androidx.core.graphics.createBitmap
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
@@ -19,8 +22,40 @@ data class PdfPageBitmap(
 
 @Singleton
 class PdfPageRenderer @Inject constructor() {
+    // The open document is kept between pages: reopening it for every page
+    // made each Next tap parse the whole file again. PdfRenderer allows one
+    // open page at a time, so every use holds this lock. It is a Mutex, not a
+    // monitor, so a render that was superseded while it waited is cancelled
+    // in the queue instead of rendering a page nobody will see.
+    private val lock = Mutex()
+    private var open: RendererHolder? = null
+    private var openPath: String? = null
+    @Volatile private var releaseRequested: String? = null
+
     suspend fun pageCount(filePath: String): Int = withContext(Dispatchers.IO) {
-        openRenderer(filePath).use { holder -> holder.renderer.pageCount }
+        lock.withLock { rendererFor(filePath).renderer.pageCount.also { closeIfReleased() } }
+    }
+
+    /**
+     * Closes [filePath] if it is the open document: now if no render is
+     * running, otherwise as soon as that render finishes.
+     */
+    fun release(filePath: String) {
+        if (lock.tryLock()) {
+            try {
+                if (openPath == filePath) closeOpen()
+            } finally {
+                lock.unlock()
+            }
+        } else {
+            releaseRequested = filePath
+        }
+    }
+
+    private fun closeIfReleased() {
+        val requested = releaseRequested ?: return
+        releaseRequested = null
+        if (openPath == requested) closeOpen()
     }
 
     suspend fun renderPage(
@@ -28,7 +63,19 @@ class PdfPageRenderer @Inject constructor() {
         pageNumber: Int,
         maxBitmapWidth: Int = 1600,
     ): PdfPageBitmap = withContext(Dispatchers.IO) {
-        openRenderer(filePath).use { holder ->
+        lock.withLock {
+            ensureActive()
+            // A failed render may leave the document unusable; reopen next time.
+            runCatching { renderLocked(filePath, pageNumber, maxBitmapWidth) }
+                .onFailure { closeOpen() }
+                .also { closeIfReleased() }
+                .getOrThrow()
+        }
+    }
+
+    private fun renderLocked(filePath: String, pageNumber: Int, maxBitmapWidth: Int): PdfPageBitmap {
+        run {
+            val holder = rendererFor(filePath)
             val pageCount = holder.renderer.pageCount
             require(pageCount > 0) { "PDF contains no pages." }
             val clampedPage = PdfPaging.clampPage(pageNumber, pageCount)
@@ -51,9 +98,24 @@ class PdfPageRenderer @Inject constructor() {
                         bounds.height,
                     ).also { bitmap.recycle() }
                 } ?: bitmap
-                PdfPageBitmap(clampedPage, pageCount, displayBitmap)
+                return PdfPageBitmap(clampedPage, pageCount, displayBitmap)
             }
         }
+    }
+
+    private fun rendererFor(filePath: String): RendererHolder {
+        open?.takeIf { openPath == filePath }?.let { return it }
+        closeOpen()
+        return openRenderer(filePath).also {
+            open = it
+            openPath = filePath
+        }
+    }
+
+    private fun closeOpen() {
+        runCatching { open?.close() }
+        open = null
+        openPath = null
     }
 
     private fun openRenderer(filePath: String): RendererHolder {

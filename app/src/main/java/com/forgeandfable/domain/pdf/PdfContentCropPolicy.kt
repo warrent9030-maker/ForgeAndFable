@@ -32,35 +32,34 @@ object PdfContentCropPolicy {
         return findBounds(width, height) { x, y -> pixels[y * width + x] }
     }
 
-    fun findBounds(
+    // Inline so pixelAt is not a boxed Function2: called once per pixel, the
+    // boxing alone took about 3.5s for one page on an emulator (WAR-49).
+    inline fun findBounds(
         width: Int,
         height: Int,
         pixelAt: (x: Int, y: Int) -> Int,
     ): PdfContentBounds? {
         if (width < MIN_DIMENSION || height < MIN_DIMENSION) return null
-        val corners = listOf(
-            pixelAt(0, 0),
-            pixelAt(width - 1, 0),
-            pixelAt(0, height - 1),
-            pixelAt(width - 1, height - 1),
-        )
-        if (corners.any { !isNearWhite(it) }) return null
-
-        var left = width
-        var top = height
-        var right = -1
-        var bottom = -1
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                if (!isNearWhite(pixelAt(x, y))) {
-                    left = minOf(left, x)
-                    top = minOf(top, y)
-                    right = maxOf(right, x)
-                    bottom = maxOf(bottom, y)
-                }
-            }
+        if (!isNearWhite(pixelAt(0, 0)) ||
+            !isNearWhite(pixelAt(width - 1, 0)) ||
+            !isNearWhite(pixelAt(0, height - 1)) ||
+            !isNearWhite(pixelAt(width - 1, height - 1))
+        ) {
+            return null
         }
-        if (right < left || bottom < top) return null
+
+        // Scan inward from each edge and stop at the first row or column with
+        // content. That gives the same box as checking every pixel, but reads
+        // little more than the margins.
+        var top = 0
+        while (top < height && (0 until width).all { x -> isNearWhite(pixelAt(x, top)) }) top++
+        if (top == height) return null
+        var bottom = height - 1
+        while ((0 until width).all { x -> isNearWhite(pixelAt(x, bottom)) }) bottom--
+        var left = 0
+        while ((top..bottom).all { y -> isNearWhite(pixelAt(left, y)) }) left++
+        var right = width - 1
+        while ((top..bottom).all { y -> isNearWhite(pixelAt(right, y)) }) right--
 
         val paddingX = maxOf(PADDING_PX, width / 100)
         val paddingY = maxOf(PADDING_PX, height / 100)
@@ -78,15 +77,16 @@ object PdfContentCropPolicy {
         return bounds.takeIf { it.width >= MIN_DIMENSION && it.height >= MIN_DIMENSION }
     }
 
-    private fun isNearWhite(color: Int): Boolean {
+    @PublishedApi
+    internal fun isNearWhite(color: Int): Boolean {
         val red = color shr 16 and 0xff
         val green = color shr 8 and 0xff
         val blue = color and 0xff
         return red >= WHITE_THRESHOLD && green >= WHITE_THRESHOLD && blue >= WHITE_THRESHOLD
     }
 
-    private const val WHITE_THRESHOLD = 245
-    private const val PADDING_PX = 8
-    private const val MIN_DIMENSION = 32
-    private const val MIN_RETAINED_AREA = 0.92
+    @PublishedApi internal const val WHITE_THRESHOLD = 245
+    @PublishedApi internal const val PADDING_PX = 8
+    @PublishedApi internal const val MIN_DIMENSION = 32
+    @PublishedApi internal const val MIN_RETAINED_AREA = 0.92
 }
