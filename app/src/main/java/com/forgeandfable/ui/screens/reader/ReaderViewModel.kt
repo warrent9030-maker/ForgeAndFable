@@ -151,6 +151,9 @@ class ReaderViewModel @Inject constructor(
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
     private var epubSession: EpubParseResult.Success? = null
     private var progressSaveJob: Job? = null
+    /** The PDF page being rendered for the latest tap; null once it is on screen. */
+    private var pdfPendingPage: Int? = null
+    private var pdfRenderJob: Job? = null
     private var searchJob: Job? = null
     // Built off the main thread on the first search and reused; a reload clears it.
     @Volatile private var searchableChapters: List<SearchableChapter>? = null
@@ -447,6 +450,8 @@ class ReaderViewModel @Inject constructor(
                 saveProgress()
             },
             onFailure = { error ->
+                // A newer tap replaced this render; that is not a broken PDF.
+                if (error is java.util.concurrent.CancellationException) throw error
                 val message = when {
                     error is SecurityException -> "Encrypted PDFs are not supported yet."
                     error.message?.contains("password", ignoreCase = true) == true ->
@@ -472,7 +477,8 @@ class ReaderViewModel @Inject constructor(
         val state = _uiState.value
         when {
             state.totalChapters > 0 -> goToChapter(state.chapterIndex + 1)
-            state.totalPages > 0 -> goToPdfPage(state.currentPage + 1)
+            state.totalPages > 0 ->
+                goToPdfPage(PdfPaging.stepTarget(state.currentPage, pdfPendingPage, +1, state.totalPages))
         }
     }
 
@@ -480,7 +486,8 @@ class ReaderViewModel @Inject constructor(
         val state = _uiState.value
         when {
             state.totalChapters > 0 -> goToChapter(state.chapterIndex - 1)
-            state.totalPages > 0 -> goToPdfPage(state.currentPage - 1)
+            state.totalPages > 0 ->
+                goToPdfPage(PdfPaging.stepTarget(state.currentPage, pdfPendingPage, -1, state.totalPages))
         }
     }
 
@@ -855,9 +862,15 @@ class ReaderViewModel @Inject constructor(
     private fun goToPdfPage(requestedPage: Int) {
         val path = _uiState.value.item?.localFilePath ?: return
         val page = PdfPaging.clampPage(requestedPage, _uiState.value.totalPages)
-        if (page == _uiState.value.currentPage) return
-        viewModelScope.launch {
+        if (page == (pdfPendingPage ?: _uiState.value.currentPage)) return
+        // One render at a time, for the newest target. Concurrent renders
+        // finished in any order, so the last to finish, not the last tapped,
+        // decided the page.
+        pdfPendingPage = page
+        pdfRenderJob?.cancel()
+        pdfRenderJob = viewModelScope.launch {
             renderPdfPage(path, page)
+            if (pdfPendingPage == page) pdfPendingPage = null
         }
     }
 
@@ -905,6 +918,7 @@ class ReaderViewModel @Inject constructor(
 
     override fun onCleared() {
         cleanupEpubResources()
+        _uiState.value.item?.localFilePath?.let(pdfPageRenderer::release)
         super.onCleared()
     }
 
