@@ -100,6 +100,23 @@ object CatalogSearchProgress {
         return "No results found."
     }
 
+    /**
+     * The media whose landing feeds should be fetched again because a search
+     * just reached that catalogue while its rows were still offline samples.
+     * Without this the "Can't reach the catalogue" banner outlived the outage
+     * (WAR-47).
+     */
+    fun feedsToRecover(
+        filter: SearchMediaFilter,
+        audiobookCatalogueOffline: Boolean,
+        ebookCatalogueOffline: Boolean,
+    ): SearchMediaFilter? = filter.takeIf {
+        when (filter) {
+            SearchMediaFilter.AUDIOBOOKS -> audiobookCatalogueOffline
+            SearchMediaFilter.EBOOKS -> ebookCatalogueOffline
+        }
+    }
+
     private fun replace(
         current: List<CatalogProviderStatus>,
         name: String,
