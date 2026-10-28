@@ -612,6 +612,15 @@ internal fun DownloadsSettingsSection(
 
     Spacer(Modifier.height(12.dp))
 
+    ToggleSetting(
+        label = "Remove downloads when finished",
+        subtitle = "Frees space once you finish a downloaded book. The book, its progress and notes stay. Imported files are never removed.",
+        checked = uiState.removeDownloadsWhenFinished,
+        onCheckedChange = { viewModel.toggleRemoveDownloadsWhenFinished(it) },
+    )
+
+    Spacer(Modifier.height(12.dp))
+
     AudiobookDeliveryPreferenceSetting(
         selectedPreference = uiState.audiobookDeliveryPreference,
         onSelect = viewModel::updateAudiobookDeliveryPreference,

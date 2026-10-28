@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.forgeandfable.data.download.DownloadRemovalPolicy
+import com.forgeandfable.data.storage.StorageFormatting
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -314,7 +316,7 @@ fun BookDetailScreen(
                             item.downloadStatus == DownloadStatus.FAILED ->
                                 viewModel.retryPendingDownload()
 
-                            item.canStartDownloadFromPanel() ->
+                            item.canStartDownloadFromPanel() || item.canDownloadAgain() ->
                                 viewModel.addSource(item)
 
                             !item.isSavedInLibrary() ->
@@ -345,6 +347,20 @@ fun BookDetailScreen(
                     uiState.item?.takeIf { it.downloadStatus != DownloadStatus.NONE }?.let { stored ->
                         Spacer(Modifier.height(8.dp))
                         DownloadStatusText(stored)
+                    }
+                    uiState.removableDownloadBytes?.let { bytes ->
+                        TextButton(
+                            onClick = viewModel::requestRemoveDownload,
+                            enabled = !uiState.isRemovingDownload,
+                        ) {
+                            Text(
+                                if (uiState.isRemovingDownload) {
+                                    "Removing download\u2026"
+                                } else {
+                                    "Remove download \u00b7 ${StorageFormatting.formatFileSize(bytes)}"
+                                },
+                            )
+                        }
                     }
                     uiState.sourceActionMessage?.let { message ->
                         Spacer(Modifier.height(8.dp))
@@ -657,6 +673,26 @@ fun BookDetailScreen(
                 onFormChange = viewModel::updateMetadataDraft,
                 onDismiss = viewModel::dismissMetadataEditor,
                 onSave = viewModel::saveMetadata,
+            )
+        }
+
+        if (uiState.showRemoveDownloadConfirmation) {
+            val size = uiState.removableDownloadBytes?.let(StorageFormatting::formatFileSize).orEmpty()
+            AlertDialog(
+                onDismissRequest = viewModel::dismissRemoveDownload,
+                title = { Text("Remove download?") },
+                text = {
+                    Text(
+                        "Frees $size on this device. The book stays in your library with its " +
+                            "progress, bookmarks and highlights, and you can stream or download it again.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = viewModel::confirmRemoveDownload) { Text("Remove") }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::dismissRemoveDownload) { Text("Cancel") }
+                },
             )
         }
 
@@ -2218,6 +2254,14 @@ internal object DetailPrimaryActionPolicy {
                 enabled = true,
             )
 
+            // Its download was removed to free space; the debrid record is kept.
+            item.canDownloadAgain() -> DetailPrimaryActionState(
+                label = "Download",
+                icon = Icons.Filled.Download,
+                contentDescription = "Download again",
+                enabled = true,
+            )
+
             !item.isSavedInLibrary() -> DetailPrimaryActionState(
                 label = "Download",
                 icon = Icons.Filled.Download,
@@ -2237,6 +2281,11 @@ internal object DetailPrimaryActionPolicy {
 
 internal fun LibraryItemEntity.canOpenLocalMedia(): Boolean =
     localFilePath?.takeIf { it.isNotBlank() }?.let { File(it).isFile } == true
+
+internal fun LibraryItemEntity.canDownloadAgain(): Boolean =
+    downloadStatus == DownloadStatus.NONE &&
+        isSavedInLibrary() &&
+        DownloadRemovalPolicy.hasDebridIdentity(this)
 
 private fun LibraryItemEntity.canStartDownloadFromPanel(): Boolean =
     downloadStatus == DownloadStatus.READY && (

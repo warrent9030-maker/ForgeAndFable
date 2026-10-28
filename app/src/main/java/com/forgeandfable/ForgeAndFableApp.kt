@@ -14,6 +14,7 @@ import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.domain.download.DebridDownloadRecoveryPolicy
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
+import com.forgeandfable.domain.download.FinishedDownloadCleaner
 import com.forgeandfable.data.download.DownloadAttemptPolicy
 import com.forgeandfable.domain.download.DownloadNotificationManager
 import com.forgeandfable.domain.sync.SyncWorker
@@ -52,6 +53,9 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     lateinit var libraryRepository: dagger.Lazy<LibraryRepository>
 
     @Inject
+    lateinit var finishedDownloadCleaner: dagger.Lazy<FinishedDownloadCleaner>
+
+    @Inject
     lateinit var playbackProgressTracker: PlaybackProgressTracker
 
     @Inject
@@ -79,6 +83,9 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
         recoveryScope.launch {
             // Record readiness so R8 keeps the client. False until a later milestone connects.
             playBillingClientReady = billingClient.get().isReady
+        }
+        recoveryScope.launch {
+            finishedDownloadCleaner.get().start(recoveryScope)
         }
         recoveryScope.launch {
             userSettingsDao.get().observe().collect { settings ->
