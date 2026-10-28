@@ -27,16 +27,31 @@ object ManagedStorageRoots {
     fun imports(filesDir: File): File = File(filesDir, IMPORTS)
 
     fun artwork(filesDir: File): File = File(filesDir, ARTWORK)
+
+    /**
+     * Bytes held by books on this device: downloads plus imported files.
+     * Counting downloads alone showed "0 B used" for a library of imports
+     * (WAR-48).
+     */
+    fun bookBytes(filesDir: File): Long =
+        listOf(downloads(filesDir), imports(filesDir)).sumOf(::bytesUnder)
+
+    fun bytesUnder(dir: File): Long =
+        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 }
 
 @Singleton
 class StorageManager @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
+    /** Everything the Storage screen lists: downloaded and imported books. */
+    suspend fun totalBookSizeBytes(): Long = withContext(Dispatchers.IO) {
+        ManagedStorageRoots.bookBytes(context.filesDir)
+    }
+
+    /** Only what "Clear all downloads" removes; imports are kept. */
     suspend fun totalDownloadSizeBytes(): Long = withContext(Dispatchers.IO) {
-        downloadsDir().walkTopDown()
-            .filter { it.isFile }
-            .sumOf { it.length() }
+        ManagedStorageRoots.bytesUnder(downloadsDir())
     }
 
     suspend fun fileSizeBytes(absolutePath: String?): Long = withContext(Dispatchers.IO) {

@@ -1094,7 +1094,7 @@ internal fun ClearAllDownloadsDialog(
         title = { Text("Clear all downloads?") },
         text = {
             Text(
-                "${storage.downloadedItemCount} items and ${StorageFormatting.formatFileSize(storage.totalSizeBytes)} will be removed from this device. Library entries stay in your library.",
+                "${storage.downloadedItemCount} items and ${StorageFormatting.formatFileSize(storage.clearableSizeBytes)} will be removed from this device. Library entries stay in your library.",
                 color = OnSurfaceVariant,
             )
         },

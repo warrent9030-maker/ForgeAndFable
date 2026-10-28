@@ -113,6 +113,8 @@ data class BackupState(
 
 data class StorageState(
     val totalSizeBytes: Long = 0L,
+    /** The downloads folder only, which is what "Clear all downloads" deletes. */
+    val clearableSizeBytes: Long = 0L,
     val downloadedItemCount: Int = 0,
     val activeDownloadCount: Int = 0,
     val downloadedItems: List<StorageItemState> = emptyList(),
@@ -573,7 +575,8 @@ class SettingsViewModel @Inject constructor(
                     )
                 }
                 _uiState.value.storageState.copy(
-                    totalSizeBytes = storageManager.totalDownloadSizeBytes(),
+                    totalSizeBytes = storageManager.totalBookSizeBytes(),
+                    clearableSizeBytes = storageManager.totalDownloadSizeBytes(),
                     downloadedItemCount = downloadedItems.size,
                     missingDownloadItemCount = itemStates.count { it.fileState != DownloadRecordFileState.COMPLETE },
                     downloadedItems = itemStates,
