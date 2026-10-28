@@ -45,7 +45,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import com.forgeandfable.data.download.DownloadRemovalEligibility
+import com.forgeandfable.data.download.DownloadRemovalResult
+import com.forgeandfable.data.download.DownloadRemover
+import com.forgeandfable.data.storage.StorageFormatting
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -68,6 +75,7 @@ class BookDetailViewModel @Inject constructor(
     private val snackbarController: SnackbarController,
     private val artworkStore: ArtworkStore,
     private val downloadQueueController: DownloadQueueController,
+    private val downloadRemover: DownloadRemover,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -127,6 +135,65 @@ class BookDetailViewModel @Inject constructor(
 
     init {
         audiobookPlaybackCoordinator.initialize()
+        // Re-evaluated whenever the row changes: a finished download becomes
+        // removable, and a removed one stops being offered.
+        viewModelScope.launch {
+            _uiState.map { it.item }
+                .distinctUntilChanged()
+                .collectLatest { item ->
+                    val bytes = item?.takeIf { it.id > 0 }?.let { downloadRemover.removableBytes(it) }
+                    _uiState.update { it.copy(removableDownloadBytes = bytes) }
+                }
+        }
+    }
+
+    fun requestRemoveDownload() {
+        if (_uiState.value.removableDownloadBytes == null) return
+        _uiState.update { it.copy(showRemoveDownloadConfirmation = true) }
+    }
+
+    fun dismissRemoveDownload() {
+        _uiState.update { it.copy(showRemoveDownloadConfirmation = false) }
+    }
+
+    fun confirmRemoveDownload() {
+        val itemId = _uiState.value.item?.id?.takeIf { it > 0 } ?: return
+        _uiState.update { it.copy(showRemoveDownloadConfirmation = false, isRemovingDownload = true) }
+        viewModelScope.launch {
+            val result = downloadRemover.remove(itemId)
+            val refreshed = libraryRepository.getById(itemId)
+            _uiState.update { state ->
+                state.copy(
+                    isRemovingDownload = false,
+                    item = refreshed ?: state.item,
+                    // No longer "your downloaded copy": the book now plays
+                    // from the debrid source it came from.
+                    settledSource = if (result is DownloadRemovalResult.Removed) {
+                        SettledSourcePolicy.reason(refreshed)
+                    } else {
+                        state.settledSource
+                    },
+                    sourceActionError = null,
+                    sourceActionMessage = when (result) {
+                        is DownloadRemovalResult.Removed ->
+                            "Download removed. ${StorageFormatting.formatFileSize(result.bytesFreed)} freed."
+                        else -> null
+                    },
+                ).let {
+                    if (result is DownloadRemovalResult.Removed) it
+                    else it.copy(sourceActionError = removalFailureMessage(result))
+                }
+            }
+        }
+    }
+
+    private fun removalFailureMessage(result: DownloadRemovalResult): String = when (result) {
+        is DownloadRemovalResult.Failed -> result.message
+        is DownloadRemovalResult.Refused -> when (result.reason) {
+            DownloadRemovalEligibility.Busy -> "This book is downloading. Remove it once the download stops."
+            else -> "This book's files can't be removed here."
+        }
+        is DownloadRemovalResult.Removed -> ""
     }
 
     /**

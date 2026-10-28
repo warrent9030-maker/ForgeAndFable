@@ -245,6 +245,10 @@ data class BookDetailUiState(
     val settledSource: SettledSourceReason? = null,
     /** True once a search finds no active source to ask, so nothing can play or download. */
     val noSourcesConfigured: Boolean = false,
+    /** Bytes "Remove download" would free; null when the book's files can't be removed that way. */
+    val removableDownloadBytes: Long? = null,
+    val showRemoveDownloadConfirmation: Boolean = false,
+    val isRemovingDownload: Boolean = false,
     val sourceAddingId: String? = null,
     val pendingFiles: List<DebridDownloadableFile> = emptyList(),
     val pendingLibraryItemId: Long? = null,

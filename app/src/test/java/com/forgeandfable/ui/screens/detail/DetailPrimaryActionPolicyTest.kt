@@ -122,6 +122,18 @@ class DetailPrimaryActionPolicyTest {
         assertFalse(state.opensSources)
     }
 
+    @Test
+    fun `ebook whose download was removed offers Download again`() {
+        val removed = item(DownloadStatus.NONE, mediaType = MediaType.EBOOK, format = MediaFormat.EPUB)
+            .copy(torBoxTorrentId = 123)
+
+        val state = DetailPrimaryActionPolicy.resolve(removed, progress = null)
+
+        assertEquals("Download", state.label)
+        assertEquals("Download again", state.contentDescription)
+        assertTrue(state.enabled)
+    }
+
     private fun item(
         status: DownloadStatus,
         mediaType: MediaType = MediaType.AUDIOBOOK,

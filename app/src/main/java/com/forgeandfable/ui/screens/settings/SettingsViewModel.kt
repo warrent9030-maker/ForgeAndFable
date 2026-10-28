@@ -19,6 +19,7 @@ import com.forgeandfable.data.repository.DebridAudioParts
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.data.download.DownloadRemovalPreferences
 import com.forgeandfable.data.storage.StorageManager
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
 import com.forgeandfable.domain.model.DownloadStatus
@@ -77,6 +78,7 @@ data class SettingsUiState(
     val weeklyPageGoalText: String = "0",
     val weeklyMinutesGoalText: String = "0",
     val allowMobileDataDownloads: Boolean = false,
+    val removeDownloadsWhenFinished: Boolean = false,
     val audiobookDeliveryPreference: AudiobookDeliveryPreference = AudiobookDeliveryPreference.STREAM_FIRST,
     val loudnessNormalizationEnabled: Boolean = true,
     val shakeResetEnabled: Boolean = false,
@@ -186,10 +188,12 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val readerPagePreferences = ReaderThemePreferences.from(appContext)
+    private val downloadRemovalPreferences = DownloadRemovalPreferences(appContext)
 
     private val _uiState = MutableStateFlow(
         SettingsUiState(
             readerTheme = readerPagePreferences.read(),
+            removeDownloadsWhenFinished = downloadRemovalPreferences.removeWhenFinished,
             readerMargin = readerPagePreferences.readMargin(),
             readerLineSpacing = readerPagePreferences.readLineSpacing(),
             readAloudRate = readAloudPreferences.speechRate(),
@@ -412,6 +416,12 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleAllowMobileDataDownloads(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(allowMobileDataDownloads = enabled)
+    }
+
+    /** Saved at once, like the provider switches; there is nothing to batch. */
+    fun toggleRemoveDownloadsWhenFinished(enabled: Boolean) {
+        downloadRemovalPreferences.removeWhenFinished = enabled
+        _uiState.value = _uiState.value.copy(removeDownloadsWhenFinished = enabled)
     }
 
     fun updateAudiobookDeliveryPreference(preference: AudiobookDeliveryPreference) {

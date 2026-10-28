@@ -27,6 +27,9 @@ import com.forgeandfable.domain.model.Progress
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -43,6 +46,10 @@ class LibraryRepository(
     private val listeningPositionHistoryDao: ListeningPositionHistoryDao,
     private val chapterDao: ChapterDao,
 ) {
+    private val finishedItemEvents = MutableSharedFlow<Long>(extraBufferCapacity = 16)
+
+    /** Emits a book's id when saved progress first marks it finished. */
+    val finishedItems: SharedFlow<Long> = finishedItemEvents.asSharedFlow()
 
     // ── Library items ────────────────────────────────────────────
 
@@ -387,6 +394,7 @@ class LibraryRepository(
             lastOpenedAt = now,
             isFinished = progress >= 1.0,
         )
+        if (!item.isFinished && progress >= 1.0) finishedItemEvents.tryEmit(itemId)
         item.editionGroupId?.let { mirrorProgressToEditions(entity, it, itemId) }
     }
 
