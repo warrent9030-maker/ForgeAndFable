@@ -362,6 +362,13 @@ fun BookDetailScreen(
                             )
                         }
                     }
+                    if (item.mediaType == MediaType.AUDIOBOOK && item.isSavedInLibrary() &&
+                        playerState.libraryItemId != item.id
+                    ) {
+                        TextButton(onClick = viewModel::togglePlayNext) {
+                            Text(if (uiState.isPlayNextPick) "Remove from Play next" else "Play next")
+                        }
+                    }
                     uiState.sourceActionMessage?.let { message ->
                         Spacer(Modifier.height(8.dp))
                         DownloadProgressStatus(

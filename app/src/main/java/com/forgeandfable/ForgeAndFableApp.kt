@@ -20,6 +20,7 @@ import com.forgeandfable.domain.download.DownloadNotificationManager
 import com.forgeandfable.domain.sync.SyncWorker
 import com.forgeandfable.domain.player.PlaybackProgressTracker
 import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.domain.player.UpNextController
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +63,9 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     lateinit var playerManager: ForgePlayerManager
 
     @Inject
+    lateinit var upNextController: dagger.Lazy<UpNextController>
+
+    @Inject
     lateinit var audiobookPlaybackCoordinator: com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 
     /** Present so release minify keeps Play Billing. Not connected and not used to purchase. */
@@ -73,12 +77,15 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     private var playBillingClientReady: Boolean = false
 
     private val recoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
         playbackProgressTracker.start()
         audiobookPlaybackCoordinator.initialize()
         playerManager.restorePersistedPlayback()
+        // On the main thread: it drives the player when a book ends.
+        upNextController.get().start(mainScope)
         downloadNotificationManager.createChannels()
         recoveryScope.launch {
             // Record readiness so R8 keeps the client. False until a later milestone connects.

@@ -129,6 +129,7 @@ fun PlayerScreen(
 ) {
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val nextUp by viewModel.nextUp.collectAsStateWithLifecycle()
     val pageScroll = rememberScrollState()
     val snackbarHostState = remember { SnackbarHostState() }
     var showChapters by rememberSaveable { mutableStateOf(false) }
@@ -178,6 +179,12 @@ fun PlayerScreen(
             state.statusMessage?.let { message ->
                 Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = if (state.phase == PlaybackPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.upNext != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.TextButton(onClick = viewModel::cancelUpNext) { Text("Cancel") }
+                        androidx.compose.material3.TextButton(onClick = viewModel::playUpNextNow) { Text("Play now") }
+                    }
+                }
                 if (state.phase == PlaybackPhase.FAILED) {
                     androidx.compose.material3.TextButton(onClick = viewModel::togglePlayPause) { Text("Retry playback") }
                     state.libraryItemId?.let { id ->
@@ -192,6 +199,23 @@ fun PlayerScreen(
                 onSeekTo = viewModel::seekTo,
                 onSelectChapter = viewModel::seekToChapter,
             )
+
+            nextUp?.takeIf { state.upNext == null }?.let { preview ->
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Next: ${preview.title}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (preview.isPick) {
+                        androidx.compose.material3.TextButton(onClick = viewModel::clearPlayNext) { Text("Clear") }
+                    }
+                }
+            }
 
             Spacer(Modifier.height(22.dp))
 
