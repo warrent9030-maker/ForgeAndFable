@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.player
 
+import androidx.compose.material.icons.filled.GraphicEq
 import com.forgeandfable.domain.player.showsPauseButton
 import com.forgeandfable.domain.player.statusMessage
 import com.forgeandfable.domain.player.PlaybackPhase
@@ -282,6 +283,7 @@ fun PlayerScreen(
                 onSetSleepTimer = viewModel::setSleepTimer,
                 onExtendSleepTimer = viewModel::extendSleepTimer,
                 onSetVolumeBoost = viewModel::setVolumeBoost,
+                onToggleSkipSilence = viewModel::toggleSkipSilence,
                 onOpenNotes = { showBookmarks = true },
                 onOpenChapters = { showChapters = true },
                 pageScroll = pageScroll,
@@ -895,6 +897,7 @@ private fun PlayerUtilityChips(
     onSetSleepTimer: (SleepTimerPreset) -> Unit,
     onExtendSleepTimer: () -> Unit,
     onSetVolumeBoost: (VolumeBoost) -> Unit,
+    onToggleSkipSilence: () -> Unit,
     onOpenNotes: () -> Unit,
     onOpenChapters: () -> Unit,
     pageScroll: ScrollState,
@@ -945,6 +948,13 @@ private fun PlayerUtilityChips(
                 selected = expandedPanel == PlayerOptionPanel.VolumeBoost || state.volumeBoost != VolumeBoost.OFF,
                 accessibilityLabel = "Volume boost, ${state.volumeBoost.label}",
                 onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.VolumeBoost) },
+            )
+            PlayerChip(
+                label = "Skip silence",
+                icon = Icons.Filled.GraphicEq,
+                selected = state.skipSilence,
+                accessibilityLabel = "Skip silence, ${if (state.skipSilence) "on" else "off"}",
+                onClick = onToggleSkipSilence,
             )
             PlayerChip(
                 label = if (bookmarkCount == 0) "Note" else "Notes $bookmarkCount",

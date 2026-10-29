@@ -141,6 +141,10 @@ class PlayerViewModel @Inject constructor(
         playerManager.setVolumeBoost(boost)
     }
 
+    fun toggleSkipSilence() {
+        playerManager.setSkipSilence(!playbackState.value.skipSilence)
+    }
+
     fun addBookmark(note: String = "") {
         val state = playbackState.value
         val itemId = state.libraryItemId ?: return
