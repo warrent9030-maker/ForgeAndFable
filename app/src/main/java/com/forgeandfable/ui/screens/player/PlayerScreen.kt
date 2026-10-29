@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.player
 
+import com.forgeandfable.domain.player.showsPauseButton
 import com.forgeandfable.domain.player.statusMessage
 import com.forgeandfable.domain.player.PlaybackPhase
 import androidx.compose.ui.semantics.liveRegion
@@ -742,7 +743,7 @@ private fun TransportControls(
             contentDescription = "Replay ${state.rewindSeconds} seconds",
             onClick = onReplay,
         )
-        PlayPauseButton(isPlaying = state.playWhenReady, onClick = onPlayPause)
+        PlayPauseButton(isPlaying = state.showsPauseButton, onClick = onPlayPause)
         SeekByButton(
             icon = Icons.AutoMirrored.Filled.RotateRight,
             seconds = state.forwardSeconds,

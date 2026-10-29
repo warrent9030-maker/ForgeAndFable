@@ -12,4 +12,21 @@ class PlaybackPhaseTest {
         assertEquals(PlaybackPhase.PLAYING, PlaybackPhase.fromPlayer(Player.STATE_READY, true, true))
         assertEquals(PlaybackPhase.ENDED, PlaybackPhase.fromPlayer(Player.STATE_ENDED, false, true))
     }
+
+    @Test fun `an ended book offers Play even though playWhenReady stays true`() {
+        // WAR-52: Media3 keeps playWhenReady true in STATE_ENDED; showing Pause
+        // made the first tap only flip the icon.
+        val ended = PlaybackState(
+            playWhenReady = true,
+            phase = PlaybackPhase.fromPlayer(Player.STATE_ENDED, false, true),
+        )
+        assertFalse(ended.showsPauseButton)
+    }
+
+    @Test fun `pause shows while playing, buffering or waiting for focus`() {
+        listOf(PlaybackPhase.PLAYING, PlaybackPhase.BUFFERING, PlaybackPhase.SUPPRESSED).forEach { phase ->
+            assertTrue(phase.name, PlaybackState(playWhenReady = true, phase = phase).showsPauseButton)
+        }
+        assertFalse(PlaybackState(playWhenReady = false, phase = PlaybackPhase.PAUSED).showsPauseButton)
+    }
 }
