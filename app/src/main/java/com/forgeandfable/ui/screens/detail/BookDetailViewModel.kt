@@ -46,12 +46,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import com.forgeandfable.data.download.DownloadRemovalEligibility
 import com.forgeandfable.data.download.DownloadRemovalResult
 import com.forgeandfable.data.download.DownloadRemover
+import com.forgeandfable.data.download.DebridDownloadLocks
 import com.forgeandfable.data.storage.StorageFormatting
 import com.forgeandfable.domain.player.UpNextPreferences
 import kotlinx.coroutines.launch
@@ -142,12 +144,16 @@ class BookDetailViewModel @Inject constructor(
                 _uiState.update { it.copy(isPlayNextPick = id != null && id == upNextPreferences.explicitNextId) }
             }
         }
-        // Re-evaluated whenever the row changes: a finished download becomes
-        // removable, and a removed one stops being offered.
+        // Re-evaluated whenever the row changes, and when this book's download
+        // lock is released: a transfer writes its final row while still
+        // holding the lock, so the row change alone saw it as busy (WAR-53).
         viewModelScope.launch {
-            _uiState.map { it.item }
+            combine(
+                _uiState.map { it.item }.distinctUntilChanged(),
+                DebridDownloadLocks.held,
+            ) { item, held -> item to (item?.id?.let { it in held } == true) }
                 .distinctUntilChanged()
-                .collectLatest { item ->
+                .collectLatest { (item, _) ->
                     val bytes = item?.takeIf { it.id > 0 }?.let { downloadRemover.removableBytes(it) }
                     _uiState.update { it.copy(removableDownloadBytes = bytes) }
                 }
