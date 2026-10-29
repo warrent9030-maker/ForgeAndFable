@@ -82,6 +82,21 @@ class DownloadRemovalTest {
     }
 
     @Test
+    fun aFinishedDownloadBecomesRemovableOnceItsLockIsReleased() {
+        // WAR-53: the row is written DOWNLOADED while the lock is still held.
+        val book = debridBook(localFilePath = file(downloads, "done.m4b").path)
+
+        assertEquals(
+            DownloadRemovalEligibility.Busy,
+            DownloadRemovalPolicy.eligibility(book, downloads, imports, isLocked = true),
+        )
+        assertTrue(
+            DownloadRemovalPolicy.eligibility(book, downloads, imports, isLocked = false)
+                is DownloadRemovalEligibility.Removable,
+        )
+    }
+
+    @Test
     fun filesOutsideTheDownloadsFolderOrWithoutADebridRecordAreNotRemovable() {
         val outside = temp.newFile("elsewhere.epub")
         assertEquals(
