@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
                     val playerState by playerManager.playbackState.collectAsStateWithLifecycle()
                     val showMiniPlayer = showBottomNav &&
                         MiniPlayerVisibility.shouldShow(
-                            isPlaying = playerState.playWhenReady,
+                            isPlaying = playerState.showsPauseButton,
                             durationMs = playerState.durationMs,
                             hasTitle = playerState.currentTitle.isNotBlank(),
                         )

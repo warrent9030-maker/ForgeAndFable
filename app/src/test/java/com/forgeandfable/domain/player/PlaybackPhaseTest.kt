@@ -29,4 +29,28 @@ class PlaybackPhaseTest {
         }
         assertFalse(PlaybackState(playWhenReady = false, phase = PlaybackPhase.PAUSED).showsPauseButton)
     }
+
+    @Test fun `a stopped player offers Play and hides the mini player`() {
+        // WAR-54: Media3's stop() leaves playWhenReady true, and the next
+        // phase publish wrote it back over the reset state with phase IDLE.
+        val stopped = PlaybackState(
+            playWhenReady = true,
+            phase = PlaybackPhase.fromPlayer(Player.STATE_IDLE, false, true),
+        )
+        assertEquals(PlaybackPhase.IDLE, stopped.phase)
+        assertFalse(stopped.showsPauseButton)
+        assertFalse(
+            com.forgeandfable.ui.components.MiniPlayerVisibility.shouldShow(
+                isPlaying = stopped.showsPauseButton,
+                durationMs = stopped.durationMs,
+                hasTitle = stopped.currentTitle.isNotBlank(),
+            ),
+        )
+    }
+
+    @Test fun `the reset state after stop is not playing`() {
+        val reset = PlaybackState()
+        assertFalse(reset.playWhenReady)
+        assertFalse(reset.showsPauseButton)
+    }
 }

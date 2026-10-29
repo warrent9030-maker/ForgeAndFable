@@ -131,7 +131,7 @@ fun BookDetailScreen(
 
     val scrollState = rememberScrollState()
     val showMiniPlayer = MiniPlayerVisibility.shouldShow(
-        isPlaying = playerState.playWhenReady,
+        isPlaying = playerState.showsPauseButton,
         durationMs = playerState.durationMs,
         hasTitle = playerState.currentTitle.isNotBlank(),
     )

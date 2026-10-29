@@ -837,6 +837,10 @@ class ForgePlayerManager @Inject constructor(
         mirroredPositionCheckPending = false
         cancelFade()
         shouldApplyResumeRewind = false
+        // Media3's stop() keeps playWhenReady true, and the next onEvents
+        // copied it back over the reset state below: the closed player came
+        // back as "Nothing playing" with Pause (WAR-54).
+        exoPlayer.playWhenReady = false
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         stopProgressTicker()

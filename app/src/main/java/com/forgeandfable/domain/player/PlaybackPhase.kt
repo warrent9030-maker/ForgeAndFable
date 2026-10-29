@@ -20,11 +20,12 @@ enum class PlaybackPhase {
 
 /**
  * Whether the play/pause control should offer Pause. Media3 keeps
- * playWhenReady true once a book ends, so playWhenReady alone showed Pause
- * on a stopped book (WAR-52); an ended book offers Play, which restarts it.
+ * playWhenReady true once a book ends (WAR-52) and after stop() (WAR-54), so
+ * playWhenReady alone showed Pause on a book that was not going to play.
+ * An ended or idle player offers Play.
  */
 val PlaybackState.showsPauseButton: Boolean
-    get() = playWhenReady && phase != PlaybackPhase.ENDED
+    get() = playWhenReady && phase != PlaybackPhase.ENDED && phase != PlaybackPhase.IDLE
 
 val PlaybackState.statusMessage: String?
     get() = when (phase) {
