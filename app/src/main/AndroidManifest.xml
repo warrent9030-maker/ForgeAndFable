@@ -126,6 +126,17 @@
             android:name=".domain.download.DownloadCancelReceiver"
             android:exported="false" />
 
+        <!-- Lets Play on headphones or the system media card resume the last
+             book after the app is killed or the phone restarts; Media3 then
+             calls PlaybackService's session callback, onPlaybackResumption. -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
