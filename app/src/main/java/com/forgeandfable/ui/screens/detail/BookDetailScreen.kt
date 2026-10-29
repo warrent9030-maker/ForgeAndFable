@@ -349,27 +349,15 @@ fun BookDetailScreen(
                         Spacer(Modifier.height(8.dp))
                         DownloadStatusText(stored)
                     }
-                    uiState.removableDownloadBytes?.let { bytes ->
-                        TextButton(
-                            onClick = viewModel::requestRemoveDownload,
-                            enabled = !uiState.isRemovingDownload,
-                        ) {
-                            Text(
-                                if (uiState.isRemovingDownload) {
-                                    "Removing download\u2026"
-                                } else {
-                                    "Remove download \u00b7 ${StorageFormatting.formatFileSize(bytes)}"
-                                },
-                            )
-                        }
-                    }
-                    if (item.mediaType == MediaType.AUDIOBOOK && item.isSavedInLibrary() &&
-                        playerState.libraryItemId != item.id
-                    ) {
-                        TextButton(onClick = viewModel::togglePlayNext) {
-                            Text(if (uiState.isPlayNextPick) "Remove from Play next" else "Play next")
-                        }
-                    }
+                    DetailSecondaryActions(
+                        showPlayNext = item.mediaType == MediaType.AUDIOBOOK && item.isSavedInLibrary() &&
+                            playerState.libraryItemId != item.id,
+                        isPlayNextPick = uiState.isPlayNextPick,
+                        removableDownloadBytes = uiState.removableDownloadBytes,
+                        isRemovingDownload = uiState.isRemovingDownload,
+                        onTogglePlayNext = viewModel::togglePlayNext,
+                        onRemoveDownload = viewModel::requestRemoveDownload,
+                    )
                     uiState.sourceActionMessage?.let { message ->
                         Spacer(Modifier.height(8.dp))
                         DownloadProgressStatus(
