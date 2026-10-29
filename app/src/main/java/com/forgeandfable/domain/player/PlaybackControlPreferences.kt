@@ -1,27 +1,32 @@
 package com.forgeandfable.domain.player
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Small persistent store for the two transport skip intervals. */
+/** Small persistent store for the transport skip intervals and silence skipping. */
 @Singleton
-class PlaybackControlPreferences @Inject constructor(
-    @ApplicationContext context: Context,
-) {
-    private val preferences = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+class PlaybackControlPreferences internal constructor(private val preferences: SharedPreferences) {
+    @Inject constructor(@ApplicationContext context: Context) :
+        this(context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE))
 
     fun rewindSeconds(): Int = PlaybackControlPolicy.validSeconds(preferences.getInt(KEY_REWIND, PlaybackControlPolicy.DEFAULT_SECONDS))
     fun forwardSeconds(): Int = PlaybackControlPolicy.validSeconds(preferences.getInt(KEY_FORWARD, PlaybackControlPolicy.DEFAULT_SECONDS))
     fun setRewindSeconds(seconds: Int) = preferences.edit { putInt(KEY_REWIND, PlaybackControlPolicy.validSeconds(seconds)) }
     fun setForwardSeconds(seconds: Int) = preferences.edit { putInt(KEY_FORWARD, PlaybackControlPolicy.validSeconds(seconds)) }
 
+    /** Skip silence in audiobooks; off until the user turns it on. */
+    fun skipSilence(): Boolean = preferences.getBoolean(KEY_SKIP_SILENCE, false)
+    fun setSkipSilence(enabled: Boolean) = preferences.edit { putBoolean(KEY_SKIP_SILENCE, enabled) }
+
     private companion object {
         const val FILE_NAME = "playback_controls"
         const val KEY_REWIND = "rewind_seconds"
         const val KEY_FORWARD = "forward_seconds"
+        const val KEY_SKIP_SILENCE = "skip_silence"
     }
 }
 

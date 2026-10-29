@@ -84,6 +84,8 @@ data class PlaybackState(
     val forwardSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
     /** Volume boost for the loaded book. */
     val volumeBoost: VolumeBoost = VolumeBoost.OFF,
+    /** Silence in the audio is skipped; a user setting, not per book. */
+    val skipSilence: Boolean = false,
     /** The book about to start after this one ended; null when nothing is queued. */
     val upNext: UpNextCountdown? = null,
     /** Why the next book did not start, shown until something else is played. */
@@ -127,12 +129,19 @@ class ForgePlayerManager @Inject constructor(
     private val volumeBoostPreferences: VolumeBoostPreferences,
 ) {
 
-    private val _playbackState = MutableStateFlow(
-        PlaybackState(
-            rewindSeconds = playbackControlPreferences.rewindSeconds(),
-            forwardSeconds = playbackControlPreferences.forwardSeconds(),
-        ),
+    /**
+     * A blank state carrying the user's persisted control preferences. Every
+     * site that rebuilds [PlaybackState] from scratch starts here, so a
+     * preference-backed field can't be forgotten at one of them and report its
+     * default while the player is set up otherwise.
+     */
+    private fun preferredBlankState(): PlaybackState = PlaybackState(
+        rewindSeconds = playbackControlPreferences.rewindSeconds(),
+        forwardSeconds = playbackControlPreferences.forwardSeconds(),
+        skipSilence = playbackControlPreferences.skipSilence(),
     )
+
+    private val _playbackState = MutableStateFlow(preferredBlankState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressTicker: Job? = null
@@ -275,6 +284,7 @@ class ForgePlayerManager @Inject constructor(
         )
 
     init {
+        exoPlayer.skipSilenceEnabled = playbackControlPreferences.skipSilence()
         initLoudnessEnhancer()
         scope.launch {
             val savedValue = withContext(Dispatchers.IO) {
@@ -526,7 +536,7 @@ class ForgePlayerManager @Inject constructor(
             // seconds after every cold start. play() starts the service when
             // the user actually presses play.
             if (exoPlayer.playWhenReady) ensurePlaybackService()
-            _playbackState.value = PlaybackState(
+            _playbackState.value = preferredBlankState().copy(
                 isPlaying = exoPlayer.isPlaying,
                 playWhenReady = exoPlayer.playWhenReady,
                 phase = PlaybackPhase.fromPlayer(exoPlayer.playbackState, exoPlayer.isPlaying, exoPlayer.playWhenReady, exoPlayer.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE),
@@ -544,8 +554,6 @@ class ForgePlayerManager @Inject constructor(
                 sleepTimerDurationMinutes = _playbackState.value.sleepTimerDurationMinutes,
                 sleepTimerIsEndOfChapter = _playbackState.value.sleepTimerIsEndOfChapter,
                 sleepTimerChapterTargetIndex = _playbackState.value.sleepTimerChapterTargetIndex,
-                rewindSeconds = playbackControlPreferences.rewindSeconds(),
-                forwardSeconds = playbackControlPreferences.forwardSeconds(),
                 // Read here, not only on book change: reloading the same book
                 // (stream to local copy) rebuilds this state from scratch.
                 volumeBoost = volumeBoostPreferences.boostFor(pending.libraryItemId),
@@ -845,11 +853,7 @@ class ForgePlayerManager @Inject constructor(
         exoPlayer.clearMediaItems()
         stopProgressTicker()
         clearSleepTimer()
-        _playbackState.value = PlaybackState(
-            playbackSpeed = playbackSpeed,
-            rewindSeconds = playbackControlPreferences.rewindSeconds(),
-            forwardSeconds = playbackControlPreferences.forwardSeconds(),
-        )
+        _playbackState.value = preferredBlankState().copy(playbackSpeed = playbackSpeed)
     }
 
     fun togglePlayPause() {
@@ -1217,6 +1221,17 @@ class ForgePlayerManager @Inject constructor(
     fun setLoudnessNormalizationEnabled(enabled: Boolean) {
         loudnessNormalizationEnabled = enabled
         applyLoudnessGain()
+    }
+
+    /**
+     * Skips silence in the audio (ExoPlayer's silence skipping). Positions stay
+     * in media time, so chapters, the sleep timer and saved progress are
+     * unaffected; the book simply takes less time to play.
+     */
+    fun setSkipSilence(enabled: Boolean) {
+        playbackControlPreferences.setSkipSilence(enabled)
+        exoPlayer.skipSilenceEnabled = enabled
+        _playbackState.value = _playbackState.value.copy(skipSilence = enabled)
     }
 
     /** Sets the boost for the loaded book (or the default when none is loaded) and applies it at once. */
