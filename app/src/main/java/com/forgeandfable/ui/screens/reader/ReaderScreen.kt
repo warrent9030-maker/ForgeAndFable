@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.reader
 
+import androidx.compose.runtime.rememberUpdatedState
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,8 +51,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.DisposableEffect
 import androidx.core.view.WindowCompat
@@ -114,6 +113,34 @@ fun ReaderScreen(
     // Tapping the page hides the reader's chrome and the system bars; tapping again brings them back.
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     ImmersiveSystemBars(hidden = !controlsVisible)
+    val isEpub = uiState.totalChapters > 0
+    val isPdf = uiState.totalPages > 0 && uiState.chapterContent.isBlank()
+    // One screen at a time on a scrolled chapter, crossing into the next or
+    // previous chapter at its edge; one page on a PDF (idea-2026-10-29-1).
+    val turnPage: (Boolean) -> Unit = { forward ->
+        when {
+            isEpub -> pageHandle.turn(forward) {
+                if (forward) viewModel.nextChapterFromEnd() else viewModel.previousChapterAtEnd()
+            }
+            isPdf -> if (forward) viewModel.nextPage() else viewModel.previousPage()
+        }
+    }
+    val onPageTap: (Double) -> Unit = { x ->
+        when (ReaderPageTurns.tapAction(x, uiState.tapToTurn, rtl = uiState.epubIsRtl)) {
+            ReaderTapAction.BACK -> turnPage(false)
+            ReaderTapAction.FORWARD -> turnPage(true)
+            ReaderTapAction.TOGGLE_CHROME -> controlsVisible = !controlsVisible
+        }
+    }
+    val currentTurnPage by rememberUpdatedState(turnPage)
+    DisposableEffect(viewModel) {
+        val handler = object : ReaderVolumeKeys.Handler {
+            override fun active() = viewModel.volumeKeysTurnPages()
+            override fun turn(forward: Boolean) = currentTurnPage(forward)
+        }
+        ReaderVolumeKeys.handler = handler
+        onDispose { if (ReaderVolumeKeys.handler === handler) ReaderVolumeKeys.handler = null }
+    }
     val context = LocalContext.current
     val saveHighlightsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown"),
@@ -270,7 +297,7 @@ fun ReaderScreen(
                         scrollTarget = uiState.epubScrollTarget,
                         onSelectionAction = viewModel::onTextSelected,
                         onHighlightTapped = viewModel::editHighlight,
-                        onPageTapped = { controlsVisible = !controlsVisible },
+                        onPageTapped = onPageTap,
                         speakingJson = readAloud
                             .takeIf { isReadingAloud && it.chapterIndex == uiState.chapterIndex && it.sentenceStart >= 0 }
                             ?.let { epubSpeakingJson(it.sentenceStart, it.sentenceEnd, it.sentenceText) },
@@ -281,11 +308,8 @@ fun ReaderScreen(
                     if (bitmap != null) {
                         PdfPageView(
                             bitmap = bitmap,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(Unit) {
-                                    detectTapGestures(onTap = { controlsVisible = !controlsVisible })
-                                },
+                            modifier = Modifier.fillMaxSize(),
+                            onTap = onPageTap,
                         )
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -341,8 +365,6 @@ fun ReaderScreen(
             }
 
             // ── Floating reader controls ────────────────────────
-            val isEpub = uiState.totalChapters > 0
-            val isPdf = uiState.totalPages > 0 && uiState.chapterContent.isBlank()
             if ((isEpub || isPdf) && controlsVisible) {
                 val canGoBack = if (isEpub) uiState.chapterIndex > 0 else uiState.currentPage > 1
                 val canGoForward = if (isEpub) {
@@ -404,6 +426,10 @@ fun ReaderScreen(
             onTheme = viewModel::setReaderTheme,
             onMargin = viewModel::setReaderMargin,
             onLineSpacing = viewModel::setReaderLineSpacing,
+            tapToTurn = uiState.tapToTurn,
+            volumeKeysTurn = uiState.volumeKeysTurn,
+            onTapToTurn = viewModel::setTapToTurn,
+            onVolumeKeysTurn = viewModel::setVolumeKeysTurn,
             onDismiss = { showPageStyle = false },
         )
     }

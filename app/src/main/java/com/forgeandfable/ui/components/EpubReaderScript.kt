@@ -353,9 +353,10 @@ internal val EPUB_READER_SCRIPT = """
       bridge.onHighlightTapped(mark.getAttribute('data-ff-id'));
       return;
     }
-    // A plain tap on the page shows or hides the reader's controls; links keep their own tap.
+    // A plain tap on the page turns it at the edges or shows or hides the
+    // reader's controls; links keep their own tap.
     var link = target && target.closest ? target.closest('a[href]') : null;
-    if (!link) bridge.onPageTapped();
+    if (!link) bridge.onPageTapped(String(event.clientX / Math.max(1, window.innerWidth)));
   });
 })();
 """.trimIndent()

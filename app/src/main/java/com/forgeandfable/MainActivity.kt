@@ -1,5 +1,7 @@
 package com.forgeandfable
 
+import android.view.KeyEvent
+import com.forgeandfable.ui.screens.reader.ReaderVolumeKeys
 import com.forgeandfable.domain.player.showsPauseButton
 import com.forgeandfable.domain.player.statusMessage
 import android.content.Intent
@@ -123,6 +125,15 @@ class MainActivity : ComponentActivity() {
         val clip = intent.clipData?.let { data -> (0 until data.itemCount).mapNotNull { data.getItemAt(it).uri } }.orEmpty()
         return (extras + clip).map(Uri::toString)
     }
+
+    // An open reader set to turn pages with the volume keys takes them before
+    // Android changes the volume. Neither Compose nor the reader's WebView
+    // handles volume keys, so they reach the activity.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        ReaderVolumeKeys.dispatch(keyCode, event.action, event.repeatCount) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        ReaderVolumeKeys.dispatch(keyCode, event.action, event.repeatCount) || super.onKeyUp(keyCode, event)
 
     private val requestNotificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* progress notifications are optional */ }
