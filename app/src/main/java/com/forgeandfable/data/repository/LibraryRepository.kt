@@ -359,6 +359,8 @@ class LibraryRepository(
     suspend fun getProgress(itemId: Long): ProgressEntity? =
         progressDao.getByItemId(itemId)
 
+    suspend fun allProgress(): List<ProgressEntity> = progressDao.getAllSync()
+
     suspend fun upsertProgress(progress: ProgressEntity) =
         progressDao.upsert(progress)
 
