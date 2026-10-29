@@ -168,7 +168,11 @@ internal fun NextUpSlot(
             TextButton(onClick = onCancelUpNext) { Text("Cancel", maxLines = 1) }
             TextButton(onClick = onPlayUpNextNow) { Text("Play now", maxLines = 1) }
         } else if (nextUp?.isPick == true) {
-            TextButton(onClick = onClearPick) { Text("Clear", maxLines = 1) }
+            // "Clear, button" alone didn't say what it clears (lens ux-2026-10-29-5).
+            TextButton(
+                onClick = onClearPick,
+                modifier = Modifier.semantics { contentDescription = "Clear Play next: ${nextUp.title}" },
+            ) { Text("Clear", maxLines = 1) }
         }
     }
 }
