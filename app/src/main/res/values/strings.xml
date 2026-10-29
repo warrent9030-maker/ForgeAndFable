@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Forge &amp; Fable</string>
+    <string name="widget_now_playing_label">Now playing</string>
+    <string name="widget_now_playing_description">Resume your audiobook from the home screen</string>
+    <string name="widget_play">Play</string>
+    <string name="widget_rewind">Rewind</string>
 </resources>

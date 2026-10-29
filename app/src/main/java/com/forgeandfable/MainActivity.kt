@@ -88,11 +88,13 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var libraryRepository: LibraryRepository
 
     private var notificationItemId by mutableStateOf<Long?>(null)
+    private var widgetTarget by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         notificationItemId = notificationTarget(intent)
+        widgetTarget = intent.getStringExtra(EXTRA_WIDGET_OPEN)
         handleSharedFiles(intent)
     }
 
@@ -141,6 +143,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         notificationItemId = notificationTarget(intent)
+        widgetTarget = intent.getStringExtra(EXTRA_WIDGET_OPEN)
         handleSharedFiles(intent)
         // The app is dark-only, so the system bars always get light icons. Left
         // to follow the system theme, a light system theme drew dark icons on
@@ -164,6 +167,16 @@ class MainActivity : ComponentActivity() {
                             intent.removeExtra(EXTRA_OPEN_ITEM)
                             intent.removeExtra(EXTRA_OPEN_DOWNLOADS)
                         }
+                    }
+                    // The home-screen widget opens the player, or the library when it has nothing to show.
+                    LaunchedEffect(widgetTarget) {
+                        when (widgetTarget) {
+                            WIDGET_OPEN_PLAYER -> navController.navigate(Routes.PLAYER) { launchSingleTop = true }
+                            WIDGET_OPEN_LIBRARY -> navController.navigateToBottomTab(Routes.LIBRARY)
+                            else -> return@LaunchedEffect
+                        }
+                        widgetTarget = null
+                        intent.removeExtra(EXTRA_WIDGET_OPEN)
                     }
                     val sharedImport by sharedFileImporter.state.collectAsStateWithLifecycle()
                     LaunchedEffect(sharedImport) {
@@ -343,6 +356,9 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_ITEM = "open_item_id"
         const val EXTRA_OPEN_TAB = "open_tab"
         const val OPEN_TAB_LIBRARY = "library"
+        const val EXTRA_WIDGET_OPEN = "widget_open"
+        const val WIDGET_OPEN_PLAYER = "player"
+        const val WIDGET_OPEN_LIBRARY = "library"
         private const val EXTRA_SHARE_HANDLED = "com.forgeandfable.share_handled"
     }
 }
