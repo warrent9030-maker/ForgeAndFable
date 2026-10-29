@@ -158,6 +158,14 @@ class BookDetailViewModel @Inject constructor(
                     _uiState.update { it.copy(removableDownloadBytes = bytes) }
                 }
         }
+        // "Set up a source" opens Sources over this page. Once one is switched
+        // on, search again so Back lands on results rather than the same prompt.
+        viewModelScope.launch {
+            scraperConfigRepository.observeActive()
+                .map { it.isNotEmpty() }
+                .distinctUntilChanged()
+                .collect { hasSources -> if (hasSources && _uiState.value.noSourcesConfigured) retrySourceSearch() }
+        }
     }
 
     fun requestRemoveDownload() {

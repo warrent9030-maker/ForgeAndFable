@@ -287,7 +287,9 @@ fun AppNavigation(
                     navController.navigate(Routes.readerRoute(id))
                 },
                 onNavigateToPlayer = { navController.navigate(Routes.PLAYER) },
-                onNavigateToSources = { navController.navigateToBottomTab(Routes.SOURCES) },
+                // Pushed, as Settings does, so Back returns to this book; switching
+                // tabs dropped it and Back went Home (lens ux-2026-10-27-2).
+                onNavigateToSources = { navController.navigate(Routes.SOURCES) },
                 onNavigateToAuthor = { name -> navController.navigate(Routes.personDetailRoute("author", name)) },
                 onNavigateToNarrator = { name -> navController.navigate(Routes.personDetailRoute("narrator", name)) },
                 onNavigateToBook = { id -> navController.navigate(Routes.bookDetailRoute(id)) },
