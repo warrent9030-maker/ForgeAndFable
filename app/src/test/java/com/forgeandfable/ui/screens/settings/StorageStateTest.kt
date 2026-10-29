@@ -17,4 +17,18 @@ class StorageStateTest {
         assertEquals("1 download", state.clearableItemLabel)
         assertEquals("0 downloads", StorageState().clearableItemLabel)
     }
+
+    @Test
+    fun headerCountsImportsApartFromDownloads() {
+        val state = StorageState(
+            downloadedItemCount = 2,
+            downloadedItems = listOf(
+                StorageItemState(id = 1, title = "giftofmagi", format = "M4B", sizeBytes = 100, paths = emptyList(), isImported = true),
+                StorageItemState(id = 2, title = "Alice", format = "M4B", sizeBytes = 200, paths = emptyList()),
+            ),
+        )
+
+        assertEquals("1 downloaded · 1 imported · 0 active", state.countSummary)
+        assertEquals("0 downloaded · 0 active", StorageState().countSummary)
+    }
 }

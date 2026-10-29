@@ -914,7 +914,7 @@ internal fun StorageSection(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        "${storage.downloadedItemCount} downloaded · ${storage.activeDownloadCount} active",
+                        storage.countSummary,
                         style = MaterialTheme.typography.bodySmall,
                         color = OnSurfaceVariant,
                     )
@@ -967,7 +967,7 @@ internal fun StorageSection(
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = onClearAll,
-                enabled = storage.downloadedItemCount > 0 &&
+                enabled = storage.clearableItemCount > 0 &&
                     storage.activeDownloadCount == 0 &&
                     !storage.isScanning &&
                     !storage.isClearing &&
