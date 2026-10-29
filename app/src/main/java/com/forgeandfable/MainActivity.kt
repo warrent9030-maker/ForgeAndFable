@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -33,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -61,6 +63,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import com.forgeandfable.data.localimport.SharedFileImporter
@@ -68,6 +71,7 @@ import com.forgeandfable.data.localimport.SharedFileIntent
 import com.forgeandfable.data.localimport.SharedFileRequest
 import com.forgeandfable.data.localimport.SharedImportState
 import com.forgeandfable.data.localimport.SharedImportTarget
+import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
@@ -79,6 +83,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var playerManager: ForgePlayerManager
     @Inject lateinit var snackbarController: SnackbarController
     @Inject lateinit var sharedFileImporter: SharedFileImporter
+    @Inject lateinit var libraryRepository: LibraryRepository
 
     private var notificationItemId by mutableStateOf<Long?>(null)
 
@@ -126,7 +131,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         notificationItemId = notificationTarget(intent)
         handleSharedFiles(intent)
-        requestNotificationPermissionIfNeeded()
         // The app is dark-only, so the system bars always get light icons. Left
         // to follow the system theme, a light system theme drew dark icons on
         // the app's near-black background.
@@ -174,6 +178,45 @@ class MainActivity : ComponentActivity() {
                             durationMs = playerState.durationMs,
                             hasTitle = playerState.currentTitle.isNotBlank(),
                         )
+
+                    // Notifications are asked for when they are first needed, not on launch.
+                    val activeDownloads by libraryRepository.countActiveDownloads()
+                        .collectAsStateWithLifecycle(initialValue = 0)
+                    val workStarted = playerState.showsPauseButton || activeDownloads > 0
+                    var explainNotifications by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(workStarted) {
+                        if (!workStarted) return@LaunchedEffect
+                        when (
+                            notificationPrompt.onWorkStarted(
+                                sdkInt = Build.VERSION.SDK_INT,
+                                granted = notificationsGranted(),
+                                declinedBefore = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS),
+                            )
+                        ) {
+                            NotificationPermissionPrompt.Step.REQUEST -> requestNotifications()
+                            NotificationPermissionPrompt.Step.EXPLAIN_FIRST -> explainNotifications = true
+                            NotificationPermissionPrompt.Step.NONE -> Unit
+                        }
+                    }
+                    if (explainNotifications) {
+                        AlertDialog(
+                            onDismissRequest = { explainNotifications = false },
+                            title = { Text("Allow notifications?") },
+                            text = {
+                                Text(
+                                    "Forge & Fable uses a notification for playback controls on the lock screen " +
+                                        "and for download progress. Playback and downloads work without it.",
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { explainNotifications = false; requestNotifications() }) { Text("Allow") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { explainNotifications = false }) { Text("Not now") }
+                            },
+                        )
+                    }
 
                     val snackbarHostState = remember { SnackbarHostState() }
                     LaunchedEffect(snackbarController) {
@@ -270,18 +313,21 @@ class MainActivity : ComponentActivity() {
         intent.getLongExtra(EXTRA_OPEN_ITEM, 0L).takeIf { it > 0L }
             ?: 0L.takeIf { intent.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) }
 
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val granted = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) {
+    private fun notificationsGranted(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
     companion object {
+        /** Process-wide, so a recreated activity doesn't ask again. */
+        private val notificationPrompt = NotificationPermissionPrompt()
+
         const val EXTRA_OPEN_DOWNLOADS = "open_downloads"
         const val EXTRA_OPEN_ITEM = "open_item_id"
         const val EXTRA_OPEN_TAB = "open_tab"
