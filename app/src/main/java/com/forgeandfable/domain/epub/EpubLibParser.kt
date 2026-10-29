@@ -56,8 +56,37 @@ class EpubLibParser @Inject constructor() : EpubParser {
                 .ifEmpty { creators }
                 .mapNotNull { it.textContent.collapsedOrNull() }
                 .distinct()
-            EpubBookInfo(title = title, author = authors.joinToString(", ").ifBlank { null })
+            EpubBookInfo(
+                title = title,
+                author = authors.joinToString(", ").ifBlank { null },
+                cover = coverImage(zip, opfDoc, opfPath),
+            )
         }
+    }.getOrNull()
+
+    /** EPUB 3 marks the cover with properties="cover-image"; EPUB 2 names it in <meta name="cover">. */
+    private fun coverImage(zip: ZipFile, opfDoc: Document, opfPath: String): ByteArray? = runCatching {
+        val items = opfDoc.allElements("item")
+        val coverId = opfDoc.allElements("meta")
+            .firstOrNull { it.getAttribute("name") == "cover" }
+            ?.getAttribute("content")
+            ?.takeIf { it.isNotBlank() }
+        val item = items.firstOrNull { "cover-image" in it.getAttribute("properties").split(' ') }
+            ?: items.firstOrNull { it.getAttribute("id") == coverId }
+            ?: return null
+        if (!item.getAttribute("media-type").startsWith("image/")) return null
+        val opfDir = opfPath.substringBeforeLast('/', missingDelimiterValue = "").let { if (it.isBlank()) "" else "$it/" }
+        val entry = zip.getEntry(resolveEpubPath(opfDir, item.getAttribute("href"))) ?: return null
+        zip.getInputStream(entry).use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (out.size() <= MAX_COVER_BYTES) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray()
+        }.takeIf { it.size in 1..MAX_COVER_BYTES }
     }.getOrNull()
 
     private fun String.collapsedOrNull(): String? =
@@ -353,6 +382,9 @@ class EpubLibParser @Inject constructor() : EpubParser {
         const val MAX_EXPANDED_BYTES = 250L * 1024L * 1024L
         const val MAX_COMPRESSION_RATIO = 200L
         const val NCX_MEDIA_TYPE = "application/x-dtbncx+xml"
+
+        /** Same cap as a user-picked cover in ArtworkStore. */
+        const val MAX_COVER_BYTES = 8 * 1024 * 1024
     }
 }
 
