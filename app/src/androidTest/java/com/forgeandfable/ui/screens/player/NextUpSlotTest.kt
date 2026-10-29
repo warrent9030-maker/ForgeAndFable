@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -77,6 +78,18 @@ class NextUpSlotTest {
 
         assertEquals(1, cancelled)
         assertEquals(1, playedNow)
+    }
+
+    @Test
+    fun clearSaysItClearsThePlayNextPickForThatBook() {
+        var cleared = 0
+        composeRule.setContent {
+            NextUpSlot(nextUp = pick, upNext = null, onClearPick = { cleared++ }, onCancelUpNext = {}, onPlayUpNextNow = {})
+        }
+
+        composeRule.onNodeWithContentDescription("Clear Play next: $longTitle").performClick()
+
+        assertEquals(1, cleared)
     }
 
     private fun slotHeight(): Dp = composeRule.onNodeWithTag(NextUpSlotTag).getUnclippedBoundsInRoot().height
