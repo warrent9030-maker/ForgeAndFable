@@ -81,6 +81,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +95,7 @@ import com.forgeandfable.domain.player.PlaybackState
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.PlayerChapter
 import com.forgeandfable.domain.player.ScrubberSegment
+import com.forgeandfable.domain.player.UpNextCountdown
 import com.forgeandfable.domain.player.SleepTimerPreset
 import com.forgeandfable.domain.player.VolumeBoost
 import com.forgeandfable.ui.components.BookmarkSheet
@@ -122,6 +124,55 @@ import kotlin.math.sin
  * block scrubs within the chapter exactly as the slider did, and tapping
  * another block is the same seek the chapter sheet performs.
  */
+internal val NextUpSlotHeight = 48.dp
+internal const val NextUpSlotTag = "next-up-slot"
+
+/**
+ * The row under the scrubber: "Next: <title>" while a book plays, then the
+ * Up-next countdown with Cancel / Play now once it ends. Both share one fixed
+ * height, so the seek bar and transport controls stay where the user's thumb
+ * already is when the countdown starts (lens ux-2026-10-29-3).
+ */
+@Composable
+internal fun NextUpSlot(
+    nextUp: NextUpPreview?,
+    upNext: UpNextCountdown?,
+    onClearPick: () -> Unit,
+    onCancelUpNext: () -> Unit,
+    onPlayUpNextNow: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(NextUpSlotHeight)
+            .testTag(NextUpSlotTag),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val label = when {
+            upNext != null -> "Up next in ${upNext.secondsLeft}s: ${upNext.title}"
+            nextUp != null -> "Next: ${nextUp.title}"
+            else -> return@Row
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .semantics { if (upNext != null) liveRegion = LiveRegionMode.Polite },
+        )
+        if (upNext != null) {
+            TextButton(onClick = onCancelUpNext) { Text("Cancel", maxLines = 1) }
+            TextButton(onClick = onPlayUpNextNow) { Text("Play now", maxLines = 1) }
+        } else if (nextUp?.isPick == true) {
+            TextButton(onClick = onClearPick) { Text("Clear", maxLines = 1) }
+        }
+    }
+}
+
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel,
@@ -177,15 +228,10 @@ fun PlayerScreen(
 
             Spacer(Modifier.height(24.dp))
 
-            state.statusMessage?.let { message ->
+            // The Up-next countdown lives in the Next row under the scrubber.
+            state.statusMessage?.takeIf { state.upNext == null }?.let { message ->
                 Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = if (state.phase == PlaybackPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                if (state.upNext != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.TextButton(onClick = viewModel::cancelUpNext) { Text("Cancel") }
-                        androidx.compose.material3.TextButton(onClick = viewModel::playUpNextNow) { Text("Play now") }
-                    }
-                }
                 if (state.phase == PlaybackPhase.FAILED) {
                     androidx.compose.material3.TextButton(onClick = viewModel::togglePlayPause) { Text("Retry playback") }
                     state.libraryItemId?.let { id ->
@@ -201,21 +247,15 @@ fun PlayerScreen(
                 onSelectChapter = viewModel::seekToChapter,
             )
 
-            nextUp?.takeIf { state.upNext == null }?.let { preview ->
+            if (nextUp != null || state.upNext != null) {
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Next: ${preview.title}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (preview.isPick) {
-                        androidx.compose.material3.TextButton(onClick = viewModel::clearPlayNext) { Text("Clear") }
-                    }
-                }
+                NextUpSlot(
+                    nextUp = nextUp,
+                    upNext = state.upNext,
+                    onClearPick = viewModel::clearPlayNext,
+                    onCancelUpNext = viewModel::cancelUpNext,
+                    onPlayUpNextNow = viewModel::playUpNextNow,
+                )
             }
 
             Spacer(Modifier.height(22.dp))
