@@ -1,0 +1,83 @@
+package com.forgeandfable.ui.screens.player
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.height
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.forgeandfable.domain.player.UpNextCountdown
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class NextUpSlotTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val longTitle = "Through the Looking-Glass, and What Alice Found There — Unabridged Edition"
+    private val pick = NextUpPreview(longTitle, isPick = true)
+    private val series = NextUpPreview(longTitle, isPick = false)
+    private val countdown = UpNextCountdown(itemId = 7L, title = longTitle, secondsLeft = 5)
+
+    @Test
+    fun countdownTakesTheSameHeightAsTheNextRowAtEveryFontScale() {
+        var fontScale by mutableStateOf(1f)
+        var preview by mutableStateOf<NextUpPreview?>(pick)
+        var upNext by mutableStateOf<UpNextCountdown?>(null)
+        composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                NextUpSlot(preview, upNext, onClearPick = {}, onCancelUpNext = {}, onPlayUpNextNow = {})
+            }
+        }
+
+        // Before the end (pick or series), then during the countdown.
+        listOf(1f, 1.3f).forEach { scale ->
+            fontScale = scale
+            listOf<Pair<NextUpPreview?, UpNextCountdown?>>(pick to null, series to null, pick to countdown)
+                .forEach { (p, u) ->
+                    preview = p
+                    upNext = u
+                    composeRule.waitForIdle()
+                    assertEquals("scale $scale, upNext=${u != null}, pick=${p?.isPick}", NextUpSlotHeight, slotHeight())
+                }
+        }
+    }
+
+    @Test
+    fun cancelAndPlayNowStillWorkAtLargeFontScale() {
+        var cancelled = 0
+        var playedNow = 0
+        composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
+                NextUpSlot(
+                    nextUp = pick,
+                    upNext = countdown,
+                    onClearPick = {},
+                    onCancelUpNext = { cancelled++ },
+                    onPlayUpNextNow = { playedNow++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Play now").performClick()
+
+        assertEquals(1, cancelled)
+        assertEquals(1, playedNow)
+    }
+
+    private fun slotHeight(): Dp = composeRule.onNodeWithTag(NextUpSlotTag).getUnclippedBoundsInRoot().height
+}
