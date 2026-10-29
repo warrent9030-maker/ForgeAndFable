@@ -36,6 +36,18 @@ object ManagedStorageRoots {
     fun bookBytes(filesDir: File): Long =
         listOf(downloads(filesDir), imports(filesDir)).sumOf(::bytesUnder)
 
+    /**
+     * A book whose files are all copies of something the user imported. Those
+     * can't be downloaded again, so storage screens never offer to delete them.
+     */
+    fun isImported(paths: List<String>, filesDir: File): Boolean {
+        if (paths.isEmpty()) return false
+        val root = runCatching { imports(filesDir).canonicalFile.toPath() }.getOrNull() ?: return false
+        return paths.all { path ->
+            runCatching { File(path).canonicalFile.toPath().startsWith(root) }.getOrDefault(false)
+        }
+    }
+
     fun bytesUnder(dir: File): Long =
         dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 }

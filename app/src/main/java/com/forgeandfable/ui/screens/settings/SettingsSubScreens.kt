@@ -127,7 +127,7 @@ fun DownloadsSettingsScreen(
             storage = uiState.storageState,
             onScan = viewModel::scanStorage,
             onClearAll = viewModel::showClearAllConfirmation,
-            onClearSingle = viewModel::clearSingleDownload,
+            onClearSingle = viewModel::requestClearSingleDownload,
             onRepairAll = viewModel::showRepairAllConfirmation,
             onRepairSingle = viewModel::repairMissingDownloadRecord,
         )
@@ -141,6 +141,15 @@ fun DownloadsSettingsScreen(
             onConfirm = viewModel::repairMissingDownloadRecords,
         )
     }
+    uiState.storageState.pendingClearItemId
+        ?.let { id -> uiState.storageState.downloadedItems.firstOrNull { it.id == id } }
+        ?.let { item ->
+            RemoveDownloadDialog(
+                item = item,
+                onDismiss = viewModel::dismissClearSingleDownload,
+                onConfirm = viewModel::confirmClearSingleDownload,
+            )
+        }
     if (uiState.storageState.showClearAllConfirmation) {
         ClearAllDownloadsDialog(
             storage = uiState.storageState,

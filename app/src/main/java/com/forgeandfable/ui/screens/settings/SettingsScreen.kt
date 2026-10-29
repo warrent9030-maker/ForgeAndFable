@@ -1059,7 +1059,9 @@ private fun StorageItemRow(
             )
             Text(
                 when (item.fileState) {
-                    DownloadRecordFileState.COMPLETE -> "${item.format} · ${StorageFormatting.formatFileSize(item.sizeBytes)}"
+                    DownloadRecordFileState.COMPLETE ->
+                        (if (item.isImported) "Imported · " else "") +
+                            "${item.format} · ${StorageFormatting.formatFileSize(item.sizeBytes)}"
                     DownloadRecordFileState.PARTIAL -> "Partial download · ${item.missingFileCount} file missing"
                     DownloadRecordFileState.MISSING -> "Local file missing"
                     DownloadRecordFileState.EMPTY_PATHS -> "Downloaded record has no local path"
@@ -1072,15 +1074,19 @@ private fun StorageItemRow(
                     modifier = Modifier.clickable(enabled = actionsEnabled, onClick = onRepair).padding(top = 4.dp))
             }
         }
-        IconButton(
-            onClick = onClear,
-            enabled = actionsEnabled,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Delete,
-                contentDescription = if (isClearing) "Clearing ${item.title}" else "Clear ${item.title}",
-                tint = if (actionsEnabled) Error else OnSurfaceVariant,
-            )
+        // An imported file can't be downloaded again, so there is no delete
+        // here; removing the book from the library is the way to drop it.
+        if (!item.isImported) {
+            IconButton(
+                onClick = onClear,
+                enabled = actionsEnabled,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = if (isClearing) "Removing ${item.title}" else "Remove download of ${item.title}",
+                    tint = if (actionsEnabled) Error else OnSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -1102,6 +1108,47 @@ internal fun RepairMissingDownloadsDialog(
 }
 
 @Composable
+internal fun RemoveDownloadDialog(
+    item: StorageItemState,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remove download?") },
+        text = {
+            Text(
+                "Frees ${StorageFormatting.formatFileSize(item.sizeBytes)} on this device. " +
+                    "${item.title} stays in your library with its progress, bookmarks and highlights, " +
+                    "and you can download it again.",
+                color = OnSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            Text(
+                "Remove",
+                color = Error,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onConfirm)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        },
+        dismissButton = {
+            Text(
+                "Cancel",
+                color = OnSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        },
+        containerColor = SurfaceContainer,
+    )
+}
+
+@Composable
 internal fun ClearAllDownloadsDialog(
     storage: StorageState,
     onDismiss: () -> Unit,
@@ -1112,7 +1159,7 @@ internal fun ClearAllDownloadsDialog(
         title = { Text("Clear all downloads?") },
         text = {
             Text(
-                "${storage.downloadedItemCount} items and ${StorageFormatting.formatFileSize(storage.clearableSizeBytes)} will be removed from this device. Library entries stay in your library.",
+                "${storage.clearableItemLabel} and ${StorageFormatting.formatFileSize(storage.clearableSizeBytes)} will be removed from this device. Library entries stay in your library. Imported files are kept.",
                 color = OnSurfaceVariant,
             )
         },
