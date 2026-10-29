@@ -20,6 +20,7 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.download.DownloadRemovalPreferences
+import com.forgeandfable.data.storage.ManagedStorageRoots
 import com.forgeandfable.data.storage.StorageManager
 import com.forgeandfable.domain.player.UpNextPreferences
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
@@ -130,8 +131,16 @@ data class StorageState(
     val repairingItemId: Long? = null,
     val showRepairAllConfirmation: Boolean = false,
     val showClearAllConfirmation: Boolean = false,
+    /** The download row whose "Remove download?" confirmation is showing. */
+    val pendingClearItemId: Long? = null,
     val error: String? = null,
-)
+) {
+    /** Rows "Clear all downloads" acts on: everything except imports. */
+    val clearableItemCount: Int get() = downloadedItems.count { !it.isImported }
+
+    val clearableItemLabel: String
+        get() = if (clearableItemCount == 1) "1 download" else "$clearableItemCount downloads"
+}
 
 data class StorageItemState(
     val id: Long,
@@ -141,6 +150,8 @@ data class StorageItemState(
     val paths: List<String>,
     val fileState: DownloadRecordFileState = DownloadRecordFileState.COMPLETE,
     val missingFileCount: Int = 0,
+    /** A copy of a file the user imported; it is listed but never offered for deletion. */
+    val isImported: Boolean = false,
 )
 
 private fun StorageState.hasOperationInProgress(): Boolean =
@@ -592,6 +603,7 @@ class SettingsViewModel @Inject constructor(
                         paths = paths,
                         fileState = check.state,
                         missingFileCount = check.missingFileCount,
+                        isImported = ManagedStorageRoots.isImported(paths, appContext.filesDir),
                     )
                 }
                 _uiState.value.storageState.copy(
@@ -707,7 +719,17 @@ class SettingsViewModel @Inject constructor(
             )
             runCatching {
                 check(storageManager.deleteAllDownloads()) { "Some downloaded files could not be removed" }
-                libraryRepository.clearAllDownloadStates()
+                // Only rows whose files lived in the downloads folder. Clearing
+                // every DOWNLOADED row also cut imported books off from their
+                // files, which this action never deletes.
+                libraryRepository.getDownloadedItems()
+                    .filterNot { item ->
+                        ManagedStorageRoots.isImported(
+                            downloadPathsFor(item.localFilePath, item.localPartPaths, item.torBoxAudioParts),
+                            appContext.filesDir,
+                        )
+                    }
+                    .forEach { libraryRepository.clearDownloadStateForItem(it.id) }
             }.fold(
                 onSuccess = {
                     _uiState.value = _uiState.value.copy(
@@ -727,9 +749,30 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun clearSingleDownload(itemId: Long) {
+    /** Asks before removing a download; imported books are never offered. */
+    fun requestClearSingleDownload(itemId: Long) {
         val storage = _uiState.value.storageState
         val item = storage.downloadedItems.firstOrNull { it.id == itemId } ?: return
+        if (item.isImported) return
+        _uiState.value = _uiState.value.copy(storageState = storage.copy(pendingClearItemId = itemId))
+    }
+
+    fun dismissClearSingleDownload() {
+        _uiState.value = _uiState.value.copy(
+            storageState = _uiState.value.storageState.copy(pendingClearItemId = null),
+        )
+    }
+
+    fun confirmClearSingleDownload() {
+        val itemId = _uiState.value.storageState.pendingClearItemId ?: return
+        dismissClearSingleDownload()
+        clearSingleDownload(itemId)
+    }
+
+    private fun clearSingleDownload(itemId: Long) {
+        val storage = _uiState.value.storageState
+        val item = storage.downloadedItems.firstOrNull { it.id == itemId } ?: return
+        if (item.isImported) return
         if (storage.activeDownloadCount > 0 || storage.hasOperationInProgress()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(

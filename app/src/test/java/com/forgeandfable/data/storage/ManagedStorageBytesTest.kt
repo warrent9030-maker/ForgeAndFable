@@ -1,6 +1,8 @@
 package com.forgeandfable.data.storage
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -31,7 +33,29 @@ class ManagedStorageBytesTest {
         assertEquals(800L, ManagedStorageRoots.bookBytes(filesDir))
     }
 
-    private fun write(root: File, name: String, size: Int) {
-        File(root, name).apply { parentFile?.mkdirs() }.writeBytes(ByteArray(size))
+    @Test
+    fun importedBooksAreRecognisedSoTheyAreNeverOfferedForDeletion() {
+        // lens ux-2026-10-29-1: the storage list deleted imports in one tap.
+        val filesDir = temp.newFolder("files")
+        val pdf = write(ManagedStorageRoots.imports(filesDir), "paper.pdf", 100)
+        val download = write(ManagedStorageRoots.downloads(filesDir), "a.m4b", 100)
+
+        assertTrue(ManagedStorageRoots.isImported(listOf(pdf.path), filesDir))
+        assertFalse(ManagedStorageRoots.isImported(listOf(download.path), filesDir))
+        assertFalse(ManagedStorageRoots.isImported(listOf(pdf.path, download.path), filesDir))
+        assertFalse(ManagedStorageRoots.isImported(emptyList(), filesDir))
+        // A path that only looks like it is under imports/ after "..".
+        assertFalse(
+            ManagedStorageRoots.isImported(
+                listOf(File(ManagedStorageRoots.imports(filesDir), "../downloads/a.m4b").path),
+                filesDir,
+            ),
+        )
     }
+
+    private fun write(root: File, name: String, size: Int): File =
+        File(root, name).apply {
+            parentFile?.mkdirs()
+            writeBytes(ByteArray(size))
+        }
 }
