@@ -1,5 +1,6 @@
 package com.forgeandfable.domain.epub
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -79,7 +80,50 @@ class EpubBookInfoTest {
         assertEquals(EpubBookInfo(title = null, author = null), info)
     }
 
-    private fun epub(name: String, metadata: String): File {
+    @Test
+    fun epub3CoverImageIsRead() {
+        val file = epub(
+            "cover3.epub",
+            metadata = "<dc:title>Alice</dc:title>",
+            manifest = """<item id="c" href="images/cover%20art.jpg" media-type="image/jpeg" properties="cover-image"/>""",
+            files = mapOf("OEBPS/images/cover art.jpg" to JPEG),
+        )
+
+        assertArrayEquals(JPEG, EpubLibParser().readBookInfo(file)?.cover)
+    }
+
+    @Test
+    fun epub2CoverMetaIsRead() {
+        val file = epub(
+            "cover2.epub",
+            metadata = """<dc:title>Alice</dc:title><meta name="cover" content="cov"/>""",
+            manifest = """<item id="cov" href="../cover.jpg" media-type="image/jpeg"/>""",
+            files = mapOf("cover.jpg" to JPEG),
+        )
+
+        assertArrayEquals(JPEG, EpubLibParser().readBookInfo(file)?.cover)
+    }
+
+    @Test
+    fun aCoverThatIsNotAnImageOrIsMissingIsSkipped() {
+        val file = epub(
+            "nocover.epub",
+            metadata = """<dc:title>Alice</dc:title><meta name="cover" content="page"/>""",
+            manifest = """<item id="page" href="cover.xhtml" media-type="application/xhtml+xml"/>
+                <item id="gone" href="gone.jpg" media-type="image/jpeg" properties="cover-image"/>""",
+        )
+
+        val info = EpubLibParser().readBookInfo(file)
+        assertEquals("Alice", info?.title)
+        assertNull(info?.cover)
+    }
+
+    private fun epub(
+        name: String,
+        metadata: String,
+        manifest: String = "",
+        files: Map<String, ByteArray> = emptyMap(),
+    ): File {
         val file = temp.newFile(name)
         ZipOutputStream(file.outputStream()).use { zip ->
             zip.put(
@@ -96,12 +140,21 @@ class EpubBookInfoTest {
                   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
                     $metadata
                   </metadata>
-                  <manifest/>
+                  <manifest>$manifest</manifest>
                   <spine/>
                 </package>""",
             )
+            files.forEach { (path, bytes) ->
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
         }
         return file
+    }
+
+    private companion object {
+        val JPEG = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3)
     }
 
     private fun ZipOutputStream.put(name: String, text: String) {

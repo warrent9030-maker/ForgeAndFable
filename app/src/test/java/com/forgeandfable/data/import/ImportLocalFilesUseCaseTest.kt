@@ -70,6 +70,17 @@ class ImportLocalFilesUseCaseTest {
         assertEquals(5_000L, repaired.durationMs)
     }
 
+    @Test
+    fun repairTakesTheFilesCoverOnlyWhenTheStubHasNone() {
+        val imported = importedItem(sourceId = "hash-4", copiedPaths = listOf("/b.epub")).copy(coverUrl = "file:///art/import-1.jpg")
+
+        assertEquals("file:///art/import-1.jpg", repairLibraryItem(stubEntity(1L, "hash-4"), imported).coverUrl)
+        assertEquals(
+            "https://covers/kept.jpg",
+            repairLibraryItem(stubEntity(1L, "hash-4").copy(coverUrl = "https://covers/kept.jpg"), imported).coverUrl,
+        )
+    }
+
     private fun stubEntity(
         id: Long,
         sourceId: String,
