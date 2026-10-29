@@ -140,6 +140,17 @@ data class StorageState(
 
     val clearableItemLabel: String
         get() = if (clearableItemCount == 1) "1 download" else "$clearableItemCount downloads"
+
+    /** Header line; imports are counted apart so they don't read as downloads. */
+    val countSummary: String
+        get() {
+            val imported = downloadedItems.size - clearableItemCount
+            return listOfNotNull(
+                "$clearableItemCount downloaded",
+                "$imported imported".takeIf { imported > 0 },
+                "$activeDownloadCount active",
+            ).joinToString(" · ")
+        }
 }
 
 data class StorageItemState(
