@@ -35,6 +35,23 @@ class ReaderThemePreferences(private val preferences: SharedPreferences) {
         preferences.edit { putString(KEY_LINE_SPACING, lineSpacing.id) }
     }
 
+    /** Tap the left or right edge to turn a page; on unless switched off. */
+    fun readTapToTurn(): Boolean = readBoolean(KEY_TAP_TO_TURN, default = true)
+
+    fun writeTapToTurn(enabled: Boolean) {
+        preferences.edit { putBoolean(KEY_TAP_TO_TURN, enabled) }
+    }
+
+    /** Volume keys turn pages; off unless switched on, as on Kindle and Kobo. */
+    fun readVolumeKeysTurn(): Boolean = readBoolean(KEY_VOLUME_KEYS_TURN, default = false)
+
+    fun writeVolumeKeysTurn(enabled: Boolean) {
+        preferences.edit { putBoolean(KEY_VOLUME_KEYS_TURN, enabled) }
+    }
+
+    private fun readBoolean(key: String, default: Boolean): Boolean =
+        runCatching { preferences.getBoolean(key, default) }.getOrDefault(default)
+
     private fun readString(key: String): String? =
         runCatching { preferences.getString(key, null) }.getOrNull()
 
@@ -42,6 +59,8 @@ class ReaderThemePreferences(private val preferences: SharedPreferences) {
         const val KEY = "reader_theme"
         const val KEY_MARGIN = "reader_margin"
         const val KEY_LINE_SPACING = "reader_line_spacing"
+        const val KEY_TAP_TO_TURN = "reader_tap_to_turn"
+        const val KEY_VOLUME_KEYS_TURN = "reader_volume_keys_turn"
         const val FILE = "reader_preferences"
         fun from(context: Context): ReaderThemePreferences = ReaderThemePreferences(
             context.getSharedPreferences(FILE, Context.MODE_PRIVATE),

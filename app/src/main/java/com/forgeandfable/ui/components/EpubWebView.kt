@@ -1,10 +1,13 @@
 package com.forgeandfable.ui.components
 
+import com.forgeandfable.ui.screens.reader.ReaderPageTurns
+import com.forgeandfable.ui.screens.reader.ReaderScrollTurn
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
 import android.view.ActionMode
 import android.view.Menu
+import android.view.MotionEvent
 import android.view.MenuItem
 import android.view.View
 import android.webkit.JavascriptInterface
@@ -29,7 +32,7 @@ import kotlin.math.roundToInt
 /** What the reader asked to do with a text selection. */
 enum class EpubSelectionAction { HIGHLIGHT, NOTE }
 
-@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface", "ClickableViewAccessibility")
 @Composable
 fun EpubWebView(
     html: String,
@@ -44,8 +47,11 @@ fun EpubWebView(
     scrollTarget: EpubScrollTarget? = null,
     onSelectionAction: (EpubSelectionAction, EpubSelection) -> Unit = { _, _ -> },
     onHighlightTapped: (Long) -> Unit = {},
-    /** A plain tap on the page (no highlight, link or selection under it). */
-    onPageTapped: () -> Unit = {},
+    /**
+     * A plain tap on the page (no highlight, link or selection under it), with
+     * where it landed across the page: 0 at the left edge, 1 at the right.
+     */
+    onPageTapped: (xFraction: Double) -> Unit = {},
     /** The sentence being read aloud ([epubSpeakingJson]), kept marked and on screen; null for none. */
     speakingJson: String? = null,
     pageHandle: EpubPageHandle? = null,
@@ -127,7 +133,7 @@ fun EpubWebView(
                     addJavascriptInterface(
                         ReaderBridge(
                             onTapped = { id -> post { currentOnHighlightTapped(id) } },
-                            onPage = { post { currentOnPageTapped() } },
+                            onPage = { x -> post { currentOnPageTapped(x) } },
                         ),
                         EPUB_BRIDGE_NAME,
                     )
@@ -139,6 +145,13 @@ fun EpubWebView(
                             evaluateJavascript("window.forgeReader && forgeReader.clearSelection()", null)
                             parseEpubSelection(result)?.let { currentOnSelectionAction(action, it) }
                         }
+                    }
+                    // Lets an opening scroll stop following the page once the reader touches it.
+                    setOnTouchListener { view, event ->
+                        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                            (view.tag as? EpubDocumentState)?.touched = true
+                        }
+                        false
                     }
                     setOnScrollChangeListener { view, _, scrollY, _, _ ->
                         val webView = view as WebView
@@ -273,6 +286,19 @@ private class ReaderWebView(context: Context) : WebView(context) {
 class EpubPageHandle {
     internal var webView: WebView? = null
 
+    /**
+     * Scrolls one screen forward or back ([ReaderPageTurns.scrollTurn]), or
+     * calls [onChapterEdge] when the chapter's end or start is already showing.
+     */
+    fun turn(forward: Boolean, onChapterEdge: () -> Unit) {
+        val view = webView ?: return
+        (view.tag as? EpubDocumentState)?.touched = true
+        when (val turn = ReaderPageTurns.scrollTurn(view.scrollY, view.scrollableContentHeight(), view.height, forward)) {
+            is ReaderScrollTurn.ScrollTo -> view.scrollTo(0, turn.y)
+            ReaderScrollTurn.ChapterEdge -> onChapterEdge()
+        }
+    }
+
     /** The body-text offset at the top of the screen, or null when the page cannot tell. */
     fun firstVisibleTextOffset(callback: (Int?) -> Unit) {
         val view = webView ?: return callback(null)
@@ -285,18 +311,21 @@ class EpubPageHandle {
 /** The only object the page script can reach. It accepts a highlight id and nothing else. */
 private class ReaderBridge(
     private val onTapped: (Long) -> Unit,
-    private val onPage: () -> Unit,
+    private val onPage: (Double) -> Unit,
 ) {
     @JavascriptInterface
     fun onHighlightTapped(id: String?) {
         id?.toLongOrNull()?.let(onTapped)
     }
 
-    /** A tap on the page that hit no highlight or link. */
+    /** A tap on the page that hit no highlight or link, and how far across the page it landed. */
     @JavascriptInterface
-    fun onPageTapped() = onPage()
+    fun onPageTapped(xFraction: String?) = onPage(xFraction?.toDoubleOrNull()?.coerceIn(0.0, 1.0) ?: Double.NaN)
 }
 
+private const val SCROLL_SETTLE_MIN_ATTEMPTS = 3
+private const val SCROLL_SETTLE_MAX_ATTEMPTS = 15
+private const val SCROLL_SETTLE_DELAY_MS = 100L
 private const val EPUB_PATH = "/epub/"
 private const val ASSET_PATH = "/assets/"
 private const val EPUB_ORIGIN = "https://appassets.androidplatform.net$EPUB_PATH"
@@ -309,6 +338,8 @@ private class EpubDocumentState(
     var highlightsJson: String,
     var speakingJson: String?,
     var loaded: Boolean = false,
+    /** The reader has touched or turned this page since it loaded. */
+    var touched: Boolean = false,
 )
 
 private fun newScriptNonce(): String {
@@ -333,8 +364,24 @@ private fun WebView.scrollToTarget(target: EpubScrollTarget, fallbackFraction: D
 private fun WebView.scrollableContentHeight(): Int =
     (contentHeight * resources.displayMetrics.density - height).roundToInt().coerceAtLeast(0)
 
-private fun WebView.scrollToFraction(fraction: Double) {
-    scrollTo(0, (scrollableContentHeight() * fraction.coerceIn(0.0, 1.0)).roundToInt())
+/**
+ * Scrolls to [fraction] of the chapter and keeps following it while the page
+ * settles. When a chapter reports loaded, its height can still be the
+ * previous chapter's, or not laid out yet, so a single scroll landed short:
+ * "back from a chapter's start" stopped well before the previous chapter's
+ * end, and reopening near a chapter's end could open at its top. Following
+ * stops once the position holds, or as soon as the reader touches or turns
+ * the page.
+ */
+private fun WebView.scrollToFraction(fraction: Double, attempt: Int = 0, lastY: Int = -1) {
+    if (attempt > 0 && (tag as? EpubDocumentState)?.touched == true) return
+    val y = (scrollableContentHeight() * fraction.coerceIn(0.0, 1.0)).roundToInt()
+    scrollTo(0, y)
+    if (fraction <= 0.0) return
+    val settled = attempt >= SCROLL_SETTLE_MIN_ATTEMPTS && y == lastY
+    if (!settled && attempt < SCROLL_SETTLE_MAX_ATTEMPTS) {
+        postDelayed({ scrollToFraction(fraction, attempt + 1, y) }, SCROLL_SETTLE_DELAY_MS)
+    }
 }
 
 internal fun epubChapterBase(chapterHref: String): String {

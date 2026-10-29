@@ -1,5 +1,7 @@
 package com.forgeandfable.ui.screens.reader
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +48,10 @@ internal fun ReaderPageStyleSheet(
     onTheme: (ReaderTheme) -> Unit,
     onMargin: (ReaderMargin) -> Unit,
     onLineSpacing: (ReaderLineSpacing) -> Unit,
+    tapToTurn: Boolean,
+    volumeKeysTurn: Boolean,
+    onTapToTurn: (Boolean) -> Unit,
+    onVolumeKeysTurn: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -76,7 +82,32 @@ internal fun ReaderPageStyleSheet(
                 onLineSpacing = onLineSpacing,
                 unselectedColor = SurfaceContainerHigh,
             )
+            Spacer(Modifier.height(16.dp))
+            PageTurnSwitch("Tap edges to turn pages", "Left and right quarter of the page", tapToTurn, onTapToTurn)
+            PageTurnSwitch(
+                "Volume keys turn pages",
+                "Not while read-aloud or an audiobook plays",
+                volumeKeysTurn,
+                onVolumeKeysTurn,
+            )
         }
+    }
+}
+
+@Composable
+private fun PageTurnSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = OnSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

@@ -1,5 +1,8 @@
 package com.forgeandfable.ui.screens.reader
 
+import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.domain.player.showsPauseButton
+import kotlinx.coroutines.flow.update
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -75,6 +78,8 @@ data class ReaderUiState(
     val readerTheme: ReaderTheme = ReaderTheme.DARK,
     val readerMargin: ReaderMargin = ReaderMargin.NORMAL,
     val readerLineSpacing: ReaderLineSpacing = ReaderLineSpacing.NORMAL,
+    val tapToTurn: Boolean = true,
+    val volumeKeysTurn: Boolean = false,
     val currentPage: Int = 0,
     val totalPages: Int = 0,
     val pdfBitmap: Bitmap? = null,
@@ -130,6 +135,7 @@ class ReaderViewModel @Inject constructor(
     private val pdfPageRenderer: PdfPageRenderer,
     private val snackbarController: SnackbarController,
     private val readAloudController: ReadAloudController,
+    private val playerManager: ForgePlayerManager,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -146,6 +152,8 @@ class ReaderViewModel @Inject constructor(
             readerTheme = pagePreferences.read(),
             readerMargin = pagePreferences.readMargin(),
             readerLineSpacing = pagePreferences.readLineSpacing(),
+            tapToTurn = pagePreferences.readTapToTurn(),
+            volumeKeysTurn = pagePreferences.readVolumeKeysTurn(),
         ),
     )
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
@@ -490,6 +498,38 @@ class ReaderViewModel @Inject constructor(
                 goToPdfPage(PdfPaging.stepTarget(state.currentPage, pdfPendingPage, -1, state.totalPages))
         }
     }
+
+    /**
+     * A page turn that ran off the end of the chapter: the next one opens at
+     * its top. Nothing happens past the last chapter.
+     */
+    fun nextChapterFromEnd() {
+        val state = _uiState.value
+        if (state.chapterIndex < state.totalChapters - 1) goToChapter(state.chapterIndex + 1, scrollFraction = 0.0)
+    }
+
+    /** A page turn back from a chapter's start: the previous one opens at its end. */
+    fun previousChapterAtEnd() {
+        val state = _uiState.value
+        if (state.chapterIndex > 0) goToChapter(state.chapterIndex - 1, scrollFraction = 1.0)
+    }
+
+    fun setTapToTurn(enabled: Boolean) {
+        pagePreferences.writeTapToTurn(enabled)
+        _uiState.update { it.copy(tapToTurn = enabled) }
+    }
+
+    fun setVolumeKeysTurn(enabled: Boolean) {
+        pagePreferences.writeVolumeKeysTurn(enabled)
+        _uiState.update { it.copy(volumeKeysTurn = enabled) }
+    }
+
+    /** The volume keys stay as volume while read-aloud or an audiobook plays. */
+    fun volumeKeysTurnPages(): Boolean = ReaderPageTurns.volumeKeysTurnPages(
+        settingOn = _uiState.value.volumeKeysTurn,
+        readAloudPlaying = readAloud.value.isPlaying,
+        audiobookPlaying = playerManager.playbackState.value.showsPauseButton,
+    )
 
     fun updateEpubScrollFraction(fraction: Double) {
         _uiState.value = _uiState.value.copy(

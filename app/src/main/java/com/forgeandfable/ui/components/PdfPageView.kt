@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.components
 
+import androidx.compose.runtime.rememberUpdatedState
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -31,7 +32,14 @@ import androidx.compose.material3.TextButton
 fun PdfPageView(
     bitmap: Bitmap,
     modifier: Modifier = Modifier,
+    /**
+     * A single tap, with where it landed across the page: 0 at the left edge,
+     * 1 at the right. The double-tap zoom below consumes taps, so a tap
+     * detector outside this view never saw one.
+     */
+    onTap: (xFraction: Double) -> Unit = {},
 ) {
+    val currentOnTap by rememberUpdatedState(onTap)
     var scale by remember(bitmap) { mutableFloatStateOf(1f) }
     var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -58,6 +66,7 @@ fun PdfPageView(
                 .fillMaxSize()
                 .pointerInput(bitmap) {
                     detectTapGestures(
+                        onTap = { position -> currentOnTap(position.x.toDouble() / size.width.coerceAtLeast(1)) },
                         onDoubleTap = {
                             if (scale > FIT_ZOOM_THRESHOLD) {
                                 scale = MIN_ZOOM
