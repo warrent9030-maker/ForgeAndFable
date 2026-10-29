@@ -18,6 +18,14 @@ enum class PlaybackPhase {
     }
 }
 
+/**
+ * Whether the play/pause control should offer Pause. Media3 keeps
+ * playWhenReady true once a book ends, so playWhenReady alone showed Pause
+ * on a stopped book (WAR-52); an ended book offers Play, which restarts it.
+ */
+val PlaybackState.showsPauseButton: Boolean
+    get() = playWhenReady && phase != PlaybackPhase.ENDED
+
 val PlaybackState.statusMessage: String?
     get() = when (phase) {
         PlaybackPhase.SUPPRESSED -> "Playback is waiting for audio focus. Another app may be using audio."

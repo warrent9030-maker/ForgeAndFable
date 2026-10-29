@@ -1,5 +1,6 @@
 package com.forgeandfable
 
+import com.forgeandfable.domain.player.showsPauseButton
 import com.forgeandfable.domain.player.statusMessage
 import android.content.Intent
 import androidx.compose.runtime.mutableStateOf
@@ -202,7 +203,7 @@ class MainActivity : ComponentActivity() {
                                             trailingSubtitle = PlaybackUx.compactRemainingLabel(
                                                 playbackProgress.bookRemainingMs,
                                             ),
-                                            isPlaying = playerState.playWhenReady,
+                                            isPlaying = playerState.showsPauseButton,
                                             statusMessage = playerState.statusMessage,
                                             coverUrl = playerState.coverUrl,
                                             onPlayPauseClick = playerManager::togglePlayPause,

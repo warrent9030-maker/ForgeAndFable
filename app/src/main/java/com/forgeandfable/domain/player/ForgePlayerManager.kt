@@ -849,7 +849,8 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun togglePlayPause() {
-        if (_playbackState.value.playWhenReady) pause() else play()
+        // Matches the icon: an ended book shows Play, and play() restarts it.
+        if (_playbackState.value.showsPauseButton) pause() else play()
     }
 
     /**

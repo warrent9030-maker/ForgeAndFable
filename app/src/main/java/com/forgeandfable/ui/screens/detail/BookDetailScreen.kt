@@ -1,6 +1,7 @@
 package com.forgeandfable.ui.screens.detail
 
 import com.forgeandfable.ui.components.DownloadStatusText
+import com.forgeandfable.domain.player.showsPauseButton
 import com.forgeandfable.domain.player.statusMessage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -655,7 +656,7 @@ fun BookDetailScreen(
                     subtitle = currentChapterLabel.ifBlank { playerState.currentAuthor },
                     progressFraction = playbackProgress.chapterProgressFraction,
                     trailingSubtitle = PlaybackUx.compactRemainingLabel(playbackProgress.bookRemainingMs),
-                    isPlaying = playerState.playWhenReady,
+                    isPlaying = playerState.showsPauseButton,
                     statusMessage = playerState.statusMessage,
                     coverUrl = playerState.coverUrl,
                     onPlayPauseClick = viewModel::togglePlayPause,
