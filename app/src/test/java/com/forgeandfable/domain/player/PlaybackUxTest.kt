@@ -285,4 +285,12 @@ class PlaybackUxTest {
 
         assertEquals(90_000L, PlaybackUx.scrubPositionMs(metrics, 0.75f))
     }
+
+    @Test
+    fun `only a speed other than normal counts as a custom speed`() {
+        assertEquals(false, PlaybackUx.isCustomSpeed(1f))
+        assertEquals(false, PlaybackUx.isCustomSpeed(1.0001f))
+        assertEquals(true, PlaybackUx.isCustomSpeed(1.5f))
+        assertEquals(true, PlaybackUx.isCustomSpeed(0.75f))
+    }
 }
