@@ -48,6 +48,19 @@ object ManagedStorageRoots {
         }
     }
 
+    /**
+     * Files in the downloads folder that no library item points at, such as
+     * an earlier copy left behind when a book was downloaded again. Unfinished
+     * `.part` files are left out: they belong to a transfer.
+     */
+    fun unlinkedDownloads(filesDir: File, linkedPaths: Collection<String>): List<File> {
+        val linked = linkedPaths.mapNotNull { runCatching { File(it).canonicalPath }.getOrNull() }.toSet()
+        return downloads(filesDir).walkTopDown()
+            .filter { it.isFile && !(it.name.startsWith(".") && it.name.endsWith(".part")) }
+            .filter { file -> runCatching { file.canonicalPath }.getOrNull() !in linked }
+            .toList()
+    }
+
     fun bytesUnder(dir: File): Long =
         dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 }
@@ -61,9 +74,9 @@ class StorageManager @Inject constructor(
         ManagedStorageRoots.bookBytes(context.filesDir)
     }
 
-    /** Only what "Clear all downloads" removes; imports are kept. */
-    suspend fun totalDownloadSizeBytes(): Long = withContext(Dispatchers.IO) {
-        ManagedStorageRoots.bytesUnder(downloadsDir())
+    /** Path and size of each file in the downloads folder that no book points at. */
+    suspend fun unlinkedDownloads(linkedPaths: Collection<String>): List<Pair<String, Long>> = withContext(Dispatchers.IO) {
+        ManagedStorageRoots.unlinkedDownloads(context.filesDir, linkedPaths).map { it.absolutePath to it.length() }
     }
 
     suspend fun fileSizeBytes(absolutePath: String?): Long = withContext(Dispatchers.IO) {

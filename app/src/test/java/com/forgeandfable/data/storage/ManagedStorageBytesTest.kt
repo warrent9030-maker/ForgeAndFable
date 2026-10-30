@@ -58,4 +58,20 @@ class ManagedStorageBytesTest {
             parentFile?.mkdirs()
             writeBytes(ByteArray(size))
         }
+
+    /** Lens ux-2026-10-30-4: a second copy of a downloaded book sat in downloads/, counted but never listed. */
+    @Test
+    fun filesNoBookPointsAtAreUnlinkedButTransfersAndLinkedFilesAreNot() {
+        val filesDir = temp.newFolder("files")
+        val downloads = ManagedStorageRoots.downloads(filesDir)
+        val linked = write(downloads, "Alice_Book_1.m4b", 800)
+        val copy = write(downloads, "Alice_Book_1 (2).m4b", 800)
+        val part = write(downloads, "torbox/part-2.mp3", 300)
+        write(downloads, ".Alice_Book_2.m4b.1234.part", 50)
+
+        val unlinked = ManagedStorageRoots.unlinkedDownloads(filesDir, listOf(linked.path, part.path))
+
+        assertEquals(listOf(copy.canonicalPath), unlinked.map { it.canonicalPath })
+        assertTrue(ManagedStorageRoots.unlinkedDownloads(filesDir, listOf(linked.path, copy.path, part.path)).isEmpty())
+    }
 }
