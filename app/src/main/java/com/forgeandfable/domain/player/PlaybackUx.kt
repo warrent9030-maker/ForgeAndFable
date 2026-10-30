@@ -34,12 +34,14 @@ object PlaybackUx {
     fun remainingTimerMs(endsAtMs: Long?, nowMs: Long): Long? =
         endsAtMs?.minus(nowMs)?.coerceAtLeast(0L)
 
-    fun sleepTimerStatus(state: PlaybackState): String =
-        when {
+    fun sleepTimerStatus(state: PlaybackState): String {
+        val status = when {
             state.sleepTimerIsFading -> "Fading out\u2026"
             state.sleepTimerIsEndOfChapter -> "Stops after chapter"
             else -> sleepTimerStatus(state.sleepTimerRemainingMs)
         }
+        return if (state.sleepTimerIsAutomatic) "automatic, $status" else status
+    }
 
     fun sleepTimerStatus(remainingMs: Long?): String =
         when {

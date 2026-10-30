@@ -29,6 +29,8 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.data.storage.DownloadRecordFileState
 import com.forgeandfable.data.storage.classifyDownloadRecordFiles
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
+import com.forgeandfable.domain.player.BedtimeSleepTimer
+import com.forgeandfable.domain.player.BedtimeTimerSettings
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import com.forgeandfable.domain.player.ResumeRewindResolver
@@ -89,6 +91,7 @@ data class SettingsUiState(
     val shakeResetWindowStart: Int = 22,  // default 10pm
     val shakeResetWindowEnd: Int = 7,     // default 7am
     val fadeOutAtChapterEnd: Boolean = false,
+    val bedtimeTimer: BedtimeTimerSettings = BedtimeTimerSettings(),
     val kindleEmail: String = "",
     val kindleEmailError: String? = null,
     val isSaving: Boolean = false,
@@ -234,6 +237,7 @@ class SettingsViewModel @Inject constructor(
     private val playerManager: ForgePlayerManager,
     private val readAloudController: ReadAloudController,
     private val readAloudPreferences: ReadAloudPreferences,
+    private val bedtimeSleepTimer: BedtimeSleepTimer,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -246,6 +250,7 @@ class SettingsViewModel @Inject constructor(
             readerTheme = readerPagePreferences.read(),
             removeDownloadsWhenFinished = downloadRemovalPreferences.removeWhenFinished,
             continueToNextInSeries = upNextPreferences.continueSeries,
+            bedtimeTimer = bedtimeSleepTimer.settings(),
             readerMargin = readerPagePreferences.readMargin(),
             readerLineSpacing = readerPagePreferences.readLineSpacing(),
             readAloudRate = readAloudPreferences.speechRate(),
@@ -485,6 +490,13 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** Saved at once; it only changes what happens when a book ends. */
+    /** The automatic sleep timer saves as it's changed, like Up next. */
+    fun updateBedtimeTimer(change: (BedtimeTimerSettings) -> BedtimeTimerSettings) {
+        val next = change(_uiState.value.bedtimeTimer)
+        bedtimeSleepTimer.update(next)
+        _uiState.value = _uiState.value.copy(bedtimeTimer = next)
+    }
+
     fun toggleContinueToNextInSeries(enabled: Boolean) {
         upNextPreferences.continueSeries = enabled
         _uiState.value = _uiState.value.copy(continueToNextInSeries = enabled)
