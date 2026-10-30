@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -137,6 +138,12 @@ class OpdsBrowseViewModel @Inject constructor(
 
     fun downloadState(acquisition: OpdsAcquisition): Flow<OpdsDownloadState> =
         catalogue?.let { downloads.observe(it, acquisition) } ?: flowOf(OpdsDownloadState.Idle)
+
+    /** Whether one of the book's downloads is in the library, for its card in the list. */
+    fun inLibrary(entry: OpdsEntry): Flow<Boolean> {
+        if (entry.acquisitions.isEmpty()) return flowOf(false)
+        return combine(entry.acquisitions.map(::downloadState)) { states -> states.any { it is OpdsDownloadState.Done } }
+    }
 
     fun download(entry: OpdsEntry, acquisition: OpdsAcquisition) {
         val current = catalogue ?: return
