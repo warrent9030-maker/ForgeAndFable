@@ -17,6 +17,15 @@ import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.forgeandfable.domain.player.UpNextCountdown
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,11 +82,30 @@ class NextUpSlotTest {
             }
         }
 
-        composeRule.onNodeWithText("Cancel").performClick()
-        composeRule.onNodeWithText("Play now").performClick()
+        composeRule.onNodeWithContentDescription("Cancel Up next").assertTouchHeightIsEqualTo(48.dp).performClick()
+        composeRule.onNodeWithContentDescription("Play $longTitle now").assertTouchHeightIsEqualTo(48.dp).performClick()
 
         assertEquals(1, cancelled)
         assertEquals(1, playedNow)
+    }
+
+    @Test
+    fun theCountdownShowsTheStartOfTheTitleAtLargeFontScaleOnA411dpPhone() {
+        composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
+                Box(Modifier.width(411.dp).padding(horizontal = 20.dp)) {
+                    NextUpSlot(nextUp = pick, upNext = countdown, onClearPick = {}, onCancelUpNext = {}, onPlayUpNextNow = {})
+                }
+            }
+        }
+
+        val label = composeRule.onNodeWithText("Up next in 5s", substring = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val visible = layouts.single().let { it.layoutInput.text.text.substring(0, it.getLineEnd(0, visibleEnd = true)) }
+        // Lens asked for at least "Alice's Adventures…"; this title's start is as long.
+        assertTrue(visible, visible.startsWith("Up next in 5s: Through the Look"))
     }
 
     @Test
