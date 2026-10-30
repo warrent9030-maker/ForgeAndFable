@@ -892,6 +892,7 @@ internal fun StorageSection(
     onClearSingle: (Long) -> Unit,
     onRepairAll: () -> Unit,
     onRepairSingle: (Long) -> Unit,
+    onRemoveUnlinked: () -> Unit,
 ) {
     SectionHeader("Storage")
     Box(
@@ -967,7 +968,7 @@ internal fun StorageSection(
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = onClearAll,
-                enabled = storage.clearableItemCount > 0 &&
+                enabled = storage.canClearAll &&
                     storage.activeDownloadCount == 0 &&
                     !storage.isScanning &&
                     !storage.isClearing &&
@@ -989,13 +990,23 @@ internal fun StorageSection(
             }
 
             Spacer(Modifier.height(12.dp))
-            if (storage.downloadedItems.isEmpty()) {
+            if (storage.unlinkedFiles.isNotEmpty()) {
+                UnlinkedFilesRow(
+                    storage = storage,
+                    enabled = storage.activeDownloadCount == 0 &&
+                        !storage.isScanning &&
+                        !storage.isClearing &&
+                        storage.clearingItemId == null,
+                    onRemove = onRemoveUnlinked,
+                )
+            }
+            if (storage.downloadedItems.isEmpty() && storage.unlinkedFiles.isEmpty()) {
                 Text(
                     "No downloads yet",
                     style = MaterialTheme.typography.bodyMedium,
                     color = OnSurfaceVariant,
                 )
-            } else {
+            } else if (storage.downloadedItems.isNotEmpty()) {
                 var showAllDownloads by remember { mutableStateOf(false) }
                 val collapsedLimit = 20
                 val visibleDownloads = if (showAllDownloads) {
@@ -1091,6 +1102,78 @@ private fun StorageItemRow(
     }
 }
 
+/**
+ * Files in the downloads folder that no book points at, such as an earlier
+ * copy of a book downloaded twice. Shown so the Clear all figure adds up.
+ */
+@Composable
+private fun UnlinkedFilesRow(storage: StorageState, enabled: Boolean, onRemove: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Unlinked files", style = MaterialTheme.typography.labelLarge, color = OnSurface, maxLines = 1)
+            Text(
+                "${storage.unlinkedFileLabel} · ${StorageFormatting.formatFileSize(storage.unlinkedSizeBytes)} · not part of any book",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onRemove, enabled = enabled) {
+            Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = "Remove unlinked files",
+                tint = if (enabled) Error else OnSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun RemoveUnlinkedFilesDialog(
+    storage: StorageState,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remove unlinked files?") },
+        text = {
+            Text(
+                "Frees ${StorageFormatting.formatFileSize(storage.unlinkedSizeBytes)} on this device. " +
+                    "${if (storage.unlinkedFiles.size == 1) "This file" else "These ${storage.unlinkedFiles.size} files"} " +
+                    "in the downloads folder ${if (storage.unlinkedFiles.size == 1) "isn't" else "aren't"} part of any book in your library. " +
+                    "Your books and downloads are kept.",
+                color = OnSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            Text(
+                "Remove",
+                color = Error,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onConfirm)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        },
+        dismissButton = {
+            Text(
+                "Cancel",
+                color = OnSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        },
+        containerColor = SurfaceContainer,
+    )
+}
+
 @Composable
 internal fun RepairMissingDownloadsDialog(
     storage: StorageState,
@@ -1159,7 +1242,7 @@ internal fun ClearAllDownloadsDialog(
         title = { Text("Clear all downloads?") },
         text = {
             Text(
-                "${storage.clearableItemLabel} and ${StorageFormatting.formatFileSize(storage.clearableSizeBytes)} will be removed from this device. Library entries stay in your library. Imported files are kept.",
+                storage.clearAllSummary,
                 color = OnSurfaceVariant,
             )
         },

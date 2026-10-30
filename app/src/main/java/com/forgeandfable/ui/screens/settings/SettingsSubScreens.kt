@@ -130,6 +130,7 @@ fun DownloadsSettingsScreen(
             onClearSingle = viewModel::requestClearSingleDownload,
             onRepairAll = viewModel::showRepairAllConfirmation,
             onRepairSingle = viewModel::repairMissingDownloadRecord,
+            onRemoveUnlinked = viewModel::requestRemoveUnlinkedFiles,
         )
         SettingsSaveButton(uiState = uiState, onSave = viewModel::saveSettings)
     }
@@ -150,6 +151,13 @@ fun DownloadsSettingsScreen(
                 onConfirm = viewModel::confirmClearSingleDownload,
             )
         }
+    if (uiState.storageState.showRemoveUnlinkedConfirmation) {
+        RemoveUnlinkedFilesDialog(
+            storage = uiState.storageState,
+            onDismiss = viewModel::dismissRemoveUnlinkedFiles,
+            onConfirm = viewModel::removeUnlinkedFiles,
+        )
+    }
     if (uiState.storageState.showClearAllConfirmation) {
         ClearAllDownloadsDialog(
             storage = uiState.storageState,

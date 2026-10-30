@@ -21,6 +21,7 @@ import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRepository
 import com.forgeandfable.data.download.DownloadRemovalPreferences
 import com.forgeandfable.data.storage.ManagedStorageRoots
+import com.forgeandfable.data.storage.StorageFormatting
 import com.forgeandfable.data.storage.StorageManager
 import com.forgeandfable.domain.player.UpNextPreferences
 import com.forgeandfable.domain.download.DebridDownloadRetryWorker
@@ -118,8 +119,12 @@ data class BackupState(
 
 data class StorageState(
     val totalSizeBytes: Long = 0L,
-    /** The downloads folder only, which is what "Clear all downloads" deletes. */
+    /** What "Clear all downloads" deletes: the listed downloads plus [unlinkedSizeBytes]. */
     val clearableSizeBytes: Long = 0L,
+    /** Files in the downloads folder that belong to no book, listed as a row of their own. */
+    val unlinkedFiles: List<String> = emptyList(),
+    val unlinkedSizeBytes: Long = 0L,
+    val showRemoveUnlinkedConfirmation: Boolean = false,
     val downloadedItemCount: Int = 0,
     val activeDownloadCount: Int = 0,
     val downloadedItems: List<StorageItemState> = emptyList(),
@@ -140,6 +145,27 @@ data class StorageState(
 
     val clearableItemLabel: String
         get() = if (clearableItemCount == 1) "1 download" else "$clearableItemCount downloads"
+
+    val unlinkedFileLabel: String
+        get() = if (unlinkedFiles.size == 1) "1 file" else "${unlinkedFiles.size} files"
+
+    val canClearAll: Boolean get() = clearableItemCount > 0 || unlinkedFiles.isNotEmpty()
+
+    /**
+     * The "Clear all downloads?" summary. Its sizes add up to the rows listed;
+     * it used to give the whole folder's size next to the row count, so an
+     * unlisted leftover file doubled the figure (lens ux-2026-10-30-4).
+     */
+    val clearAllSummary: String
+        get() {
+            val removed = when {
+                unlinkedFiles.isEmpty() -> "$clearableItemLabel and ${StorageFormatting.formatFileSize(clearableSizeBytes)}"
+                clearableItemCount == 0 -> "${StorageFormatting.formatFileSize(unlinkedSizeBytes)} of unlinked files"
+                else -> "$clearableItemLabel (${StorageFormatting.formatFileSize(clearableSizeBytes - unlinkedSizeBytes)}) and " +
+                    "${StorageFormatting.formatFileSize(unlinkedSizeBytes)} of unlinked files"
+            }
+            return "$removed will be removed from this device. Library entries stay in your library. Imported files are kept."
+        }
 
     /** Header line; imports are counted apart so they don't read as downloads. */
     val countSummary: String
@@ -600,6 +626,10 @@ class SettingsViewModel @Inject constructor(
             )
             runCatching {
                 val downloadedItems = libraryRepository.getDownloadedItems()
+                val linkedPaths = libraryRepository.getAllItems().flatMap { item ->
+                    downloadPathsFor(item.localFilePath, item.localPartPaths, item.torBoxAudioParts)
+                }
+                val unlinked = storageManager.unlinkedDownloads(linkedPaths)
                 val itemStates = downloadedItems.map { item ->
                     val paths = downloadPathsFor(item.localFilePath, item.localPartPaths, item.torBoxAudioParts)
                     val check = classifyDownloadRecordFiles(
@@ -619,7 +649,10 @@ class SettingsViewModel @Inject constructor(
                 }
                 _uiState.value.storageState.copy(
                     totalSizeBytes = storageManager.totalBookSizeBytes(),
-                    clearableSizeBytes = storageManager.totalDownloadSizeBytes(),
+                    clearableSizeBytes = itemStates.filterNot { it.isImported }.sumOf { it.sizeBytes } +
+                        unlinked.sumOf { it.second },
+                    unlinkedFiles = unlinked.map { it.first },
+                    unlinkedSizeBytes = unlinked.sumOf { it.second },
                     downloadedItemCount = downloadedItems.size,
                     missingDownloadItemCount = itemStates.count { it.fileState != DownloadRecordFileState.COMPLETE },
                     downloadedItems = itemStates,
@@ -635,6 +668,45 @@ class SettingsViewModel @Inject constructor(
                         storageState = _uiState.value.storageState.copy(
                             isScanning = false,
                             error = error.message ?: "Storage scan failed",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun requestRemoveUnlinkedFiles() {
+        val storage = _uiState.value.storageState
+        if (storage.unlinkedFiles.isEmpty()) return
+        _uiState.value = _uiState.value.copy(storageState = storage.copy(showRemoveUnlinkedConfirmation = true))
+    }
+
+    fun dismissRemoveUnlinkedFiles() {
+        _uiState.value = _uiState.value.copy(
+            storageState = _uiState.value.storageState.copy(showRemoveUnlinkedConfirmation = false),
+        )
+    }
+
+    /** Deletes only the files listed as unlinked; no library entry is touched. */
+    fun removeUnlinkedFiles() {
+        val storage = _uiState.value.storageState
+        if (storage.unlinkedFiles.isEmpty() || storage.activeDownloadCount > 0 || storage.hasOperationInProgress()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                storageState = storage.copy(isClearing = true, showRemoveUnlinkedConfirmation = false, error = null),
+            )
+            runCatching {
+                check(storageManager.deleteFiles(storage.unlinkedFiles)) { "Some files could not be removed" }
+            }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(storageState = _uiState.value.storageState.copy(isClearing = false))
+                    scanStorage()
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(
+                            isClearing = false,
+                            error = error.message ?: "Could not remove unlinked files",
                         ),
                     )
                 },
