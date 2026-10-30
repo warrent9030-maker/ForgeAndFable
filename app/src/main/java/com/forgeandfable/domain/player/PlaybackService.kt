@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,6 +50,9 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var playerManager: ForgePlayerManager
     @Inject lateinit var carMediaSessionCallback: CarMediaSessionCallback
     @Inject lateinit var readAloudController: ReadAloudController
+    @Inject lateinit var upNextController: UpNextController
+    private var bookEndHold: Job? = null
+    private var bookEndHeldItemId: Long? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -84,6 +88,43 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaLibrarySession
+    }
+
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        super.onUpdateNotification(session, startInForegroundRequired || holdThroughBookEnd(session))
+    }
+
+    /**
+     * Media3 leaves the foreground when a book ends. With the app in the
+     * background Android then refuses to let the service back in for the
+     * next book, so Up next played on under the old book's notification and
+     * without a foreground service (WAR-57). Instead the service stays in the
+     * foreground until Up next has started the next book or let it go.
+     */
+    private fun holdThroughBookEnd(session: MediaSession): Boolean {
+        if (bookEndHold?.isActive == true) return true
+        val ended = session.player.playbackState == Player.STATE_ENDED
+        if (!ended) bookEndHeldItemId = null
+        val itemId = playerManager.playbackState.value.libraryItemId
+        if (!BookEndForeground.shouldHold(ended, itemId, bookEndHeldItemId)) return false
+        bookEndHeldItemId = itemId
+        bookEndHold = serviceScope.launch {
+            // Up next hears of the end a moment after Media3 does.
+            val movingOn = withTimeoutOrNull(BookEndForeground.DECIDE_MS) { upNextController.movingOn.first { it } } != null
+            if (movingOn) upNextController.movingOn.first { !it }
+            bookEndHold = null
+            val player = session.player
+            // What Media3 itself would decide now: foreground only while playing.
+            val playing = player.playWhenReady &&
+                (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+            try {
+                onUpdateNotification(session, playing)
+            } catch (refused: IllegalStateException) {
+                // Media3 guards its own calls the same way.
+                Log.w(TAG, "Foreground refused after a book ended", refused)
+            }
+        }
+        return true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
