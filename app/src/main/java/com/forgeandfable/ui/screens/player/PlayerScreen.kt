@@ -1,5 +1,13 @@
 package com.forgeandfable.ui.screens.player
 
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import kotlin.math.roundToInt
+import com.forgeandfable.domain.player.EqualizerPreset
+import com.forgeandfable.domain.player.EqualizerSetting
+import com.forgeandfable.domain.player.EqualizerCurves
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GraphicEq
 import com.forgeandfable.domain.player.showsPauseButton
@@ -293,6 +301,7 @@ fun PlayerScreen(
                 onSetSleepTimer = viewModel::setSleepTimer,
                 onExtendSleepTimer = viewModel::extendSleepTimer,
                 onSetVolumeBoost = viewModel::setVolumeBoost,
+                onSetEqualizer = viewModel::setEqualizer,
                 onToggleSkipSilence = viewModel::toggleSkipSilence,
                 onOpenNotes = { showBookmarks = true },
                 onOpenChapters = { showChapters = true },
@@ -907,6 +916,7 @@ private fun PlayerUtilityChips(
     onSetSleepTimer: (SleepTimerPreset) -> Unit,
     onExtendSleepTimer: () -> Unit,
     onSetVolumeBoost: (VolumeBoost) -> Unit,
+    onSetEqualizer: (EqualizerSetting) -> Unit,
     onToggleSkipSilence: () -> Unit,
     onOpenNotes: () -> Unit,
     onOpenChapters: () -> Unit,
@@ -959,6 +969,14 @@ private fun PlayerUtilityChips(
                 selected = expandedPanel == PlayerOptionPanel.VolumeBoost || state.volumeBoost != VolumeBoost.OFF,
                 accessibilityLabel = "Volume boost, ${state.volumeBoost.label}",
                 onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.VolumeBoost) },
+            )
+            val eqOn = state.equalizer.preset != EqualizerPreset.OFF
+            PlayerChip(
+                label = if (eqOn) state.equalizer.preset.label else "EQ",
+                icon = Icons.Filled.Equalizer,
+                selected = expandedPanel == PlayerOptionPanel.Equalizer || eqOn,
+                accessibilityLabel = "Equalizer, ${state.equalizer.preset.label}",
+                onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.Equalizer) },
             )
             PlayerChip(
                 label = "Skip silence",
@@ -1072,8 +1090,28 @@ private fun PlayerUtilityChips(
                             )
                         }
                     }
+                    PlayerOptionPanel.Equalizer -> if (state.equalizerAvailable) {
+                        EqualizerPreset.entries.forEach { preset ->
+                            PlayerChip(
+                                label = preset.label,
+                                selected = preset == state.equalizer.preset,
+                                accessibilityLabel = "Set equalizer to ${preset.label}",
+                                onClick = { onSetEqualizer(state.equalizer.copy(preset = preset)) },
+                            )
+                        }
+                        PlayerChip(
+                            label = "This book only",
+                            selected = state.equalizer.forThisBookOnly,
+                            checked = state.equalizer.forThisBookOnly,
+                            accessibilityLabel = "Equalizer for this book only, ${if (state.equalizer.forThisBookOnly) "on" else "off"}",
+                            onClick = { onSetEqualizer(state.equalizer.copy(forThisBookOnly = !state.equalizer.forThisBookOnly)) },
+                        )
+                    }
                     null -> Unit
                 }
+            }
+            if (expandedPanel == PlayerOptionPanel.Equalizer) {
+                EqualizerDetails(state = state, onSetEqualizer = onSetEqualizer)
             }
             if (expandedPanel == PlayerOptionPanel.VolumeBoost) {
                 Spacer(Modifier.height(6.dp))
@@ -1323,6 +1361,58 @@ private enum class PlayerOptionPanel {
     Speed,
     SleepTimer,
     VolumeBoost,
+    Equalizer,
+}
+
+/** Under the equalizer chips: why it's missing, or Custom's band sliders. */
+@Composable
+private fun EqualizerDetails(state: PlaybackState, onSetEqualizer: (EqualizerSetting) -> Unit) {
+    Spacer(Modifier.height(6.dp))
+    if (!state.equalizerAvailable) {
+        Text(
+            "The equalizer isn't available on this device.",
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        return
+    }
+    Text(
+        if (state.equalizer.forThisBookOnly) "Used for this book only." else "Used for every book without its own setting.",
+        style = MaterialTheme.typography.bodySmall,
+        color = OnSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (state.equalizer.preset != EqualizerPreset.CUSTOM) return
+    // Dragging changes only the sliders; the sound is set when a slider is let go.
+    var levels by remember(state.equalizer.customDb) { mutableStateOf(state.equalizer.customDb) }
+    EqualizerCurves.CUSTOM_FREQUENCIES_HZ.forEachIndexed { band, hz ->
+        val label = if (hz >= 1_000) "${hz / 1_000} kHz" else "$hz Hz"
+        val db = levels[band]
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = OnSurfaceVariant, modifier = Modifier.width(56.dp))
+            Slider(
+                value = db.toFloat(),
+                onValueChange = { value -> levels = levels.toMutableList().also { it[band] = value.roundToInt() } },
+                onValueChangeFinished = { onSetEqualizer(state.equalizer.copy(customDb = levels)) },
+                valueRange = -EqualizerCurves.CUSTOM_RANGE_DB.toFloat()..EqualizerCurves.CUSTOM_RANGE_DB.toFloat(),
+                steps = EqualizerCurves.CUSTOM_RANGE_DB * 2 - 1,
+                colors = SliderDefaults.colors(thumbColor = Primary, activeTrackColor = Primary),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = "$label, ${if (db > 0) "+" else ""}$db decibels" },
+            )
+            Text(
+                "${if (db > 0) "+" else ""}$db dB",
+                style = MaterialTheme.typography.labelMedium,
+                color = OnSurface,
+                modifier = Modifier.width(52.dp),
+                textAlign = TextAlign.End,
+            )
+        }
+    }
 }
 
 private fun PlayerOptionPanel?.toggle(panel: PlayerOptionPanel): PlayerOptionPanel? =
