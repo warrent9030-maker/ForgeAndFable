@@ -49,6 +49,8 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -167,8 +169,15 @@ internal fun NextUpSlot(
                 .semantics { if (upNext != null) liveRegion = LiveRegionMode.Polite },
         )
         if (upNext != null) {
-            TextButton(onClick = onCancelUpNext) { Text("Cancel", maxLines = 1) }
-            TextButton(onClick = onPlayUpNextNow) { Text("Play now", maxLines = 1) }
+            // Icons, so the title keeps the width: with "Cancel" and "Play now"
+            // spelled out it was cut to "Up next in 4s: Ali…" at large text
+            // (lens ux-2026-10-30-3). Each stays a 48dp target with a spoken label.
+            IconButton(onClick = onCancelUpNext) {
+                Icon(Icons.Filled.Close, contentDescription = "Cancel Up next", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onPlayUpNextNow) {
+                Icon(Icons.Filled.SkipNext, contentDescription = "Play ${upNext.title} now", tint = Primary)
+            }
         } else if (nextUp?.isPick == true) {
             // "Clear, button" alone didn't say what it clears (lens ux-2026-10-29-5).
             TextButton(
