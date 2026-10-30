@@ -527,15 +527,8 @@ class ForgePlayerManager @Inject constructor(
             }
             currentCoroutineContext().ensureActive()
             if (!streamRefreshSession.ownsGeneration(pending.generation)) return@withContext
-            // Only when playback is actually starting. startForegroundService
-            // obliges the service to call startForeground within seconds, and
-            // MediaLibraryService only posts its notification once the player
-            // is playing — so starting it for a restored-but-paused session
-            // (see restorePersistedPlayback) had the system kill the process
-            // with ForegroundServiceDidNotStartInTimeException about ten
-            // seconds after every cold start. play() starts the service when
-            // the user actually presses play.
-            if (exoPlayer.playWhenReady) ensurePlaybackService()
+            // Published before the service start below: the book on the player
+            // is this one now, whatever the service does.
             _playbackState.value = preferredBlankState().copy(
                 isPlaying = exoPlayer.isPlaying,
                 playWhenReady = exoPlayer.playWhenReady,
@@ -576,6 +569,15 @@ class ForgePlayerManager @Inject constructor(
             mirroredPositionCheckPending = true
             adoptMirroredPositionIfPending()
             startProgressTicker()
+            // Only when playback is actually starting. startForegroundService
+            // obliges the service to call startForeground within seconds, and
+            // MediaLibraryService only posts its notification once the player
+            // is playing — so starting it for a restored-but-paused session
+            // (see restorePersistedPlayback) had the system kill the process
+            // with ForegroundServiceDidNotStartInTimeException about ten
+            // seconds after every cold start. play() starts the service when
+            // the user actually presses play.
+            if (exoPlayer.playWhenReady) ensurePlaybackService()
         }
     }
 
@@ -1528,11 +1530,23 @@ class ForgePlayerManager @Inject constructor(
             playbackState == Player.STATE_ENDED
     }
 
+    /**
+     * Android 12+ refuses to start a foreground service while the app is in
+     * the background, as when Up next starts the next book with the screen
+     * off. The refusal used to escape from loadAndPlayResolved after the new
+     * book was already playing but before the state named it, so the previous
+     * book's title stayed up and the new book's position was saved as the old
+     * one's progress. Playback carries on regardless.
+     */
     private fun ensurePlaybackService() {
         val intent = Intent(context, PlaybackService::class.java).apply {
             action = MediaSessionService.SERVICE_INTERFACE
         }
-        ContextCompat.startForegroundService(context, intent)
+        try {
+            ContextCompat.startForegroundService(context, intent)
+        } catch (refused: IllegalStateException) {
+            android.util.Log.w("ForgePlayerManager", "Playback service start refused in the background", refused)
+        }
     }
 
     companion object {
