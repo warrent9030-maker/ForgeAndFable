@@ -112,7 +112,7 @@ object OpdsParser {
         val placeholders = PLACEHOLDER.findAll(template).map { it.value }.toList()
         var tokenized = template.trim()
         placeholders.forEachIndexed { index, placeholder -> tokenized = tokenized.replaceFirst(placeholder, token(index)) }
-        var resolved = base.resolve(tokenized)?.let(::secure)?.toString() ?: return null
+        var resolved = base.resolve(tokenized)?.let { secure(it, base) }?.toString() ?: return null
         placeholders.forEachIndexed { index, placeholder -> resolved = resolved.replaceFirst(token(index), placeholder) }
         return resolved
     }
@@ -120,10 +120,15 @@ object OpdsParser {
     private fun token(index: Int) = "opdsparam${index}x"
 
     /**
-     * The app never fetches over cleartext, so a feed's http:// links are tried
-     * over https:// (Gutenberg's own search template is http://).
+     * A feed's http:// links are tried over https:// (Gutenberg's own search
+     * template is http://), unless a home server's feed points at a home
+     * server: plain http stays on the home network.
      */
-    private fun secure(url: HttpUrl): HttpUrl = if (url.scheme == "http") url.newBuilder().scheme("https").build() else url
+    private fun secure(url: HttpUrl, base: HttpUrl): HttpUrl {
+        if (url.scheme != "http") return url
+        if (base.scheme == "http" && OpdsHomeNetwork.looksHome(base.host) && OpdsHomeNetwork.looksHome(url.host)) return url
+        return url.newBuilder().scheme("https").build()
+    }
 
     /** Summary or content as plain text; HTML content loses its tags. */
     private fun plainText(element: Element): String? {
@@ -153,7 +158,7 @@ object OpdsParser {
     private fun codePoint(value: Int): String? = runCatching { String(Character.toChars(value)) }.getOrNull()
 
     private data class Link(val rel: String?, val href: String, val type: String?, val title: String?) {
-        fun resolve(base: HttpUrl): String? = base.resolve(href.trim())?.let(::secure)?.toString()
+        fun resolve(base: HttpUrl): String? = base.resolve(href.trim())?.let { secure(it, base) }?.toString()
     }
 
     private fun Element.links(): List<Link> = atomChildren("link").map { link ->
@@ -203,7 +208,7 @@ object OpdsParser {
 
 enum class OpdsError(val message: String) {
     INVALID_URL("Enter the catalogue's full address, for example https://books.example.com/opds."),
-    HTTPS_REQUIRED("Catalogues must use a secure https:// address."),
+    HTTPS_REQUIRED("Catalogues on the internet need a secure https:// address. Plain http:// works only for servers on your home network."),
     UNREACHABLE("Couldn't reach the server. Check the address and your connection."),
     INSECURE("The server's secure connection couldn't be verified."),
     AUTH_REQUIRED("This catalogue needs a username and password."),

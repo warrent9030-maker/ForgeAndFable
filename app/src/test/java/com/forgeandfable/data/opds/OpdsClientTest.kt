@@ -38,8 +38,8 @@ class OpdsClientTest {
         val feed = client.fetchFeed(catalogue(), server.url("/opds").toString())
 
         assertEquals("Root", feed.title)
-        // Feed links come back as https; the test server's own http is only for fetching.
-        assertEquals(secure("/opds?page=2"), feed.nextUrl)
+        // The test server is on this machine, so its http:// links stay http (home network).
+        assertEquals(server.url("/opds?page=2").toString(), feed.nextUrl)
     }
 
     @Test
@@ -97,10 +97,10 @@ class OpdsClientTest {
     }
 
     @Test
-    fun `the real client refuses plain http before connecting`() = runBlocking {
+    fun `the real client refuses plain http to the internet before connecting`() = runBlocking {
         val strict = OpdsClient(OkHttpClient())
 
-        assertEquals(OpdsError.HTTPS_REQUIRED, errorOf { strict.fetchFeed(catalogue(), server.url("/opds").toString()) })
+        assertEquals(OpdsError.HTTPS_REQUIRED, errorOf { strict.fetchFeed(catalogue(), "http://books.example.com/opds") })
         assertEquals(0, server.requestCount)
     }
 
@@ -113,8 +113,8 @@ class OpdsClientTest {
         )
         val search = OpdsSearch.Description(server.url("/opds/osd").toString())
 
-        assertEquals(secure("/opds/search/emma"), client.searchUrl(catalogue(), search, "emma"))
-        assertEquals(secure("/opds/search/persuasion"), client.searchUrl(catalogue(), search, "persuasion"))
+        assertEquals(server.url("/opds/search/emma").toString(), client.searchUrl(catalogue(), search, "emma"))
+        assertEquals(server.url("/opds/search/persuasion").toString(), client.searchUrl(catalogue(), search, "persuasion"))
         assertEquals(1, server.requestCount)
     }
 
@@ -133,7 +133,7 @@ class OpdsClientTest {
             OpdsAddress("https://books.example.com/opds", "reader", "p@ss word"),
             OpdsClient.parseAddress("https://reader:p%40ss%20word@books.example.com/opds"),
         )
-        assertEquals(OpdsError.HTTPS_REQUIRED, addressError("http://192.168.1.20:8080/opds"))
+        assertEquals(OpdsError.HTTPS_REQUIRED, addressError("http://books.example.com/opds"))
         assertEquals(OpdsError.INVALID_URL, addressError("ftp://books.example.com"))
         assertEquals(OpdsError.INVALID_URL, addressError("not a url"))
         assertEquals(OpdsError.INVALID_URL, addressError(""))
@@ -153,8 +153,6 @@ class OpdsClientTest {
 
     private fun catalogue(username: String? = null, password: String? = null) =
         OpdsCatalogue(id = "c1", title = "Library", url = server.url("/opds").toString(), username = username, password = password)
-
-    private fun secure(path: String) = server.url(path).newBuilder().scheme("https").build().toString()
 
     private fun atom(body: String) = MockResponse().setHeader("Content-Type", "application/atom+xml").setBody(body)
 

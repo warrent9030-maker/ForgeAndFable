@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-    <!-- Debug-only local emulator/dev-server playback; RemoteAudioUrlPolicy still limits this
-         to loopback and emulator host addresses. Release keeps cleartext disabled. -->
-    <application
-        android:usesCleartextTraffic="true"
-        tools:replace="android:usesCleartextTraffic" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug-only local emulator/dev-server playback: res/xml/network_security_config.xml in
+         this source set allows cleartext, and RemoteAudioUrlPolicy still limits it to loopback
+         and emulator host addresses. Release allows cleartext only for home OPDS servers. -->
+    <application />
 </manifest>
