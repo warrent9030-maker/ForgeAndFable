@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A Calibre-Web style root: navigation entries, OpenSearch description, and a second page. -->
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog">
+  <id>urn:uuid:2853dacf-ed79-42f5-8e8a-a7bb3d1ae6a2</id>
+  <title>Warren's   Library</title>
+  <updated>2026-10-29T10:00:00Z</updated>
+  <link rel="self" href="/opds/" type="application/atom+xml;profile=opds-catalog;type=feed;kind=navigation"/>
+  <link rel="start" href="/opds/" type="application/atom+xml;profile=opds-catalog;type=feed;kind=navigation"/>
+  <link rel="search" href="/opds/osd" type="application/opensearchdescription+xml"/>
+  <link rel="next" href="/opds/?page=2" type="application/atom+xml;profile=opds-catalog;type=feed;kind=navigation"/>
+  <entry>
+    <title>Recently added</title>
+    <id>urn:new</id>
+    <updated>2026-10-29T10:00:00Z</updated>
+    <link rel="subsection" href="/opds/new" type="application/atom+xml;profile=opds-catalog;type=feed;kind=acquisition"/>
+    <content type="text">The latest books</content>
+  </entry>
+  <entry>
+    <title>Authors</title>
+    <id>urn:authors</id>
+    <updated>2026-10-29T10:00:00Z</updated>
+    <link type="application/atom+xml;profile=opds-catalog;type=feed;kind=navigation" href="authors/"/>
+  </entry>
+  <entry>
+    <title>About this server</title>
+    <id>urn:about</id>
+    <updated>2026-10-29T10:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="/about"/>
+  </entry>
+</feed>

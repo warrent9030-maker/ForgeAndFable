@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An acquisition feed: books with downloads in several formats, an Atom search template and a next page. -->
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:opds="http://opds-spec.org/2010/catalog">
+  <id>urn:new</id>
+  <title>Recently added</title>
+  <updated>2026-10-29T10:00:00Z</updated>
+  <link rel="search" type="application/atom+xml" href="/opds/search?q={searchTerms}&amp;page={startPage?}"/>
+  <link rel="next" href="?page=2" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+  <entry>
+    <title>Pride and Prejudice</title>
+    <id>urn:book:1</id>
+    <updated>2026-10-29T10:00:00Z</updated>
+    <author><name>Jane Austen</name></author>
+    <summary type="html">&lt;p&gt;Tom &amp;amp; Jerry&lt;/p&gt;&lt;p&gt;Second&amp;#8217;s   line&lt;/p&gt;</summary>
+    <link rel="http://opds-spec.org/image" href="/opds/cover/1" type="image/jpeg"/>
+    <link rel="http://opds-spec.org/image/thumbnail" href="/opds/thumb/1" type="image/jpeg"/>
+    <link rel="http://opds-spec.org/acquisition" href="/opds/download/1/epub/" type="application/epub+zip" title="EPUB (with images)"/>
+    <link rel="http://opds-spec.org/acquisition" href="/opds/download/1/kepub/" type="application/kepub+zip"/>
+    <link rel="http://opds-spec.org/acquisition/open-access" href="https://cdn.example.org/pp.pdf" type="application/pdf; charset=binary"/>
+    <link rel="http://opds-spec.org/acquisition/buy" href="/buy/1" type="application/epub+zip"/>
+  </entry>
+  <entry>
+    <title>Good Omens</title>
+    <id>urn:book:2</id>
+    <updated>2026-10-29T10:00:00Z</updated>
+    <author><name>Terry Pratchett</name></author>
+    <author><name>Neil Gaiman</name></author>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>An angel and a demon.</p></div></content>
+    <link rel="http://opds-spec.org/image/thumbnail" href="/opds/thumb/2" type="image/png"/>
+    <link rel="http://opds-spec.org/acquisition" href="/opds/download/2/m4b" type="audio/x-m4b"/>
+    <link rel="http://opds-spec.org/acquisition" href="/opds/download/2/azw3" type="application/x-mobi8-ebook"/>
+  </entry>
+  <entry>
+    <title>A Comic</title>
+    <id>urn:book:3</id>
+    <updated>2026-10-29T10:00:00Z</updated>
+    <link rel="http://opds-spec.org/acquisition" href="/opds/download/3/cbz" type="application/vnd.comicbook+zip"/>
+  </entry>
+</feed>

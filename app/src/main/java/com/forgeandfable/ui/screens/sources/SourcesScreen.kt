@@ -55,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.forgeandfable.ui.components.ProviderCard
 import com.forgeandfable.ui.components.ProviderStatus
+import com.forgeandfable.ui.screens.opds.OpdsCatalogueSection
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.forgeandfable.ui.screens.settings.RealDebridProviderSection
 import com.forgeandfable.ui.screens.settings.SettingsGroupHeader
@@ -80,6 +81,7 @@ fun SourcesScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToTorBoxQueue: () -> Unit,
     onNavigateToRealDebridQueue: () -> Unit,
+    onOpenOpdsCatalogue: (catalogueId: String) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     // Provider credentials moved here from Settings; they are still owned by
@@ -170,6 +172,11 @@ fun SourcesScreen(
                         onClick = onNavigateToRealDebridQueue,
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+
+                // ── OPDS catalogues ──────────────────────────────
+                SettingsGroupHeader("OPDS catalogues")
+                OpdsCatalogueSection(onOpenCatalogue = { onOpenOpdsCatalogue(it.id) })
                 Spacer(Modifier.height(24.dp))
 
                 SourcesFeedback(
