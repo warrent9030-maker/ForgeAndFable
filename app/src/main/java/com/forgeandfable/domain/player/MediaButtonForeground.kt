@@ -22,7 +22,4 @@ internal object MediaButtonForeground {
             (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) &&
             !playWhenReady &&
             !alreadyHolding
-
-    /** Once playback started, Media3's own notification owns the foreground; otherwise the hold is released. */
-    fun shouldRelease(playbackStarted: Boolean): Boolean = !playbackStarted
 }
