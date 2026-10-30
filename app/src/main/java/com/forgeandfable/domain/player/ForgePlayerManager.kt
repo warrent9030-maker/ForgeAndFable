@@ -1279,15 +1279,16 @@ class ForgePlayerManager @Inject constructor(
         runCatching {
             if (setting.preset == EqualizerPreset.OFF) {
                 eq.enabled = false
+                android.util.Log.i("ForgePlayerManager", "Equalizer off, session=${exoPlayer.audioSessionId}")
                 return@runCatching
             }
             val bands = eq.numberOfBands.toInt()
             val range = eq.bandLevelRange.let { it[0].toInt()..it[1].toInt() }
             val centers = (0 until bands).map { eq.getCenterFreq(it.toShort()) / 1_000 }
-            EqualizerCurves.bandLevelsMb(setting, centers, range).forEachIndexed { band, level ->
-                eq.setBandLevel(band.toShort(), level.toShort())
-            }
+            val levels = EqualizerCurves.bandLevelsMb(setting, centers, range)
+            levels.forEachIndexed { band, level -> eq.setBandLevel(band.toShort(), level.toShort()) }
             eq.enabled = true
+            android.util.Log.i("ForgePlayerManager", "Equalizer ${setting.preset.id}: $centers Hz -> $levels mB, session=${exoPlayer.audioSessionId}")
         }.onFailure { android.util.Log.w("ForgePlayerManager", "Could not apply equalizer", it) }
     }
 
