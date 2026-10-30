@@ -17,6 +17,8 @@ import com.forgeandfable.ui.screens.discover.DiscoverViewModel
 import com.forgeandfable.ui.screens.home.HomeScreen
 import com.forgeandfable.ui.screens.home.LibraryScreen
 import com.forgeandfable.ui.screens.home.LibraryViewModel
+import com.forgeandfable.ui.screens.opds.OpdsBrowseScreen
+import com.forgeandfable.ui.screens.opds.OpdsBrowseViewModel
 import com.forgeandfable.ui.screens.sources.SourcesScreen
 import com.forgeandfable.ui.screens.sources.SourcesViewModel
 import com.forgeandfable.ui.screens.settings.BackupSettingsScreen
@@ -72,11 +74,16 @@ object Routes {
     const val BOOK_DETAIL = "bookdetail/{itemId}"
     const val PERSON_DETAIL = "person/{kind}/{name}"
     const val PEOPLE = "people"
+    const val OPDS = "opds/{catalogueId}?url={url}"
 
     fun readerRoute(itemId: Long): String = "reader/$itemId"
     fun bookDetailRoute(itemId: Long): String = "bookdetail/$itemId"
     fun personDetailRoute(kind: String, name: String): String =
         "person/${Uri.encode(kind)}/${Uri.encode(name)}"
+
+    /** A catalogue's page at [url], or its first page. */
+    fun opdsRoute(catalogueId: String, url: String? = null): String =
+        "opds/${Uri.encode(catalogueId)}" + url?.let { "?url=${Uri.encode(it)}" }.orEmpty()
 }
 
 /** Navigate between bottom-nav tabs with state preservation. */
@@ -163,6 +170,30 @@ fun AppNavigation(
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToTorBoxQueue = { navController.navigate(Routes.TORBOX_QUEUE) },
                 onNavigateToRealDebridQueue = { navController.navigate(Routes.REALDEBRID_QUEUE) },
+                onOpenOpdsCatalogue = { navController.navigate(Routes.opdsRoute(it)) },
+            )
+        }
+
+        composable(
+            route = Routes.OPDS,
+            arguments = listOf(
+                navArgument("catalogueId") { type = NavType.StringType },
+                navArgument("url") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) { entry ->
+            val catalogueId = entry.arguments?.getString("catalogueId").orEmpty()
+            val viewModel: OpdsBrowseViewModel = hiltViewModel()
+            OpdsBrowseScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onOpenFeed = { url -> navController.navigate(Routes.opdsRoute(catalogueId, url)) },
+                onOpenBook = { itemId, isAudiobook ->
+                    navController.navigate(if (isAudiobook) Routes.bookDetailRoute(itemId) else Routes.readerRoute(itemId))
+                },
             )
         }
 
