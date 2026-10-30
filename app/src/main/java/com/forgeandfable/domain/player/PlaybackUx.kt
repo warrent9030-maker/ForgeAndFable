@@ -184,6 +184,9 @@ object PlaybackUx {
     fun compactRemainingLabel(remainingMs: Long): String =
         "${formatTime(remainingMs)} left"
 
+    /** Any speed but normal, which the player marks as a setting that's on. */
+    fun isCustomSpeed(speed: Float): Boolean = !speed.nearlyEquals(1f)
+
     fun formatSpeed(speed: Float): String =
         if (speed.nearlyEquals(speed.toInt().toFloat())) {
             "${speed.toInt()}x"

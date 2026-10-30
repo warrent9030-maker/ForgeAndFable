@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.player
 
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GraphicEq
 import com.forgeandfable.domain.player.showsPauseButton
 import com.forgeandfable.domain.player.statusMessage
@@ -928,7 +929,8 @@ private fun PlayerUtilityChips(
             PlayerChip(
                 label = speedLabel,
                 icon = Icons.Filled.Speed,
-                selected = expandedPanel == PlayerOptionPanel.Speed,
+                // A speed other than normal is a setting that's on, like a running sleep timer.
+                selected = expandedPanel == PlayerOptionPanel.Speed || PlaybackUx.isCustomSpeed(state.playbackSpeed),
                 accessibilityLabel = "Playback speed, current $speedLabel",
                 onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.Speed) },
             )
@@ -953,14 +955,15 @@ private fun PlayerUtilityChips(
                 label = "Skip silence",
                 icon = Icons.Filled.GraphicEq,
                 selected = state.skipSilence,
+                checked = state.skipSilence,
                 accessibilityLabel = "Skip silence, ${if (state.skipSilence) "on" else "off"}",
                 onClick = onToggleSkipSilence,
             )
             PlayerChip(
                 label = if (bookmarkCount == 0) "Note" else "Notes $bookmarkCount",
                 icon = Icons.Filled.EditNote,
+                // An action, not a setting: styled like Chapters, never as selected.
                 selected = false,
-                outlined = bookmarkCount == 0,
                 accessibilityLabel = if (bookmarkCount == 0) {
                     "Add a note"
                 } else {
@@ -1088,25 +1091,18 @@ internal fun sleepTimerChipLabel(state: PlaybackState): String = when {
 }
 
 @Composable
-private fun PlayerChip(
+internal fun PlayerChip(
     label: String,
     selected: Boolean,
     accessibilityLabel: String = label,
     icon: ImageVector? = null,
-    outlined: Boolean = false,
+    /** An on/off option that is on: a check replaces its icon, as on a Material filter chip. */
+    checked: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val contentColor = if (selected || outlined) Primary else OnSurfaceVariant
-    val borderColor = when {
-        selected -> Primary.copy(alpha = 0.45f)
-        outlined -> Primary.copy(alpha = 0.45f)
-        else -> WhiteOverlay5
-    }
-    val background = when {
-        selected -> Primary.copy(alpha = 0.14f)
-        outlined -> Primary.copy(alpha = 0.08f)
-        else -> SurfaceContainerHigh
-    }
+    val contentColor = if (selected) Primary else OnSurfaceVariant
+    val borderColor = if (selected) Primary.copy(alpha = 0.45f) else WhiteOverlay5
+    val background = if (selected) Primary.copy(alpha = 0.14f) else SurfaceContainerHigh
 
     // 38dp chip centred in a 48dp row so the touch target stays accessible
     // while the visual keeps the mockup's lighter weight.
@@ -1127,7 +1123,14 @@ private fun PlayerChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (icon != null) {
+            if (checked) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(15.dp).testTag(PlayerChipCheckTag),
+                )
+            } else if (icon != null) {
                 Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(15.dp))
             }
             Text(
@@ -1140,6 +1143,8 @@ private fun PlayerChip(
         }
     }
 }
+
+internal const val PlayerChipCheckTag = "player_chip_check"
 
 // ─── Chapter sheet ───────────────────────────────────────────────
 
