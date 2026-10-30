@@ -8,6 +8,9 @@ import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.domain.model.MediaType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -117,6 +120,15 @@ class UpNextController @Inject constructor(
 ) {
     private var countdownJob: Job? = null
     private lateinit var scope: CoroutineScope
+    private val _movingOn = MutableStateFlow(false)
+
+    /**
+     * True from a book's end until the next book has started, or until it's
+     * clear none will. [PlaybackService] stays in the foreground meanwhile:
+     * from the background, Android won't let it back in to play the next
+     * book (WAR-57).
+     */
+    val movingOn: StateFlow<Boolean> = _movingOn.asStateFlow()
 
     fun start(scope: CoroutineScope) {
         this.scope = scope
@@ -129,26 +141,27 @@ class UpNextController @Inject constructor(
         countdownJob?.cancel()
         countdownJob = null
         playerManager.setUpNext(null)
+        _movingOn.value = false
     }
 
     /** Skips the rest of the countdown. */
     fun playNow() {
         val countdown = playerManager.playbackState.value.upNext ?: return
         countdownJob?.cancel()
-        countdownJob = scope.launch { startNext(countdown.itemId) }
+        countdownJob = launchMove { startNext(countdown.itemId) }
     }
 
-    private suspend fun onBookEnded(ended: BookEnded) {
+    private fun onBookEnded(ended: BookEnded) {
         cancel()
         if (ended.suppressed) return
-        val current = libraryRepository.getById(ended.itemId) ?: return
-        val next = UpNextPolicy.nextBook(
-            current = current,
-            library = libraryRepository.getAllItems(),
-            explicitPickId = preferences.explicitNextId,
-            continueSeries = preferences.continueSeries,
-        ) ?: return
-        countdownJob = scope.launch {
+        countdownJob = launchMove move@{
+            val current = libraryRepository.getById(ended.itemId) ?: return@move
+            val next = UpNextPolicy.nextBook(
+                current = current,
+                library = libraryRepository.getAllItems(),
+                explicitPickId = preferences.explicitNextId,
+                continueSeries = preferences.continueSeries,
+            ) ?: return@move
             for (seconds in UpNextPolicy.COUNTDOWN_SECONDS downTo 1) {
                 playerManager.setUpNext(UpNextCountdown(next.id, next.title, seconds))
                 // Anything the user does with the player in the meantime, such
@@ -160,11 +173,26 @@ class UpNextController @Inject constructor(
                 } != null
                 if (interrupted) {
                     playerManager.setUpNext(null)
-                    return@launch
+                    return@move
                 }
             }
             startNext(next.id)
         }
+    }
+
+    /** Runs [block] as the current move, with [movingOn] set from now until it ends. */
+    private fun launchMove(block: suspend () -> Unit): Job {
+        _movingOn.value = true
+        lateinit var job: Job
+        job = scope.launch {
+            try {
+                block()
+            } finally {
+                // A move replaced by a newer one leaves the flag to it.
+                if (countdownJob === job) _movingOn.value = false
+            }
+        }
+        return job
     }
 
     private suspend fun startNext(itemId: Long) {
