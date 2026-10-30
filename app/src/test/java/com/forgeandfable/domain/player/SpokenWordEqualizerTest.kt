@@ -33,15 +33,18 @@ class SpokenWordEqualizerTest {
         val clarity = levels(EqualizerPreset.VOCAL_CLARITY)
         assertTrue(clarity.toString(), clarity[3] - clarity[0] >= 800)
 
-        // De-ess on a ten-band device, which has bands in the sibilance range.
+        // De-ess lands even on five bands, whose centres straddle the 5–8 kHz sibilance...
+        val deEss = levels(EqualizerPreset.DE_ESS)
+        assertTrue(deEss.toString(), deEss[3] - deEss[2] <= -400 && deEss[4] - deEss[2] <= -400)
+        // ...and more sharply on ten.
         val tenBands = listOf(31, 62, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000)
-        val deEss = EqualizerCurves.bandLevelsMb(EqualizerSetting(EqualizerPreset.DE_ESS), tenBands, range)
-        assertTrue(deEss.toString(), deEss[8] - deEss[5] <= -600)
+        val deEssTen = EqualizerCurves.bandLevelsMb(EqualizerSetting(EqualizerPreset.DE_ESS), tenBands, range)
+        assertTrue(deEssTen.toString(), deEssTen[8] - deEssTen[5] <= -800)
     }
 
     @Test
     fun `presets keep speech at the same loudness and never lift a band past the cap`() {
-        val speech = fiveBands.indices.filter { fiveBands[it] in 300..4_000 }
+        val speech = fiveBands.indices.filter { fiveBands[it] in 300..2_000 }
         listOf(EqualizerPreset.VOCAL_CLARITY, EqualizerPreset.SOFTEN, EqualizerPreset.DE_ESS, EqualizerPreset.BASS_CUT).forEach { preset ->
             val mb = levels(preset)
             val speechMean = speech.map { mb[it] }.average()
