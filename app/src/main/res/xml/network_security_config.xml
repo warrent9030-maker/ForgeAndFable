@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No cleartext, except an OPDS catalogue on the home network. Only the
+     catalogue client uses names under opds-lan.invalid, and it resolves them
+     itself, to private addresses only (data/opds/OpdsHomeNetwork.kt). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">opds-lan.invalid</domain>
+    </domain-config>
+</network-security-config>

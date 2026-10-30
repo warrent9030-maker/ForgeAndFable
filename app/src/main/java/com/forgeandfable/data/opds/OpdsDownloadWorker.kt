@@ -146,7 +146,8 @@ class OpdsDownloadWorker @AssistedInject constructor(
                 status == 401 || status == 403 -> OpdsError.AUTH_FAILED.message
                 status == 404 || status == 410 -> "The catalogue no longer has this file."
                 status != null -> OpdsError.SERVER.message
-                error is UnknownServiceException -> OpdsError.HTTPS_REQUIRED.message
+                error is UnknownServiceException || error is NotHomeNetworkException || error is RefusedRedirectException ->
+                    OpdsError.HTTPS_REQUIRED.message
                 error is SSLException -> OpdsError.INSECURE.message
                 error is IOException -> OpdsError.UNREACHABLE.message
                 else -> GENERIC_FAILURE

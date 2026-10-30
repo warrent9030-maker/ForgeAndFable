@@ -121,6 +121,10 @@ fun OpdsCatalogueSection(
         )
     }
 
+    uiState.pendingPlainHttp?.let { pending ->
+        PlainHttpWarningDialog(pending = pending, onConfirm = viewModel::confirmPlainHttp, onDismiss = viewModel::cancelPlainHttp)
+    }
+
     pendingRemoval?.let { catalogue ->
         AlertDialog(
             onDismissRequest = { pendingRemoval = null },
@@ -194,6 +198,28 @@ private fun OpdsCatalogueRow(
     }
 }
 
+/** Shown before a home server on plain http:// is saved. */
+@Composable
+private fun PlainHttpWarningDialog(pending: PendingCatalogue, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Connection isn't encrypted") },
+        text = {
+            Text(
+                "${pending.host} uses plain http://. Anyone on your network can read what the app sends and receives" +
+                    (if (pending.hasPassword) ", including your password" else "") +
+                    ". Add it only if it's a server in your home.",
+                color = OnSurfaceVariant,
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Add anyway", color = Error) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = OnSurfaceVariant) } },
+        containerColor = SurfaceContainer,
+        titleContentColor = OnSurface,
+        textContentColor = OnSurfaceVariant,
+    )
+}
+
 @Composable
 private fun AddOpdsCatalogueDialog(
     isChecking: Boolean,
@@ -247,6 +273,12 @@ private fun AddOpdsCatalogueDialog(
                 )
                 if (error != null) {
                     Text(error, style = MaterialTheme.typography.bodySmall, color = Error)
+                } else if (address.trim().startsWith("http://", ignoreCase = true)) {
+                    Text(
+                        "Plain http:// isn't encrypted. It's only for a server on your home network.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant,
+                    )
                 } else {
                     Text(
                         "The app only talks to this server. Your sign-in is stored encrypted on this device and left out of backups.",

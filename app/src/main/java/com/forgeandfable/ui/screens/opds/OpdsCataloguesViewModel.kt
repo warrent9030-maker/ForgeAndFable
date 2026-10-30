@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import javax.inject.Inject
 
 data class OpdsCataloguesUiState(
@@ -20,7 +21,17 @@ data class OpdsCataloguesUiState(
     val isChecking: Boolean = false,
     val addError: String? = null,
     val message: String? = null,
+    /** A home server on plain http:// that answered; saved only once the user accepts the warning. */
+    val pendingPlainHttp: PendingCatalogue? = null,
 )
+
+/** A checked catalogue waiting for the user's go-ahead. */
+data class PendingCatalogue(val title: String, val url: String, val username: String?, val password: String?) {
+    val host: String get() = url.toHttpUrlOrNull()?.host ?: "this server"
+    val hasPassword: Boolean get() = !password.isNullOrEmpty()
+
+    override fun toString(): String = "PendingCatalogue($host)"
+}
 
 /** The OPDS catalogues on the Sources screen: list, add (after checking the address answers), remove. */
 @HiltViewModel
@@ -58,8 +69,14 @@ class OpdsCataloguesViewModel @Inject constructor(
             runCatching { client.fetchFeed(candidate, parsed.url) }.fold(
                 onSuccess = { feed ->
                     val title = feed.title.take(MAX_TITLE_CHARS).ifBlank { candidate.host }
-                    store.save(title = title, url = parsed.url, username = user, password = secret)
-                    _uiState.update { it.copy(isAddDialogOpen = false, isChecking = false, message = "Added $title") }
+                    if (parsed.isPlainHttp) {
+                        _uiState.update {
+                            it.copy(isChecking = false, pendingPlainHttp = PendingCatalogue(title, parsed.url, user, secret))
+                        }
+                    } else {
+                        store.save(title = title, url = parsed.url, username = user, password = secret)
+                        _uiState.update { it.copy(isAddDialogOpen = false, isChecking = false, message = "Added $title") }
+                    }
                 },
                 onFailure = { error ->
                     val message = (error as? OpdsException)?.message ?: "Couldn't open that catalogue. Try again."
@@ -68,6 +85,17 @@ class OpdsCataloguesViewModel @Inject constructor(
             )
         }
     }
+
+    /** The user accepted the unencrypted-connection warning. */
+    fun confirmPlainHttp() {
+        val pending = _uiState.value.pendingPlainHttp ?: return
+        viewModelScope.launch {
+            store.save(title = pending.title, url = pending.url, username = pending.username, password = pending.password)
+            _uiState.update { it.copy(pendingPlainHttp = null, isAddDialogOpen = false, message = "Added ${pending.title}") }
+        }
+    }
+
+    fun cancelPlainHttp() = _uiState.update { it.copy(pendingPlainHttp = null) }
 
     fun remove(catalogue: OpdsCatalogue) {
         viewModelScope.launch {
