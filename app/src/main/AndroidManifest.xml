@@ -129,6 +129,24 @@
         <!-- Lets Play on headphones or the system media card resume the last
              book after the app is killed or the phone restarts; Media3 then
              calls PlaybackService's session callback, onPlaybackResumption. -->
+        <!-- "Now playing" home-screen widget. Exported for the system's widget
+             updates only; its buttons go to the unexported receiver below. -->
+        <receiver
+            android:name=".ui.widget.NowPlayingWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_now_playing_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/now_playing_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widget.NowPlayingWidgetActionReceiver"
+            android:exported="false" />
+
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">

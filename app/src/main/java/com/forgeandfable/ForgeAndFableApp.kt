@@ -66,6 +66,9 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     lateinit var upNextController: dagger.Lazy<UpNextController>
 
     @Inject
+    lateinit var nowPlayingWidgetUpdater: dagger.Lazy<com.forgeandfable.ui.widget.NowPlayingWidgetUpdater>
+
+    @Inject
     lateinit var audiobookPlaybackCoordinator: com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 
     /** Present so release minify keeps Play Billing. Not connected and not used to purchase. */
@@ -86,6 +89,8 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
         playerManager.restorePersistedPlayback()
         // On the main thread: it drives the player when a book ends.
         upNextController.get().start(mainScope)
+        // Keeps the home-screen widget in step with the player; redraws only when what it shows changes.
+        nowPlayingWidgetUpdater.get().start(mainScope)
         downloadNotificationManager.createChannels()
         recoveryScope.launch {
             // Record readiness so R8 keeps the client. False until a later milestone connects.
