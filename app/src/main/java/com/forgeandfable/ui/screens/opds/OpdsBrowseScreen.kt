@@ -143,9 +143,10 @@ private fun OpdsEntryList(
                 )
             }
         }
-        itemsIndexed(uiState.entries) { _, entry ->
+        val notes = editionNotes(uiState.entries)
+        itemsIndexed(uiState.entries) { index, entry ->
             if (entry.isBook) {
-                OpdsBookRow(entry = entry, viewModel = viewModel, onClick = { viewModel.openBook(entry) })
+                OpdsBookRow(entry = entry, note = notes[index], viewModel = viewModel, onClick = { viewModel.openBook(entry) })
             } else {
                 OpdsNavigationRow(entry = entry, viewModel = viewModel, onClick = { entry.navigationUrl?.let(onOpenFeed) })
             }
@@ -238,7 +239,8 @@ private fun OpdsNavigationRow(entry: OpdsEntry, viewModel: OpdsBrowseViewModel, 
 }
 
 @Composable
-private fun OpdsBookRow(entry: OpdsEntry, viewModel: OpdsBrowseViewModel, onClick: () -> Unit) {
+private fun OpdsBookRow(entry: OpdsEntry, note: String?, viewModel: OpdsBrowseViewModel, onClick: () -> Unit) {
+    val inLibrary by remember(entry) { viewModel.inLibrary(entry) }.collectAsStateWithLifecycle(false)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -255,8 +257,12 @@ private fun OpdsBookRow(entry: OpdsEntry, viewModel: OpdsBrowseViewModel, onClic
             if (entry.authors.isNotEmpty()) {
                 Text(entry.authorLine, style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            // Tells apart editions that share a title, such as Gutenberg's with and without images.
+            note?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = OnSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Text(
-                entry.formatsLine(),
+                if (inLibrary) "${entry.formatsLine()} · In your library" else entry.formatsLine(),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (entry.acquisitions.isEmpty()) OnSurfaceVariant else Primary,
                 modifier = Modifier.padding(top = 4.dp),
@@ -449,6 +455,36 @@ private fun MessageWithAction(message: String, action: String, onAction: () -> U
         OutlinedButton(onClick = onAction) { Text(action, color = Primary) }
     }
 }
+
+/**
+ * A line for each book that shares its title with another on the page
+ * (Gutenberg lists each edition of a book as its own entry): the first line
+ * of its summary, or else its download labels, whichever tells them apart.
+ * Null for every other entry.
+ */
+internal fun editionNotes(entries: List<OpdsEntry>): List<String?> {
+    val notes = arrayOfNulls<String>(entries.size)
+    entries.withIndex()
+        .filter { it.value.isBook }
+        .groupBy { it.value.title.trim().lowercase() }
+        .values
+        .filter { it.size > 1 }
+        .forEach { group ->
+            val firstLines = group.map { (_, entry) ->
+                entry.summary?.lineSequence()?.map(String::trim)?.firstOrNull(String::isNotEmpty)
+            }
+            val labels = group.map { (_, entry) ->
+                entry.acquisitions.mapNotNull { it.label }.distinct().joinToString(" · ").ifEmpty { null }
+            }
+            val chosen = listOf(firstLines, labels).firstOrNull { it.distinct().size == group.size }
+                ?: listOf(firstLines, labels).firstOrNull { it.distinct().size > 1 }
+                ?: return@forEach
+            group.forEachIndexed { position, (index, _) -> notes[index] = chosen[position]?.take(MAX_NOTE_CHARS) }
+        }
+    return notes.toList()
+}
+
+private const val MAX_NOTE_CHARS = 120
 
 /** "EPUB · PDF", or why there's nothing to download. */
 internal fun OpdsEntry.formatsLine(): String =
