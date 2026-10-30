@@ -19,6 +19,7 @@ import androidx.media3.session.MediaSessionService
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackService
+import com.forgeandfable.domain.player.BedtimeSleepTimer
 import com.forgeandfable.domain.player.SleepTimerPreset
 import com.forgeandfable.domain.reader.BookSearch
 import com.forgeandfable.domain.reader.ReaderNavigation
@@ -62,6 +63,8 @@ data class ReadAloudState(
     val speechRate: Float = ReadAloudPreferences.DEFAULT_RATE,
     val sleepTimerEndsAtMs: Long? = null,
     val sleepTimerEndOfChapter: Boolean = false,
+    /** The running timer was started by the bedtime window, not by hand. */
+    val sleepTimerAutomatic: Boolean = false,
     val error: String? = null,
 )
 
@@ -92,6 +95,7 @@ class ReadAloudController @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val playerManager: ForgePlayerManager,
     private val preferences: ReadAloudPreferences,
+    private val bedtimeSleepTimer: BedtimeSleepTimer,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(ReadAloudState(speechRate = preferences.speechRate()))
@@ -171,8 +175,17 @@ class ReadAloudController @Inject constructor(
         acquireWakeLock()
         registerNoisyReceiver()
         _state.value = _state.value.copy(isPlaying = true, error = null)
+        startBedtimeTimerIfDue()
         player.refresh()
         speakFrom(chunkIndex)
+    }
+
+    /** Reading aloud gets the same automatic bedtime timer as audiobooks. */
+    private fun startBedtimeTimerIfDue() {
+        val state = _state.value
+        val running = state.sleepTimerEndsAtMs != null || state.sleepTimerEndOfChapter
+        val preset = bedtimeSleepTimer.presetToStart(timerRunning = running) ?: return
+        startSleepTimer(preset, automatic = true)
     }
 
     fun pause() {
@@ -221,19 +234,25 @@ class ReadAloudController @Inject constructor(
         if (_state.value.isPlaying) speakFrom(chunkIndex)
     }
 
+    /** The user picked a timer; turning off an automatic one keeps it off for tonight's window. */
     fun setSleepTimer(preset: SleepTimerPreset) {
+        if (preset == SleepTimerPreset.Off && _state.value.sleepTimerAutomatic) bedtimeSleepTimer.turnOffForThisWindow()
+        startSleepTimer(preset, automatic = false)
+    }
+
+    private fun startSleepTimer(preset: SleepTimerPreset, automatic: Boolean) {
         sleepTimerJob?.cancel()
         when (preset) {
             SleepTimerPreset.Off ->
-                _state.value = _state.value.copy(sleepTimerEndsAtMs = null, sleepTimerEndOfChapter = false)
+                _state.value = _state.value.copy(sleepTimerEndsAtMs = null, sleepTimerEndOfChapter = false, sleepTimerAutomatic = false)
             SleepTimerPreset.EndOfChapter ->
-                _state.value = _state.value.copy(sleepTimerEndsAtMs = null, sleepTimerEndOfChapter = true)
+                _state.value = _state.value.copy(sleepTimerEndsAtMs = null, sleepTimerEndOfChapter = true, sleepTimerAutomatic = automatic)
             is SleepTimerPreset.FixedDuration -> {
                 val endsAt = System.currentTimeMillis() + preset.minutes * 60_000L
-                _state.value = _state.value.copy(sleepTimerEndsAtMs = endsAt, sleepTimerEndOfChapter = false)
+                _state.value = _state.value.copy(sleepTimerEndsAtMs = endsAt, sleepTimerEndOfChapter = false, sleepTimerAutomatic = automatic)
                 sleepTimerJob = scope.launch {
                     delay((endsAt - System.currentTimeMillis()).coerceAtLeast(0L))
-                    _state.value = _state.value.copy(sleepTimerEndsAtMs = null)
+                    _state.value = _state.value.copy(sleepTimerEndsAtMs = null, sleepTimerAutomatic = false)
                     pause()
                 }
             }
@@ -412,7 +431,7 @@ class ReadAloudController @Inject constructor(
     private fun onChapterFinished() {
         val current = _state.value.chapterIndex
         if (_state.value.sleepTimerEndOfChapter) {
-            _state.value = _state.value.copy(sleepTimerEndOfChapter = false)
+            _state.value = _state.value.copy(sleepTimerEndOfChapter = false, sleepTimerAutomatic = false)
             // Park at the start of the next chapter so resuming carries on from there.
             if (loadChapter(current + 1, 0)) pause() else finishBook()
             return

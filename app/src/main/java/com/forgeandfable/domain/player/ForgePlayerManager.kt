@@ -80,6 +80,8 @@ data class PlaybackState(
     val sleepTimerChapterTargetIndex: Int = -1,
     /** True while the volume fade-out (sleep timer shutdown) is in progress. */
     val sleepTimerIsFading: Boolean = false,
+    /** The running timer was started by the bedtime window, not by hand. */
+    val sleepTimerIsAutomatic: Boolean = false,
     val rewindSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
     val forwardSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
     /** Volume boost for the loaded book. */
@@ -127,6 +129,7 @@ class ForgePlayerManager @Inject constructor(
     private val libraryRepository: com.forgeandfable.data.repository.LibraryRepository,
     private val playbackDescriptorStore: PlaybackDescriptorStore,
     private val volumeBoostPreferences: VolumeBoostPreferences,
+    private val bedtimeSleepTimer: BedtimeSleepTimer,
 ) {
 
     /**
@@ -271,7 +274,8 @@ class ForgePlayerManager @Inject constructor(
         val state = _playbackState.value
         val originalMinutes = state.sleepTimerDurationMinutes
         if (originalMinutes != null) {
-            setSleepTimer(SleepTimerPreset.FixedDuration(originalMinutes))
+            // A shake restarts the timer it found, automatic or not.
+            startSleepTimer(SleepTimerPreset.FixedDuration(originalMinutes), automatic = state.sleepTimerIsAutomatic)
             scope.launch { _shakeResetEvent.emit(Unit) }
         }
     }
@@ -315,6 +319,7 @@ class ForgePlayerManager @Inject constructor(
                 if (isPlaying) {
                     sessionStartMs = System.currentTimeMillis()
                     startProgressTicker()
+                    startBedtimeTimerIfDue()
                     val state = _playbackState.value
                     if (state.sleepTimerRemainingMs != null || state.sleepTimerIsEndOfChapter) {
                         registerShakeListener()
@@ -980,7 +985,36 @@ class ForgePlayerManager @Inject constructor(
         }
     }
 
+    /**
+     * The user picked a sleep timer. Turning off an automatic one keeps it off
+     * for the rest of tonight's window; any timer picked by hand replaces it.
+     */
     fun setSleepTimer(preset: SleepTimerPreset) {
+        if (preset == SleepTimerPreset.Off && _playbackState.value.sleepTimerIsAutomatic) {
+            bedtimeSleepTimer.turnOffForThisWindow()
+        }
+        startSleepTimer(preset, automatic = false)
+    }
+
+    /**
+     * Playback just started or resumed: inside the bedtime window, with no
+     * timer running and not turned off tonight, the automatic timer starts.
+     * Nothing else changes, so there is no seek or rewind.
+     */
+    private fun startBedtimeTimerIfDue() {
+        val state = _playbackState.value
+        val running = state.sleepTimerRemainingMs != null || state.sleepTimerIsEndOfChapter || state.sleepTimerIsFading
+        val preset = bedtimeSleepTimer.presetToStart(timerRunning = running) ?: return
+        // A book without chapters has no chapter end to stop at.
+        val usable = if (preset == SleepTimerPreset.EndOfChapter && (!state.hasChapters || state.currentChapterIndex < 0)) {
+            SleepTimerPreset.FixedDuration(BEDTIME_FALLBACK_MINUTES)
+        } else {
+            preset
+        }
+        startSleepTimer(usable, automatic = true)
+    }
+
+    private fun startSleepTimer(preset: SleepTimerPreset, automatic: Boolean) {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         cancelFade()
@@ -1002,6 +1036,7 @@ class ForgePlayerManager @Inject constructor(
                     sleepTimerIsEndOfChapter = true,
                     sleepTimerChapterTargetIndex = state.currentChapterIndex,
                     sleepTimerIsFading = false,
+                    sleepTimerIsAutomatic = automatic,
                 )
                 if (state.isPlaying) registerShakeListener()
                 return
@@ -1016,6 +1051,7 @@ class ForgePlayerManager @Inject constructor(
                 val durationMs = minutes * 60_000L
                 val endsAtMs = System.currentTimeMillis() + durationMs
                 setSleepTimerUntil(endsAtMs, minutes)
+                _playbackState.value = _playbackState.value.copy(sleepTimerIsAutomatic = automatic)
                 if (_playbackState.value.isPlaying) registerShakeListener()
             }
         }
@@ -1515,6 +1551,7 @@ class ForgePlayerManager @Inject constructor(
             sleepTimerIsEndOfChapter = false,
             sleepTimerChapterTargetIndex = -1,
             sleepTimerIsFading = false,
+            sleepTimerIsAutomatic = false,
         )
     }
 
@@ -1554,6 +1591,10 @@ class ForgePlayerManager @Inject constructor(
             ForgePlayerErrorRecoveryController(StreamRefreshSessionController(), port)
 
         const val CHAPTER_RESTART_THRESHOLD_MS = 5_000L
+
+        /** The automatic timer's length when it is set to end of chapter and the book has none. */
+        const val BEDTIME_FALLBACK_MINUTES = 30
+
         /** Closer than this to the mirrored position is not worth an audible seek. */
         const val MIRRORED_POSITION_TOLERANCE_MS = 2_000L
         const val AUDIBLE_CHAPTER_MATCH_TOLERANCE_MS = 120_000L

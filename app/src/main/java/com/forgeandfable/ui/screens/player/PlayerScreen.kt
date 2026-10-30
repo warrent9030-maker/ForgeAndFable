@@ -1014,9 +1014,14 @@ private fun PlayerUtilityChips(
                     }
                     PlayerOptionPanel.SleepTimer -> {
                         PlayerChip(
-                            label = "Off",
+                            // Turning off an automatic timer only lasts until tonight's window closes.
+                            label = if (state.sleepTimerIsAutomatic) "Off for tonight" else "Off",
                             selected = state.sleepTimerRemainingMs == null && !state.sleepTimerIsEndOfChapter,
-                            accessibilityLabel = "Turn sleep timer off",
+                            accessibilityLabel = if (state.sleepTimerIsAutomatic) {
+                                "Turn the automatic sleep timer off for tonight. It starts again tomorrow night."
+                            } else {
+                                "Turn sleep timer off"
+                            },
                             onClick = {
                                 onSetSleepTimer(SleepTimerPreset.Off)
                                 expandedPanel = null
@@ -1088,15 +1093,19 @@ private fun PlayerUtilityChips(
  * Compact chip wording. [PlaybackUx.sleepTimerStatus] reads as a sentence,
  * which is right for a11y but too long for a 38dp chip.
  */
-internal fun sleepTimerChipLabel(state: PlaybackState): String = when {
-    state.sleepTimerIsFading -> "Fading"
-    state.sleepTimerIsEndOfChapter -> "End of chapter"
-    state.sleepTimerRemainingMs == null -> "Sleep"
-    state.sleepTimerRemainingMs <= 0L -> "Stopping"
-    else -> {
-        val minutes = ((state.sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-        if (minutes >= 60L) "${minutes / 60L}h ${minutes % 60L}m".removeSuffix(" 0m") else "${minutes}m"
+internal fun sleepTimerChipLabel(state: PlaybackState): String {
+    val label = when {
+        state.sleepTimerIsFading -> "Fading"
+        state.sleepTimerIsEndOfChapter -> "End of chapter"
+        state.sleepTimerRemainingMs == null -> "Sleep"
+        state.sleepTimerRemainingMs <= 0L -> "Stopping"
+        else -> {
+            val minutes = ((state.sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+            if (minutes >= 60L) "${minutes / 60L}h ${minutes % 60L}m".removeSuffix(" 0m") else "${minutes}m"
+        }
     }
+    // Set by the bedtime window, not by hand.
+    return if (state.sleepTimerIsAutomatic && !state.sleepTimerIsFading) "Auto · $label" else label
 }
 
 @Composable

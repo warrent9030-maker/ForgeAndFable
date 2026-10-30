@@ -76,6 +76,8 @@ import com.forgeandfable.data.storage.StorageFormatting
 import com.forgeandfable.data.storage.DownloadRecordFileState
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
 import com.forgeandfable.domain.player.PlaybackControlPolicy
+import com.forgeandfable.domain.player.BedtimeTimerPolicy
+import com.forgeandfable.domain.player.BedtimeTimerSettings
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.ResumeRewindResolver
 import com.forgeandfable.ui.screens.reader.ReaderPageStyleOptions
@@ -508,6 +510,13 @@ internal fun PlaybackSettingsSection(
             )
         }
     }
+
+    Spacer(Modifier.height(12.dp))
+
+    BedtimeTimerSetting(
+        settings = uiState.bedtimeTimer,
+        onChange = viewModel::updateBedtimeTimer,
+    )
 
     Spacer(Modifier.height(12.dp))
 
@@ -1552,6 +1561,103 @@ internal fun KindleEmailSection(
             style = MaterialTheme.typography.bodySmall,
             color = OnSurfaceVariant,
         )
+    }
+}
+
+/**
+ * "Automatic sleep timer": a timer that starts by itself when playback starts
+ * or resumes inside a nightly window (idea-2026-10-30-1).
+ */
+@Composable
+private fun BedtimeTimerSetting(
+    settings: BedtimeTimerSettings,
+    onChange: ((BedtimeTimerSettings) -> BedtimeTimerSettings) -> Unit,
+) {
+    val from = BedtimeTimerPolicy.formatMinute(settings.startMinute)
+    val to = BedtimeTimerPolicy.formatMinute(settings.endMinute)
+    ToggleSetting(
+        label = "Automatic sleep timer",
+        subtitle = if (settings.enabled) {
+            "Starts a ${bedtimeLengthLabel(settings.length)} timer when you listen between $from and $to"
+        } else {
+            "Start a sleep timer by itself when you listen at night"
+        },
+        checked = settings.enabled,
+        onCheckedChange = { enabled -> onChange { it.copy(enabled = enabled) } },
+    )
+    if (!settings.enabled) return
+    Spacer(Modifier.height(8.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Window", style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant, modifier = Modifier.weight(1f))
+        MinutePicker(label = "Automatic timer from", selectedMinute = settings.startMinute) { minute ->
+            onChange { it.copy(startMinute = minute) }
+        }
+        Text("–", color = OnSurfaceVariant)
+        MinutePicker(label = "Automatic timer until", selectedMinute = settings.endMinute) { minute ->
+            onChange { it.copy(endMinute = minute) }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        (PlaybackUx.sleepTimerMinutes + BedtimeTimerSettings.END_OF_CHAPTER).forEach { length ->
+            val selected = length == settings.length
+            Button(
+                onClick = { onChange { it.copy(length = length) } },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (selected) Primary else SurfaceContainerHighest,
+                    contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                ),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = ButtonDefaults.ContentPadding,
+            ) {
+                Text(bedtimeLengthLabel(length), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+private fun bedtimeLengthLabel(length: Int): String =
+    if (length == BedtimeTimerSettings.END_OF_CHAPTER) "end of chapter" else "$length min"
+
+/** A time of day in half-hour steps, as minutes after midnight. */
+@Composable
+private fun MinutePicker(
+    label: String,
+    selectedMinute: Int,
+    onMinuteSelected: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Text(
+            text = BedtimeTimerPolicy.formatMinute(selectedMinute),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Primary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(SurfaceContainerHighest)
+                .semantics { contentDescription = "$label ${BedtimeTimerPolicy.formatMinute(selectedMinute)}" }
+                .clickable { expanded = true }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            (0 until 24 * 60 step 30).forEach { minute ->
+                DropdownMenuItem(
+                    text = { Text(BedtimeTimerPolicy.formatMinute(minute), style = MaterialTheme.typography.bodyMedium) },
+                    onClick = {
+                        onMinuteSelected(minute)
+                        expanded = false
+                    },
+                )
+            }
+        }
     }
 }
 
