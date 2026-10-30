@@ -86,6 +86,10 @@ data class PlaybackState(
     val forwardSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
     /** Volume boost for the loaded book. */
     val volumeBoost: VolumeBoost = VolumeBoost.OFF,
+    /** The spoken-word equalizer for the loaded book: every book's choice, or its own. */
+    val equalizer: EqualizerSetting = EqualizerSetting(),
+    /** False when this device has no Equalizer effect. */
+    val equalizerAvailable: Boolean = true,
     /** Silence in the audio is skipped; a user setting, not per book. */
     val skipSilence: Boolean = false,
     /** The book about to start after this one ended; null when nothing is queued. */
@@ -130,6 +134,7 @@ class ForgePlayerManager @Inject constructor(
     private val playbackDescriptorStore: PlaybackDescriptorStore,
     private val volumeBoostPreferences: VolumeBoostPreferences,
     private val bedtimeSleepTimer: BedtimeSleepTimer,
+    private val equalizerPreferences: EqualizerPreferences,
 ) {
 
     /**
@@ -142,6 +147,7 @@ class ForgePlayerManager @Inject constructor(
         rewindSeconds = playbackControlPreferences.rewindSeconds(),
         forwardSeconds = playbackControlPreferences.forwardSeconds(),
         skipSilence = playbackControlPreferences.skipSilence(),
+        equalizerAvailable = equalizer != null,
     )
 
     private val _playbackState = MutableStateFlow(preferredBlankState())
@@ -216,6 +222,7 @@ class ForgePlayerManager @Inject constructor(
     private var sensorManager: android.hardware.SensorManager? = null
     private var accelerometerListener: android.hardware.SensorEventListener? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var equalizer: android.media.audiofx.Equalizer? = null
     private var loudnessNormalizationEnabled = true
     private var sessionStartMs: Long = 0L
     private var shakeWindowStart: Int? = null  // cached from settings
@@ -300,8 +307,12 @@ class ForgePlayerManager @Inject constructor(
         scope.launch {
             _playbackState.map { it.libraryItemId }.distinctUntilChanged().collect { itemId ->
                 val boost = volumeBoostPreferences.boostFor(itemId)
-                _playbackState.value = _playbackState.value.copy(volumeBoost = boost)
+                _playbackState.value = _playbackState.value.copy(
+                    volumeBoost = boost,
+                    equalizer = equalizerPreferences.settingFor(itemId),
+                )
                 applyLoudnessGain()
+                applyEqualizer()
             }
         }
         scope.launch {
@@ -386,6 +397,7 @@ class ForgePlayerManager @Inject constructor(
             // re-applying is cheap and covers devices that reset effects per track.
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                 applyLoudnessGain()
+                applyEqualizer()
             }
         })
         applyPlaybackSpeed(playbackSpeed)
@@ -555,6 +567,7 @@ class ForgePlayerManager @Inject constructor(
                 // Read here, not only on book change: reloading the same book
                 // (stream to local copy) rebuilds this state from scratch.
                 volumeBoost = volumeBoostPreferences.boostFor(pending.libraryItemId),
+                equalizer = equalizerPreferences.settingFor(pending.libraryItemId),
             )
             pending.libraryItemId?.let { itemId ->
                 playbackDescriptorStore.write(
@@ -1102,6 +1115,8 @@ class ForgePlayerManager @Inject constructor(
         unregisterShakeListener()
         loudnessEnhancer?.release()
         loudnessEnhancer = null
+        equalizer?.release()
+        equalizer = null
         scope.cancel()
         exoPlayer.release()
     }
@@ -1240,6 +1255,49 @@ class ForgePlayerManager @Inject constructor(
             null
         }
         applyLoudnessGain()
+        initEqualizer()
+    }
+
+    /** The equalizer belongs to the same audio session and is rebuilt with it. */
+    private fun initEqualizer() {
+        equalizer?.release()
+        equalizer = try {
+            android.media.audiofx.Equalizer(0, exoPlayer.audioSessionId)
+        } catch (e: Exception) {
+            // Not every device has the effect; the player says so instead of failing.
+            android.util.Log.w("ForgePlayerManager", "Equalizer unavailable", e)
+            null
+        }
+        _playbackState.value = _playbackState.value.copy(equalizerAvailable = equalizer != null)
+        applyEqualizer()
+    }
+
+    /** Off disables the effect outright; any other preset sets every band and enables it. */
+    private fun applyEqualizer() {
+        val eq = equalizer ?: return
+        val setting = _playbackState.value.equalizer
+        runCatching {
+            if (setting.preset == EqualizerPreset.OFF) {
+                eq.enabled = false
+                android.util.Log.i("ForgePlayerManager", "Equalizer off, session=${exoPlayer.audioSessionId}")
+                return@runCatching
+            }
+            val bands = eq.numberOfBands.toInt()
+            val range = eq.bandLevelRange.let { it[0].toInt()..it[1].toInt() }
+            val centers = (0 until bands).map { eq.getCenterFreq(it.toShort()) / 1_000 }
+            val levels = EqualizerCurves.bandLevelsMb(setting, centers, range)
+            levels.forEachIndexed { band, level -> eq.setBandLevel(band.toShort(), level.toShort()) }
+            eq.enabled = true
+            android.util.Log.i("ForgePlayerManager", "Equalizer ${setting.preset.id}: $centers Hz -> $levels mB, session=${exoPlayer.audioSessionId}")
+        }.onFailure { android.util.Log.w("ForgePlayerManager", "Could not apply equalizer", it) }
+    }
+
+    /** Sets the equalizer for every book, or for the loaded book only, and applies it at once. */
+    fun setEqualizer(setting: EqualizerSetting) {
+        val itemId = _playbackState.value.libraryItemId
+        equalizerPreferences.save(itemId, setting)
+        _playbackState.value = _playbackState.value.copy(equalizer = equalizerPreferences.settingFor(itemId))
+        applyEqualizer()
     }
 
     /** One effect, one gain: normalization's lift plus the book's boost, capped. */

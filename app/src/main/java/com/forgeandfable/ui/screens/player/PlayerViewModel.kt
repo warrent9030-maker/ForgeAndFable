@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.player
 
+import com.forgeandfable.domain.player.EqualizerSetting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.BookmarkEntity
@@ -139,6 +140,10 @@ class PlayerViewModel @Inject constructor(
 
     fun setVolumeBoost(boost: VolumeBoost) {
         playerManager.setVolumeBoost(boost)
+    }
+
+    fun setEqualizer(setting: EqualizerSetting) {
+        playerManager.setEqualizer(setting)
     }
 
     fun toggleSkipSilence() {
