@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import coil.request.ImageRequest
 import com.forgeandfable.data.localimport.LocalFileImportMetadata
 import com.forgeandfable.data.opds.OpdsAcquisition
@@ -148,7 +149,7 @@ private fun OpdsEntryList(
             if (entry.isBook) {
                 OpdsBookRow(entry = entry, note = notes[index], viewModel = viewModel, onClick = { viewModel.openBook(entry) })
             } else {
-                OpdsNavigationRow(entry = entry, viewModel = viewModel, onClick = { entry.navigationUrl?.let(onOpenFeed) })
+                OpdsNavigationRow(entry = entry, note = notes[index], viewModel = viewModel, onClick = { entry.navigationUrl?.let(onOpenFeed) })
             }
         }
         if (uiState.nextUrl != null || uiState.moreError != null) {
@@ -211,7 +212,7 @@ private fun OpdsSearchField(
 }
 
 @Composable
-private fun OpdsNavigationRow(entry: OpdsEntry, viewModel: OpdsBrowseViewModel, onClick: () -> Unit) {
+private fun OpdsNavigationRow(entry: OpdsEntry, note: String?, viewModel: OpdsBrowseViewModel, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -232,6 +233,10 @@ private fun OpdsNavigationRow(entry: OpdsEntry, viewModel: OpdsBrowseViewModel, 
             Text(entry.title, style = MaterialTheme.typography.titleSmall, color = OnSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             entry.summary?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            // Tells apart folders with the same title, such as Gutenberg's search results.
+            note?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = OnSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = OnSurfaceVariant)
@@ -457,16 +462,18 @@ private fun MessageWithAction(message: String, action: String, onAction: () -> U
 }
 
 /**
- * A line for each book that shares its title with another on the page
+ * A line for each entry that shares its title with another on the page
  * (Gutenberg lists each edition of a book as its own entry): the first line
- * of its summary, or else its download labels, whichever tells them apart.
- * Null for every other entry.
+ * of its summary, or else a book's download labels, or else where it leads
+ * ("#345", Gutenberg's ebook number), whichever tells them apart. Its
+ * search results are folders with the same title and author and nothing
+ * else to go on (lens ux-2026-11-01-3). Null for every other entry; a line
+ * that's already on the row isn't repeated.
  */
 internal fun editionNotes(entries: List<OpdsEntry>): List<String?> {
     val notes = arrayOfNulls<String>(entries.size)
     entries.withIndex()
-        .filter { it.value.isBook }
-        .groupBy { it.value.title.trim().lowercase() }
+        .groupBy { it.value.isBook to it.value.title.trim().lowercase() }
         .values
         .filter { it.size > 1 }
         .forEach { group ->
@@ -476,12 +483,25 @@ internal fun editionNotes(entries: List<OpdsEntry>): List<String?> {
             val labels = group.map { (_, entry) ->
                 entry.acquisitions.mapNotNull { it.label }.distinct().joinToString(" · ").ifEmpty { null }
             }
-            val chosen = listOf(firstLines, labels).firstOrNull { it.distinct().size == group.size }
-                ?: listOf(firstLines, labels).firstOrNull { it.distinct().size > 1 }
+            val places = group.map { (_, entry) -> placeHint(entry) }
+            // A folder row already shows its summary's first line; only folders that match there need more.
+            val isBook = group.first().value.isBook
+            if (!isBook && firstLines.distinct().size == group.size) return@forEach
+            val candidates = if (isBook) listOf(firstLines, labels, places) else listOf(places)
+            val chosen = candidates.firstOrNull { it.distinct().size == group.size }
+                ?: candidates.firstOrNull { it.distinct().size > 1 }
                 ?: return@forEach
             group.forEachIndexed { position, (index, _) -> notes[index] = chosen[position]?.take(MAX_NOTE_CHARS) }
         }
     return notes.toList()
+}
+
+/** The last part of an entry's link without its extension, as "#345" when it's a number. */
+private fun placeHint(entry: OpdsEntry): String? {
+    val url = entry.navigationUrl ?: entry.acquisitions.firstOrNull()?.url ?: return null
+    val last = url.toHttpUrlOrNull()?.pathSegments?.lastOrNull { it.isNotBlank() }?.substringBefore('.')?.takeIf(String::isNotBlank)
+        ?: return null
+    return if (last.all(Char::isDigit)) "#$last" else last
 }
 
 private const val MAX_NOTE_CHARS = 120

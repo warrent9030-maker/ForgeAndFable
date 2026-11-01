@@ -57,4 +57,27 @@ class OpdsEditionNotesTest {
 
         assertEquals(listOf("One", "Two"), editionNotes(entries))
     }
+
+    /** lens ux-2026-11-01-3: Gutenberg's search lists four "Dracula · Bram Stoker" folders. */
+    @Test
+    fun `same-title folders are told apart by where they lead`() {
+        fun folder(id: String) = OpdsEntry(
+            title = "Dracula",
+            summary = "Bram Stoker",
+            navigationUrl = "https://www.gutenberg.org/ebooks/$id.opds",
+        )
+        val entries = listOf(folder("345"), folder("45839"), folder("19797"), OpdsEntry(title = "Dracula's Guest", summary = "Bram Stoker", navigationUrl = "https://www.gutenberg.org/ebooks/10150.opds"), folder("6534"))
+
+        assertEquals(listOf("#345", "#45839", "#19797", null, "#6534"), editionNotes(entries))
+    }
+
+    @Test
+    fun `folders that their summaries already tell apart get no extra line`() {
+        val entries = listOf(
+            OpdsEntry(title = "Fiction", summary = "Novels", navigationUrl = "https://books.example.com/a"),
+            OpdsEntry(title = "Fiction", summary = "Short stories", navigationUrl = "https://books.example.com/b"),
+        )
+
+        assertEquals(listOf<String?>(null, null), editionNotes(entries))
+    }
 }
