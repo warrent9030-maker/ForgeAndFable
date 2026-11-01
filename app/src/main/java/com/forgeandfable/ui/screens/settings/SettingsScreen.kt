@@ -1,5 +1,10 @@
 package com.forgeandfable.ui.screens.settings
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.semantics.selected
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -1636,6 +1641,14 @@ private fun MinutePicker(
     onMinuteSelected: (Int) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val menuScroll = rememberScrollState()
+    val rowPx = with(LocalDensity.current) { MenuRowHeight.roundToPx() }
+    // Opens at the current time rather than at 00:00, with a row above it in view (lens ux-2026-11-01-5).
+    LaunchedEffect(expanded) {
+        if (!expanded) return@LaunchedEffect
+        snapshotFlow { menuScroll.maxValue }.first { it in 1 until Int.MAX_VALUE }
+        menuScroll.scrollTo(pickerScrollOffset(selectedMinute, rowPx))
+    }
     Box {
         Text(
             text = BedtimeTimerPolicy.formatMinute(selectedMinute),
@@ -1648,14 +1661,30 @@ private fun MinutePicker(
                 .clickable { expanded = true }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            (0 until 24 * 60 step 30).forEach { minute ->
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, scrollState = menuScroll) {
+            (0 until 24 * 60 step PICKER_STEP_MINUTES).forEach { minute ->
+                val current = minute == pickerSlot(selectedMinute) * PICKER_STEP_MINUTES
                 DropdownMenuItem(
-                    text = { Text(BedtimeTimerPolicy.formatMinute(minute), style = MaterialTheme.typography.bodyMedium) },
+                    text = {
+                        Text(
+                            BedtimeTimerPolicy.formatMinute(minute),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (current) Primary else OnSurface,
+                            fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    },
+                    trailingIcon = if (current) {
+                        { Icon(Icons.Filled.Check, contentDescription = null, tint = Primary) }
+                    } else {
+                        null
+                    },
                     onClick = {
                         onMinuteSelected(minute)
                         expanded = false
                     },
+                    modifier = Modifier
+                        .height(MenuRowHeight)
+                        .semantics { selected = current },
                 )
             }
         }
@@ -1704,3 +1733,12 @@ private fun HourPicker(
 
 /** Text on a selected (gold) setting chip: dark, so it reads at 4.5:1 or better (lens ux-2026-11-01-2). */
 internal val SelectedChipContent = OnPrimary
+
+private const val PICKER_STEP_MINUTES = 30
+private val MenuRowHeight = 48.dp
+
+/** Which half-hour row a time falls in. */
+internal fun pickerSlot(minute: Int): Int = (minute.coerceIn(0, 24 * 60 - 1)) / PICKER_STEP_MINUTES
+
+/** How far to scroll the time menu so [minute]'s row shows with one row above it. */
+internal fun pickerScrollOffset(minute: Int, rowPx: Int): Int = ((pickerSlot(minute) - 1).coerceAtLeast(0)) * rowPx
