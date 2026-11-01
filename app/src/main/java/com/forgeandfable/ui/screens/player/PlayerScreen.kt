@@ -1,5 +1,7 @@
 package com.forgeandfable.ui.screens.player
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -1365,6 +1367,7 @@ private enum class PlayerOptionPanel {
 }
 
 /** Under the equalizer chips: why it's missing, or Custom's band sliders. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EqualizerDetails(state: PlaybackState, onSetEqualizer: (EqualizerSetting) -> Unit) {
     Spacer(Modifier.height(6.dp))
@@ -1398,8 +1401,9 @@ private fun EqualizerDetails(state: PlaybackState, onSetEqualizer: (EqualizerSet
                 onValueChange = { value -> levels = levels.toMutableList().also { it[band] = value.roundToInt() } },
                 onValueChangeFinished = { onSetEqualizer(state.equalizer.copy(customDb = levels)) },
                 valueRange = -EqualizerCurves.CUSTOM_RANGE_DB.toFloat()..EqualizerCurves.CUSTOM_RANGE_DB.toFloat(),
-                steps = EqualizerCurves.CUSTOM_RANGE_DB * 2 - 1,
+                // No tick dots: 24 of them crowded the track. Values still snap to whole decibels.
                 colors = SliderDefaults.colors(thumbColor = Primary, activeTrackColor = Primary),
+                track = { sliderState -> CenteredTrack(sliderState.value, sliderState.valueRange) },
                 modifier = Modifier
                     .weight(1f)
                     .semantics { contentDescription = "$label, ${if (db > 0) "+" else ""}$db decibels" },
@@ -1417,3 +1421,36 @@ private fun EqualizerDetails(state: PlaybackState, onSetEqualizer: (EqualizerSet
 
 private fun PlayerOptionPanel?.toggle(panel: PlayerOptionPanel): PlayerOptionPanel? =
     if (this == panel) null else panel
+
+/**
+ * Where an equalizer band's fill starts and ends along the track, as
+ * fractions: from the 0 dB centre to the value, so a flat band shows no
+ * fill and a cut fills leftwards (lens ux-2026-11-01-4).
+ */
+internal fun centeredFill(value: Float, range: ClosedFloatingPointRange<Float>): Pair<Float, Float> {
+    val span = range.endInclusive - range.start
+    if (span <= 0f) return 0.5f to 0.5f
+    val center = ((0f - range.start) / span).coerceIn(0f, 1f)
+    val at = ((value - range.start) / span).coerceIn(0f, 1f)
+    return minOf(center, at) to maxOf(center, at)
+}
+
+/** A slider track filled from 0 dB, with a small mark at the centre. */
+@Composable
+private fun CenteredTrack(value: Float, range: ClosedFloatingPointRange<Float>) {
+    val (from, to) = centeredFill(value, range)
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(16.dp),
+    ) {
+        val y = size.height / 2
+        val thickness = 4.dp.toPx()
+        drawLine(SurfaceContainerHighest, Offset(0f, y), Offset(size.width, y), thickness, StrokeCap.Round)
+        if (to > from) {
+            drawLine(Primary, Offset(size.width * from, y), Offset(size.width * to, y), thickness, StrokeCap.Round)
+        }
+        val center = size.width * centeredFill(0f, range).first
+        drawLine(OnSurfaceVariant, Offset(center, y - 5.dp.toPx()), Offset(center, y + 5.dp.toPx()), 1.5.dp.toPx())
+    }
+}
