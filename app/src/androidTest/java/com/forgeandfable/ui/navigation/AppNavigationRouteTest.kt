@@ -48,6 +48,8 @@ class AppNavigationRouteTest {
                 ) { Text("Person detail") }
                 composable(Routes.PEOPLE) { Text("People") }
                 composable(Routes.SOURCES) { Text("Sources") }
+                composable(Routes.SETTINGS) { Text("Settings") }
+                composable(Routes.LIBRARY) { Text("Library") }
             }
         }
         composeRule.waitForIdle()
@@ -135,5 +137,48 @@ class AppNavigationRouteTest {
     private fun onUi(block: () -> Unit) {
         composeRule.runOnUiThread(block)
         composeRule.waitForIdle()
+    }
+
+    /** lens ux-2026-11-01-1: Sources opened from Settings (or a book) left the Home tab unreachable. */
+    @Test
+    fun homeTabReachesHomeAfterSourcesWasOpenedFromSettings() {
+        onUi { navController.navigate(Routes.SETTINGS) }
+        onUi { navController.navigate(Routes.SOURCES) }
+
+        onUi { navController.navigateToBottomTab(Routes.HOME) }
+        assertEquals(Routes.HOME, navController.currentDestination?.route)
+
+        // Another tab and back again still lands on Home, not on the pages left behind.
+        onUi { navController.navigateToBottomTab(Routes.LIBRARY) }
+        assertEquals(Routes.LIBRARY, navController.currentDestination?.route)
+        onUi { navController.navigateToBottomTab(Routes.HOME) }
+        assertEquals(Routes.HOME, navController.currentDestination?.route)
+    }
+
+    @Test
+    fun backFromSourcesReturnsToWhereItWasOpened() {
+        onUi { navController.navigate(Routes.SETTINGS) }
+        onUi { navController.navigate(Routes.SOURCES) }
+        onUi { navController.popBackStack() }
+        assertEquals(Routes.SETTINGS, navController.currentDestination?.route)
+
+        onUi { navController.navigate(Routes.bookDetailRoute(3L)) }
+        onUi { navController.navigate(Routes.SOURCES) }
+        onUi { navController.popBackStack() }
+        assertEquals(Routes.BOOK_DETAIL, navController.currentDestination?.route)
+    }
+
+    @Test
+    fun switchingTabsStillKeepsEachTabsPages() {
+        onUi { navController.navigateToBottomTab(Routes.LIBRARY) }
+        onUi { navController.navigate(Routes.bookDetailRoute(5L)) }
+        onUi { navController.navigateToBottomTab(Routes.SOURCES) }
+        assertEquals(Routes.SOURCES, navController.currentDestination?.route)
+
+        onUi { navController.navigateToBottomTab(Routes.LIBRARY) }
+        assertEquals(Routes.BOOK_DETAIL, navController.currentDestination?.route)
+        // Tapping the tab you're on goes to its top.
+        onUi { navController.navigateToBottomTab(Routes.LIBRARY) }
+        assertEquals(Routes.LIBRARY, navController.currentDestination?.route)
     }
 }
