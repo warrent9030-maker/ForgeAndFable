@@ -97,6 +97,14 @@ class OpdsCatalogueStoreTest {
         }
     }
 
+    /** lens ux-2026-11-01-6: an http:// catalogue keeps saying so after the one-time warning. */
+    @Test
+    fun `plain http catalogues are marked, https ones aren't`() {
+        assertTrue(OpdsCatalogue("1", "Home", "http://192.168.1.20:8080/opds").isPlainHttp)
+        assertTrue(OpdsCatalogue("2", "Home", "HTTP://nas.local/opds").isPlainHttp)
+        assertFalse(OpdsCatalogue("3", "Library", "https://books.example.com/opds").isPlainHttp)
+    }
+
     /** Just enough SharedPreferences for the store: strings, commit. */
     private class InMemorySharedPreferences {
         val values = linkedMapOf<String, Any?>()
