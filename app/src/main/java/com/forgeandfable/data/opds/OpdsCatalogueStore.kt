@@ -36,6 +36,9 @@ data class OpdsCatalogue(
     val host: String get() = url.toHttpUrlOrNull()?.host ?: "catalogue"
     val hasCredentials: Boolean get() = !username.isNullOrEmpty()
 
+    /** A home server on plain http://: nothing it sends or receives is encrypted. */
+    val isPlainHttp: Boolean get() = url.startsWith("http://", ignoreCase = true)
+
     override fun toString(): String = "OpdsCatalogue(id=$id, host=$host)"
 }
 

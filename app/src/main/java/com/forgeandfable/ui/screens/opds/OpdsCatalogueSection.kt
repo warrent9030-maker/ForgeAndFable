@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -191,6 +192,14 @@ private fun OpdsCatalogueRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // Stays visible after the one-time warning: a sign-in here travels in the clear (lens ux-2026-11-01-6).
+            if (catalogue.isPlainHttp) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    Icon(Icons.Outlined.LockOpen, contentDescription = null, tint = Error, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Not encrypted", style = MaterialTheme.typography.labelSmall, color = Error)
+                }
+            }
         }
         IconButton(onClick = onRemove) {
             Icon(Icons.Outlined.Delete, contentDescription = "Remove ${catalogue.title}", tint = OnSurfaceVariant)
