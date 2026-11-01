@@ -81,6 +81,7 @@ import com.forgeandfable.domain.player.BedtimeTimerSettings
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.ResumeRewindResolver
 import com.forgeandfable.ui.screens.reader.ReaderPageStyleOptions
+import com.forgeandfable.ui.theme.OnPrimary
 import com.forgeandfable.ui.theme.Background
 import com.forgeandfable.ui.theme.Error
 import com.forgeandfable.ui.theme.OnSurface
@@ -400,7 +401,7 @@ internal fun PlaybackSettingsSection(
                 onClick = { viewModel.updatePlaybackSpeed(speed) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (selected) Primary else SurfaceContainerHighest,
-                    contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                    contentColor = if (selected) SelectedChipContent else OnSurfaceVariant,
                 ),
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = ButtonDefaults.ContentPadding,
@@ -448,7 +449,7 @@ internal fun PlaybackSettingsSection(
                 onClick = { viewModel.updateResumeRewindSeconds(seconds) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (selected) Primary else SurfaceContainerHighest,
-                    contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                    contentColor = if (selected) SelectedChipContent else OnSurfaceVariant,
                 ),
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = ButtonDefaults.ContentPadding,
@@ -1392,7 +1393,7 @@ private fun AudiobookDeliveryPreferenceSetting(
                 onClick = { onSelect(preference) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (selected) Primary else SurfaceContainerHighest,
-                    contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                    contentColor = if (selected) SelectedChipContent else OnSurfaceVariant,
                 ),
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = ButtonDefaults.ContentPadding,
@@ -1433,7 +1434,7 @@ private fun PlaybackIntervalSetting(
                 onClick = { onSelect(seconds) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (selected) Primary else SurfaceContainerHighest,
-                    contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                    contentColor = if (selected) SelectedChipContent else OnSurfaceVariant,
                 ),
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = ButtonDefaults.ContentPadding,
@@ -1613,7 +1614,7 @@ private fun BedtimeTimerSetting(
                 onClick = { onChange { it.copy(length = length) } },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (selected) Primary else SurfaceContainerHighest,
-                    contentColor = if (selected) OnSurface else OnSurfaceVariant,
+                    contentColor = if (selected) SelectedChipContent else OnSurfaceVariant,
                 ),
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = ButtonDefaults.ContentPadding,
@@ -1700,3 +1701,6 @@ private fun HourPicker(
         }
     }
 }
+
+/** Text on a selected (gold) setting chip: dark, so it reads at 4.5:1 or better (lens ux-2026-11-01-2). */
+internal val SelectedChipContent = OnPrimary
