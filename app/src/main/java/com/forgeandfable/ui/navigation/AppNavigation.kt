@@ -86,8 +86,19 @@ object Routes {
         "opds/${Uri.encode(catalogueId)}" + url?.let { "?url=${Uri.encode(it)}" }.orEmpty()
 }
 
-/** Navigate between bottom-nav tabs with state preservation. */
+/**
+ * Navigate between bottom-nav tabs with state preservation.
+ *
+ * A tab already on the back stack (Home always is; Sources is when it was
+ * opened from Settings or a book) is shown by going back to it. Navigating
+ * to it would save the pages above it and then restore them straight away,
+ * so Home kept reopening Sources (lens ux-2026-11-01-1).
+ */
 fun NavHostController.navigateToBottomTab(route: String) {
+    if (runCatching { getBackStackEntry(route) }.isSuccess) {
+        popBackStack(route, inclusive = false)
+        return
+    }
     val options = NavOptions.Builder()
         .setPopUpTo(graph.findStartDestination().id, inclusive = false, saveState = true)
         .setLaunchSingleTop(true)
