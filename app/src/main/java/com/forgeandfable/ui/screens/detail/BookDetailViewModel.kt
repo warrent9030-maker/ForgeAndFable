@@ -243,7 +243,8 @@ class BookDetailViewModel @Inject constructor(
             )
 
             // 1. Try loading from library (it's a saved item)
-            val item = libraryRepository.getById(itemId)
+            val item = itemId.takeIf { it != SelectedItemHolder.CATALOGUE_ITEM_ID }
+                ?.let { libraryRepository.getById(it) }
             if (item != null) {
                 val mediaFilter = selectedItemHolder.searchMediaFilter
                 selectedItemHolder.searchMediaFilter = null // consume
