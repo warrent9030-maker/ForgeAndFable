@@ -646,7 +646,7 @@ class DiscoverViewModel @Inject constructor(
         }
         _uiState.value = _uiState.value.copy(
             recentlyViewed = updatedList,
-            selectedItemId = item.id.takeIf { it > 0 } ?: existing.hashCode().toLong(),
+            selectedItemId = SelectedItemHolder.detailRouteId(item),
         )
     }
 
