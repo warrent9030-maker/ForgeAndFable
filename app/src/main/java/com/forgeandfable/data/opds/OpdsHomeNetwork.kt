@@ -22,6 +22,7 @@ object OpdsHomeNetwork {
     const val TUNNEL_DOMAIN = "opds-lan.invalid"
     private const val LABEL_PREFIX = "h"
     private const val MAX_LABEL = 60
+    private const val MAX_DNS_NAME = 253
 
     /** Loopback, link-local and private ranges, IPv4 and IPv6 (fc00::/7 included). */
     fun isPrivate(address: InetAddress): Boolean = when {
@@ -53,7 +54,13 @@ object OpdsHomeNetwork {
     fun tunnel(url: HttpUrl): HttpUrl {
         val hex = url.host.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
         val labels = hex.chunked(MAX_LABEL).joinToString(".")
-        return url.newBuilder().host("$LABEL_PREFIX$labels.$TUNNEL_DOMAIN").build()
+        val host = "$LABEL_PREFIX$labels.$TUNNEL_DOMAIN"
+        // A DNS name is at most 253 octets. A host that cannot fit under the
+        // stand-in domain cannot be carried cleartext either, so it fails closed.
+        if (host.length > MAX_DNS_NAME) {
+            throw NotHomeNetworkException("Home-network host name is too long")
+        }
+        return url.newBuilder().host(host).build()
     }
 
     /** The real host behind a [tunnel] name, or null for any other name. */
@@ -79,7 +86,9 @@ object OpdsHomeNetwork {
 }
 
 /** An http:// address that isn't on the home network: refused before anything is sent. */
-class NotHomeNetworkException : UnknownHostException("Plain http is only for servers on the home network")
+class NotHomeNetworkException(
+    message: String = "Plain http is only for servers on the home network",
+) : UnknownHostException(message)
 
 /** A redirect the catalogue client won't follow, such as from a home server to a public http:// host. */
 class RefusedRedirectException : IOException("Redirect refused")
