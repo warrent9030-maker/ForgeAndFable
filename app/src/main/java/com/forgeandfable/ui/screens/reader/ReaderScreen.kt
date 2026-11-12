@@ -280,14 +280,15 @@ fun ReaderScreen(
                     .then(if (controlsVisible) Modifier else Modifier.statusBarsPadding())
                     .padding(horizontal = 12.dp, vertical = 16.dp),
             ) {
-                if (uiState.chapterContent.isNotBlank()) {
+                val resourceDirectory = uiState.epubResourceDirectory
+                if (uiState.chapterContent.isNotBlank() && resourceDirectory != null) {
                     val highlightsJson = remember(uiState.highlights, uiState.chapterIndex) {
                         epubHighlightsJson(uiState.highlights, uiState.chapterIndex)
                     }
                     EpubWebView(
                         html = uiState.chapterContent,
                         css = uiState.epubCss,
-                        resourceDirectory = requireNotNull(uiState.epubResourceDirectory),
+                        resourceDirectory = resourceDirectory,
                         chapterHref = uiState.epubChapterHref,
                         initialScrollFraction = uiState.epubScrollFraction,
                         scrollRequestId = uiState.epubScrollRequestId,

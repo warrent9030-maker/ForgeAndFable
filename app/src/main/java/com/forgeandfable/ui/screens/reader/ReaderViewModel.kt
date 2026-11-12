@@ -43,6 +43,7 @@ import com.forgeandfable.domain.reader.HighlightColor
 import com.forgeandfable.domain.reader.HighlightMarkdownExporter
 import com.forgeandfable.domain.reader.ReaderNavigation
 import com.forgeandfable.ui.components.EpubScrollTarget
+import com.forgeandfable.ui.components.epubResourceRoot
 import com.forgeandfable.ui.components.EpubSelection
 import com.forgeandfable.ui.components.EpubSelectionAction
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -358,6 +359,16 @@ class ReaderViewModel @Inject constructor(
         parsed: EpubParseResult.Success,
         progress: ProgressEntity?,
     ) {
+        // The WebView only reads resources under app storage; a book unpacked
+        // anywhere else — or whose resources are already gone — is an error,
+        // not a crash.
+        if (epubResourceRoot(parsed.resourceDirectory, appContext.filesDir) == null) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                error = "This book's resources could not be opened.",
+            )
+            return
+        }
         epubSession = parsed
         searchableChapters = null
         val toc = parsed.toc.ifEmpty { spineToc(parsed.chapters) }

@@ -66,12 +66,11 @@ fun EpubWebView(
         val nonce = remember { newScriptNonce() }
         AndroidView(
             modifier = modifier,
-            factory = { context ->
-                val resourceRoot = File(resourceDirectory).canonicalFile
-                require(resourceRoot.isDirectory) { "EPUB resource directory does not exist" }
-                require(resourceRoot.toPath().startsWith(context.filesDir.canonicalFile.toPath())) {
-                    "EPUB resource directory must be inside app storage"
-                }
+            factory = viewFactory@{ context ->
+                // The reader reports unusable books before this point; an empty
+                // view is the last line of defence, never a thrown exception.
+                val resourceRoot = epubResourceRoot(resourceDirectory, context.filesDir)
+                    ?: return@viewFactory ReaderWebView(context)
 
                 val assetLoader = WebViewAssetLoader.Builder()
                     .addPathHandler(
@@ -382,6 +381,17 @@ private fun WebView.scrollToFraction(fraction: Double, attempt: Int = 0, lastY: 
     if (!settled && attempt < SCROLL_SETTLE_MAX_ATTEMPTS) {
         postDelayed({ scrollToFraction(fraction, attempt + 1, y) }, SCROLL_SETTLE_DELAY_MS)
     }
+}
+
+/**
+ * The directory a book's resources were unpacked into, or null when it is
+ * missing or sits outside app storage — in which case the reader reports an
+ * error instead of letting the WebView reach outside `filesDir`.
+ */
+internal fun epubResourceRoot(directory: String, filesDir: File): File? {
+    val root = runCatching { File(directory).canonicalFile }.getOrNull() ?: return null
+    val files = runCatching { filesDir.canonicalFile }.getOrNull() ?: return null
+    return root.takeIf { it.isDirectory && it.toPath().startsWith(files.toPath()) }
 }
 
 internal fun epubChapterBase(chapterHref: String): String {
