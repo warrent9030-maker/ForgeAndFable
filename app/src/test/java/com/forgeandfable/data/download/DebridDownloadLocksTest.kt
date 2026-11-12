@@ -31,6 +31,13 @@ class DebridDownloadLocksTest {
     }
 
     @Test
+    fun releasingAnUnsavedItemIsANoOp() {
+        DebridDownloadLocks.release(0L)
+        DebridDownloadLocks.release(-3L)
+        assertEquals(emptySet<Long>(), DebridDownloadLocks.held.value)
+    }
+
+    @Test
     fun heldPublishesAcquireAndRelease() {
         // WAR-53: the detail page re-checks "Remove download" from this flow.
         assertEquals(emptySet<Long>(), DebridDownloadLocks.held.value)

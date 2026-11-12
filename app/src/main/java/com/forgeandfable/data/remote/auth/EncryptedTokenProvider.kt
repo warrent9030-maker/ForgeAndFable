@@ -28,6 +28,13 @@ class EncryptedTokenProvider(
         RecoverableEncryptedPreferences.open(appContext, REAL_DEBRID_PREFS_FILE)
     }
 
+    // One Keystore read per provider per process. OkHttp interceptors call
+    // getToken for every request, and each uncached read is disk + decrypt on
+    // the calling thread. Writes go through here, so the cache cannot stale.
+    private val tokens = CachingTokenStore { provider ->
+        withContext(Dispatchers.IO) { provider.prefs.getString(provider.prefKey, null) }
+    }
+
     override suspend fun getToken(): String? {
         return getToken(DebridProviderKey.TORBOX)
     }
@@ -40,16 +47,16 @@ class EncryptedTokenProvider(
         clearToken(DebridProviderKey.TORBOX)
     }
 
-    override suspend fun getToken(provider: DebridProviderKey): String? = withContext(Dispatchers.IO) {
-        provider.prefs.getString(provider.prefKey, null)
-    }
+    override suspend fun getToken(provider: DebridProviderKey): String? = tokens.get(provider)
 
     override suspend fun saveToken(provider: DebridProviderKey, token: String) = withContext(Dispatchers.IO) {
         provider.prefs.edit { putString(provider.prefKey, token) }
+        tokens.put(provider, token)
     }
 
     override suspend fun clearToken(provider: DebridProviderKey) = withContext(Dispatchers.IO) {
         provider.prefs.edit { remove(provider.prefKey) }
+        tokens.evict(provider)
     }
 
     private val DebridProviderKey.prefs: SharedPreferences
@@ -69,3 +76,34 @@ private val DebridProviderKey.prefKey: String
         DebridProviderKey.TORBOX -> "torbox_api_token"
         DebridProviderKey.REAL_DEBRID -> "real_debrid_api_token"
     }
+
+/**
+ * Memoizes [load] per provider and writes through on [put] and [evict].
+ *
+ * An absent token is cached too (as ""), so an unconfigured provider does not
+ * re-open the encrypted store on every request. On a concurrent [put] or
+ * [evict], a racing [get] publishes its loaded value with `putIfAbsent`, so a
+ * completed write always wins the cache; a reader can hold a stale value at
+ * worst until the write lands, which is the same ordering the store itself
+ * offers.
+ */
+internal class CachingTokenStore(
+    private val load: suspend (DebridProviderKey) -> String?,
+) {
+    private val cache = java.util.concurrent.ConcurrentHashMap<DebridProviderKey, String>()
+
+    suspend fun get(provider: DebridProviderKey): String? {
+        cache[provider]?.let { return it.takeIf(String::isNotEmpty) }
+        val token = load(provider).orEmpty()
+        cache.putIfAbsent(provider, token)
+        return cache.getValue(provider).takeIf(String::isNotEmpty)
+    }
+
+    fun put(provider: DebridProviderKey, token: String) {
+        cache[provider] = token
+    }
+
+    fun evict(provider: DebridProviderKey) {
+        cache[provider] = ""
+    }
+}
