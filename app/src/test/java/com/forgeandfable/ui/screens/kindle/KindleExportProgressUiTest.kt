@@ -83,14 +83,7 @@ class KindleExportProgressUiTest {
 
     @Test
     fun progressFractionMidWay() {
-        val status = makeStatus(
-            state = KindleExportStatus.State.PREPARING,
-            total = 10,
-            processed = 5,
-        )
-        val fraction = if (status.totalBooks > 0)
-            status.processedCount / status.totalBooks.toFloat() else 0f
-        assertEquals(0.5f, fraction, 0.01f)
+        assertEquals(0.5f, progressFraction(processed = 5, total = 10), 0.01f)
     }
 
     @Test
@@ -132,30 +125,15 @@ class KindleExportProgressUiTest {
 
     @Test
     fun progressFractionZeroWhenTotalIsZero() {
-        val status = makeStatus(state = KindleExportStatus.State.QUEUED, total = 0, processed = 0)
-        val fraction = if (status.totalBooks > 0)
-            status.processedCount / status.totalBooks.toFloat() else 0f
-        assertEquals(0f, fraction, 0.01f)
+        assertEquals(0f, progressFraction(processed = 0, total = 0), 0.01f)
     }
 
     @Test
     fun processedCountCanExceedTotalInEdgeCase() {
-        // Defensive: progress bar should clamp
-        val status = makeStatus(state = KindleExportStatus.State.PREPARING, total = 3, processed = 5)
-        val fraction = (status.processedCount / status.totalBooks.toFloat()).coerceIn(0f, 1f)
-        assertEquals(1f, fraction, 0.01f)
+        assertEquals(1f, progressFraction(processed = 5, total = 3), 0.01f)
     }
 
     // ─── Helpers ───────────────────────────────────────────────────────
-
-    /** Mirror of the private Composable helper for unit testing */
-    private fun statusTitle(status: KindleExportStatus): String = when (status.state) {
-        KindleExportStatus.State.QUEUED -> "Export queued"
-        KindleExportStatus.State.PREPARING -> "Preparing books"
-        KindleExportStatus.State.SENDING -> "Sending to Kindle"
-        KindleExportStatus.State.DONE -> "Export complete"
-        KindleExportStatus.State.FAILED -> "Export failed"
-    }
 
     private fun makeStatus(
         state: KindleExportStatus.State,

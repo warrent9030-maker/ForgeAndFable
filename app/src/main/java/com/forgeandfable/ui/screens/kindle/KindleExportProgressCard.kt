@@ -193,10 +193,10 @@ private fun ProgressBar(
     total: Int,
     label: String? = null,
 ) {
-    val fraction = if (total > 0) processed / total.toFloat() else 0f
+    val fraction = progressFraction(processed, total)
     Column {
         LinearProgressIndicator(
-            progress = { fraction.coerceIn(0f, 1f) },
+            progress = { fraction },
             modifier = Modifier.fillMaxWidth(),
             color = Primary,
             trackColor = SurfaceContainerHigh,
@@ -401,11 +401,13 @@ private fun StatusIcon(state: KindleExportStatus.State) {
     }
 }
 
-@Composable
-private fun statusTitle(status: KindleExportStatus): String = when (status.state) {
+internal fun statusTitle(status: KindleExportStatus): String = when (status.state) {
     KindleExportStatus.State.QUEUED -> "Export queued"
     KindleExportStatus.State.PREPARING -> "Preparing books"
     KindleExportStatus.State.SENDING -> "Sending to Kindle"
     KindleExportStatus.State.DONE -> "Export complete"
     KindleExportStatus.State.FAILED -> "Export failed"
 }
+
+internal fun progressFraction(processed: Int, total: Int): Float =
+    if (total > 0) (processed / total.toFloat()).coerceIn(0f, 1f) else 0f
