@@ -2,6 +2,7 @@ package com.forgeandfable.domain.player
 
 import android.util.Log
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +80,7 @@ class PlaybackProgressTracker @Inject constructor(
         } catch (error: Exception) {
             // A removal can still land between the check and the write. Losing
             // one save is fine; taking down the process, or this collector, is not.
-            Log.w(TAG, "Skipped progress save for item $itemId", error)
+            Log.w(TAG, "Skipped progress save for item $itemId: ${SensitiveDataRedactor.describeError(error)}")
             return
         }
         lastSavedItemId = itemId

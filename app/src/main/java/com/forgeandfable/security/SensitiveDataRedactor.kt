@@ -97,4 +97,17 @@ object SensitiveDataRedactor {
             basicPattern.containsMatchIn(value) ||
             queryAccessBearingPattern.containsMatchIn(value) ||
             urlUserInfoPattern.containsMatchIn(value)
+
+    /**
+     * A [Throwable] as one safe log line: each type and redacted message on the
+     * cause chain. Passing the throwable itself to `Log` would print its raw
+     * `toString()` and stack, which can carry credential-bearing URLs.
+     */
+    fun describeError(error: Throwable): String =
+        generateSequence(error) { it.cause }
+            .joinToString(" <- ") { cause ->
+                val name = cause::class.java.simpleName.ifBlank { "Throwable" }
+                val message = redactMessage(cause.message)?.takeUnless(String::isBlank)
+                if (message == null) name else "$name: $message"
+            }
 }

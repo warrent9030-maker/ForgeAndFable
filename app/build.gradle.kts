@@ -43,6 +43,9 @@ android {
 
     signingConfigs {
         getByName("debug") {
+            // Debug builds only, deliberately committed so contributors and CI
+            // sign identically. Never reuse this keystore for a Play upload —
+            // the release block below is where FORGE_RELEASE_* values belong.
             storeFile = file("keystores/forgeandfable-debug.jks")
             storePassword = "forgeandfable"
             keyAlias = "forgeandfable-debug"

@@ -21,6 +21,7 @@ import androidx.media3.session.MediaStyleNotificationHelper
 import com.forgeandfable.MainActivity
 import com.forgeandfable.R
 import com.forgeandfable.domain.readaloud.ReadAloudController
+import com.forgeandfable.security.SensitiveDataRedactor
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -121,7 +122,7 @@ class PlaybackService : MediaLibraryService() {
                 onUpdateNotification(session, playing)
             } catch (refused: IllegalStateException) {
                 // Media3 guards its own calls the same way.
-                Log.w(TAG, "Foreground refused after a book ended", refused)
+                Log.w(TAG, "Foreground refused after a book ended: ${SensitiveDataRedactor.describeError(refused)}")
             }
         }
         return true
@@ -158,7 +159,7 @@ class PlaybackService : MediaLibraryService() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
             )
         } catch (refused: IllegalStateException) {
-            Log.w(TAG, "Foreground refused for a media button", refused)
+            Log.w(TAG, "Foreground refused for a media button: ${SensitiveDataRedactor.describeError(refused)}")
             return
         }
         mediaButtonHold = serviceScope.launch {

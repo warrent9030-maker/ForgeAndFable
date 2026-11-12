@@ -32,6 +32,7 @@ import com.forgeandfable.data.metadata.AudioFileMetadata
 import com.forgeandfable.data.metadata.AudioMetadataReader
 import com.forgeandfable.data.repository.BookTimeline
 import com.forgeandfable.data.repository.ChapterRepository
+import com.forgeandfable.security.SensitiveDataRedactor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1152,7 +1153,7 @@ class ForgePlayerManager @Inject constructor(
                     )
                 }.onFailure { error ->
                     if (error is kotlinx.coroutines.CancellationException) throw error
-                    android.util.Log.w("ForgePlayerManager", "Skipped listening session for item $itemId", error)
+                    android.util.Log.w("ForgePlayerManager", "Skipped listening session for item $itemId: ${SensitiveDataRedactor.describeError(error)}")
                 }
             }
         }
@@ -1251,7 +1252,7 @@ class ForgePlayerManager @Inject constructor(
         } catch (e: Exception) {
             // Audit fix B24: was silently swallowed with no log. LoudnessEnhancer
             // construction can fail on devices without an audio effect engine.
-            android.util.Log.w("ForgePlayerManager", "LoudnessEnhancer unavailable", e)
+            android.util.Log.w("ForgePlayerManager", "LoudnessEnhancer unavailable: ${SensitiveDataRedactor.describeError(e)}")
             null
         }
         applyLoudnessGain()
@@ -1265,7 +1266,7 @@ class ForgePlayerManager @Inject constructor(
             android.media.audiofx.Equalizer(0, exoPlayer.audioSessionId)
         } catch (e: Exception) {
             // Not every device has the effect; the player says so instead of failing.
-            android.util.Log.w("ForgePlayerManager", "Equalizer unavailable", e)
+            android.util.Log.w("ForgePlayerManager", "Equalizer unavailable: ${SensitiveDataRedactor.describeError(e)}")
             null
         }
         _playbackState.value = _playbackState.value.copy(equalizerAvailable = equalizer != null)
@@ -1289,7 +1290,7 @@ class ForgePlayerManager @Inject constructor(
             levels.forEachIndexed { band, level -> eq.setBandLevel(band.toShort(), level.toShort()) }
             eq.enabled = true
             android.util.Log.i("ForgePlayerManager", "Equalizer ${setting.preset.id}: $centers Hz -> $levels mB, session=${exoPlayer.audioSessionId}")
-        }.onFailure { android.util.Log.w("ForgePlayerManager", "Could not apply equalizer", it) }
+        }.onFailure { android.util.Log.w("ForgePlayerManager", "Could not apply equalizer: ${SensitiveDataRedactor.describeError(it)}") }
     }
 
     /** Sets the equalizer for every book, or for the loaded book only, and applies it at once. */
@@ -1307,7 +1308,7 @@ class ForgePlayerManager @Inject constructor(
         runCatching {
             enhancer.setTargetGain(gainMb)
             enhancer.enabled = LoudnessGainPolicy.enabled(gainMb)
-        }.onFailure { android.util.Log.w("ForgePlayerManager", "Could not apply loudness gain", it) }
+        }.onFailure { android.util.Log.w("ForgePlayerManager", "Could not apply loudness gain: ${SensitiveDataRedactor.describeError(it)}") }
         android.util.Log.i(
             "ForgePlayerManager",
             "Loudness gain ${enhancer.targetGain.toInt()} mB, enabled=${enhancer.enabled}, session=${exoPlayer.audioSessionId}",
@@ -1640,7 +1641,7 @@ class ForgePlayerManager @Inject constructor(
         try {
             ContextCompat.startForegroundService(context, intent)
         } catch (refused: IllegalStateException) {
-            android.util.Log.w("ForgePlayerManager", "Playback service start refused in the background", refused)
+            android.util.Log.w("ForgePlayerManager", "Playback service start refused in the background: ${SensitiveDataRedactor.describeError(refused)}")
         }
     }
 

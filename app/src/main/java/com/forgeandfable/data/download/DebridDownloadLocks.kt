@@ -15,6 +15,14 @@ object DebridDownloadLocks {
      */
     val held: StateFlow<Set<Long>> = activeItemIds.asStateFlow()
 
+    /**
+     * Returns false while another caller holds the item's lock.
+     *
+     * Non-positive ids always acquire: they are transient rows that were never
+     * persisted, so they carry no identity to lock on. Treating them as lockable
+     * would instead share one "0" lock between every unsaved item, and treating
+     * them as a failure would block imports that have no row yet.
+     */
     fun tryAcquire(itemId: Long): Boolean {
         if (itemId <= 0L) return true
         var acquired = false

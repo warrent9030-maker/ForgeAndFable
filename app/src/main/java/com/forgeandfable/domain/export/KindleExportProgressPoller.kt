@@ -1,6 +1,7 @@
 package com.forgeandfable.domain.export
 
 import androidx.work.WorkInfo
+import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -58,8 +59,7 @@ class KindleExportProgressPoller(
                     // polling loop otherwise. Log and continue.
                     android.util.Log.w(
                         "KindleExportProgressPoller",
-                        "WorkInfo poll failed for $workId",
-                        e,
+                        "WorkInfo poll failed for $workId: ${SensitiveDataRedactor.describeError(e)}",
                     )
                     null
                 }

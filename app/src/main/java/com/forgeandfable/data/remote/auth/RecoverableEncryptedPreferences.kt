@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.forgeandfable.security.SensitiveDataRedactor
 import java.security.KeyStore
 
 /**
@@ -30,14 +31,14 @@ internal object RecoverableEncryptedPreferences {
             // that must not cost the user their saved credentials.
             .recoverCatching { create(context, fileName) }
             .recoverCatching { firstError ->
-                Log.w(TAG, "Encrypted store could not be opened; resetting it", firstError)
+                Log.w(TAG, "Encrypted store could not be opened; resetting it: ${SensitiveDataRedactor.describeError(firstError)}")
                 context.deleteSharedPreferences(fileName)
                 create(context, fileName)
             }
             .recoverCatching { secondError ->
                 // The file was not the problem, so the master key is. Other
                 // stores sharing it will fail to open and reset the same way.
-                Log.w(TAG, "Encrypted store still unusable; resetting its master key", secondError)
+                Log.w(TAG, "Encrypted store still unusable; resetting its master key: ${SensitiveDataRedactor.describeError(secondError)}")
                 runCatching {
                     KeyStore.getInstance(ANDROID_KEYSTORE)
                         .apply { load(null) }
