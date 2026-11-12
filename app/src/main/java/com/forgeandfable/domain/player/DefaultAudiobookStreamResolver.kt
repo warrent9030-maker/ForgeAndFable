@@ -1,5 +1,6 @@
 package com.forgeandfable.domain.player
 
+import android.util.Log
 import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.auth.DebridProviderKey
@@ -14,6 +15,7 @@ import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 
@@ -280,11 +282,13 @@ class DefaultAudiobookStreamResolver internal constructor(
         block()
     } catch (cancellation: CancellationException) {
         throw cancellation
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        Log.w(TAG, "Provider stream resolution failed: ${SensitiveDataRedactor.describeError(error)}")
         AudiobookStreamResult.ResolutionFailed("Unable to resolve audiobook audio.")
     }
 
     companion object {
+        private const val TAG = "AudiobookStreamResolver"
         private val AUDIO_FORMATS = setOf(MediaFormat.MP3, MediaFormat.M4B, MediaFormat.M4A, MediaFormat.OGG, MediaFormat.AAC, MediaFormat.FLAC)
         private val AUDIO_EXTS = setOf(".mp3", ".m4b", ".m4a", ".ogg", ".aac", ".flac", ".wav")
     }
