@@ -390,19 +390,21 @@ internal fun MinutePicker(
 
 @Composable
 internal fun HourPicker(
-    @Suppress("UNUSED_PARAMETER") label: String,
+    label: String,
     selectedHour: Int,
     onHourSelected: (Int) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val selectedText = String.format(Locale.US, "%02d:00", selectedHour)
     Box {
         Text(
-            text = String.format(Locale.US, "%02d:00", selectedHour),
+            text = selectedText,
             style = MaterialTheme.typography.bodyMedium,
             color = Primary,
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
                 .background(SurfaceContainerHighest)
+                .semantics { contentDescription = "$label $selectedText" }
                 .clickable { expanded = true }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         )
