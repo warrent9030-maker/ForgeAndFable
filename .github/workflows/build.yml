@@ -7,6 +7,12 @@ on:
     branches: [ main ]
   workflow_dispatch:     # Manual trigger
 
+concurrency:
+  group: build-${{ github.head_ref || github.ref }}
+  # Superseded PR runs are cancelled; main is exempt so a push that is already
+  # cutting a release is never killed part-way through.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -50,8 +56,59 @@ jobs:
             --recursive
             .
 
+  database-changes:
+    name: Detect database changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      database: ${{ steps.filter.outputs.database }}
+
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect database-related changes
+        id: filter
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+          else
+            base="${{ github.event.before }}"
+            head="${{ github.sha }}"
+          fi
+
+          # Fail open. A first push to a branch, a force push and a manual
+          # dispatch all leave the range unusable; run the tests rather than
+          # let a migration regression through unverified.
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] ||
+             ! git cat-file -e "$base^{commit}" 2>/dev/null ||
+             ! git cat-file -e "$head^{commit}" 2>/dev/null; then
+            echo "Diff range unavailable; running migration tests."
+            echo "database=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed=$(git diff --name-only "$base" "$head")
+          echo "Changed files:"
+          echo "$changed"
+
+          if echo "$changed" | grep -qE '^(app/src/main/java/com/forgeandfable/data/local/|app/schemas/|app/src/androidTest/|app/build\.gradle\.kts|gradle/libs\.versions\.toml|gradle/wrapper/|\.github/workflows/build\.yml)'; then
+            echo "Database-related paths touched; running migration tests."
+            echo "database=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No database-related paths touched; skipping migration tests."
+            echo "database=false" >> "$GITHUB_OUTPUT"
+          fi
+
   migration-instrumentation:
     name: Room migration instrumentation
+    needs: database-changes
+    if: needs.database-changes.outputs.database == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -150,7 +207,15 @@ jobs:
       - check
       - migration-instrumentation
       - secret-scan
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # A skipped dependency would otherwise skip this job too, so the results are
+    # checked explicitly: the emulator job may be skipped, but never failed.
+    if: >-
+      !cancelled()
+      && github.ref == 'refs/heads/main'
+      && github.event_name == 'push'
+      && needs.check.result == 'success'
+      && needs.secret-scan.result == 'success'
+      && needs.migration-instrumentation.result != 'failure'
     runs-on: ubuntu-latest
     permissions:
       contents: write
