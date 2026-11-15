@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.TextFormat
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -72,7 +73,6 @@ import com.forgeandfable.ui.components.PdfPageView
 import com.forgeandfable.ui.components.epubHighlightsJson
 import com.forgeandfable.ui.components.epubSpeakingJson
 import com.forgeandfable.domain.epub.ReaderTheme
-import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.PrimaryContainer
@@ -163,6 +163,11 @@ fun ReaderScreen(
 
     val pageColor = uiState.readerTheme.pageColor
     val inkColor = uiState.readerTheme.inkColor
+    // Loading, error and other non-page states sit on the themed page, so they
+    // take their colours from the theme too — the app palette assumes the dark
+    // app background and washes out on a light page.
+    val accentColor = uiState.readerTheme.accentColor.toReaderColor()
+    val secondaryInkColor = inkColor.copy(alpha = 0.9f)
 
     if (uiState.isLoading) {
         Box(
@@ -170,12 +175,12 @@ fun ReaderScreen(
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Primary)
+                CircularProgressIndicator(color = accentColor)
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = uiState.item?.title?.let { "Opening $it…" } ?: "Opening book…",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurfaceVariant,
+                    color = secondaryInkColor,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 32.dp),
                 )
@@ -193,9 +198,15 @@ fun ReaderScreen(
                 ForgeErrorState(
                     message = uiState.error.orEmpty(),
                     onRetry = viewModel::retry.takeIf { uiState.errorRetryable },
+                    accentColor = accentColor,
+                    contentColor = inkColor,
+                    secondaryContentColor = secondaryInkColor,
                 )
                 // Back returns to wherever the reader was opened from (usually the book page).
-                TextButton(onClick = navigateBack) {
+                TextButton(
+                    onClick = navigateBack,
+                    colors = ButtonDefaults.textButtonColors(contentColor = inkColor),
+                ) {
                     Text("Go back")
                 }
             }
@@ -317,7 +328,7 @@ fun ReaderScreen(
                             Text(
                                 "Rendering page...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = OnSurfaceVariant,
+                                color = secondaryInkColor,
                             )
                         }
                     }
@@ -333,20 +344,20 @@ fun ReaderScreen(
                         Text(
                             uiState.item?.title ?: "",
                             style = MaterialTheme.typography.headlineSmall,
-                            color = OnSurface,
+                            color = inkColor,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             uiState.item?.author ?: "",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = OnSurfaceVariant,
+                            color = secondaryInkColor,
                         )
                         Spacer(Modifier.height(24.dp))
                         Text(
                             "Use the mini-player to control playback",
                             style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant.copy(alpha = 0.6f),
+                            color = secondaryInkColor,
                         )
                     }
                 }
