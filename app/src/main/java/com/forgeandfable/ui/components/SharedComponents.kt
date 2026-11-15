@@ -100,6 +100,9 @@ fun ForgeEmptyState(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    accentColor: Color = Primary,
+    contentColor: Color = OnSurface,
+    secondaryContentColor: Color = OnSurfaceVariant,
 ) {
     Column(
         modifier = modifier
@@ -107,13 +110,13 @@ fun ForgeEmptyState(
             .padding(vertical = 32.dp, horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = null, tint = Primary, modifier = Modifier.size(40.dp))
+        Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(40.dp))
         Spacer(Modifier.height(10.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, color = OnSurface, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.titleMedium, color = contentColor, fontWeight = FontWeight.Bold)
         Text(
             subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = OnSurfaceVariant,
+            color = secondaryContentColor,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 4.dp),
         )
@@ -149,6 +152,9 @@ fun ForgeErrorState(
     message: String,
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
+    accentColor: Color = Primary,
+    contentColor: Color = OnSurface,
+    secondaryContentColor: Color = OnSurfaceVariant,
 ) {
     ForgeEmptyState(
         icon = Icons.Filled.ErrorOutline,
@@ -157,6 +163,9 @@ fun ForgeErrorState(
         actionLabel = if (onRetry != null) "Retry" else null,
         onAction = onRetry,
         modifier = modifier,
+        accentColor = accentColor,
+        contentColor = contentColor,
+        secondaryContentColor = secondaryContentColor,
     )
 }
 
