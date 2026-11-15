@@ -365,7 +365,7 @@ class ReaderViewModel @Inject constructor(
         if (epubResourceRoot(parsed.resourceDirectory, appContext.filesDir) == null) {
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
-                error = "This book's resources could not be opened.",
+                error = "This book's resources could not be opened.\nTry re-importing or re-downloading the book.",
             )
             return
         }
