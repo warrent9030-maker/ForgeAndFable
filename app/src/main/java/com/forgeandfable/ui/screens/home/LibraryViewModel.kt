@@ -270,7 +270,7 @@ class LibraryViewModel @Inject constructor(
                     }
                 }
                 .collect { allItems ->
-                    _uiState.value = _uiState.value.applyFilters(allItems)
+                    publishLibraryItems(allItems)
                 }
         }
 
@@ -321,6 +321,32 @@ class LibraryViewModel @Inject constructor(
                     }
             }
         }
+    }
+
+    /**
+     * Rebuilds the grid, rails and series shelves from a fresh list read.
+     *
+     * Grouping, sorting and shelf inference are O(n log n) over the whole
+     * library and used to run on the main thread for every database emission;
+     * they now run on [Dispatchers.Default] and only the finished lists are
+     * published here. If a filter changes while that mapping is in flight the
+     * result is recomputed against the newer filter, so the visible list always
+     * matches the selected one.
+     */
+    private suspend fun publishLibraryItems(allItems: List<LibraryWithProgress>) {
+        val snapshot = _uiState.value
+        val derived = withContext(Dispatchers.Default) { snapshot.applyFilters(allItems) }
+        val latest = _uiState.value
+        _uiState.value =
+            if (latest.selectedCategory == snapshot.selectedCategory &&
+                latest.finishedFilter == snapshot.finishedFilter
+            ) {
+                // Swap in only the list-derived fields so a collections update
+                // that landed during the mapping is not clobbered.
+                latest.withLibraryItems(derived).withCollectionShelves()
+            } else {
+                latest.applyFilters(allItems)
+            }
     }
 
     /** Handle item tap: open details so playback, sources, and download state are available. */
@@ -1476,6 +1502,15 @@ internal class LibraryPlaybackController(
         }
     }
 }
+
+/** The fields that come from the item list alone; see [LibraryUiState]. */
+private fun LibraryUiState.withLibraryItems(from: LibraryUiState): LibraryUiState = copy(
+    allItems = from.allItems,
+    items = from.items,
+    libraryEntries = from.libraryEntries,
+    inProgressItems = from.inProgressItems,
+    isLoading = from.isLoading,
+)
 
 private fun LibraryUiState.withCollectionShelves(): LibraryUiState {
     return copy(

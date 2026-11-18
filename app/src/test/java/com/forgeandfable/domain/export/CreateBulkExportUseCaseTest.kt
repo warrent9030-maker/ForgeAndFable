@@ -252,7 +252,9 @@ class CreateBulkExportUseCaseTest {
             downloadCancellationRequested: Boolean,
         ) = Unit
 
-        override suspend fun updateReadingState(itemId: Long, lastOpenedAt: Long, isFinished: Boolean) = Unit
+        override suspend fun updateLastOpenedAt(itemId: Long, lastOpenedAt: Long) = Unit
+
+        override suspend fun updateFinishedState(itemId: Long, isFinished: Boolean) = Unit
 
         override suspend fun getEditionLinkCandidates(mediaType: String): List<LibraryItemEntity> =
             emptyList()

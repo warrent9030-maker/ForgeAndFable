@@ -249,11 +249,21 @@ interface LibraryItemDao {
     )
 
     /**
-     * Targeted reading-state write used when progress is saved, so it cannot
-     * overwrite a download status written between a read and a full update.
+     * Targeted "recently opened" write, used when a book is opened, resumed,
+     * paused or closed. It must not run on a progress tick: `last_opened_at` is
+     * the ordering key of every library query, so writing it re-sorts the grid
+     * under the reader's thumb.
      */
-    @Query("UPDATE library_items SET last_opened_at = :lastOpenedAt, is_finished = :isFinished WHERE id = :itemId")
-    suspend fun updateReadingState(itemId: Long, lastOpenedAt: Long, isFinished: Boolean)
+    @Query("UPDATE library_items SET last_opened_at = :lastOpenedAt WHERE id = :itemId")
+    suspend fun updateLastOpenedAt(itemId: Long, lastOpenedAt: Long)
+
+    /**
+     * Targeted completion write, used when saved progress crosses 0% or 100%,
+     * so it cannot overwrite a download status written between a read and a
+     * full update.
+     */
+    @Query("UPDATE library_items SET is_finished = :isFinished WHERE id = :itemId")
+    suspend fun updateFinishedState(itemId: Long, isFinished: Boolean)
 
     // ── Progress (convenience, embedded in item queries) ──
 

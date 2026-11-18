@@ -1,10 +1,13 @@
 package com.forgeandfable.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.NavOptions
@@ -107,6 +110,13 @@ fun NavHostController.navigateToBottomTab(route: String) {
     navigate(route = route, navOptions = options)
 }
 
+/** The four bottom-bar destinations. */
+private val bottomTabRoutes = setOf(Routes.HOME, Routes.LIBRARY, Routes.DISCOVER, Routes.SOURCES)
+
+/** True when one bottom tab is replacing another, which must not crossfade. */
+private fun isBottomTabSwitch(target: NavBackStackEntry, initial: NavBackStackEntry): Boolean =
+    target.destination.route in bottomTabRoutes && initial.destination.route in bottomTabRoutes
+
 @Composable
 fun AppNavigation(
     navController: NavHostController,
@@ -115,10 +125,38 @@ fun AppNavigation(
     NavHost(
         navController = navController,
         startDestination = Routes.HOME,
-        enterTransition = { fadeIn(animationSpec = tween(transitionMs)) },
-        exitTransition = { fadeOut(animationSpec = tween(transitionMs)) },
-        popEnterTransition = { fadeIn(animationSpec = tween(transitionMs)) },
-        popExitTransition = { fadeOut(animationSpec = tween(transitionMs)) },
+        // Bottom tabs are siblings of one surface, not pushes into new content,
+        // so they swap without a crossfade. Before this, a tab switch composed
+        // and drew both destinations — the library grid included — for 220 ms.
+        // Push navigation into a detail, player, reader or settings keeps the fade.
+        enterTransition = {
+            if (isBottomTabSwitch(targetState, initialState)) {
+                EnterTransition.None
+            } else {
+                fadeIn(animationSpec = tween(transitionMs))
+            }
+        },
+        exitTransition = {
+            if (isBottomTabSwitch(targetState, initialState)) {
+                ExitTransition.None
+            } else {
+                fadeOut(animationSpec = tween(transitionMs))
+            }
+        },
+        popEnterTransition = {
+            if (isBottomTabSwitch(targetState, initialState)) {
+                EnterTransition.None
+            } else {
+                fadeIn(animationSpec = tween(transitionMs))
+            }
+        },
+        popExitTransition = {
+            if (isBottomTabSwitch(targetState, initialState)) {
+                ExitTransition.None
+            } else {
+                fadeOut(animationSpec = tween(transitionMs))
+            }
+        },
     ) {
         composable(Routes.DOWNLOADS) {
             val viewModel: LibraryViewModel = hiltViewModel()

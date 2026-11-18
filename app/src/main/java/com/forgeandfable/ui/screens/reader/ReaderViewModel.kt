@@ -259,6 +259,9 @@ class ReaderViewModel @Inject constructor(
             }
 
             val progress = libraryRepository.getProgress(itemId)
+            // Opening the book is the "recently opened" moment; page and chapter
+            // saves below only move the position.
+            libraryRepository.markOpened(itemId)
 
             _uiState.value = _uiState.value.copy(
                 item = item,
@@ -964,6 +967,7 @@ class ReaderViewModel @Inject constructor(
     fun close() {
         progressSaveJob?.cancel()
         saveProgress()
+        viewModelScope.launch { libraryRepository.markOpened(itemId) }
         cleanupEpubResources()
     }
 

@@ -30,8 +30,28 @@ class PlaybackProgressTracker @Inject constructor(
     fun start() {
         if (collectorJob?.isActive == true) return
         collectorJob = scope.launch {
+            var wasPlaying = false
+            var openedItemId: Long? = null
             playerManager.playbackState.collectLatest { state ->
-                if (state.isPlaying && state.libraryItemId != null) {
+                val itemId = state.libraryItemId
+                val playing = state.isPlaying && itemId != null
+                // "Recently opened" is a lifecycle event, not a position: mark it
+                // when a book starts or resumes, and again when playback pauses or
+                // stops. The library is sorted by `lastOpenedAt`, so marking it on
+                // every ten-second tick re-sorted the whole grid during playback.
+                val markOpenedFor = when {
+                    playing && (!wasPlaying || itemId != openedItemId) -> itemId
+                    !playing && wasPlaying -> openedItemId
+                    else -> null
+                }
+                wasPlaying = playing
+                if (itemId != null) openedItemId = itemId
+                markOpenedFor?.let { id ->
+                    // Launched rather than awaited so a newer playback state cannot
+                    // cancel this write mid-flight through `collectLatest`.
+                    scope.launch { libraryRepository.markOpened(id) }
+                }
+                if (playing) {
                     startPeriodicSaving()
                 } else {
                     periodicSaveJob?.cancel()

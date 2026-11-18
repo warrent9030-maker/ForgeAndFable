@@ -77,7 +77,7 @@ object LibrarySeriesMapper {
     private fun inferSeriesFromTitle(title: String): InferredSeries? {
         val normalizedTitle = title
             .lowercase()
-            .replace(Regex("[^a-z0-9]+"), " ")
+            .replace(nonAlphanumeric, " ")
             .trim()
 
         val bookNumber = harryPotterTitlePrefixes.firstNotNullOfOrNull { (prefix, number) ->
@@ -102,6 +102,9 @@ object LibrarySeriesMapper {
         val position: Int,
         val entry: LibraryDisplayEntry,
     )
+
+    /** Compiled once: this ran once per library item per emission before. */
+    private val nonAlphanumeric = Regex("[^a-z0-9]+")
 
     private val harryPotterTitlePrefixes = listOf(
         "harry potter and the philosopher s stone" to 1.0,
