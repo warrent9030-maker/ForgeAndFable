@@ -37,9 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,8 +98,15 @@ fun HomeScreen(
     onNavigateToDownloads: () -> Unit = {},
     onNavigateToReader: (Long) -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
+    // Each of these filters and sorts the whole library. They used to run inline
+    // in composition, so a download-progress tick or a play/pause flip re-sorted
+    // all three rails; now they only re-run when the list itself changes.
+    val allItems = uiState.allItems
+    val recentlyPlayed = remember(allItems) { allItems.recentlyPlayed(limit = 8) }
+    val recentlyAdded = remember(allItems) { allItems.recentlyAdded(limit = 8) }
+    val activeDownloads = remember(allItems) { allItems.activeDownloads(limit = 8) }
 
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
         PullToRefreshBox(
@@ -137,8 +144,6 @@ fun HomeScreen(
                             onAction = onNavigateToDiscover,
                         )
                     } else {
-                        val recentlyPlayed = uiState.allItems.recentlyPlayed(limit = 8)
-
                         HomeContinueSection(
                             items = recentlyPlayed,
                             onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
@@ -159,7 +164,7 @@ fun HomeScreen(
 
                         HomeRailSection(
                             title = "Recently added",
-                            items = uiState.allItems.recentlyAdded(limit = 8),
+                            items = recentlyAdded,
                             emptyMessage = "New imports and downloads show up here.",
                             actionLabel = "See all",
                             onAction = onNavigateToLibrary,
@@ -172,7 +177,7 @@ fun HomeScreen(
                             Text("See all downloads")
                         }
                         HomeActiveDownloadsSection(
-                            items = uiState.allItems.activeDownloads(limit = 8),
+                            items = activeDownloads,
                             onItemClick = { item -> onNavigateToBookDetail(item.id) },
                             onPause = viewModel::pauseDownload,
                             onResume = viewModel::resumeDownload,
