@@ -94,10 +94,6 @@ class EpubLibParser @Inject constructor() : EpubParser {
         if (!file.isFile) return EpubParseResult.Error("EPUB path is not a file.")
 
         ZipFile(file).use { zip ->
-            if (zip.getEntry("META-INF/encryption.xml") != null) {
-                return EpubParseResult.Error("DRM-protected EPUB files are not supported.")
-            }
-
             val containerEntry = zip.getEntry("META-INF/container.xml")
                 ?: return EpubParseResult.Error("EPUB is missing container metadata.")
             val containerDoc = zip.getInputStream(containerEntry).use(::parseXml)
@@ -114,6 +110,12 @@ class EpubLibParser @Inject constructor() : EpubParser {
                 .let { if (it.isBlank()) "" else "$it/" }
 
             val manifest = opfDoc.allElements("item").associateBy { it.getAttribute("id") }
+            // Font obfuscation writes META-INF/encryption.xml for books that carry
+            // no DRM at all, so the file is read rather than treated as a verdict.
+            val protection = readProtection(zip, opfDoc, opfDir)
+            if (protection is EpubProtection.Protected) {
+                return EpubParseResult.Error(protection.message)
+            }
             val spineElement = opfDoc.allElements("spine").firstOrNull()
             val isRightToLeft = spineElement
                 ?.getAttribute("page-progression-direction")
@@ -135,6 +137,9 @@ class EpubLibParser @Inject constructor() : EpubParser {
             } catch (error: Exception) {
                 resourceDir.deleteRecursively()
                 throw error
+            }
+            if (protection is EpubProtection.ObfuscatedFonts) {
+                protectFonts(protection.fonts, resourceDir)
             }
             val resourceBase = File(resourceDir, opfDir).apply { mkdirs() }.toURI().toString()
 
@@ -172,6 +177,51 @@ class EpubLibParser @Inject constructor() : EpubParser {
                     .ifEmpty { spineToc(chapters) },
             )
         }
+    }
+
+    /** Reads `META-INF/encryption.xml`, if the container has one. */
+    private fun readProtection(zip: ZipFile, opfDoc: Document, opfDir: String): EpubProtection {
+        val entry = zip.getEntry(EpubEncryption.ENCRYPTION_PATH) ?: return EpubProtection.None
+        val document = zip.getInputStream(entry).use(::parseXml)
+        return EpubEncryption.inspect(
+            document = document,
+            fontPaths = fontPaths(zip, opfDoc, opfDir),
+            identifier = uniqueIdentifier(opfDoc),
+        )
+    }
+
+    /**
+     * Reverses the obfuscation on the extracted fonts. A font whose key cannot be
+     * derived, or whose bytes do not come out as a font, is deleted: the book's
+     * `@font-face` then fails to load and the reader's own font stack applies.
+     */
+    private fun protectFonts(fonts: List<ObfuscatedFont>, resourceDir: File) {
+        fonts.forEach { font ->
+            val file = File(resourceDir, font.path)
+            if (file.isFile && !EpubEncryption.deobfuscate(file, font)) file.delete()
+        }
+    }
+
+    /** Every file the container could obfuscate as a font, by zip path. */
+    private fun fontPaths(zip: ZipFile, opfDoc: Document, opfDir: String): Set<String> = buildSet {
+        opfDoc.allElements("item")
+            .filter { it.getAttribute("media-type").startsWith("font/") }
+            .mapNotNullTo(this) { item ->
+                item.getAttribute("href").takeIf { it.isNotBlank() }?.let { resolveEpubPath(opfDir, it) }
+            }
+        zip.entries().asSequence()
+            .filterNot { it.isDirectory }
+            .filter { it.name.substringAfterLast('.', "").lowercase(Locale.US) in FONT_EXTENSIONS }
+            .mapTo(this) { it.name }
+    }
+
+    /** The identifier font keys are derived from: the one `<package>` names, else the first. */
+    private fun uniqueIdentifier(opfDoc: Document): String? {
+        val identifiers = opfDoc.allElements("identifier").filter { it.namespaceURI == DUBLIN_CORE_NS }
+        val declared = opfDoc.documentElement?.getAttribute("unique-identifier").orEmpty()
+        val identified = identifiers.firstOrNull { declared.isNotBlank() && it.getAttribute("id") == declared }
+            ?: identifiers.firstOrNull()
+        return identified?.textContent?.takeIf { it.isNotBlank() }
     }
 
     /**
@@ -337,6 +387,7 @@ class EpubLibParser @Inject constructor() : EpubParser {
         const val MAX_EXPANDED_BYTES = 250L * 1024L * 1024L
         const val MAX_COMPRESSION_RATIO = 200L
         const val NCX_MEDIA_TYPE = "application/x-dtbncx+xml"
+        val FONT_EXTENSIONS = setOf("ttf", "otf", "ttc", "woff", "woff2")
 
         /** Same cap as a user-picked cover in ArtworkStore. */
         const val MAX_COVER_BYTES = 8 * 1024 * 1024
