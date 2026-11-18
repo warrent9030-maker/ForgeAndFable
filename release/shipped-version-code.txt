@@ -1,0 +1,5 @@
+# Highest versionCode uploaded to Google Play.
+# Raise this to the code you actually uploaded after each upload; validateReleaseInputs
+# refuses to build a release AAB at or below it. Closed testing is live on 4, so the
+# next Play upload must be 5 or higher.
+4

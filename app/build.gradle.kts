@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -9,20 +10,41 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// ── Release version: one source of truth ────────────────────────────────────
+// -PversionCode / -PversionName (or the same names in gradle.properties) are the
+// only inputs. validateReleaseInputs refuses a release build that has none, so an
+// upload can never quietly carry versionCode 1 or the 0.1.0-alpha debug name.
+// release/shipped-version-code.txt records the highest code that reached Play.
+val releaseVersionCode: Provider<Int> = providers.gradleProperty("versionCode").map { raw ->
+    raw.trim().toIntOrNull()?.takeIf { it > 0 }
+        ?: throw GradleException("-PversionCode must be a positive integer, but was \"$raw\".")
+}
+val releaseVersionName: Provider<String> = providers.gradleProperty("versionName")
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+
+// A check build (CI, or a local lint/R8 run) may be unsigned, but only on purpose.
+val allowUnsignedRelease: Boolean = providers.gradleProperty("allowUnsigned")
+    .map(String::toBoolean)
+    .getOrElse(false)
+
+val shippedVersionCodeFile: File = rootProject.file("release/shipped-version-code.txt")
+
+val debugVersionCode = 1
+val debugVersionName = "0.1.0-alpha"
+
 android {
     namespace = "com.forgeandfable"
     compileSdk = 36
-
-    val ciVersionCode = providers.gradleProperty("versionCode")
-        .map(String::toInt)
-        .getOrElse(1)
 
     defaultConfig {
         applicationId = "com.forgeandfable"
         minSdk = 26
         targetSdk = 36
-        versionCode = ciVersionCode
-        versionName = "0.1.0-alpha"
+        // These fallbacks apply to debug builds; a release build without explicit
+        // values stops at validateReleaseInputs instead of shipping them.
+        versionCode = releaseVersionCode.orNull ?: debugVersionCode
+        versionName = releaseVersionName.orNull ?: debugVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -119,6 +141,112 @@ android {
     }
 }
 
+// ── Release guards ──────────────────────────────────────────────────────────
+// Wired into :app:assembleRelease and :app:bundleRelease at the bottom of this
+// file, which is what `bash release-build` and CI run.
+
+val validateReleaseInputs = tasks.register("validateReleaseInputs") {
+    group = "verification"
+    description = "Fails a release build that has no explicit version or no upload signing."
+    val versionCode = releaseVersionCode.orNull
+    val versionName = releaseVersionName.orNull
+    val unsignedAllowed = allowUnsignedRelease
+    val missingSigningValues = listOf(
+        "FORGE_RELEASE_STORE_FILE",
+        "FORGE_RELEASE_STORE_PASSWORD",
+        "FORGE_RELEASE_KEY_ALIAS",
+        "FORGE_RELEASE_KEY_PASSWORD",
+    ).filter { releaseSigningValue(it).isNullOrBlank() }
+    val floorFile = shippedVersionCodeFile
+    outputs.upToDateWhen { false }
+    doLast {
+        if (versionCode == null || versionName == null) {
+            throw GradleException(
+                """
+                Release builds need an explicit version and nothing was built.
+                  ./gradlew :app:bundleRelease -PversionCode=<n> -PversionName=<x.y.z>
+                  e.g. ./gradlew :app:bundleRelease -PversionCode=5 -PversionName=1.0.0
+                versionCode must be above the last one uploaded to Play, which is
+                recorded in release/shipped-version-code.txt. See BUILD.md, "Play upload signing".
+                """.trimIndent(),
+            )
+        }
+        if (unsignedAllowed) return@doLast // check build: unsigned by explicit request
+        if (missingSigningValues.isNotEmpty()) {
+            throw GradleException(
+                """
+                Refusing to build an unsigned Play upload artifact.
+                  Missing: ${missingSigningValues.joinToString(", ")}
+                Set those upload-key values (BUILD.md, "Play upload signing"), or pass
+                -PallowUnsigned=true for a check build that will never be uploaded.
+                """.trimIndent(),
+            )
+        }
+        val shipped = floorFile.readLines()
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
+            ?.toIntOrNull()
+            ?: throw GradleException("release/shipped-version-code.txt must hold the last versionCode uploaded to Play.")
+        if (versionCode <= shipped) {
+            throw GradleException(
+                """
+                versionCode $versionCode has already been shipped, so Play will refuse it.
+                  Last uploaded code: $shipped (release/shipped-version-code.txt).
+                  Build with -PversionCode=${shipped + 1} or higher, then raise that file
+                  to the code you actually uploaded.
+                """.trimIndent(),
+            )
+        }
+    }
+}
+
+val verifyReleaseBundle = tasks.register("verifyReleaseBundle") {
+    group = "verification"
+    description = "Checks that the release AAB is signed (unless -PallowUnsigned=true) and reports its version."
+    val bundleOutputDir = layout.buildDirectory.dir("outputs/bundle/release").get().asFile
+    val versionCode = releaseVersionCode.orNull
+    val versionName = releaseVersionName.orNull
+    val unsignedAllowed = allowUnsignedRelease
+    val floorFile = shippedVersionCodeFile
+    outputs.upToDateWhen { false }
+    doLast {
+        val aab = bundleOutputDir.walkTopDown()
+            .filter { it.isFile && it.extension == "aab" }
+            .maxByOrNull { it.lastModified() }
+            ?: throw GradleException("No .aab in ${bundleOutputDir.path}; :app:bundleRelease did not produce one.")
+        val entries = ZipFile(aab).use { zip -> zip.entries().asSequence().map { it.name }.toList() }
+        val signed = entries.any { Regex("""META-INF/[^/]+\.(RSA|DSA|EC)""").matches(it) } &&
+            entries.any { Regex("""META-INF/[^/]+\.SF""").matches(it) }
+        if (!signed && !unsignedAllowed) {
+            throw GradleException(
+                """
+                ${aab.name} is not signed, so Play will reject it.
+                  Set the FORGE_RELEASE_* upload-key values (BUILD.md, "Play upload signing")
+                  and rebuild, or pass -PallowUnsigned=true for a check build.
+                """.trimIndent(),
+            )
+        }
+        val shipped = floorFile.takeIf { it.exists() }?.readLines()
+            ?.map { it.trim() }
+            ?.firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
+            ?.toIntOrNull()
+        println(
+            "verifyReleaseBundle: ${aab.name} " +
+                "${if (signed) "signed" else "UNSIGNED (check build)"}, " +
+                "versionCode ${versionCode ?: "unset"}, versionName ${versionName ?: "unset"}, " +
+                "last shipped versionCode ${shipped ?: "unknown"}",
+        )
+    }
+}
+
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+    dependsOn(validateReleaseInputs)
+}
+
+tasks.matching { it.name == "bundleRelease" }.configureEach {
+    finalizedBy(verifyReleaseBundle)
+}
+
 fun releaseSigningValue(name: String): String? {
     val fromGradle = findProperty(name) as String?
     if (!fromGradle.isNullOrBlank()) return fromGradle
@@ -205,11 +333,6 @@ dependencies {
 
     // ═══ Security (Encrypted Prefs) ═══════════════════════════
     implementation("androidx.security:security-crypto:1.1.0")
-
-    // ═══ Play Billing ═════════════════════════════════════════
-    // Current stable library. Its manifest merges com.android.vending.BILLING.
-    // PBL 7 is past Play's new-app deadline (31 Aug 2026).
-    implementation("com.android.billingclient:billing:9.1.0")
 
     // ═══ Testing ═══════════════════════════════════════════════
     testImplementation("junit:junit:4.13.2")
