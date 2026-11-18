@@ -70,7 +70,8 @@ This is the authoritative quick orientation for the current application. Read it
 - `BackupSanitizer` is applied at both export and import boundaries. Backups omit local filesystem paths, `file://` cover URLs for device-picked artwork, provider remote URLs, multipart `downloadUrl` values, debrid credentials, and scraper secrets. Authenticated scraper definitions restore as requiring credential re-entry.
 - Debrid credentials: `data/remote/auth/EncryptedTokenProvider.kt`.
 - Scraper credentials: `data/remote/auth/EncryptedScraperSecretStore.kt`.
-- Android backup/device-transfer rules exclude both encrypted stores, databases, downloads, and backup files.
+- Android backup/device-transfer rules exclude both encrypted stores, databases, downloads, imported files, cover art, and backup files. The Room database cannot travel: its rows hold local paths, provider URLs and scraper definitions.
+- The library crosses a device change as the sanitized snapshot in `data/backup/LibrarySnapshotFiles.kt` (`filesDir/library-snapshot/`). `AutoBackupUseCase` rewrites it on start and on library changes, gated by `AutoBackupPolicy` (15-minute floor, never from an empty library); Android carries it in cloud backup and device transfer because no rule excludes it, and `BackupRulesTest` fails if one starts to. On an empty shelf `RestoreOfferPolicy` decides whether `LibraryBackupCard` offers the restore.
 - Current data handling is documented in `docs/privacy-policy.md`.
 - Third-party outage triage is documented in `docs/provider-outages.md`. The app has no status backend; local library and already-downloaded files stay available.
 

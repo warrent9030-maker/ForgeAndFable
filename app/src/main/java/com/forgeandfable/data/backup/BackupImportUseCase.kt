@@ -62,6 +62,17 @@ class BackupImportUseCase @Inject constructor(
                 ?: error("Could not open backup file")
             GZIPInputStream(input).bufferedReader().use { it.readTextLimited(MAX_BACKUP_CHARS) }
         }
+        emit(restore(raw))
+    }
+
+    /**
+     * The automatic copy the app wrote for itself, restored through exactly the
+     * checks a user-picked file goes through: the checksum still has to match and
+     * the payload is sanitized again before it reaches Room.
+     */
+    suspend fun restoreSnapshot(encoded: String): BackupImportSummary = restore(encoded)
+
+    private suspend fun restore(raw: String): BackupImportSummary {
         val file = BackupJsonCodec.decodeFile(raw)
         val rawPayload = BackupJsonCodec.json.parseToJsonElement(raw).jsonObject["payload"]
             ?: error("Backup payload is missing.")
@@ -74,10 +85,9 @@ class BackupImportUseCase @Inject constructor(
         require(validationErrors.isEmpty()) { validationErrors.joinToString("\n") }
 
         val safePayload = BackupSanitizer.sanitizePayload(file.payload)
-        val summary = db.withTransaction {
+        return db.withTransaction {
             importPayload(safePayload)
         }
-        emit(summary)
     }
 
     internal suspend fun importPayload(payload: BackupPayloadDto): BackupImportSummary {

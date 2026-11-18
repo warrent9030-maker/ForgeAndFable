@@ -8,6 +8,10 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.backup.BackupExportUseCase
 import com.forgeandfable.data.backup.BackupImportSummary
 import com.forgeandfable.data.backup.BackupImportUseCase
+import com.forgeandfable.data.backup.LibrarySnapshotStore
+import com.forgeandfable.data.backup.RestoreFromSnapshotUseCase
+import com.forgeandfable.data.backup.RestoredDownloadQueue
+import com.forgeandfable.data.backup.SnapshotSummary
 import com.forgeandfable.data.localimport.LocalImportScheduler
 import com.forgeandfable.data.localimport.LocalImportSummary
 import com.forgeandfable.data.localimport.LocalImportWorker
@@ -24,8 +28,6 @@ import com.forgeandfable.data.storage.ManagedStorageRoots
 import com.forgeandfable.data.storage.StorageFormatting
 import com.forgeandfable.data.storage.StorageManager
 import com.forgeandfable.domain.player.UpNextPreferences
-import com.forgeandfable.domain.download.DebridDownloadRetryWorker
-import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.data.storage.DownloadRecordFileState
 import com.forgeandfable.data.storage.classifyDownloadRecordFiles
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
@@ -113,6 +115,9 @@ data class SettingsUiState(
 data class BackupState(
     val isExporting: Boolean = false,
     val isImporting: Boolean = false,
+    /** The automatic copy on this device, when there is one to restore from Settings. */
+    val snapshot: SnapshotSummary? = null,
+    val isRestoringSnapshot: Boolean = false,
     val progress: Float = 0f,
     val lastBackupAt: Long? = null,
     val importSummary: BackupImportSummary? = null,
@@ -234,6 +239,9 @@ class SettingsViewModel @Inject constructor(
     private val storageManager: StorageManager,
     private val backupExportUseCase: BackupExportUseCase,
     private val backupImportUseCase: BackupImportUseCase,
+    private val restoredDownloadQueue: RestoredDownloadQueue,
+    private val restoreFromSnapshot: RestoreFromSnapshotUseCase,
+    private val snapshotStore: LibrarySnapshotStore,
     private val playerManager: ForgePlayerManager,
     private val readAloudController: ReadAloudController,
     private val readAloudPreferences: ReadAloudPreferences,
@@ -292,7 +300,10 @@ class SettingsViewModel @Inject constructor(
                 shakeResetWindowEnd = normalized.shakeResetWindowEnd ?: 7,
                 fadeOutAtChapterEnd = normalized.fadeOutAtChapterEnd,
                 kindleEmail = normalized.kindleEmail,
-                backupState = BackupState(lastBackupAt = lastBackupTimestamp()),
+                backupState = BackupState(
+                    lastBackupAt = lastBackupTimestamp(),
+                    snapshot = snapshotStore.latest(),
+                ),
             )
         }
 
@@ -927,6 +938,7 @@ class SettingsViewModel @Inject constructor(
                             isExporting = false,
                             progress = 1f,
                             lastBackupAt = now,
+                            snapshot = snapshotStore.latest(),
                             message = "Backup created",
                         ),
                     )
@@ -968,33 +980,61 @@ class SettingsViewModel @Inject constructor(
                             isImporting = false,
                             progress = 1f,
                             importSummary = summary,
+                            snapshot = snapshotStore.latest(),
                             message = "Restore complete",
                         ),
                     )
                     scanStorage()
-                    if (summary.redownloadableItemIds.isNotEmpty()) {
-                        val allowMobileData = userSettingsDao.get()?.allowMobileDataDownloads == true
-                        summary.redownloadableItemIds.forEach { itemId ->
-                            // The worker only picks up rows already in a pending download
-                            // state (QUEUED/WAITING/READY/DOWNLOADING); restored rows land as
-                            // NONE, so without this update enqueueItem is a silent no-op.
-                            libraryRepository.getById(itemId)?.let { item ->
-                                libraryRepository.update(
-                                    item.copy(
-                                        downloadStatus = DownloadStatus.QUEUED,
-                                        downloadError = null,
-                                        downloadCancellationRequested = false,
-                                    ),
-                                )
-                            }
-                            DebridDownloadRetryWorker.enqueueItem(appContext, itemId, allowMobileData)
-                        }
-                    }
+                    restoredDownloadQueue.enqueue(summary)
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
                         backupState = _uiState.value.backupState.copy(
                             isImporting = false,
+                            error = error.message ?: "Restore failed",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    /**
+     * Restores the copy the app made for itself, without a file picker.
+     *
+     * The card on an empty shelf is the obvious route back, but a user who
+     * dismissed it — or who imported a book first — needs one that is always
+     * here, and the snapshot in private storage is invisible to the document
+     * picker.
+     */
+    fun restoreFromAutomaticBackup() {
+        val backup = _uiState.value.backupState
+        if (backup.isExporting || backup.isImporting || backup.isRestoringSnapshot) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                backupState = backup.copy(
+                    isRestoringSnapshot = true,
+                    message = null,
+                    error = null,
+                    importSummary = null,
+                ),
+            )
+            restoreFromSnapshot.restore().fold(
+                onSuccess = { summary ->
+                    _uiState.value = _uiState.value.copy(
+                        backupState = _uiState.value.backupState.copy(
+                            isRestoringSnapshot = false,
+                            importSummary = summary,
+                            snapshot = snapshotStore.latest(),
+                            message = "Library restored from this device's automatic backup",
+                        ),
+                    )
+                    scanStorage()
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        backupState = _uiState.value.backupState.copy(
+                            isRestoringSnapshot = false,
                             error = error.message ?: "Restore failed",
                         ),
                     )

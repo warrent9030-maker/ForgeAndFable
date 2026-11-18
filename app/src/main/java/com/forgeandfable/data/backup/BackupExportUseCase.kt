@@ -47,6 +47,26 @@ class BackupExportUseCase @Inject constructor(
 ) {
     operator fun invoke(uri: Uri): Flow<Float> = flow {
         emit(0.05f)
+        val file = createBackupFile()
+        emit(0.5f)
+        val fileJson = BackupJsonCodec.encodeFile(file)
+        withContext(Dispatchers.IO) {
+            val output = context.contentResolver.openOutputStream(uri)
+                ?: error("Could not open backup destination")
+            GZIPOutputStream(output).bufferedWriter().use { writer ->
+                writer.write(fileJson)
+            }
+        }
+        emit(1f)
+    }
+
+    /**
+     * The same sanitized payload [invoke] writes to a chosen file, built for the
+     * automatic copy instead. Sharing the builder is the point: the snapshot
+     * that rides Android's backup cannot drift from the manual export, and
+     * everything that leaves the app passes [BackupSanitizer] either way.
+     */
+    suspend fun createBackupFile(): ForgeBackupFileDto = withContext(Dispatchers.IO) {
         val payload = BackupSanitizer.sanitizePayload(BackupPayloadDto(
             libraryItems = libraryItemDao.getAllSync().map { it.toBackupDto() },
             progress = progressDao.getAllSync().map { it.toBackupDto() },
@@ -68,9 +88,8 @@ class BackupExportUseCase @Inject constructor(
                 ListeningSessionBackupDto(it.id, it.libraryItemId, it.startedAt, it.durationMs)
             },
         ))
-        emit(0.5f)
         val payloadJson = BackupJsonCodec.encodePayload(payload)
-        val file = ForgeBackupFileDto(
+        ForgeBackupFileDto(
             manifest = BackupManifestDto(
                     formatVersion = 2,
                     appVersionName = BuildConfig.VERSION_NAME,
@@ -81,15 +100,6 @@ class BackupExportUseCase @Inject constructor(
             ),
             payload = payload,
         )
-        val fileJson = BackupJsonCodec.encodeFile(file)
-        withContext(Dispatchers.IO) {
-            val output = context.contentResolver.openOutputStream(uri)
-                ?: error("Could not open backup destination")
-            GZIPOutputStream(output).bufferedWriter().use { writer ->
-                writer.write(fileJson)
-            }
-        }
-        emit(1f)
     }
 
     private fun LibraryItemEntity.toBackupDto(): LibraryItemBackupDto =
