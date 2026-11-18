@@ -195,6 +195,8 @@ class ForgePlayerManager @Inject constructor(
     private var lastPublishedChapterIndex: Int = -1
     /** The loaded audio is a remote stream, so its chapters can only come from provider metadata. */
     private var remoteStreamLoad: Boolean = false
+    /** Book-wide positions are meaningful: one file, or every part's duration known. */
+    private var bookWideTimelineKnown: Boolean = true
     /** The single whole-book chapter is standing in for a book that had no chapter data. */
     private var wholeBookChapterApplied: Boolean = false
     private var streamRefreshHandler: (suspend (StreamRefreshDescriptor) -> AudiobookStreamResult)? = null
@@ -527,6 +529,10 @@ class ForgePlayerManager @Inject constructor(
             shouldApplyResumeRewind = false
             this@ForgePlayerManager.partDurationsMs =
                 if (pending.urls.size == 1) emptyList() else pending.partDurationsMs
+            bookWideTimelineKnown = pending.urls.size == 1 ||
+                this@ForgePlayerManager.partDurationsMs.let {
+                    it.size == pending.urls.size && it.all { duration -> duration > 0L }
+                }
             exoPlayer.apply {
                 chapters.clear()
                 remoteStreamLoad = pending.urls.none { it.startsWith("/") }
@@ -1427,6 +1433,7 @@ class ForgePlayerManager @Inject constructor(
             provider = providerChapters,
             container = emptyList(),
             bookDurationMs = 0L,
+            bookTimelineKnown = bookWideTimelineKnown,
         )
         if (resolved.origin != ChapterOrigin.PROVIDER) return
         chapters.addAll(resolved.chapters)
@@ -1459,7 +1466,7 @@ class ForgePlayerManager @Inject constructor(
      * which only arrives once the stream is ready.
      */
     private fun applyWholeBookChapterIfEmpty() {
-        if (!remoteStreamLoad || wholeBookChapterApplied || chapters.isNotEmpty()) return
+        if (!remoteStreamLoad || !bookWideTimelineKnown || wholeBookChapterApplied || chapters.isNotEmpty()) return
         val totalMs = totalBookDurationMs()
         if (totalMs <= 0L) return
         val resolved = ChapterResolutionPolicy.resolve(
@@ -1467,6 +1474,7 @@ class ForgePlayerManager @Inject constructor(
             provider = emptyList(),
             container = emptyList(),
             bookDurationMs = totalMs,
+            bookTimelineKnown = bookWideTimelineKnown,
         )
         if (resolved.chapters.isEmpty()) return
         wholeBookChapterApplied = true
@@ -1529,6 +1537,11 @@ class ForgePlayerManager @Inject constructor(
         if (wholeBookChapterApplied) {
             chapters.clear()
             wholeBookChapterApplied = false
+        } else if (chapters.isNotEmpty()) {
+            // Container frames are the fallback for a book with no chapter list, never an
+            // addition to one. A streamed book already playing provider chapters must not
+            // have near-duplicate boundary offsets appended to them as it plays.
+            return
         }
         val title = frame.title().ifBlank { frame.chapterId.ifBlank { "Chapter ${chapters.size + 1}" } }
         val chapter = PlayerChapter(

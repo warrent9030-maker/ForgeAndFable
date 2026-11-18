@@ -518,10 +518,18 @@ private fun NowPlayingTitleBlock(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(
-                        onClickLabel = "Open chapters list, current chapter $eyebrow",
-                        role = Role.Button,
-                        onClick = onOpenChapters,
+                    // Only a book with more than one chapter has a list behind this label;
+                    // a single whole-book chapter would advertise a sheet that cannot open.
+                    .then(
+                        if (state.canSkipChapter) {
+                            Modifier.clickable(
+                                onClickLabel = "Open chapters list, current chapter $eyebrow",
+                                role = Role.Button,
+                                onClick = onOpenChapters,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )

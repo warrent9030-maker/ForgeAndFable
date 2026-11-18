@@ -103,6 +103,43 @@ class ChapterResolutionPolicyTest {
     }
 
     @Test
+    fun `multipart book with unknown part durations publishes no chapter list`() {
+        val provider = listOf(
+            PlayerChapter("One", 0L, 60_000L),
+            PlayerChapter("Two", 60_000L, 120_000L),
+        )
+
+        val unknownParts = ChapterResolutionPolicy.resolve(
+            persisted = emptyList(),
+            provider = provider,
+            container = emptyList(),
+            bookDurationMs = 120_000L,
+            bookTimelineKnown = false,
+        )
+        assertTrue(unknownParts.chapters.isEmpty())
+        assertTrue(
+            "no seekable timeline means no skip buttons",
+            ChapterResolutionPolicy.resolve(
+                persisted = provider,
+                provider = emptyList(),
+                container = emptyList(),
+                bookDurationMs = 120_000L,
+                bookTimelineKnown = false,
+            ).chapters.isEmpty(),
+        )
+
+        val knownParts = ChapterResolutionPolicy.resolve(
+            persisted = emptyList(),
+            provider = provider,
+            container = emptyList(),
+            bookDurationMs = 120_000L,
+            bookTimelineKnown = true,
+        )
+        assertEquals(ChapterOrigin.PROVIDER, knownParts.origin)
+        assertEquals(2, knownParts.chapters.size)
+    }
+
+    @Test
     fun `provider data that cannot be a timeline falls through`() {
         val single = listOf(PlayerChapter("Only Track", 0L, 100L))
         assertEquals(ChapterOrigin.CONTAINER, resolved(provider = single, container = listOf(

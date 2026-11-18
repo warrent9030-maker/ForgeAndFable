@@ -52,13 +52,22 @@ object ChapterResolutionPolicy {
      * @param container Chapters read out of the audio container during this session.
      * @param bookDurationMs Known duration of the whole book; 0 while a stream has not
      *  reported its duration yet, which is why the whole-book fallback waits for it.
+     * @param bookTimelineKnown False for a multi-file book whose per-part durations are
+     *  unknown, where no book-wide offset can be mapped onto a file yet.
      */
     fun resolve(
         persisted: List<PlayerChapter>,
         provider: List<PlayerChapter>,
         container: List<PlayerChapter>,
         bookDurationMs: Long,
+        bookTimelineKnown: Boolean = true,
     ): ResolvedChapters {
+        // Without per-part durations, a book-wide offset cannot be turned into a file and
+        // an offset inside it: seeking to a chapter, and reporting which one is playing,
+        // would both work in the current file only. Better to publish no chapters than a
+        // list the player cannot navigate, so multipart streams keep the controls disabled
+        // until a real book-wide timeline exists.
+        if (!bookTimelineKnown) return ResolvedChapters(emptyList(), ChapterOrigin.WHOLE_BOOK)
         if (persisted.isNotEmpty()) {
             return ResolvedChapters(persisted.sortedBy { it.startMs }, ChapterOrigin.PERSISTED)
         }
