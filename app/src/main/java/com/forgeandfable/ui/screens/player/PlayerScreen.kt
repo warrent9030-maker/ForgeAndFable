@@ -334,7 +334,7 @@ fun PlayerScreen(
         )
     }
 
-    if (showChapters && state.hasChapters) {
+    if (showChapters && state.canSkipChapter) {
         ChapterSheet(
             chapters = state.chapters,
             currentChapterIndex = state.currentChapterIndex,
@@ -518,10 +518,18 @@ private fun NowPlayingTitleBlock(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(
-                        onClickLabel = "Open chapters list, current chapter $eyebrow",
-                        role = Role.Button,
-                        onClick = onOpenChapters,
+                    // Only a book with more than one chapter has a list behind this label;
+                    // a single whole-book chapter would advertise a sheet that cannot open.
+                    .then(
+                        if (state.canSkipChapter) {
+                            Modifier.clickable(
+                                onClickLabel = "Open chapters list, current chapter $eyebrow",
+                                role = Role.Button,
+                                onClick = onOpenChapters,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )
@@ -801,7 +809,7 @@ private fun TransportControls(
         SkipButton(
             icon = Icons.Filled.SkipPrevious,
             contentDescription = "Previous chapter",
-            enabled = state.hasChapters,
+            enabled = state.canSkipChapter,
             onClick = onPreviousChapter,
         )
         SeekByButton(
@@ -820,7 +828,7 @@ private fun TransportControls(
         SkipButton(
             icon = Icons.Filled.SkipNext,
             contentDescription = "Next chapter",
-            enabled = state.hasChapters,
+            enabled = state.canSkipChapter,
             onClick = onNextChapter,
         )
     }
@@ -1000,7 +1008,7 @@ private fun PlayerUtilityChips(
                 },
                 onClick = onOpenNotes,
             )
-            if (state.hasChapters) {
+            if (state.canSkipChapter) {
                 PlayerChip(
                     label = chapterFallbackLabel(state.chapters),
                     icon = Icons.AutoMirrored.Filled.FormatListBulleted,
