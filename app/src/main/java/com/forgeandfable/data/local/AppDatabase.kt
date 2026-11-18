@@ -45,7 +45,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ListeningPositionHistoryEntity::class,
         BulkExportJobEntity::class,
     ],
-    version = 28,
+    version = 29,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -71,7 +71,7 @@ abstract class AppDatabase : RoomDatabase() {
          * database was on 25, so backups were being labelled with a version
          * that was not theirs.
          */
-        const val VERSION = 28
+        const val VERSION = 29
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -572,6 +572,33 @@ abstract class AppDatabase : RoomDatabase() {
                         "ON `library_items` (`edition_group_id`)",
                 )
                 db.execSQL("ALTER TABLE `progress` ADD COLUMN `mirrored_from_item_id` INTEGER")
+            }
+        }
+
+        /**
+         * Indexes for the library's order and filter keys.
+         *
+         * `library_items` only had title/author, source and edition indexes, so
+         * `ORDER BY last_opened_at, added_at` (every library read) and the
+         * download-queue filters both materialised and sorted the full table.
+         * `added_at` is what search is bounded against, so its index is what lets
+         * a `LIMIT`ed search stop after the requested rows instead of sorting
+         * every match.
+         */
+        val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_library_items_added_at` " +
+                        "ON `library_items` (`added_at`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_library_items_last_opened_at_added_at` " +
+                        "ON `library_items` (`last_opened_at`, `added_at`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_library_items_download_status_added_at` " +
+                        "ON `library_items` (`download_status`, `added_at`)",
+                )
             }
         }
     }

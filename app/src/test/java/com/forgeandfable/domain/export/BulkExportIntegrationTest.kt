@@ -518,8 +518,14 @@ class BulkExportIntegrationTest {
         override suspend fun getPausedDownloads() = emptyList<LibraryItemEntity>()
         override suspend fun getRetryableFailedDownloads(maxAttempts: Int) = throw NotImplementedError()
         override suspend fun getBySource(source: String, sourceId: String) = throw NotImplementedError()
-        override fun search(query: String) = throw NotImplementedError()
-        override fun searchWithProgress(query: String) = throw NotImplementedError()
+        override fun search(query: String, limit: Int) = throw NotImplementedError()
+        override fun searchWithProgress(
+            query: String,
+            mediaType: String?,
+            includeFinished: Boolean,
+            includeUnfinished: Boolean,
+            limit: Int,
+        ) = throw NotImplementedError()
         override suspend fun update(item: LibraryItemEntity) { store[item.id] = item }
         override suspend fun updateMetadata(
             id: Long,

@@ -262,8 +262,14 @@ class BulkExportApiTest {
         override suspend fun getPausedDownloads() = throw NotImplementedError()
         override suspend fun getRetryableFailedDownloads(maxAttempts: Int) = throw NotImplementedError()
         override suspend fun getBySource(source: String, sourceId: String) = throw NotImplementedError()
-        override fun search(query: String) = throw NotImplementedError()
-        override fun searchWithProgress(query: String) = throw NotImplementedError()
+        override fun search(query: String, limit: Int) = throw NotImplementedError()
+        override fun searchWithProgress(
+            query: String,
+            mediaType: String?,
+            includeFinished: Boolean,
+            includeUnfinished: Boolean,
+            limit: Int,
+        ) = throw NotImplementedError()
         override fun observeByType(mediaType: String) = throw NotImplementedError()
         override fun observeInProgress() = throw NotImplementedError()
         override fun observeDownloadedItems() = throw NotImplementedError()

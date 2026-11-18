@@ -338,6 +338,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // Plain SQLite for the library query-plan test: Room needs an Android
+    // SQLite, so the search query's cost is measured against the exported
+    // schema in a desktop SQLite instead.
+    testImplementation("org.xerial:sqlite-jdbc:3.50.3.0")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

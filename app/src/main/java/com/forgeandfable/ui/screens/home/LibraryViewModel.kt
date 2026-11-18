@@ -50,6 +50,7 @@ import com.forgeandfable.domain.model.selectAll
 import com.forgeandfable.domain.model.selectedCount
 import com.forgeandfable.domain.model.toggleBook
 import com.forgeandfable.domain.model.toggleSeries
+import com.forgeandfable.domain.search.LibrarySearchTiming
 import com.forgeandfable.domain.export.BulkExportApi
 import com.forgeandfable.domain.export.BulkExportResponse
 import com.forgeandfable.domain.export.KindleExportRequestBuilder
@@ -71,6 +72,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -256,17 +258,35 @@ class LibraryViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
     private val _searchQuery = MutableStateFlow("")
+
+    /**
+     * The view a search runs against. Search results are bounded, so the query
+     * has to be filtered by the open tab and finished filter before that bound is
+     * applied; otherwise switching tab would refilter an already-truncated list
+     * and a matching book outside the bound would never appear.
+     */
+    private val _searchScope = _uiState
+        .map { state -> state.selectedCategory to state.finishedFilter }
+        .distinctUntilChanged()
+
     init {
         _uiState.value = _uiState.value.copy(finishedFilter = filterPreferences.read())
         viewModelScope.launch {
             _searchQuery
-                .debounce { query -> if (query.isEmpty()) 0L else 300L }
-                .flatMapLatest { query ->
+                .debounce { query -> if (query.isEmpty()) 0L else LibrarySearchTiming.DEBOUNCE_MS }
+                .combine(_searchScope) { query, scope -> query to scope }
+                .flatMapLatest { (query, scope) ->
                     val trimmed = query.trim()
-                    if (trimmed.length >= 2) {
-                        libraryRepository.searchWithProgress(trimmed)
-                    } else {
+                    if (trimmed.length < 2) {
                         libraryRepository.observeAll()
+                    } else {
+                        val (category, finished) = scope
+                        libraryRepository.searchWithProgress(
+                            query = trimmed,
+                            mediaType = category,
+                            includeFinished = finished != LibraryFinishedFilter.IN_PROGRESS,
+                            includeUnfinished = finished != LibraryFinishedFilter.FINISHED,
+                        )
                     }
                 }
                 .collect { allItems ->

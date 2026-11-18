@@ -33,10 +33,11 @@ Forge & Fable is a local-first Android audiobook and ebook app built with Kotlin
 
 - Keep the app local-first. Do not add accounts, a backend, analytics, or telemetry.
 - Use JDK 17. See `BUILD.md` for the Android SDK and exact commands.
-- Room is schema version 28. Add and register named migrations, keep `AppDatabase.VERSION` in step with the `@Database` version, update exported schemas, and extend `AppDatabaseMigrationTest.kt`; never add destructive fallback.
+- Room is schema version 29. Add and register named migrations, keep `AppDatabase.VERSION` in step with the `@Database` version, update exported schemas, and extend `AppDatabaseMigrationTest.kt`; never add destructive fallback.
 - `23->24` adds global `STREAM_FIRST` audiobook delivery preference and nullable per-book override.
 - `26->27` adds `library_items.release_date`. A column added by a bare `ALTER TABLE` must not declare a `defaultValue` on its entity field, or upgraded and fresh databases disagree.
 - `27->28` adds `library_items.edition_group_id` (indexed) and `progress.mirrored_from_item_id`, both by bare `ALTER TABLE`, so neither entity field declares a `defaultValue`.
+- `28->29` adds only indexes on `library_items` — `added_at`, `(last_opened_at, added_at)` and `(download_status, added_at)` — so the library's order and download-state reads stop sorting the table in a temporary b-tree, and a `LIMIT`ed search can stop early.
 - Persist durable provider identities and file IDs. TorBox/Real-Debrid resolved URLs and multipart `downloadUrl` values are transient.
 - Manual backups must pass through `BackupSanitizer`; they omit credentials, signed provider URLs, multipart download URLs, and local filesystem paths.
 - The automatic copy is that same sanitized payload written to `filesDir/library-snapshot/` by `AutoBackupUseCase`, and it is what makes `allowBackup="true"` true. Never carry the Room database into cloud backup or device transfer, and never let a backup rule start excluding the snapshot directory: `BackupRulesTest` reads the rule files and fails on both.

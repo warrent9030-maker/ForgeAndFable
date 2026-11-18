@@ -172,6 +172,27 @@ class AppDatabaseMigrationTest {
         )
     }
 
+    @Test
+    fun migration28To29IndexesTheLibraryOrderAndDownloadKeys() {
+        val db = RecordingDatabase()
+
+        AppDatabase.MIGRATION_28_29.migrate(db)
+
+        assertEquals(28, AppDatabase.MIGRATION_28_29.startVersion)
+        assertEquals(29, AppDatabase.MIGRATION_28_29.endVersion)
+        assertEquals(
+            listOf(
+                "CREATE INDEX IF NOT EXISTS `index_library_items_added_at` " +
+                    "ON `library_items` (`added_at`)",
+                "CREATE INDEX IF NOT EXISTS `index_library_items_last_opened_at_added_at` " +
+                    "ON `library_items` (`last_opened_at`, `added_at`)",
+                "CREATE INDEX IF NOT EXISTS `index_library_items_download_status_added_at` " +
+                    "ON `library_items` (`download_status`, `added_at`)",
+            ),
+            db.sql,
+        )
+    }
+
     private class RecordingDatabase : SupportSQLiteDatabase {
         val sql = mutableListOf<String>()
 

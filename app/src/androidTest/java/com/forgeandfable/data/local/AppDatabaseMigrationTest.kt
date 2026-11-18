@@ -3,10 +3,14 @@ package com.forgeandfable.data.local
 import android.content.Context
 import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.forgeandfable.data.repository.LibraryRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
@@ -25,6 +29,7 @@ class AppDatabaseMigrationTest {
     private val v25DatabaseName = "migration-v25-to-v26"
     private val v26DatabaseName = "migration-v26-to-v27"
     private val v27DatabaseName = "migration-v27-to-v28"
+    private val v28DatabaseName = "migration-v28-to-v29"
 
     @get:Rule
     val helper = MigrationTestHelper(
@@ -46,6 +51,7 @@ class AppDatabaseMigrationTest {
         context.deleteDatabase(v25DatabaseName)
         context.deleteDatabase(v26DatabaseName)
         context.deleteDatabase(v27DatabaseName)
+        context.deleteDatabase(v28DatabaseName)
     }
 
     @Test
@@ -100,6 +106,7 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_25_26,
                 AppDatabase.MIGRATION_26_27,
                 AppDatabase.MIGRATION_27_28,
+                AppDatabase.MIGRATION_28_29,
             )
             .build()
 
@@ -443,5 +450,147 @@ class AppDatabaseMigrationTest {
             assertTrue(cursor.isNull(2))
         }
         migrated.close()
+    }
+
+    @Test
+    fun migrateV28ToV29_indexesTheLibraryOrderKeysAndBoundsDaoSearch() {
+        val seededRows = 260
+        val ebookRows = 20
+        helper.createDatabase(v28DatabaseName, 28).apply {
+            for (index in 1..(seededRows + ebookRows)) {
+                // The ebooks are the newest rows, so an unfiltered bound would
+                // spend part of its 200 rows on them and a tab filter applied
+                // after the bound would lose audiobooks to truncation.
+                val mediaType = if (index > seededRows) "EBOOK" else "AUDIOBOOK"
+                execSQL(
+                    """INSERT INTO library_items (
+                        id, title, author, narrator, language, abridged, edition, description,
+                        genres, series_name, series_number, cover_url, media_type, format, source,
+                        source_id, file_size, duration_ms, page_count, added_at, last_opened_at,
+                        is_finished, remote_url, local_file_path, local_part_paths,
+                        local_part_durations_ms, torbox_audio_parts, torbox_torrent_id,
+                        torbox_file_id, real_debrid_torrent_id, real_debrid_file_id,
+                        download_status, download_error, download_progress, retry_count,
+                        download_cancellation_requested, audiobookDeliveryOverride, release_date,
+                        edition_group_id
+                    ) VALUES (
+                        $index, 'Silent Library $index', 'Ada Quill', '', 'en-GB', 0, '',
+                        'description', 'Fantasy', '', NULL, NULL, '$mediaType', 'M4B', 'LOCAL',
+                        'v28-$index', 1024, 3600000, 0, ${1700000000000L + index}, NULL, 0,
+                        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'NONE', NULL, 0,
+                        0, 0, NULL, NULL, NULL
+                    )""".trimIndent(),
+                )
+            }
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            v28DatabaseName,
+            29,
+            true,
+            AppDatabase.MIGRATION_28_29,
+        )
+
+        val indexNames = mutableSetOf<String>()
+        migrated.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'library_items'",
+        ).use { cursor ->
+            while (cursor.moveToNext()) indexNames += cursor.getString(0)
+        }
+        assertTrue(
+            "missing library order indexes: $indexNames",
+            indexNames.containsAll(
+                listOf(
+                    "index_library_items_added_at",
+                    "index_library_items_last_opened_at_added_at",
+                    "index_library_items_download_status_added_at",
+                ),
+            ),
+        )
+
+        assertEquals(seededRows + ebookRows, count(migrated, "SELECT COUNT(*) FROM library_items"))
+
+        // The search is still a substring match, but the plan must read in
+        // added_at order so the LIMIT stops the scan rather than sorting every
+        // match in a temporary b-tree.
+        val searchPlan = plan(
+            migrated,
+            "SELECT * FROM library_items " +
+                "WHERE title LIKE '%silent%' OR author LIKE '%silent%' " +
+                "OR local_file_path LIKE '%silent%' " +
+                "ORDER BY added_at DESC, id DESC LIMIT 200",
+        )
+        assertTrue("search plan does not use the order index: $searchPlan", searchPlan.contains("index_library_items_added_at"))
+        assertFalse("search plan still sorts: $searchPlan", searchPlan.contains("TEMP B-TREE"))
+
+        val libraryPlan = plan(
+            migrated,
+            "SELECT * FROM library_items ORDER BY last_opened_at DESC, added_at DESC",
+        )
+        assertFalse("library ordering still sorts: $libraryPlan", libraryPlan.contains("TEMP B-TREE"))
+        migrated.close()
+
+        // Opening the migrated database with Room runs the DAO's own SQL, so this
+        // is the shipped query, not a copy of it in the test.
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, v28DatabaseName)
+            .addMigrations(AppDatabase.MIGRATION_28_29)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.libraryItemDao()
+            val everything = runBlocking {
+                dao.searchWithProgress(
+                    query = "silent",
+                    mediaType = null,
+                    includeFinished = true,
+                    includeUnfinished = true,
+                    limit = LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT,
+                ).first()
+            }
+            assertEquals(LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT, everything.size)
+            assertEquals(
+                "results are newest first",
+                ((seededRows + ebookRows) downTo (ebookRows + 1))
+                    .take(LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT)
+                    .map { it.toLong() },
+                everything.map { it.item.id },
+            )
+
+            // The media-type filter is applied before the bound: the audio tab
+            // still returns a full page of audiobooks even though the newest 20
+            // rows are ebooks.
+            val audiobooks = runBlocking {
+                dao.searchWithProgress(
+                    query = "silent",
+                    mediaType = "AUDIOBOOK",
+                    includeFinished = true,
+                    includeUnfinished = true,
+                    limit = LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT,
+                ).first()
+            }
+            assertEquals(LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT, audiobooks.size)
+            assertEquals(
+                "the audio tab excludes the newer ebooks",
+                (seededRows downTo 1).take(LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT).map { it.toLong() },
+                audiobooks.map { it.item.id },
+            )
+        } finally {
+            database.close()
+        }
+    }
+
+    private fun count(database: SupportSQLiteDatabase, sql: String): Int =
+        database.query(sql).use { cursor ->
+            cursor.moveToFirst()
+            cursor.getInt(0)
+        }
+
+    private fun plan(database: SupportSQLiteDatabase, sql: String): String {
+        val steps = mutableListOf<String>()
+        database.query("EXPLAIN QUERY PLAN $sql").use { cursor ->
+            while (cursor.moveToNext()) steps += cursor.getString(3)
+        }
+        return steps.joinToString(" / ")
     }
 }
