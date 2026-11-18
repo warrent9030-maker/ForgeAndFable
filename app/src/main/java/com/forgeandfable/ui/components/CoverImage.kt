@@ -14,7 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,7 +28,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
@@ -68,35 +72,31 @@ fun ForgeCoverImage(
                 .crossfade(150)
                 .build()
         }
-        SubcomposeAsyncImage(
-            model = imageRequest,
-            contentDescription = fallbackLabel.ifBlank { "Book cover" },
+        // A plain AsyncImage, not SubcomposeAsyncImage: every cover in a grid
+        // or shelf paid for a subcomposition slot during a fling. The plate is
+        // drawn underneath and only when the load actually fails, which is the
+        // same plate the subcomposing version swapped in on error.
+        var coverFailed by remember(url) { mutableStateOf(false) }
+        Box(
             modifier = modifier
                 .clip(shape)
                 .background(SurfaceContainerHighest),
-            contentScale = CoverContentScale,
-            loading = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(SurfaceContainerHighest),
-                )
-            },
-            error = {
+        ) {
+            if (coverFailed) {
                 FallbackPlaceholder(
                     label = fallbackLabel,
                     shape = shape,
-                )
-            },
-            success = { state ->
-                androidx.compose.foundation.Image(
-                    painter = state.painter,
-                    contentDescription = fallbackLabel.ifBlank { "Book cover" },
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = CoverContentScale,
                 )
-            },
-        )
+            }
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = fallbackLabel.ifBlank { "Book cover" },
+                modifier = Modifier.fillMaxSize(),
+                contentScale = CoverContentScale,
+                onState = { state -> coverFailed = state is AsyncImagePainter.State.Error },
+            )
+        }
     } else {
         FallbackPlaceholder(
             label = fallbackLabel,
@@ -112,7 +112,7 @@ fun coverMonogram(label: String): String {
         .removePrefix("Cover of ")
         .trim()
         .ifBlank { return "?" }
-    val words = cleaned.split(Regex("\\s+")).filter { it.any(Char::isLetterOrDigit) }
+    val words = cleaned.split(whitespace).filter { it.any(Char::isLetterOrDigit) }
     return when {
         words.size >= 2 -> {
             val a = words[0].first { it.isLetterOrDigit() }
@@ -125,6 +125,9 @@ fun coverMonogram(label: String): String {
             ?: "?"
     }
 }
+
+/** Compiled once; this ran per cover with no artwork, i.e. per grid cell. */
+private val whitespace = Regex("\\s+")
 
 @Composable
 private fun FallbackPlaceholder(
