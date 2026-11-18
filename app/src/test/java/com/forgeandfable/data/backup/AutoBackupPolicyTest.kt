@@ -48,8 +48,36 @@ class AutoBackupPolicyTest {
      */
     @Test
     fun `an empty library never overwrites a snapshot`() {
-        assertFalse(AutoBackupPolicy.shouldWrite(libraryItemCount = 0))
-        assertTrue(AutoBackupPolicy.shouldWrite(libraryItemCount = 1))
+        val existing = SnapshotSummary(exportedAt = now, libraryItemCount = 40)
+
+        assertFalse(AutoBackupPolicy.shouldReplace(existing, libraryItemCount = 0))
+    }
+
+    @Test
+    fun `a first snapshot is written as soon as the shelf holds a book`() {
+        assertTrue(AutoBackupPolicy.shouldReplace(existing = null, libraryItemCount = 1))
+        assertFalse(AutoBackupPolicy.shouldReplace(existing = null, libraryItemCount = 0))
+    }
+
+    /**
+     * The failure the restore prompt has to survive: on a restored phone the
+     * user imports one book before restoring, and a partial library must not
+     * replace the copy of the forty books it was about to bring back.
+     */
+    @Test
+    fun `a shelf that has not caught up with the snapshot never replaces it`() {
+        val carried = SnapshotSummary(exportedAt = now - TimeUnit.DAYS.toMillis(3), libraryItemCount = 40)
+
+        assertFalse(AutoBackupPolicy.shouldReplace(carried, libraryItemCount = 1))
+        assertFalse(AutoBackupPolicy.shouldReplace(carried, libraryItemCount = 39))
+    }
+
+    @Test
+    fun `a shelf that has caught up with or passed the snapshot replaces it`() {
+        val carried = SnapshotSummary(exportedAt = now - TimeUnit.DAYS.toMillis(3), libraryItemCount = 40)
+
+        assertTrue("a restore lands the same count", AutoBackupPolicy.shouldReplace(carried, 40))
+        assertTrue("new books are captured", AutoBackupPolicy.shouldReplace(carried, 41))
     }
 
     @Test

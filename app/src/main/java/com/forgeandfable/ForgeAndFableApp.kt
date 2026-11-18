@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import com.forgeandfable.data.backup.AutoBackupPolicy
 import com.forgeandfable.data.backup.AutoBackupUseCase
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.localimport.LocalFileImporter
@@ -25,6 +26,7 @@ import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -105,6 +107,16 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
             // start and on every library change, with AutoBackupPolicy deciding which
             // of those turn into a write. A failed write keeps the previous snapshot.
             libraryRepository.get().observeAll().collect { autoBackup.get().refresh() }
+        }
+        recoveryScope.launch {
+            // The observer above only fires again when something changes, so a book
+            // added moments after a write would wait for a mutation that a user who
+            // puts the app down never makes. This lands the snapshot at the interval
+            // boundary, before Android's next backup.
+            while (true) {
+                delay(AutoBackupPolicy.REFRESH_INTERVAL_MS)
+                autoBackup.get().refresh(force = true)
+            }
         }
         recoveryScope.launch {
             // Move any legacy inline scraper credentials into encrypted storage before

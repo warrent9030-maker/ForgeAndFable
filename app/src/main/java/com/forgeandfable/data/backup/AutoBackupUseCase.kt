@@ -30,7 +30,7 @@ class AutoBackupUseCase @Inject constructor(
         return runCatching {
             val file = exportUseCase.createBackupFile()
             val itemCount = file.payload.libraryItems.size
-            if (!AutoBackupPolicy.shouldWrite(itemCount)) return@runCatching existing
+            if (!AutoBackupPolicy.shouldReplace(existing, itemCount)) return@runCatching existing
             val encoded = BackupJsonCodec.encodeFile(file)
             if (!AutoBackupPolicy.fitsWithinImportLimit(encoded.length)) return@runCatching existing
             store.write(

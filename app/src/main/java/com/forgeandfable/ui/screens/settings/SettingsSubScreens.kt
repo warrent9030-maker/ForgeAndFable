@@ -189,6 +189,7 @@ fun BackupSettingsScreen(
                     arrayOf("application/gzip", "application/octet-stream", "*/*"),
                 )
             },
+            onRestoreAutomaticBackup = viewModel::restoreFromAutomaticBackup,
             onDismissMessage = viewModel::clearBackupMessage,
         )
     }

@@ -83,7 +83,7 @@ class LibraryBackupViewModel @Inject constructor(
 
         val isVisible: Boolean
             get() = showsResult || offer == RestoreOffer.OFFER ||
-                (offer == RestoreOffer.NO_SNAPSHOT && !protectionNoteDismissed)
+                (offer == RestoreOffer.NO_SNAPSHOT && !protectionNoteDismissed && libraryItemCount == 0)
     }
 
     private val _uiState = MutableStateFlow(
@@ -160,7 +160,6 @@ fun LibraryBackupCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(SurfaceContainerHigh)
             .padding(16.dp),

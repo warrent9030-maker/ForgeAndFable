@@ -3,6 +3,7 @@ package com.forgeandfable.ui.screens.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +16,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -37,6 +39,7 @@ internal fun BackupSection(
     backup: BackupState,
     onCreateBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
+    onRestoreAutomaticBackup: () -> Unit,
     onDismissMessage: () -> Unit,
 ) {
     Column(
@@ -69,10 +72,14 @@ internal fun BackupSection(
                 color = OnSurfaceVariant,
             )
         }
-        if (backup.isExporting || backup.isImporting) {
+        if (backup.isExporting || backup.isImporting || backup.isRestoringSnapshot) {
             Spacer(Modifier.height(12.dp))
             Text(
-                if (backup.isExporting) "Creating backup..." else "Restoring backup...",
+                when {
+                    backup.isExporting -> "Creating backup..."
+                    backup.isRestoringSnapshot -> "Restoring from this device..."
+                    else -> "Restoring backup..."
+                },
                 style = MaterialTheme.typography.labelLarge,
                 color = OnSurface,
             )
@@ -143,6 +150,27 @@ internal fun BackupSection(
                 shape = RoundedCornerShape(10.dp),
             ) {
                 Text("Restore", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        backup.snapshot?.let { snapshot ->
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "The automatic copy on this device holds ${snapshot.libraryItemCount} " +
+                    "${if (snapshot.libraryItemCount == 1) "book" else "books"} from " +
+                    "${formatBackupTimestamp(snapshot.exportedAt)}.",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+            TextButton(
+                onClick = onRestoreAutomaticBackup,
+                enabled = !backup.isExporting && !backup.isImporting && !backup.isRestoringSnapshot,
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Text(
+                    "Restore this copy",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Primary,
+                )
             }
         }
     }

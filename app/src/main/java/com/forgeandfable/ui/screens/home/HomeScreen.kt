@@ -134,6 +134,12 @@ fun HomeScreen(
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 28.dp),
                 ) {
+                    // Outside the empty branch: a finished restore fills the shelf and
+                    // must still be able to say what came back and what did not.
+                    LibraryBackupCard(
+                        onOpenBackupSettings = onNavigateToSettings,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
                     if (uiState.allItems.isEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         ForgeEmptyState(
@@ -143,7 +149,6 @@ fun HomeScreen(
                             actionLabel = "Browse Discover",
                             onAction = onNavigateToDiscover,
                         )
-                        LibraryBackupCard(onOpenBackupSettings = onNavigateToSettings)
                     } else {
                         HomeContinueSection(
                             items = recentlyPlayed,

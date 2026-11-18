@@ -22,7 +22,22 @@ object AutoBackupPolicy {
         return now - existing.exportedAt >= REFRESH_INTERVAL_MS
     }
 
-    fun shouldWrite(libraryItemCount: Int): Boolean = libraryItemCount > 0
+    /**
+     * Whether a fresh export may replace the snapshot already on the device.
+     *
+     * Growth and same-size always replace. A smaller library does not, and that
+     * is the point: a phone restored from a backup starts with an empty database
+     * and a snapshot nothing on this device has yet caught up with, so the first
+     * book imported there would otherwise overwrite the only copy of the library
+     * it was about to restore. Deletions are re-appliable; a replaced recovery
+     * copy is not. The user can still replace it deliberately by restoring it
+     * first, which makes the two counts match.
+     */
+    fun shouldReplace(existing: SnapshotSummary?, libraryItemCount: Int): Boolean {
+        if (libraryItemCount <= 0) return false
+        if (existing == null) return true
+        return libraryItemCount >= existing.libraryItemCount
+    }
 
     /**
      * The importer refuses a payload past 25M characters, so a snapshot that
