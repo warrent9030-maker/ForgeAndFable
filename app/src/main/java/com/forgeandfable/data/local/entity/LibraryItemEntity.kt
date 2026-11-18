@@ -17,6 +17,13 @@ import com.forgeandfable.domain.search.SourceQuality
         Index(value = ["title", "author"]),
         Index(value = ["source", "source_id"], unique = true),
         Index(value = ["edition_group_id"]),
+        // Every library read either orders by one of these keys or filters a
+        // download state; without them each one sorts the whole table in a
+        // temporary b-tree. The two composite indexes keep the ORDER BY in the
+        // index so a bounded read stops early instead of sorting every match.
+        Index(value = ["added_at"]),
+        Index(value = ["last_opened_at", "added_at"]),
+        Index(value = ["download_status", "added_at"]),
     ],
 )
 data class LibraryItemEntity(
