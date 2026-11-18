@@ -364,7 +364,20 @@ class LibraryRepository(
     suspend fun upsertProgress(progress: ProgressEntity) =
         progressDao.upsert(progress)
 
-    /** Save progress and update the parent item's lastOpenedAt in one shot. */
+    /**
+     * Records that the user opened, resumed, paused or closed this book, which
+     * is what "recently opened" and the library's default order mean.
+     *
+     * Deliberately separate from [saveProgress]: `last_opened_at` is the first
+     * column in every library `ORDER BY`, so rewriting it on a ten-second
+     * position tick re-queries and re-sorts the whole grid while a book plays.
+     * Progress keeps the position; this keeps the opening.
+     */
+    suspend fun markOpened(itemId: Long) {
+        libraryItemDao.updateLastOpenedAt(itemId, System.currentTimeMillis())
+    }
+
+    /** Save progress. Completion state changes here; "recently opened" does not. */
     suspend fun saveProgress(
         itemId: Long,
         progress: Double,
@@ -391,12 +404,13 @@ class LibraryRepository(
             mirroredFromItemId = null,
         )
         progressDao.upsert(entity)
-        libraryItemDao.updateReadingState(
-            itemId = itemId,
-            lastOpenedAt = now,
-            isFinished = progress >= 1.0,
-        )
-        if (!item.isFinished && progress >= 1.0) finishedItemEvents.tryEmit(itemId)
+        // Only write the completion flag when it actually flips, so a position
+        // tick does not invalidate the `library_items` observers at all.
+        val finished = progress >= 1.0
+        if (item.isFinished != finished) {
+            libraryItemDao.updateFinishedState(itemId, finished)
+            if (finished) finishedItemEvents.tryEmit(itemId)
+        }
         item.editionGroupId?.let { mirrorProgressToEditions(entity, it, itemId) }
     }
 
