@@ -47,7 +47,17 @@ internal fun BackupSection(
             .padding(14.dp),
     ) {
         Text(
-            "Manual backups include library metadata, progress, settings, sources, and speed overrides. API tokens and downloaded files are excluded.",
+            "Your library records — titles, reading and listening positions, collections, bookmarks " +
+                "and settings — are copied into your device's own backup automatically, and a new " +
+                "phone offers to restore them on its empty shelf.",
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "A manual backup is a file you keep yourself. It holds the same records and nothing else: " +
+                "API tokens, provider links, local file paths and the book files are never included, " +
+                "so imported books have to be put back on the new device.",
             style = MaterialTheme.typography.bodySmall,
             color = OnSurfaceVariant,
         )

@@ -143,6 +143,7 @@ fun HomeScreen(
                             actionLabel = "Browse Discover",
                             onAction = onNavigateToDiscover,
                         )
+                        LibraryBackupCard(onOpenBackupSettings = onNavigateToSettings)
                     } else {
                         HomeContinueSection(
                             items = recentlyPlayed,

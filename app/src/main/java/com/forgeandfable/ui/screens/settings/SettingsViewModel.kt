@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.backup.BackupExportUseCase
 import com.forgeandfable.data.backup.BackupImportSummary
 import com.forgeandfable.data.backup.BackupImportUseCase
+import com.forgeandfable.data.backup.RestoredDownloadQueue
 import com.forgeandfable.data.localimport.LocalImportScheduler
 import com.forgeandfable.data.localimport.LocalImportSummary
 import com.forgeandfable.data.localimport.LocalImportWorker
@@ -24,8 +25,6 @@ import com.forgeandfable.data.storage.ManagedStorageRoots
 import com.forgeandfable.data.storage.StorageFormatting
 import com.forgeandfable.data.storage.StorageManager
 import com.forgeandfable.domain.player.UpNextPreferences
-import com.forgeandfable.domain.download.DebridDownloadRetryWorker
-import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.data.storage.DownloadRecordFileState
 import com.forgeandfable.data.storage.classifyDownloadRecordFiles
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
@@ -234,6 +233,7 @@ class SettingsViewModel @Inject constructor(
     private val storageManager: StorageManager,
     private val backupExportUseCase: BackupExportUseCase,
     private val backupImportUseCase: BackupImportUseCase,
+    private val restoredDownloadQueue: RestoredDownloadQueue,
     private val playerManager: ForgePlayerManager,
     private val readAloudController: ReadAloudController,
     private val readAloudPreferences: ReadAloudPreferences,
@@ -972,24 +972,7 @@ class SettingsViewModel @Inject constructor(
                         ),
                     )
                     scanStorage()
-                    if (summary.redownloadableItemIds.isNotEmpty()) {
-                        val allowMobileData = userSettingsDao.get()?.allowMobileDataDownloads == true
-                        summary.redownloadableItemIds.forEach { itemId ->
-                            // The worker only picks up rows already in a pending download
-                            // state (QUEUED/WAITING/READY/DOWNLOADING); restored rows land as
-                            // NONE, so without this update enqueueItem is a silent no-op.
-                            libraryRepository.getById(itemId)?.let { item ->
-                                libraryRepository.update(
-                                    item.copy(
-                                        downloadStatus = DownloadStatus.QUEUED,
-                                        downloadError = null,
-                                        downloadCancellationRequested = false,
-                                    ),
-                                )
-                            }
-                            DebridDownloadRetryWorker.enqueueItem(appContext, itemId, allowMobileData)
-                        }
-                    }
+                    restoredDownloadQueue.enqueue(summary)
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(

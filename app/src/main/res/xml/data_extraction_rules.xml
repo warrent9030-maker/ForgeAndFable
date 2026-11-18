@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cloud backup and device-to-device transfer on API 31+. Mirrors
+  backup_rules.xml exactly: both sections must carry the same exclusions, or a
+  device change behaves differently from a cloud restore.
+
+  The Room database stays excluded. `library_items` holds `local_file_path`,
+  `local_part_paths`, provider/CDN `remote_url` values and debrid ids;
+  `scraper_configs` holds scraper definitions. The sanitized snapshot in
+  `files/library-snapshot/` is what carries the library across instead — no rule
+  below matches that directory, so both transfers include it. BackupRulesTest
+  holds that line.
+-->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="database" path="forge_and_fable.db" />
@@ -7,6 +19,8 @@
         <exclude domain="file" path="downloads/" />
         <exclude domain="file" path="imports/" />
         <exclude domain="file" path="forge_backup/" />
+        <!-- Re-fetched from the source; see the note in backup_rules.xml. -->
+        <exclude domain="file" path="artwork/" />
         <exclude domain="sharedpref" path="forge_torbox_secure.xml" />
         <exclude domain="sharedpref" path="forge_real_debrid_secure.xml" />
         <exclude domain="sharedpref" path="forge_scraper_secure.xml" />
@@ -24,6 +38,8 @@
         <exclude domain="file" path="downloads/" />
         <exclude domain="file" path="imports/" />
         <exclude domain="file" path="forge_backup/" />
+        <!-- Re-fetched from the source; see the note in backup_rules.xml. -->
+        <exclude domain="file" path="artwork/" />
         <exclude domain="sharedpref" path="forge_torbox_secure.xml" />
         <exclude domain="sharedpref" path="forge_real_debrid_secure.xml" />
         <exclude domain="sharedpref" path="forge_scraper_secure.xml" />

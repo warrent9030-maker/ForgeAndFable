@@ -39,6 +39,7 @@ Forge & Fable is a local-first Android audiobook and ebook app built with Kotlin
 - `27->28` adds `library_items.edition_group_id` (indexed) and `progress.mirrored_from_item_id`, both by bare `ALTER TABLE`, so neither entity field declares a `defaultValue`.
 - Persist durable provider identities and file IDs. TorBox/Real-Debrid resolved URLs and multipart `downloadUrl` values are transient.
 - Manual backups must pass through `BackupSanitizer`; they omit credentials, signed provider URLs, multipart download URLs, and local filesystem paths.
+- The automatic copy is that same sanitized payload written to `filesDir/library-snapshot/` by `AutoBackupUseCase`, and it is what makes `allowBackup="true"` true. Never carry the Room database into cloud backup or device transfer, and never let a backup rule start excluding the snapshot directory: `BackupRulesTest` reads the rule files and fails on both.
 - Scraper API-key, bearer, and basic credentials belong in the Keystore-backed `EncryptedScraperSecretStore`, not `ScraperConfigEntity.configJson`. Legacy inline credentials must migrate or fail closed for re-entry.
 - Hold `DebridDownloadLocks`, preserve durable cancellation markers, use the bounded download retry policy, and establish foreground execution before long-running downloads.
 - Release playback requires HTTPS for remote streams. Debug-only cleartext is limited by `RemoteAudioUrlPolicy` to loopback/emulator hosts; local filesystem playback remains supported.

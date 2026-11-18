@@ -217,6 +217,8 @@ fun PrivacySettingsScreen(onNavigateBack: () -> Unit) {
             PrivacyLine("Remote URLs and provider file identifiers")
             SettingsRowDivider()
             PrivacyLine("Local file paths from this device")
+            SettingsRowDivider()
+            PrivacyLine("Book files — imports and downloads stay on the device they were added to")
         }
 
         Spacer(Modifier.height(16.dp))
@@ -315,7 +317,7 @@ internal fun goalsSummary(uiState: SettingsUiState): String {
 }
 
 internal fun backupSummary(uiState: SettingsUiState): String {
-    val last = uiState.backupState.lastBackupAt ?: return "No backup yet"
+    val last = uiState.backupState.lastBackupAt ?: return "No manual backup yet"
     val days = TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - last)
     return when {
         days <= 0L -> "Last backup today"

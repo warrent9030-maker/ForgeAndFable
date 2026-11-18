@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import com.forgeandfable.data.backup.AutoBackupUseCase
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.localimport.LocalFileImporter
 import com.forgeandfable.data.local.dao.UserSettingsDao
@@ -53,6 +54,9 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
     lateinit var libraryRepository: dagger.Lazy<LibraryRepository>
 
     @Inject
+    lateinit var autoBackup: dagger.Lazy<AutoBackupUseCase>
+
+    @Inject
     lateinit var finishedDownloadCleaner: dagger.Lazy<FinishedDownloadCleaner>
 
     @Inject
@@ -95,6 +99,13 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
         // Android kills the process. On every cold start, remove hidden partial files and
         // enqueue the durable worker so QUEUED/WAITING/READY/DOWNLOADING rows resume.
         // User-paused rows stay PAUSED until an explicit resume.
+        recoveryScope.launch {
+            // Android's automatic backup copies app files while the app is closed, so
+            // the snapshot it carries has to be current before that: refresh it on
+            // start and on every library change, with AutoBackupPolicy deciding which
+            // of those turn into a write. A failed write keeps the previous snapshot.
+            libraryRepository.get().observeAll().collect { autoBackup.get().refresh() }
+        }
         recoveryScope.launch {
             // Move any legacy inline scraper credentials into encrypted storage before
             // scheduled sync can read the definitions. Failures are represented on the
