@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  `am profile start`, which is how the baseline profile generator collects
+  methods, is refused on a non-debuggable app unless it is profileable. This
+  source set exists only for the baselineprofile module's target variant, so no
+  shipped build carries the attribute.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application tools:targetApi="q">
+        <profileable android:shell="true" />
+    </application>
+</manifest>

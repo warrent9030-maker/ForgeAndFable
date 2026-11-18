@@ -1,0 +1,106 @@
+name: Baseline profile
+
+# One question: is the app's own startup path and library screen still covered by
+# a baseline profile, and what does the current run produce?
+#
+# This lane makes no performance claim. The emulator renders with swiftshader, so
+# its frame timings mean nothing; what the profile records is which methods ran,
+# and that is valid on any emulator.
+#
+# It never commits. The generated rules are published as an artifact for a human
+# to review and land as app/src/main/baseline-prof.txt in its own change, so that
+# the shipped profile is data a reviewer actually saw. See docs/CI_VERIFICATION.md.
+#
+# An emulator lane costs minutes, so it runs only where its answer can change:
+# the startup path, the library screen, the shipped profile, or this lane's own
+# files. Anything else starts it with "Run workflow".
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/baseline-profile.yml'
+      - '.github/actions/emulator-prepare/**'
+      - 'scripts/ci/**'
+      - 'baselineprofile/**'
+      - 'app/build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'app/src/main/baseline-prof.txt'
+      - 'app/src/main/java/com/forgeandfable/ForgeAndFableApp.kt'
+      - 'app/src/main/java/com/forgeandfable/MainActivity.kt'
+      - 'app/src/main/java/com/forgeandfable/ui/navigation/**'
+      - 'app/src/main/java/com/forgeandfable/ui/screens/home/**'
+      - 'app/src/main/java/com/forgeandfable/ui/screens/library/**'
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/baseline-profile.yml'
+      - '.github/actions/emulator-prepare/**'
+      - 'scripts/ci/**'
+      - 'baselineprofile/**'
+      - 'app/build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'app/src/main/baseline-prof.txt'
+      - 'app/src/main/java/com/forgeandfable/ForgeAndFableApp.kt'
+      - 'app/src/main/java/com/forgeandfable/MainActivity.kt'
+      - 'app/src/main/java/com/forgeandfable/ui/navigation/**'
+      - 'app/src/main/java/com/forgeandfable/ui/screens/home/**'
+      - 'app/src/main/java/com/forgeandfable/ui/screens/library/**'
+
+concurrency:
+  group: baseline-profile-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    name: Generate the baseline profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: 17
+          distribution: "temurin"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Prepare the emulator
+        uses: ./.github/actions/emulator-prepare
+
+      - name: Grant execute permission
+        run: chmod +x gradlew
+
+      - name: Collect the profile on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          # The benchmark variant plus its test APK need more userdata than the
+          # migration job's 2048M. 4096M asks for about 4.9GB free after cleanup.
+          disk-size: 4096M
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect
+          disable-animations: true
+          script: bash scripts/ci/generate-baseline-profile.sh
+
+      - name: Upload the generated profile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-profile
+          path: app/build/baseline-profile/generated-baseline-prof.txt
+          if-no-files-found: warn
+
+      - name: Report coverage
+        if: always()
+        run: bash scripts/ci/report-baseline-profile.py | tee -a "$GITHUB_STEP_SUMMARY"
