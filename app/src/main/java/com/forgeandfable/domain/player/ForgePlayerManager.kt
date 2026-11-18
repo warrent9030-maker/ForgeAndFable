@@ -26,6 +26,7 @@ import androidx.media3.session.MediaSessionService
 import com.forgeandfable.data.local.dao.ListeningSessionDao
 import com.forgeandfable.data.local.dao.PlaybackSpeedOverrideDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
+import com.forgeandfable.data.local.entity.ChapterEntity
 import com.forgeandfable.data.local.entity.ListeningSessionEntity
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.metadata.AudioFileMetadata
@@ -97,7 +98,14 @@ data class PlaybackState(
     val upNext: UpNextCountdown? = null,
     /** Why the next book did not start, shown until something else is played. */
     val upNextError: String? = null,
-)
+) {
+    /**
+     * Skip-to-next/previous only go somewhere when there is more than one chapter. A
+     * book presented as a single whole-book chapter keeps them disabled rather than
+     * seeking back to where playback already is.
+     */
+    val canSkipChapter: Boolean get() = chapters.size > 1
+}
 
 data class PlayerChapter(
     val title: String,
@@ -185,6 +193,10 @@ class ForgePlayerManager @Inject constructor(
     private var currentMediaAuthor: String = ""
     private var currentArtworkUri: Uri? = null
     private var lastPublishedChapterIndex: Int = -1
+    /** The loaded audio is a remote stream, so its chapters can only come from provider metadata. */
+    private var remoteStreamLoad: Boolean = false
+    /** The single whole-book chapter is standing in for a book that had no chapter data. */
+    private var wholeBookChapterApplied: Boolean = false
     private var streamRefreshHandler: (suspend (StreamRefreshDescriptor) -> AudiobookStreamResult)? = null
     private val streamRefreshJobs = StreamRefreshJobOwner()
     private var pendingRemoteRestore = false
@@ -517,10 +529,17 @@ class ForgePlayerManager @Inject constructor(
                 if (pending.urls.size == 1) emptyList() else pending.partDurationsMs
             exoPlayer.apply {
                 chapters.clear()
+                remoteStreamLoad = pending.urls.none { it.startsWith("/") }
+                wholeBookChapterApplied = false
                 if (pending.libraryItemId != null) {
                     val persisted = chapterRepository.playerChapters(pending.libraryItemId)
-                    if (persisted.isNotEmpty()) chapters.addAll(persisted)
-                    else if (pending.urls.any { it.startsWith("/") }) backfillChapters(pending.libraryItemId, pending.urls)
+                    if (persisted.isNotEmpty()) {
+                        chapters.addAll(persisted)
+                    } else if (pending.urls.any { it.startsWith("/") }) {
+                        backfillChapters(pending.libraryItemId, pending.urls)
+                    } else {
+                        seedStreamedChapters(pending.libraryItemId, pending.chapterTitles)
+                    }
                 }
                 applyChapterTitles(pending.chapterTitles)
                 val initialChapterLabel = PlaybackUx.displayCurrentChapterLabel(
@@ -971,7 +990,9 @@ class ForgePlayerManager @Inject constructor(
 
     fun seekToNextChapter() {
         val state = _playbackState.value
-        if (!state.hasChapters) return
+        // A book with one whole-book chapter has nowhere to go: staying put beats
+        // restarting the chapter the listener is already in.
+        if (state.chapters.size <= 1) return
         val nextIndex = (state.currentChapterIndex + 1)
             .coerceAtLeast(0)
             .coerceAtMost(state.chapters.lastIndex)
@@ -1160,6 +1181,9 @@ class ForgePlayerManager @Inject constructor(
     }
 
     private fun updateProgressIfReady() {
+        if (exoPlayer.playbackState == Player.STATE_READY) {
+            applyWholeBookChapterIfEmpty()
+        }
         if (exoPlayer.playbackState == Player.STATE_READY ||
             exoPlayer.playbackState == Player.STATE_BUFFERING
         ) {
@@ -1388,6 +1412,67 @@ class ForgePlayerManager @Inject constructor(
         }
     }
 
+    /**
+     * Chapters for a streamed book, taken from the provider metadata the detail and
+     * library screens already fetch. A remote container cannot be read before it plays,
+     * so this is the only source available up front.
+     *
+     * The resolved list is persisted: it survives process death and resuming from the
+     * library, and — because a stored list is what [backfillChapters] leaves alone — it
+     * keeps the same shape when a finished download takes over playback.
+     */
+    private fun seedStreamedChapters(libraryItemId: Long, providerChapters: List<PlayerChapter>) {
+        val resolved = ChapterResolutionPolicy.resolve(
+            persisted = emptyList(),
+            provider = providerChapters,
+            container = emptyList(),
+            bookDurationMs = 0L,
+        )
+        if (resolved.origin != ChapterOrigin.PROVIDER) return
+        chapters.addAll(resolved.chapters)
+        persistChapterList(libraryItemId, resolved.chapters)
+    }
+
+    private fun persistChapterList(libraryItemId: Long, resolved: List<PlayerChapter>) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                chapterRepository.save(
+                    libraryItemId,
+                    resolved.map { chapter ->
+                        ChapterEntity(
+                            libraryItemId = libraryItemId,
+                            chapterIndex = 0,
+                            title = chapter.title,
+                            startMs = chapter.startMs,
+                            endMs = chapter.endMs,
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    /**
+     * A streamed book whose provider has no chapters and whose container reports none
+     * while it plays is shown as one whole-book chapter, so the chapter line, the sleep
+     * timer and the skip controls have something real to work from. Needs the duration,
+     * which only arrives once the stream is ready.
+     */
+    private fun applyWholeBookChapterIfEmpty() {
+        if (!remoteStreamLoad || wholeBookChapterApplied || chapters.isNotEmpty()) return
+        val totalMs = totalBookDurationMs()
+        if (totalMs <= 0L) return
+        val resolved = ChapterResolutionPolicy.resolve(
+            persisted = emptyList(),
+            provider = emptyList(),
+            container = emptyList(),
+            bookDurationMs = totalMs,
+        )
+        if (resolved.chapters.isEmpty()) return
+        wholeBookChapterApplied = true
+        chapters.addAll(resolved.chapters)
+    }
+
     private fun formatForExtension(ext: String): com.forgeandfable.domain.model.MediaFormat =
         when (ext.lowercase()) {
             "mp3" -> com.forgeandfable.domain.model.MediaFormat.MP3
@@ -1441,6 +1526,10 @@ class ForgePlayerManager @Inject constructor(
 
     private fun addChapter(frame: ChapterFrame) {
         if (frame.startTimeMs < 0) return
+        if (wholeBookChapterApplied) {
+            chapters.clear()
+            wholeBookChapterApplied = false
+        }
         val title = frame.title().ifBlank { frame.chapterId.ifBlank { "Chapter ${chapters.size + 1}" } }
         val chapter = PlayerChapter(
             title = title,

@@ -334,7 +334,7 @@ fun PlayerScreen(
         )
     }
 
-    if (showChapters && state.hasChapters) {
+    if (showChapters && state.canSkipChapter) {
         ChapterSheet(
             chapters = state.chapters,
             currentChapterIndex = state.currentChapterIndex,
@@ -801,7 +801,7 @@ private fun TransportControls(
         SkipButton(
             icon = Icons.Filled.SkipPrevious,
             contentDescription = "Previous chapter",
-            enabled = state.hasChapters,
+            enabled = state.canSkipChapter,
             onClick = onPreviousChapter,
         )
         SeekByButton(
@@ -820,7 +820,7 @@ private fun TransportControls(
         SkipButton(
             icon = Icons.Filled.SkipNext,
             contentDescription = "Next chapter",
-            enabled = state.hasChapters,
+            enabled = state.canSkipChapter,
             onClick = onNextChapter,
         )
     }
@@ -1000,7 +1000,7 @@ private fun PlayerUtilityChips(
                 },
                 onClick = onOpenNotes,
             )
-            if (state.hasChapters) {
+            if (state.canSkipChapter) {
                 PlayerChip(
                     label = chapterFallbackLabel(state.chapters),
                     icon = Icons.AutoMirrored.Filled.FormatListBulleted,
