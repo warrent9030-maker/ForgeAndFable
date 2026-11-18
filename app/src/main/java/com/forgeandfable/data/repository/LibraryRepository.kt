@@ -75,11 +75,15 @@ class LibraryRepository(
     suspend fun getDownloadedItems(): List<LibraryItemEntity> =
         libraryItemDao.getDownloadedItems()
 
-    fun search(query: String): Flow<List<LibraryItemEntity>> =
-        libraryItemDao.search(query)
+    fun search(
+        query: String,
+        limit: Int = LIBRARY_SEARCH_RESULT_LIMIT,
+    ): Flow<List<LibraryItemEntity>> = libraryItemDao.search(query, limit)
 
-    fun searchWithProgress(query: String): Flow<List<LibraryWithProgress>> =
-        libraryItemDao.searchWithProgress(query)
+    fun searchWithProgress(
+        query: String,
+        limit: Int = LIBRARY_SEARCH_RESULT_LIMIT,
+    ): Flow<List<LibraryWithProgress>> = libraryItemDao.searchWithProgress(query, limit)
 
     fun observeAuthors(): Flow<List<String>> = observeAll().map { entries ->
         entries.flatMap { splitPeople(it.item.author) }.distinctBy(String::lowercase).sortedBy(String::lowercase)
@@ -540,6 +544,18 @@ class LibraryRepository(
 
     fun LibraryItemEntity.toDomainWithProgress(progress: ProgressEntity?): LibraryItem =
         toDomain().copy(progress = progress?.progress ?: 0.0)
+
+    companion object {
+        /**
+         * Most rows one search may return, newest first.
+         *
+         * Chosen well above what a phone screen shows so a keystroke result is
+         * never visibly clipped during normal use, but small enough that the
+         * query stays bounded: the search predicate is an unindexable substring
+         * match, so the only way to keep it cheap is to stop reading early.
+         */
+        const val LIBRARY_SEARCH_RESULT_LIMIT = 200
+    }
 }
 
 fun splitPeople(value: String): List<String> =

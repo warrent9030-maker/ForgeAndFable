@@ -1,0 +1,270 @@
+package com.forgeandfable.data.local
+
+import com.forgeandfable.data.repository.LibraryRepository
+import java.io.File
+import java.sql.Connection
+import java.sql.DriverManager
+import kotlin.random.Random
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Cost of the library's search query against a seeded library.
+ *
+ * Room needs an Android SQLite implementation, so this test drives a desktop
+ * SQLite with the table and indexes from the exported v29 schema and runs the
+ * SQL that `LibraryItemDao.searchWithProgress` carries. It is the evidence for
+ * two claims that unit tests elsewhere cannot make: the bounded query returns a
+ * fixed number of rows and its execution plan stops at the `LIMIT` instead of
+ * sorting every match.
+ */
+class LibrarySearchQueryCostTest {
+
+    private val databases = mutableListOf<File>()
+
+    @After
+    fun cleanUp() {
+        databases.forEach { File(it.path).delete() }
+    }
+
+    @Test
+    fun boundedSearchWithOrderIndexAvoidsSortingEveryMatch() {
+        val libraryRows = 20_000
+        val unbounded = seededDatabase(libraryRows, withOrderIndexes = false)
+        val bounded = seededDatabase(libraryRows, withOrderIndexes = true)
+
+        // The predicate is unchanged from the original query; only the ordering
+        // tiebreaker and the LIMIT are new.
+        val unboundedSql = """
+            SELECT * FROM library_items
+            WHERE title LIKE '%' || ? || '%'
+               OR author LIKE '%' || ? || '%'
+               OR local_file_path LIKE '%' || ? || '%'
+            ORDER BY added_at DESC
+        """.trimIndent()
+        val boundedSql = """
+            SELECT * FROM library_items
+            WHERE title LIKE '%' || ? || '%'
+               OR author LIKE '%' || ? || '%'
+               OR local_file_path LIKE '%' || ? || '%'
+            ORDER BY added_at DESC, id DESC
+            LIMIT ?
+        """.trimIndent()
+
+        val beforePlan = plan(unbounded, unboundedSql, listOf("dragon", "dragon", "dragon"))
+        val afterPlan = plan(bounded, boundedSql, listOf("dragon", "dragon", "dragon", LIMIT))
+        val beforeMs = medianMillis(unbounded, unboundedSql, listOf("dragon", "dragon", "dragon"))
+        val afterMs = medianMillis(bounded, boundedSql, listOf("dragon", "dragon", "dragon", LIMIT))
+        val beforeRows = ids(unbounded, unboundedSql, listOf("dragon", "dragon", "dragon")).size
+        val afterRows = ids(bounded, boundedSql, listOf("dragon", "dragon", "dragon", LIMIT)).size
+
+        val table = """
+            |
+            |  library rows: $libraryRows, query "dragon"
+            |  before  ${"%.2f".format(beforeMs)} ms, $beforeRows rows: $beforePlan
+            |  after   ${"%.2f".format(afterMs)} ms, $afterRows rows: $afterPlan
+            |
+        """.trimMargin()
+        println(table)
+
+        assertTrue("before should sort every match: $beforePlan", beforePlan.contains("TEMP B-TREE"))
+        assertTrue(
+            "after should read in index order: $afterPlan",
+            afterPlan.contains("USING INDEX index_library_items_added_at"),
+        )
+        assertFalse("after must not sort: $afterPlan", afterPlan.contains("TEMP B-TREE"))
+        assertTrue("after should be cheaper: before=$beforeMs after=$afterMs", afterMs < beforeMs)
+    }
+
+    @Test
+    fun boundedSearchCostDoesNotFollowLibrarySize() {
+        val term = "dragon"
+        val sql = """
+            SELECT * FROM library_items
+            WHERE title LIKE '%' || ? || '%'
+               OR author LIKE '%' || ? || '%'
+               OR local_file_path LIKE '%' || ? || '%'
+            ORDER BY added_at DESC, id DESC
+            LIMIT ?
+        """.trimIndent()
+        val params = listOf(term, term, term, LIMIT)
+
+        val small = seededDatabase(1_000, withOrderIndexes = true)
+        val large = seededDatabase(20_000, withOrderIndexes = true)
+        val smallMs = medianMillis(small, sql, params)
+        val largeMs = medianMillis(large, sql, params)
+
+        println("  1k rows: ${"%.2f".format(smallMs)} ms   20k rows: ${"%.2f".format(largeMs)} ms")
+
+        // Twenty times the library must not cost twenty times the read: the
+        // LIMIT stops the index scan. The margin is wide because this is a
+        // timing assertion on a shared machine.
+        assertTrue(
+            "bounded search grew with library size: 1k=${smallMs}ms 20k=${largeMs}ms",
+            largeMs < smallMs * 4 + 1.0,
+        )
+    }
+
+    @Test
+    fun boundedSearchReturnsTheSameRowsAsTheUnboundedQueryUpToTheLimit() {
+        val connection = seededDatabase(1_000, withOrderIndexes = true)
+        val term = "silent"
+
+        val unboundedIds = ids(
+            connection,
+            """
+            SELECT * FROM library_items
+            WHERE title LIKE '%' || ? || '%'
+               OR author LIKE '%' || ? || '%'
+               OR local_file_path LIKE '%' || ? || '%'
+            ORDER BY added_at DESC
+            """.trimIndent(),
+            listOf(term, term, term),
+        )
+        val boundedIds = ids(
+            connection,
+            """
+            SELECT * FROM library_items
+            WHERE title LIKE '%' || ? || '%'
+               OR author LIKE '%' || ? || '%'
+               OR local_file_path LIKE '%' || ? || '%'
+            ORDER BY added_at DESC, id DESC
+            LIMIT ?
+            """.trimIndent(),
+            listOf(term, term, term, LIMIT),
+        )
+
+        assertEquals("search should keep matching the same rows", unboundedIds.take(LIMIT), boundedIds)
+        assertTrue("fixture should exceed one page of results", unboundedIds.size > LIMIT)
+    }
+
+    @Test
+    fun everyLibrarySortUsesAnIndexFromTheExportedSchema() {
+        val connection = seededDatabase(200, withOrderIndexes = true)
+        val plans = mapOf(
+            "library order" to "SELECT * FROM library_items ORDER BY last_opened_at DESC, added_at DESC",
+            "search bound" to
+                "SELECT * FROM library_items WHERE title LIKE '%x%' " +
+                "ORDER BY added_at DESC, id DESC LIMIT 200",
+            "download queue" to
+                "SELECT * FROM library_items WHERE download_status = 'PAUSED' " +
+                "AND download_cancellation_requested = 0 ORDER BY added_at ASC",
+        )
+        plans.forEach { (label, sql) ->
+            val plan = plan(connection, sql, emptyList())
+            println("  $label: $plan")
+            assertFalse("$label still sorts in a temp b-tree: $plan", plan.contains("TEMP B-TREE"))
+        }
+    }
+
+    private fun seededDatabase(rows: Int, withOrderIndexes: Boolean): Connection {
+        val file = File.createTempFile("library-search", ".db").also { databases += it }
+        val connection = DriverManager.getConnection("jdbc:sqlite:${file.path}")
+        connection.createStatement().use { statement ->
+            statement.execute("PRAGMA journal_mode=OFF")
+            statement.execute("PRAGMA synchronous=OFF")
+            schemaStatements(withOrderIndexes).forEach(statement::execute)
+            (0 until rows).chunked(500).forEach { chunk -> statement.execute(batchInsert(chunk)) }
+        }
+        return connection
+    }
+
+    private fun ids(connection: Connection, sql: String, params: List<Any>): List<Long> {
+        connection.prepareStatement(sql).use { statement ->
+            params.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+            statement.executeQuery().use { result ->
+                val out = mutableListOf<Long>()
+                while (result.next()) out += result.getLong("id")
+                return out
+            }
+        }
+    }
+
+    private fun plan(connection: Connection, sql: String, params: List<Any>): String =
+        connection.prepareStatement("EXPLAIN QUERY PLAN $sql").use { statement ->
+            params.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+            statement.executeQuery().use { result ->
+                val steps = mutableListOf<String>()
+                while (result.next()) steps += result.getString("detail")
+                steps.joinToString(" / ")
+            }
+        }
+
+    private fun medianMillis(connection: Connection, sql: String, params: List<Any>): Double {
+        repeat(3) { ids(connection, sql, params) }
+        val samples = (1..7).map {
+            val started = System.nanoTime()
+            ids(connection, sql, params)
+            (System.nanoTime() - started) / 1_000_000.0
+        }
+        return samples.sorted()[samples.size / 2]
+    }
+
+    /**
+     * CREATE TABLE and index statements exactly as exported for schema v29.
+     *
+     * Read as text rather than through `org.json`, which is a stub in JVM unit
+     * tests. Only the `createSql` values matter here, and the expected counts are
+     * asserted so a change in the export format fails instead of measuring nothing.
+     */
+    private fun schemaStatements(withOrderIndexes: Boolean): List<String> {
+        val createSqls = Regex("\"createSql\":\\s*\"([^\"]+)\"")
+            .findAll(schemaFile("29.json").readText())
+            .map { match -> match.groupValues[1] }
+            .toList()
+        val table = createSqls.single { it.startsWith("CREATE TABLE") && it.contains("edition_group_id") }
+        val indices = createSqls.filter { it.startsWith("CREATE") && it.contains("INDEX") && it.contains("`index_library_items_") }
+        assertEquals("unexpected index count in the exported schema", 6, indices.size)
+        return (listOf(table) + indices.filterNot { created -> !withOrderIndexes && created.contains("`added_at`") })
+            .map { it.replace("\${TABLE_NAME}", "library_items") }
+    }
+
+    private fun schemaFile(name: String): File =
+        listOf(File("schemas/com.forgeandfable.data.local.AppDatabase/$name"), File("app/schemas/com.forgeandfable.data.local.AppDatabase/$name"))
+            .firstOrNull(File::exists)
+            ?: error("exported schema $name not found from ${File(".").absolutePath}")
+
+    private fun batchInsert(indices: List<Int>): String {
+        val words = (
+            "the dragon night river glass whisper iron empire garden winter broken lantern silent " +
+                "road memory hollow crown ember salt pale sons daughters map atlas deep meadow storm ash"
+            ).split(' ')
+        val authors = listOf("Ada Quill", "Bram Tolliver", "Cora Quent", "Dane Marsh", "Elin Forsyth")
+        val random = Random(7)
+        val values = indices.joinToString(",") { index ->
+            // Every third title carries a known term, so the truncation test does
+            // not depend on how often the random words happen to collide.
+            val title = (0 until 3).joinToString(" ") { words[random.nextInt(words.size)] }
+                .replaceFirstChar { it.uppercase() } + if (index % 3 == 0) " Silent" else ""
+            val description = (0 until 70).joinToString(" ") { words[random.nextInt(words.size)] }
+            val addedAt = 1_700_000_000_000L - index * 60_000L
+            val path = if (index % 2 == 0) "'/storage/emulated/0/Books/$title.m4b'" else "NULL"
+            "(${index + 1}, '${title.replace("'", "''")}', '${authors[index % authors.size]}', 'Narrator', " +
+                "'en-GB', 0, '', '$description', 'Fantasy', '', NULL, NULL, 'AUDIOBOOK', 'M4B', " +
+                "'LOCAL', 'seed-$index', 1024, 3600000, 0, $addedAt, " +
+                "${if (index % 3 == 0) "NULL" else addedAt}, 0, NULL, $path, NULL, NULL, NULL, NULL, " +
+                "NULL, NULL, NULL, 'NONE', NULL, 0, 0, 0, NULL, NULL, NULL)"
+        }
+        return """
+            INSERT INTO library_items (
+                id, title, author, narrator, language, abridged, edition, description, genres,
+                series_name, series_number, cover_url, media_type, format, source, source_id,
+                file_size, duration_ms, page_count, added_at, last_opened_at, is_finished,
+                remote_url, local_file_path, local_part_paths, local_part_durations_ms,
+                torbox_audio_parts, torbox_torrent_id, torbox_file_id, real_debrid_torrent_id,
+                real_debrid_file_id, download_status, download_error, download_progress,
+                retry_count, download_cancellation_requested, audiobookDeliveryOverride,
+                release_date, edition_group_id
+            ) VALUES $values
+        """.trimIndent()
+    }
+
+    private companion object {
+        /** Mirrors [LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT]. */
+        val LIMIT = LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT
+    }
+}

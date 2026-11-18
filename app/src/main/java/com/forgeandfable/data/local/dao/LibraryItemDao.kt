@@ -61,14 +61,23 @@ interface LibraryItemDao {
     @Query("SELECT * FROM library_items WHERE source = :source AND source_id = :sourceId")
     suspend fun getBySource(source: String, sourceId: String): LibraryItemEntity?
 
+    /**
+     * Case-insensitive substring search over title, author and file path.
+     *
+     * A leading `%` cannot use an index, so the read is bounded instead: the
+     * `added_at` index supplies the ordering, which lets SQLite walk rows newest
+     * first and stop at [limit] matches. Without the bound every keystroke
+     * materialised every match in the library.
+     */
     @Query("""
         SELECT * FROM library_items 
         WHERE title LIKE '%' || :query || '%' 
            OR author LIKE '%' || :query || '%'
            OR local_file_path LIKE '%' || :query || '%'
-        ORDER BY added_at DESC
+        ORDER BY added_at DESC, id DESC
+        LIMIT :limit
     """)
-    fun search(query: String): Flow<List<LibraryItemEntity>>
+    fun search(query: String, limit: Int): Flow<List<LibraryItemEntity>>
 
     @Query("SELECT * FROM library_items WHERE media_type = :mediaType ORDER BY added_at DESC")
     fun observeByType(mediaType: String): Flow<List<LibraryItemEntity>>
@@ -265,15 +274,17 @@ interface LibraryItemDao {
     @Query("SELECT * FROM library_items ORDER BY last_opened_at DESC, added_at DESC")
     fun observeAllWithProgress(): Flow<List<LibraryWithProgress>>
 
+    /** [search] joined with each match's progress row, bounded the same way. */
     @Transaction
     @Query("""
         SELECT * FROM library_items
         WHERE title LIKE '%' || :query || '%'
            OR author LIKE '%' || :query || '%'
            OR local_file_path LIKE '%' || :query || '%'
-        ORDER BY added_at DESC
+        ORDER BY added_at DESC, id DESC
+        LIMIT :limit
     """)
-    fun searchWithProgress(query: String): Flow<List<LibraryWithProgress>>
+    fun searchWithProgress(query: String, limit: Int): Flow<List<LibraryWithProgress>>
 }
 
 /** Result wrapper that joins an item with its progress row. */
