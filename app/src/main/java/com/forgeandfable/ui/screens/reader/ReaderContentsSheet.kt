@@ -57,6 +57,8 @@ import com.forgeandfable.ui.theme.SurfaceContainerLow
 internal fun ReaderContentsSheet(
     toc: List<EpubTocEntry>,
     currentChapter: Int,
+    /** A PDF carries an outline but no text to search, so it gets Contents alone. */
+    showSearch: Boolean = true,
     chapterTitles: List<String>,
     search: ReaderSearchState,
     /** 0 for Contents, 1 for Search; hoisted so reopening the sheet returns to the last tab. */
@@ -80,13 +82,16 @@ internal fun ReaderContentsSheet(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            TabRow(selectedTabIndex = tab, containerColor = SurfaceContainer) {
-                Tab(selected = tab == 0, onClick = { onTabChange(0) }, text = { Text("Contents") })
-                Tab(selected = tab == 1, onClick = { onTabChange(1) }, text = { Text("Search") })
+            if (showSearch) {
+                TabRow(selectedTabIndex = tab, containerColor = SurfaceContainer) {
+                    Tab(selected = tab == 0, onClick = { onTabChange(0) }, text = { Text("Contents") })
+                    Tab(selected = tab == 1, onClick = { onTabChange(1) }, text = { Text("Search") })
+                }
             }
-            when (tab) {
-                0 -> TocList(toc, currentChapter, onOpenEntry)
-                else -> SearchPane(search, chapterTitles, onQueryChange, onOpenHit)
+            if (!showSearch || tab == 0) {
+                TocList(toc, currentChapter, onOpenEntry)
+            } else {
+                SearchPane(search, chapterTitles, onQueryChange, onOpenHit)
             }
         }
     }

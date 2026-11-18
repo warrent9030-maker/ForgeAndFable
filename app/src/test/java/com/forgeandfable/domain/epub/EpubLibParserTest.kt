@@ -1,13 +1,16 @@
 package com.forgeandfable.domain.epub
 
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.nio.file.Path
+import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -73,16 +76,124 @@ class EpubLibParserTest {
 
     @Test
     fun parseRejectsDrmProtectedEpub() = runBlocking {
-        val file = createEpub(
-            "drm.epub",
-            chapters = listOf("chapter.xhtml" to "<html><body><p>Locked</p></body></html>"),
-            encrypted = true,
+        val file = createEncryptedEpub(
+            name = "drm.epub",
+            encryption = encryptedData(AES_128_CBC, "OEBPS/chapters/one.xhtml"),
         )
 
         val result = EpubLibParser().parse(file.absolutePath)
 
         assertTrue(result is EpubParseResult.Error)
         assertTrue((result as EpubParseResult.Error).message.contains("DRM", ignoreCase = true))
+    }
+
+    @Test
+    fun parseRejectsReadiumLcpProtectedEpub() = runBlocking {
+        val file = createEncryptedEpub(
+            name = "lcp.epub",
+            encryption = encryptedData(LCP_AES_256_GCM, "OEBPS/chapters/one.xhtml"),
+        )
+
+        val message = (EpubLibParser().parse(file.absolutePath) as EpubParseResult.Error).message
+
+        assertTrue(message, message.contains("LCP", ignoreCase = true))
+    }
+
+    @Test
+    fun parseOpensEpubThatOnlyObfuscatesItsFontsWithIdpfAlgorithm() = runBlocking {
+        val identifier = "urn:uuid:0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
+        val file = createEncryptedEpub(
+            name = "idpf-fonts.epub",
+            identifier = identifier,
+            encryption = encryptedData(IDPF_FONT_ALGORITHM, "OEBPS/fonts/book.ttf"),
+            font = obfuscate(TEST_FONT, idpfKey(identifier), IDPF_XOR_BYTES),
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Success)
+        assertEquals(
+            listOf("One"),
+            (result as EpubParseResult.Success).chapters.map { it.title },
+        )
+        // The extracted font is the publisher's original file again, so the
+        // book's own faces render instead of a blank page of tofu.
+        assertArrayEquals(
+            TEST_FONT,
+            File(result.resourceDirectory, "OEBPS/fonts/book.ttf").readBytes(),
+        )
+    }
+
+    @Test
+    fun parseOpensEpubThatOnlyObfuscatesItsFontsWithAdobeAlgorithm() = runBlocking {
+        val identifier = "urn:uuid:0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
+        val file = createEncryptedEpub(
+            name = "adobe-fonts.epub",
+            identifier = identifier,
+            encryption = encryptedData(ADOBE_FONT_ALGORITHM, "OEBPS/fonts/book.ttf"),
+            font = obfuscate(TEST_FONT, adobeKey(identifier), ADOBE_XOR_BYTES),
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Success)
+        assertArrayEquals(
+            TEST_FONT,
+            File((result as EpubParseResult.Success).resourceDirectory, "OEBPS/fonts/book.ttf").readBytes(),
+        )
+    }
+
+    @Test
+    fun fontObfuscationThatCannotBeReversedStillOpensInSystemFonts() = runBlocking {
+        val identifier = "urn:uuid:0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
+        val file = createEncryptedEpub(
+            name = "wrong-key.epub",
+            identifier = identifier,
+            encryption = encryptedData(IDPF_FONT_ALGORITHM, "OEBPS/fonts/book.ttf"),
+            // Obfuscated with a different book's key, so the recovered bytes are not a font.
+            font = obfuscate(TEST_FONT, idpfKey("urn:uuid:another-book"), IDPF_XOR_BYTES),
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Success)
+        assertTrue(
+            !File((result as EpubParseResult.Success).resourceDirectory, "OEBPS/fonts/book.ttf").exists(),
+        )
+    }
+
+    @Test
+    fun deobfuscatesARealObfuscatedFontFile() = runBlocking {
+        val realFont = File("src/main/assets/fonts/literata_regular.ttf")
+        assumeTrue("bundled font not present", realFont.exists())
+        val plaintext = realFont.readBytes()
+        val identifier = "urn:uuid:0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
+        val file = createEncryptedEpub(
+            name = "real-font.epub",
+            identifier = identifier,
+            encryption = encryptedData(IDPF_FONT_ALGORITHM, "OEBPS/fonts/book.ttf"),
+            font = obfuscate(plaintext, idpfKey(identifier), IDPF_XOR_BYTES),
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Success)
+        assertArrayEquals(
+            plaintext,
+            File((result as EpubParseResult.Success).resourceDirectory, "OEBPS/fonts/book.ttf").readBytes(),
+        )
+    }
+
+    @Test
+    fun parseRejectsFontAlgorithmAppliedToABookDocument() = runBlocking {
+        val file = createEncryptedEpub(
+            name = "fake-font.epub",
+            encryption = encryptedData(IDPF_FONT_ALGORITHM, "OEBPS/chapters/one.xhtml"),
+        )
+
+        val message = (EpubLibParser().parse(file.absolutePath) as EpubParseResult.Error).message
+
+        assertTrue(message, message.contains("DRM", ignoreCase = true))
     }
 
     @Test
@@ -231,7 +342,6 @@ class EpubLibParserTest {
     private fun createEpub(
         name: String,
         chapters: List<Pair<String, String>>,
-        encrypted: Boolean = false,
         containerDoctype: String = "",
         extraManifest: String = "",
         extraFiles: List<Pair<String, String>> = emptyList(),
@@ -251,9 +361,6 @@ class EpubLibParserTest {
                 </container>
                 """.trimIndent(),
             )
-            if (encrypted) {
-                zip.putText("META-INF/encryption.xml", "<encryption/>")
-            }
             val manifestItems = chapters.mapIndexed { index, (href, _) ->
                 """<item id="c$index" href="$href" media-type="application/xhtml+xml"/>"""
             }.joinToString("\n")
@@ -287,5 +394,110 @@ class EpubLibParserTest {
         putNextEntry(ZipEntry(path))
         write(content.toByteArray())
         closeEntry()
+    }
+
+    /**
+     * A one-chapter book that declares [encryption] in `META-INF/encryption.xml`,
+     * optionally carrying a font at the path that metadata points at.
+     */
+    private fun createEncryptedEpub(
+        name: String,
+        encryption: String,
+        identifier: String = "urn:uuid:3C2B1A09-8F7E-6D5C-4B3A-2918F7E6D5C4",
+        font: ByteArray? = null,
+    ): File {
+        val file = temp.newFile(name)
+        ZipOutputStream(file.outputStream()).use { zip ->
+            zip.putText(
+                "META-INF/container.xml",
+                """
+                <?xml version="1.0"?>
+                <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+                  <rootfiles>
+                    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+                  </rootfiles>
+                </container>
+                """.trimIndent(),
+            )
+            zip.putText(
+                "META-INF/encryption.xml",
+                """
+                <?xml version="1.0"?>
+                <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"
+                            xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+                  $encryption
+                </encryption>
+                """.trimIndent(),
+            )
+            zip.putText(
+                "OEBPS/content.opf",
+                """
+                <?xml version="1.0"?>
+                <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="BookId">
+                  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                    <dc:identifier id="BookId">$identifier</dc:identifier>
+                    <dc:title>Obfuscated</dc:title>
+                  </metadata>
+                  <manifest>
+                    <item id="c0" href="chapters/one.xhtml" media-type="application/xhtml+xml"/>
+                    <item id="font" href="fonts/book.ttf" media-type="font/ttf"/>
+                  </manifest>
+                  <spine>
+                    <itemref idref="c0"/>
+                  </spine>
+                </package>
+                """.trimIndent(),
+            )
+            zip.putText(
+                "OEBPS/chapters/one.xhtml",
+                "<html><body><h1>One</h1><p>Readable text</p></body></html>",
+            )
+            zip.putBytes("OEBPS/fonts/book.ttf", font ?: TEST_FONT)
+        }
+        return file
+    }
+
+    private fun encryptedData(algorithm: String, uri: String): String =
+        """
+        <enc:EncryptedData>
+          <enc:EncryptionMethod Algorithm="$algorithm"/>
+          <enc:CipherData>
+            <enc:CipherReference URI="$uri"/>
+          </enc:CipherData>
+        </enc:EncryptedData>
+        """.trimIndent()
+
+    private fun ZipOutputStream.putBytes(path: String, content: ByteArray) {
+        putNextEntry(ZipEntry(path))
+        write(content)
+        closeEntry()
+    }
+
+    private fun idpfKey(identifier: String): ByteArray =
+        MessageDigest.getInstance("SHA-1").digest(identifier.filterNot { it.isWhitespace() }.toByteArray())
+
+    private fun adobeKey(identifier: String): ByteArray {
+        val hex = identifier.removePrefix("urn:uuid:").replace("-", "")
+        return ByteArray(hex.length / 2) { index ->
+            hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
+    }
+
+    private fun obfuscate(font: ByteArray, key: ByteArray, bytes: Int): ByteArray =
+        font.copyOf().also { out ->
+            for (index in 0 until minOf(bytes, out.size)) {
+                out[index] = (out[index].toInt() xor key[index % key.size].toInt()).toByte()
+            }
+        }
+
+    private companion object {
+        /** A TrueType file head, which is what a correctly de-obfuscated font starts with. */
+        val TEST_FONT = byteArrayOf(0, 1, 0, 0) + ByteArray(2048) { index -> (index % 251).toByte() }
+        const val IDPF_FONT_ALGORITHM = "http://www.idpf.org/2008/embedding"
+        const val ADOBE_FONT_ALGORITHM = "http://ns.adobe.com/pdf/enc#RC"
+        const val AES_128_CBC = "http://www.w3.org/2001/04/xmlenc#aes128-cbc"
+        const val LCP_AES_256_GCM = "http://www.w3.org/2009/xmlenc11#aes256-gcm"
+        const val IDPF_XOR_BYTES = 1040
+        const val ADOBE_XOR_BYTES = 1024
     }
 }

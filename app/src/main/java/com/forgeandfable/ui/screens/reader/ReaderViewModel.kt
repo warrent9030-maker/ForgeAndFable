@@ -33,6 +33,7 @@ import com.forgeandfable.domain.readaloud.ReadAloudController
 import com.forgeandfable.domain.readaloud.ReadAloudPreferences
 import com.forgeandfable.domain.readaloud.ReadAloudState
 import com.forgeandfable.domain.mobi.MobiParser
+import com.forgeandfable.domain.pdf.PdfOutlineParser
 import com.forgeandfable.domain.pdf.PdfPageRenderer
 import com.forgeandfable.domain.pdf.PdfPaging
 import com.forgeandfable.domain.reader.BookSearch
@@ -434,6 +435,55 @@ class ReaderViewModel @Inject constructor(
             // document reports its true length.
             derivedFromProgress = progress?.progress?.takeIf { progress.mirroredFromItemId != null },
         )
+        loadPdfOutline(path)
+    }
+
+    /**
+     * The PDF's own outline, as the reader's contents. `PdfRenderer` exposes no
+     * outline, so the file is parsed once per open on a background thread; a
+     * document without one simply has no contents button.
+     */
+    private fun loadPdfOutline(path: String) {
+        val pageCount = _uiState.value.totalPages
+        if (pageCount <= 0) return
+        viewModelScope.launch {
+            val outline = withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = File(path)
+                    if (!file.isFile || file.length() > MAX_PDF_OUTLINE_BYTES) return@runCatching emptyList()
+                    PdfOutlineParser.parse(file.readBytes(), pageCount)
+                }.getOrDefault(emptyList())
+            }
+            if (outline.isEmpty()) return@launch
+            _uiState.update { state ->
+                if (state.totalPages != pageCount) return@update state
+                state.copy(
+                    // A PDF entry points at a 0-based page index where an EPUB
+                    // one points at a spine chapter; openTocEntry knows which.
+                    toc = outline.map { EpubTocEntry(it.title, it.pageNumber - 1, depth = it.depth) },
+                )
+            }
+        }
+    }
+
+    /** Repaints the PDF page that is on screen, after the reading theme changed. */
+    private fun repaintPdfPage() {
+        val state = _uiState.value
+        if (state.totalPages <= 0) return
+        val path = state.item?.localFilePath ?: return
+        val page = state.currentPage
+        pdfPendingPage = page
+        pdfRenderJob?.cancel()
+        pdfRenderJob = viewModelScope.launch {
+            renderPdfPage(path, page)
+            if (pdfPendingPage == page) pdfPendingPage = null
+        }
+    }
+
+    /** Jumps to a 1-based PDF page, from the page slider or the page number field. */
+    fun goToPage(pageNumber: Int) {
+        if (_uiState.value.totalPages <= 0) return
+        goToPdfPage(pageNumber)
     }
 
     private suspend fun renderPdfPage(
@@ -443,7 +493,12 @@ class ReaderViewModel @Inject constructor(
         derivedFromProgress: Double? = null,
     ) {
         runCatching {
-            pdfPageRenderer.renderPage(path, requestedPage)
+            pdfPageRenderer.renderPage(
+                filePath = path,
+                pageNumber = requestedPage,
+                paperColor = _uiState.value.readerTheme.backgroundColor.toColorInt(),
+                inkColor = _uiState.value.readerTheme.textColor.toColorInt(),
+            )
         }.fold(
             onSuccess = { page ->
                 // The first render is what tells us how many pages the document
@@ -587,6 +642,8 @@ class ReaderViewModel @Inject constructor(
     fun setReaderTheme(theme: ReaderTheme) {
         pagePreferences.write(theme)
         restylePage { it.copy(readerTheme = theme) }
+        // A PDF page is drawn, not styled: repaint the one on screen.
+        repaintPdfPage()
     }
 
     fun setReaderMargin(margin: ReaderMargin) {
@@ -833,6 +890,10 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun openTocEntry(entry: EpubTocEntry) {
+        if (_uiState.value.totalChapters <= 0 && _uiState.value.totalPages > 0) {
+            goToPdfPage(entry.chapterIndex + 1)
+            return
+        }
         goToChapter(
             requestedIndex = entry.chapterIndex,
             scrollTarget = entry.fragment?.let(EpubScrollTarget::Anchor),
@@ -990,10 +1051,15 @@ class ReaderViewModel @Inject constructor(
         const val EPUB_PARSE_TIMEOUT_MS = 30_000L
         const val MOBI_PARSE_TIMEOUT_MS = 30_000L
         const val PROGRESS_SAVE_DEBOUNCE_MS = 750L
+        const val MAX_PDF_OUTLINE_BYTES = 16L * 1024L * 1024L
         val LEGACY_SCROLL = Regex("""scroll:([0-9.]+)""")
         const val SEARCH_DEBOUNCE_MS = 300L
     }
 }
+
+/** A reader theme colour, stored as the CSS hex the WebView is given. */
+private fun String.toColorInt(): Int = runCatching { android.graphics.Color.parseColor(this) }
+    .getOrDefault(android.graphics.Color.BLACK)
 
 internal fun unsupportedReaderFormatMessage(format: MediaFormat): String =
     "The reader does not support ${format.name} files yet. Choose an EPUB, AZW3, MOBI or PDF source."

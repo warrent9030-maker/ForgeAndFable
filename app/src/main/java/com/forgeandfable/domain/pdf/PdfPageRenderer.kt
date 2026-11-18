@@ -58,22 +58,35 @@ class PdfPageRenderer @Inject constructor() {
         if (openPath == requested) closeOpen()
     }
 
+    /**
+     * Renders one page. [paperColor] and [inkColor] are the reading theme's page
+     * colours: PdfRenderer always draws white paper, so a dark theme recolours
+     * the page after it is drawn (see [PdfNightMode]).
+     */
     suspend fun renderPage(
         filePath: String,
         pageNumber: Int,
         maxBitmapWidth: Int = 1600,
+        paperColor: Int = Color.WHITE,
+        inkColor: Int = Color.BLACK,
     ): PdfPageBitmap = withContext(Dispatchers.IO) {
         lock.withLock {
             ensureActive()
             // A failed render may leave the document unusable; reopen next time.
-            runCatching { renderLocked(filePath, pageNumber, maxBitmapWidth) }
+            runCatching { renderLocked(filePath, pageNumber, maxBitmapWidth, paperColor, inkColor) }
                 .onFailure { closeOpen() }
                 .also { closeIfReleased() }
                 .getOrThrow()
         }
     }
 
-    private fun renderLocked(filePath: String, pageNumber: Int, maxBitmapWidth: Int): PdfPageBitmap {
+    private fun renderLocked(
+        filePath: String,
+        pageNumber: Int,
+        maxBitmapWidth: Int,
+        paperColor: Int,
+        inkColor: Int,
+    ): PdfPageBitmap {
         run {
             val holder = rendererFor(filePath)
             val pageCount = holder.renderer.pageCount
@@ -84,6 +97,8 @@ class PdfPageRenderer @Inject constructor() {
                 val width = (page.width * scale).toInt().coerceAtLeast(1)
                 val height = (page.height * scale).toInt().coerceAtLeast(1)
                 val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                // White is the paper PdfRenderer draws on, and what the crop
+                // policy looks for at the corners; the theme is applied after.
                 bitmap.eraseColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 val pixels = IntArray(width * height)
@@ -98,8 +113,27 @@ class PdfPageRenderer @Inject constructor() {
                         bounds.height,
                     ).also { bitmap.recycle() }
                 } ?: bitmap
+                // Reuse the crop scan's buffer when the page was not cropped: a
+                // phone-sized page is a 14 MB array and this runs per page turn.
+                recolour(displayBitmap, paperColor, inkColor, if (contentBounds == null) pixels else null)
                 return PdfPageBitmap(clampedPage, pageCount, displayBitmap)
             }
+        }
+    }
+
+    /**
+     * Repaints a drawn page in the reading theme, leaving photographic pages
+     * alone. [pixels] is a buffer the caller no longer needs, when one is big enough.
+     */
+    private fun recolour(bitmap: Bitmap, paperColor: Int, inkColor: Int, pixels: IntArray? = null) {
+        if (paperColor == Color.WHITE && inkColor == Color.BLACK) return
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 0 || height <= 0) return
+        val buffer = pixels?.takeIf { it.size >= width * height } ?: IntArray(width * height)
+        bitmap.getPixels(buffer, 0, width, 0, 0, width, height)
+        if (PdfNightMode.transform(buffer, paperColor, inkColor)) {
+            bitmap.setPixels(buffer, 0, width, 0, 0, width, height)
         }
     }
 
