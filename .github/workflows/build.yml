@@ -41,7 +41,7 @@ jobs:
       - name: Gradle checks
         run: |
           ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug -PversionCode=${{ github.run_number }} --no-daemon
-          ./gradlew :app:lintRelease :app:assembleRelease :app:bundleRelease :app:minifyReleaseWithR8 -PversionCode=${{ github.run_number }} --no-daemon
+          ./gradlew :app:lintRelease :app:assembleRelease :app:bundleRelease :app:minifyReleaseWithR8 -PversionCode=${{ github.run_number }} -PversionName=0.0.0-ci -PallowUnsigned=true --no-daemon
 
       - name: OSV dependency scan
         uses: google/osv-scanner-action/osv-scanner-action@v2.3.8

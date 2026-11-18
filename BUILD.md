@@ -17,8 +17,11 @@ From the repository root:
 ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
 ./gradlew :app:lintDebug --no-daemon --console=plain
 ./gradlew :app:assembleDebug --no-daemon --console=plain
-./gradlew :app:lintRelease :app:assembleRelease :app:bundleRelease :app:minifyReleaseWithR8 --no-daemon --console=plain
+./gradlew :app:lintRelease :app:assembleRelease :app:bundleRelease :app:minifyReleaseWithR8 \
+  -PversionCode=5 -PversionName=1.0.0 -PallowUnsigned=true --no-daemon --console=plain
 ```
+
+That last line is the check that release still compiles: it builds on purpose without the upload key. A real Play upload uses the same tasks without `-PallowUnsigned=true`, as described under "Play upload signing".
 
 On Windows PowerShell, set the required tools before running the same commands:
 
@@ -32,30 +35,67 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 Outputs:
 
 - Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
-- Unsigned release APK (no upload key configured): `app/build/outputs/apk/release/app-release-unsigned.apk`
-- Unsigned release AAB (no upload key configured): `app/build/outputs/bundle/release/app-release.aab`
-- Signed release AAB (upload key configured): `app/build/outputs/bundle/release/app-release.aab`
+- Release AAB for Play: `app/build/outputs/bundle/release/app-release.aab`
+- Release APK: `app/build/outputs/apk/release/app-release.apk`
 
-Google Play closed testing requires the AAB, not the APK. Pass a monotonic `-PversionCode=N` for every Play upload; the local default is `1`.
+Google Play needs the AAB, not the APK.
+
+## Release version and signing guards
+
+`versionCode` and `versionName` have one source of truth: the `-PversionCode` and `-PversionName` properties. A release build has no default for either, so `:app:assembleRelease` and `:app:bundleRelease` stop at `validateReleaseInputs` before compiling anything:
+
+```
+Release builds need an explicit version and nothing was built.
+  ./gradlew :app:bundleRelease -PversionCode=<n> -PversionName=<x.y.z>
+  e.g. ./gradlew :app:bundleRelease -PversionCode=5 -PversionName=1.0.0
+versionCode must be above the last one uploaded to Play, which is
+recorded in release/shipped-version-code.txt. See BUILD.md, "Play upload signing".
+```
+
+`release/shipped-version-code.txt` records the highest versionCode uploaded to Play (4, from closed testing). A release build at or below it fails, because Play refuses a code it already has. Set that file to the code you actually uploaded after each upload.
+
+The same guard refuses a release build with no upload key, so `:app:bundleRelease` cannot quietly produce an unsigned bundle:
+
+```
+Refusing to build an unsigned Play upload artifact.
+  Missing: FORGE_RELEASE_STORE_FILE, FORGE_RELEASE_STORE_PASSWORD, ...
+```
+
+After `:app:bundleRelease`, `verifyReleaseBundle` opens the built AAB, requires its `META-INF` signature block and prints the version it carries. CI and local R8 checks build unsigned on purpose with `-PallowUnsigned=true` plus explicit version numbers; an upload never uses that flag. Debug builds keep a local fallback version and are unaffected.
 
 ## Play upload signing
 
-Do **not** use `app/keystores/forgeandfable-debug.jks` as the Play upload key. Generate a new upload keystore offline, keep it out of git, and enrol Play App Signing on the first Console upload.
+Nothing about the upload key is in this repository. What remains is four values and one keystore on the machine that uploads:
 
-Copy `keystore.properties.example` to `keystore.properties` (gitignored) or export the same values:
+1. Keep the upload keystore outside the repository, for example `~/.android-keys/forge-and-fable-upload.jks`. Create it once if it does not exist:
 
 ```bash
-export FORGE_RELEASE_STORE_FILE=/absolute/path/to/forge-and-fable-upload.jks
+mkdir -p ~/.android-keys
+keytool -genkeypair -keystore ~/.android-keys/forge-and-fable-upload.jks \
+  -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+2. Put the four values in `keystore.properties` at the repository root (gitignored; see `keystore.properties.example`) or export them:
+
+```bash
+export FORGE_RELEASE_STORE_FILE=$HOME/.android-keys/forge-and-fable-upload.jks
 export FORGE_RELEASE_STORE_PASSWORD='…'
 export FORGE_RELEASE_KEY_ALIAS=upload
 export FORGE_RELEASE_KEY_PASSWORD='…'
-
-./gradlew :app:bundleRelease -PversionCode=2 --no-daemon --console=plain
 ```
 
-Without those values, `bundleRelease` still succeeds and produces an **unsigned** AAB so CI can verify R8. Play will reject an unsigned AAB.
+3. Build and check the upload:
 
-Keep the mapping file from `app/build/outputs/mapping/release/` for any tester crash that needs deobfuscation.
+```bash
+./gradlew :app:bundleRelease -PversionCode=5 -PversionName=1.0.0 --no-daemon --console=plain
+```
+
+Do **not** use `app/keystores/forgeandfable-debug.jks` as the Play upload key. Enrol Play App Signing on the first Console upload, keep the mapping file from `app/build/outputs/mapping/release/` for any tester crash that needs deobfuscation, and raise `release/shipped-version-code.txt` to 5 afterwards.
+
+## Commercial model
+
+Forge & Fable 1.0 is a paid app, and the price is set in Play Console on the app's pricing page, not in the build. The repository has no billing library, no in-app purchase and no entitlement code, so the only thing to get right is the price itself: Play does not let a free app become paid later without republishing, so the paid price must be set before the production release is submitted, not after it.
+
 
 ## Instrumentation
 
@@ -108,7 +148,7 @@ Sideload Google’s [Media Controller Test](https://developer.android.com/media/
 
 Pushes to `main` also build and publish the current debug APK as a dated alpha GitHub Release. Pull requests run checks but do not publish releases. The published APK is a debug build for testing, not a production-signed release.
 
-CI does not hold the Play upload key. Release artifacts in CI are unsigned unless `FORGE_RELEASE_*` secrets are injected. No signing key or password belongs in this repository.
+CI does not hold the Play upload key. Its release job passes `-PallowUnsigned=true` and explicit version numbers, so the bundle it builds is unsigned and never uploaded, and `verifyReleaseBundle` reports that. No signing key or password belongs in this repository.
 
 ## Network and local development
 
