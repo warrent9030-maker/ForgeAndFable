@@ -36,10 +36,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,12 +61,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.forgeandfable.ui.components.BookmarkSheet
 import com.forgeandfable.ui.components.ForgeCircleIconButton
 import com.forgeandfable.ui.components.EpubPageHandle
@@ -109,6 +115,7 @@ fun ReaderScreen(
     var showBookmarks by remember { mutableStateOf(false) }
     var showPageStyle by remember { mutableStateOf(false) }
     var showContents by remember { mutableStateOf(false) }
+    var showPageJump by remember { mutableStateOf(false) }
     var contentsTab by rememberSaveable { mutableIntStateOf(0) }
     // Tapping the page hides the reader's chrome and the system bars; tapping again brings them back.
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
@@ -395,6 +402,18 @@ fun ReaderScreen(
                     canGoBack = canGoBack,
                     canGoForward = canGoForward,
                     showFontControls = uiState.chapterContent.isNotBlank(),
+                    // A PDF has no chapters to scroll: give it a page slider and a
+                    // page number instead, and let the label open the jump field.
+                    pageSeek = if (isPdf && uiState.totalPages > 1) {
+                        PageSeek(
+                            page = uiState.currentPage,
+                            totalPages = uiState.totalPages,
+                            onSeek = viewModel::goToPage,
+                            onOpenJump = { showPageJump = true },
+                        )
+                    } else {
+                        null
+                    },
                     fontSize = uiState.fontSize,
                     pageColor = pageColor,
                     onPrevious = viewModel::previousPage,
@@ -412,7 +431,9 @@ fun ReaderScreen(
     if (showContents) {
         ReaderContentsSheet(
             toc = uiState.toc,
-            currentChapter = uiState.chapterIndex,
+            // A PDF's contents entry is a page index, so the open page marks it.
+            currentChapter = if (isPdf) uiState.currentPage - 1 else uiState.chapterIndex,
+            showSearch = uiState.totalChapters > 0,
             chapterTitles = uiState.chapterTitles,
             search = uiState.search,
             tab = contentsTab,
@@ -427,6 +448,18 @@ fun ReaderScreen(
                 showContents = false
             },
             onDismiss = { showContents = false },
+        )
+    }
+
+    if (showPageJump && uiState.totalPages > 0) {
+        PdfPageJumpDialog(
+            currentPage = uiState.currentPage,
+            totalPages = uiState.totalPages,
+            onGo = { page ->
+                viewModel.goToPage(page)
+                showPageJump = false
+            },
+            onDismiss = { showPageJump = false },
         )
     }
 
@@ -533,6 +566,7 @@ private fun ReaderControlPill(
     canGoBack: Boolean,
     canGoForward: Boolean,
     showFontControls: Boolean,
+    pageSeek: PageSeek?,
     fontSize: Int,
     pageColor: Color,
     onPrevious: () -> Unit,
@@ -572,7 +606,18 @@ private fun ReaderControlPill(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .then(
+                            if (pageSeek == null) {
+                                Modifier
+                            } else {
+                                Modifier.clickable(
+                                    onClickLabel = "Go to a page",
+                                    onClick = pageSeek.onOpenJump,
+                                )
+                            },
+                        ),
                 )
                 Text(
                     text = progressLabel,
@@ -582,22 +627,26 @@ private fun ReaderControlPill(
                 )
             }
 
-            Spacer(Modifier.height(9.dp))
+            if (pageSeek == null) {
+                Spacer(Modifier.height(9.dp))
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(WhiteOverlay10),
-            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(Brush.horizontalGradient(listOf(PrimaryContainer, PrimaryFixed))),
-                )
+                        .background(WhiteOverlay10),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceIn(0f, 1f))
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Brush.horizontalGradient(listOf(PrimaryContainer, PrimaryFixed))),
+                    )
+                }
+            } else {
+                PagePositionSlider(pageSeek)
             }
 
             Spacer(Modifier.height(14.dp))
@@ -613,13 +662,13 @@ private fun ReaderControlPill(
                     enabled = canGoBack,
                     onClick = onPrevious,
                 )
+                ReaderControlButton(
+                    icon = Icons.Filled.TextFormat,
+                    contentDescription = "Page style",
+                    enabled = true,
+                    onClick = onOpenPageStyle,
+                )
                 if (showFontControls) {
-                    ReaderControlButton(
-                        icon = Icons.Filled.TextFormat,
-                        contentDescription = "Page style",
-                        enabled = true,
-                        onClick = onOpenPageStyle,
-                    )
                     ReaderControlButton(
                         icon = Icons.Filled.Remove,
                         contentDescription = "Smaller text",
@@ -654,6 +703,46 @@ private fun ReaderControlPill(
             }
         }
     }
+}
+
+/** The page slider and the "go to page" field a PDF offers instead of a chapter list. */
+internal data class PageSeek(
+    val page: Int,
+    val totalPages: Int,
+    val onSeek: (Int) -> Unit,
+    val onOpenJump: () -> Unit,
+)
+
+/**
+ * Drags through a PDF's pages. The slider holds its own value while the thumb
+ * moves and asks for the page once, on release, so dragging does not queue a
+ * render for every pixel.
+ */
+@Composable
+private fun PagePositionSlider(seek: PageSeek) {
+    var dragging by remember { mutableFloatStateOf(seek.page.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+    val position = if (isDragging) dragging else seek.page.toFloat()
+    Slider(
+        value = position,
+        onValueChange = {
+            dragging = it
+            isDragging = true
+        },
+        onValueChangeFinished = {
+            isDragging = false
+            seek.onSeek(dragging.roundToInt())
+        },
+        valueRange = 1f..seek.totalPages.toFloat(),
+        colors = SliderDefaults.colors(
+            thumbColor = Primary,
+            activeTrackColor = Primary,
+            inactiveTrackColor = WhiteOverlay10,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "Page" },
+    )
 }
 
 @Composable
