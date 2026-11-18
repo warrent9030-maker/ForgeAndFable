@@ -106,6 +106,7 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_25_26,
                 AppDatabase.MIGRATION_26_27,
                 AppDatabase.MIGRATION_27_28,
+                AppDatabase.MIGRATION_28_29,
             )
             .build()
 
@@ -454,8 +455,13 @@ class AppDatabaseMigrationTest {
     @Test
     fun migrateV28ToV29_indexesTheLibraryOrderKeysAndBoundsDaoSearch() {
         val seededRows = 260
+        val ebookRows = 20
         helper.createDatabase(v28DatabaseName, 28).apply {
-            for (index in 1..seededRows) {
+            for (index in 1..(seededRows + ebookRows)) {
+                // The ebooks are the newest rows, so an unfiltered bound would
+                // spend part of its 200 rows on them and a tab filter applied
+                // after the bound would lose audiobooks to truncation.
+                val mediaType = if (index > seededRows) "EBOOK" else "AUDIOBOOK"
                 execSQL(
                     """INSERT INTO library_items (
                         id, title, author, narrator, language, abridged, edition, description,
@@ -469,7 +475,7 @@ class AppDatabaseMigrationTest {
                         edition_group_id
                     ) VALUES (
                         $index, 'Silent Library $index', 'Ada Quill', '', 'en-GB', 0, '',
-                        'description', 'Fantasy', '', NULL, NULL, 'AUDIOBOOK', 'M4B', 'LOCAL',
+                        'description', 'Fantasy', '', NULL, NULL, '$mediaType', 'M4B', 'LOCAL',
                         'v28-$index', 1024, 3600000, 0, ${1700000000000L + index}, NULL, 0,
                         NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'NONE', NULL, 0,
                         0, 0, NULL, NULL, NULL
@@ -503,7 +509,7 @@ class AppDatabaseMigrationTest {
             ),
         )
 
-        assertEquals(seededRows, count(migrated, "SELECT COUNT(*) FROM library_items"))
+        assertEquals(seededRows + ebookRows, count(migrated, "SELECT COUNT(*) FROM library_items"))
 
         // The search is still a substring match, but the plan must read in
         // added_at order so the LIMIT stops the scan rather than sorting every
@@ -532,16 +538,40 @@ class AppDatabaseMigrationTest {
             .allowMainThreadQueries()
             .build()
         try {
-            val results = runBlocking {
-                database.libraryItemDao()
-                    .searchWithProgress("silent", LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT)
-                    .first()
+            val dao = database.libraryItemDao()
+            val everything = runBlocking {
+                dao.searchWithProgress(
+                    query = "silent",
+                    mediaType = null,
+                    includeFinished = true,
+                    includeUnfinished = true,
+                    limit = LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT,
+                ).first()
             }
-            assertEquals(LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT, results.size)
+            assertEquals(LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT, everything.size)
             assertEquals(
                 "results are newest first",
-                (seededRows downTo (seededRows - LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT + 1)).toList(),
-                results.map { it.item.id },
+                ((seededRows + ebookRows) downTo (ebookRows + 1)).map { it.toLong() },
+                everything.map { it.item.id },
+            )
+
+            // The media-type filter is applied before the bound: the audio tab
+            // still returns a full page of audiobooks even though the newest 20
+            // rows are ebooks.
+            val audiobooks = runBlocking {
+                dao.searchWithProgress(
+                    query = "silent",
+                    mediaType = "AUDIOBOOK",
+                    includeFinished = true,
+                    includeUnfinished = true,
+                    limit = LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT,
+                ).first()
+            }
+            assertEquals(LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT, audiobooks.size)
+            assertEquals(
+                "the audio tab excludes the newer ebooks",
+                (seededRows downTo 1).take(LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT).map { it.toLong() },
+                audiobooks.map { it.item.id },
             )
         } finally {
             database.close()

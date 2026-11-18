@@ -80,10 +80,25 @@ class LibraryRepository(
         limit: Int = LIBRARY_SEARCH_RESULT_LIMIT,
     ): Flow<List<LibraryItemEntity>> = libraryItemDao.search(query, limit)
 
+    /**
+     * Library search constrained to the visible view, then bounded.
+     *
+     * [mediaType] is the open tab and the two flags mirror the finished filter,
+     * so the bound applies after filtering and a filtered tab keeps its matches.
+     */
     fun searchWithProgress(
         query: String,
+        mediaType: MediaType? = null,
+        includeFinished: Boolean = true,
+        includeUnfinished: Boolean = true,
         limit: Int = LIBRARY_SEARCH_RESULT_LIMIT,
-    ): Flow<List<LibraryWithProgress>> = libraryItemDao.searchWithProgress(query, limit)
+    ): Flow<List<LibraryWithProgress>> = libraryItemDao.searchWithProgress(
+        query = query,
+        mediaType = mediaType?.name,
+        includeFinished = includeFinished,
+        includeUnfinished = includeUnfinished,
+        limit = limit,
+    )
 
     fun observeAuthors(): Flow<List<String>> = observeAll().map { entries ->
         entries.flatMap { splitPeople(it.item.author) }.distinctBy(String::lowercase).sortedBy(String::lowercase)

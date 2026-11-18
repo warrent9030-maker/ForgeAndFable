@@ -274,17 +274,39 @@ interface LibraryItemDao {
     @Query("SELECT * FROM library_items ORDER BY last_opened_at DESC, added_at DESC")
     fun observeAllWithProgress(): Flow<List<LibraryWithProgress>>
 
-    /** [search] joined with each match's progress row, bounded the same way. */
+    /**
+     * [search] joined with each match's progress row, bounded the same way.
+     *
+     * The library's media-type tab and finished filter are applied here, before
+     * the bound, so a filtered view cannot lose its own matches to the LIMIT:
+     * this returns the newest [limit] matches *within the filter*, not the newest
+     * [limit] matches overall. [includeFinished] and [includeUnfinished] mirror
+     * the library's finished filter and never exclude rows the caller's own
+     * filtering would have kept.
+     */
     @Transaction
     @Query("""
         SELECT * FROM library_items
-        WHERE title LIKE '%' || :query || '%'
-           OR author LIKE '%' || :query || '%'
-           OR local_file_path LIKE '%' || :query || '%'
+        WHERE (title LIKE '%' || :query || '%'
+            OR author LIKE '%' || :query || '%'
+            OR local_file_path LIKE '%' || :query || '%')
+          AND (:mediaType IS NULL OR media_type = :mediaType)
+          AND (:includeFinished = 1 OR (is_finished = 0 AND NOT EXISTS (
+                SELECT 1 FROM progress
+                WHERE progress.library_item_id = library_items.id AND progress.is_completed = 1)))
+          AND (:includeUnfinished = 1 OR (is_finished = 1 OR EXISTS (
+                SELECT 1 FROM progress
+                WHERE progress.library_item_id = library_items.id AND progress.is_completed = 1)))
         ORDER BY added_at DESC, id DESC
         LIMIT :limit
     """)
-    fun searchWithProgress(query: String, limit: Int): Flow<List<LibraryWithProgress>>
+    fun searchWithProgress(
+        query: String,
+        mediaType: String?,
+        includeFinished: Boolean,
+        includeUnfinished: Boolean,
+        limit: Int,
+    ): Flow<List<LibraryWithProgress>>
 }
 
 /** Result wrapper that joins an item with its progress row. */

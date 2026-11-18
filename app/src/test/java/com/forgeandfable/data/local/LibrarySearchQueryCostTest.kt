@@ -161,19 +161,88 @@ class LibrarySearchQueryCostTest {
         }
     }
 
-    private fun seededDatabase(rows: Int, withOrderIndexes: Boolean): Connection {
+    @Test
+    fun filteredSearchKeepsMatchesTheUnfilteredBoundWouldTruncate() {
+        // One audiobook sits below more than a page of matching ebooks: bounding
+        // before filtering would drop it, so the Audio tab would show nothing.
+        val audiobookIndex = 690
+        val connection = seededDatabase(
+            rows = 700,
+            withOrderIndexes = true,
+            mediaTypeOf = { index -> if (index == audiobookIndex) "AUDIOBOOK" else "EBOOK" },
+        )
+        val audiobookId = (audiobookIndex + 1).toLong()
+
+        val unfiltered = ids(
+            connection,
+            """
+            SELECT * FROM library_items
+            WHERE title LIKE '%' || ? || '%'
+               OR author LIKE '%' || ? || '%'
+               OR local_file_path LIKE '%' || ? || '%'
+            ORDER BY added_at DESC, id DESC
+            LIMIT ?
+            """.trimIndent(),
+            listOf("silent", "silent", "silent", LIMIT),
+        )
+        val audiobookTab = ids(
+            connection,
+            """
+            SELECT * FROM library_items
+            WHERE (title LIKE '%' || ? || '%'
+                OR author LIKE '%' || ? || '%'
+                OR local_file_path LIKE '%' || ? || '%')
+              AND media_type = ?
+            ORDER BY added_at DESC, id DESC
+            LIMIT ?
+            """.trimIndent(),
+            listOf("silent", "silent", "silent", "AUDIOBOOK", LIMIT),
+        )
+        assertFalse("the audiobook should be outside the unfiltered bound", unfiltered.contains(audiobookId))
+        assertEquals("the audio tab must keep its own match", listOf(audiobookId), audiobookTab)
+    }
+
+    @Test
+    fun filteredSearchPlanStillReadsInOrderIndexOrder() {
+        val connection = seededDatabase(200, withOrderIndexes = true)
+        val plan = plan(
+            connection,
+            "SELECT * FROM library_items " +
+                "WHERE (title LIKE '%x%' OR author LIKE '%x%' OR local_file_path LIKE '%x%') " +
+                "AND (? IS NULL OR media_type = ?) " +
+                "AND (? = 1 OR (is_finished = 0 AND NOT EXISTS (" +
+                "SELECT 1 FROM progress WHERE progress.library_item_id = library_items.id " +
+                "AND progress.is_completed = 1))) " +
+                "AND (? = 1 OR (is_finished = 1 OR EXISTS (" +
+                "SELECT 1 FROM progress WHERE progress.library_item_id = library_items.id " +
+                "AND progress.is_completed = 1))) " +
+                "ORDER BY added_at DESC, id DESC LIMIT 200",
+            listOf<Any?>(null, null, 0, 1),
+        )
+        println("  filtered search: $plan")
+        assertTrue("filtered search should keep the order index: $plan", plan.contains("USING INDEX index_library_items_added_at"))
+        assertFalse("filtered search must not sort: $plan", plan.contains("TEMP B-TREE"))
+    }
+
+    private fun seededDatabase(
+        rows: Int,
+        withOrderIndexes: Boolean,
+        mediaTypeOf: (Int) -> String = { "AUDIOBOOK" },
+    ): Connection {
         val file = File.createTempFile("library-search", ".db").also { databases += it }
         val connection = DriverManager.getConnection("jdbc:sqlite:${file.path}")
         connection.createStatement().use { statement ->
             statement.execute("PRAGMA journal_mode=OFF")
             statement.execute("PRAGMA synchronous=OFF")
             schemaStatements(withOrderIndexes).forEach(statement::execute)
-            (0 until rows).chunked(500).forEach { chunk -> statement.execute(batchInsert(chunk)) }
+            (0 until rows).chunked(500).forEach { chunk ->
+                statement.execute(batchInsert(chunk, mediaTypeOf))
+            }
         }
         return connection
     }
 
-    private fun ids(connection: Connection, sql: String, params: List<Any>): List<Long> {
+    private fun ids(connection: Connection, sql: String, params: List<Any?>): List<Long> {
         connection.prepareStatement(sql).use { statement ->
             params.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
             statement.executeQuery().use { result ->
@@ -184,7 +253,7 @@ class LibrarySearchQueryCostTest {
         }
     }
 
-    private fun plan(connection: Connection, sql: String, params: List<Any>): String =
+    private fun plan(connection: Connection, sql: String, params: List<Any?>): String =
         connection.prepareStatement("EXPLAIN QUERY PLAN $sql").use { statement ->
             params.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
             statement.executeQuery().use { result ->
@@ -194,7 +263,7 @@ class LibrarySearchQueryCostTest {
             }
         }
 
-    private fun medianMillis(connection: Connection, sql: String, params: List<Any>): Double {
+    private fun medianMillis(connection: Connection, sql: String, params: List<Any?>): Double {
         repeat(3) { ids(connection, sql, params) }
         val samples = (1..7).map {
             val started = System.nanoTime()
@@ -217,10 +286,20 @@ class LibrarySearchQueryCostTest {
             .map { match -> match.groupValues[1] }
             .toList()
         val table = createSqls.single { it.startsWith("CREATE TABLE") && it.contains("edition_group_id") }
+        // progress is needed by the finished filter's EXISTS subquery.
+        val progressTable = createSqls.single {
+            it.startsWith("CREATE TABLE") && it.contains("`mirrored_from_item_id`")
+        }
         val indices = createSqls.filter { it.startsWith("CREATE") && it.contains("INDEX") && it.contains("`index_library_items_") }
+        val progressIndices = createSqls.filter {
+            it.startsWith("CREATE") && it.contains("INDEX") && it.contains("`index_progress_")
+        }
         assertEquals("unexpected index count in the exported schema", 6, indices.size)
-        return (listOf(table) + indices.filterNot { created -> !withOrderIndexes && created.contains("`added_at`") })
-            .map { it.replace("\${TABLE_NAME}", "library_items") }
+        val libraryStatements = listOf(table) + indices.filterNot { created ->
+            !withOrderIndexes && created.contains("`added_at`")
+        }
+        return libraryStatements.map { it.replace("\${TABLE_NAME}", "library_items") } +
+            (listOf(progressTable) + progressIndices).map { it.replace("\${TABLE_NAME}", "progress") }
     }
 
     private fun schemaFile(name: String): File =
@@ -228,7 +307,7 @@ class LibrarySearchQueryCostTest {
             .firstOrNull(File::exists)
             ?: error("exported schema $name not found from ${File(".").absolutePath}")
 
-    private fun batchInsert(indices: List<Int>): String {
+    private fun batchInsert(indices: List<Int>, mediaTypeOf: (Int) -> String): String {
         val words = (
             "the dragon night river glass whisper iron empire garden winter broken lantern silent " +
                 "road memory hollow crown ember salt pale sons daughters map atlas deep meadow storm ash"
@@ -244,7 +323,8 @@ class LibrarySearchQueryCostTest {
             val addedAt = 1_700_000_000_000L - index * 60_000L
             val path = if (index % 2 == 0) "'/storage/emulated/0/Books/$title.m4b'" else "NULL"
             "(${index + 1}, '${title.replace("'", "''")}', '${authors[index % authors.size]}', 'Narrator', " +
-                "'en-GB', 0, '', '$description', 'Fantasy', '', NULL, NULL, 'AUDIOBOOK', 'M4B', " +
+                "'en-GB', 0, '', '$description', 'Fantasy', '', NULL, NULL, " +
+                "'${mediaTypeOf(index)}', 'M4B', " +
                 "'LOCAL', 'seed-$index', 1024, 3600000, 0, $addedAt, " +
                 "${if (index % 3 == 0) "NULL" else addedAt}, 0, NULL, $path, NULL, NULL, NULL, NULL, " +
                 "NULL, NULL, NULL, 'NONE', NULL, 0, 0, 0, NULL, NULL, NULL)"

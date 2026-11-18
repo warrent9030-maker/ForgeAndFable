@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.domain.search.LibrarySearchTiming
 import com.forgeandfable.security.SensitiveDataRedactor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -55,7 +56,7 @@ class SearchViewModel @Inject constructor(
             return
         }
         searchJob = viewModelScope.launch {
-            delay(300)
+            delay(LibrarySearchTiming.DEBOUNCE_MS)
             search(normalized)
         }
     }
