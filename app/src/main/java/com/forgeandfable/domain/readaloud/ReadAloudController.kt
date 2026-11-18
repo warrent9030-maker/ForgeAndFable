@@ -116,7 +116,7 @@ class ReadAloudController @Inject constructor(
     private var book: ReadAloudBook? = null
     private var chapterText: String = ""
     private var chunks: List<SpeechChunk> = emptyList()
-    private var chunkIndex = 0
+    private val queue = ReadAloudQueue()
     /** Bumped whenever queued speech is abandoned, so late engine callbacks are ignored. */
     private var generation = 0L
     private var sleepTimerJob: Job? = null
@@ -160,7 +160,10 @@ class ReadAloudController @Inject constructor(
                 speechRate = preferences.speechRate(),
             )
             if (!loadChapter(chapterIndex, textOffset)) {
-                finishBook()
+                val message = "Read aloud found no text to speak in this book."
+                this@ReadAloudController.book = null
+                chunks = emptyList()
+                _state.value = ReadAloudState(speechRate = preferences.speechRate(), error = message)
                 return@launch
             }
             _sessionPlayer.value = player
@@ -177,7 +180,7 @@ class ReadAloudController @Inject constructor(
         _state.value = _state.value.copy(isPlaying = true, error = null)
         startBedtimeTimerIfDue()
         player.refresh()
-        speakFrom(chunkIndex)
+        speakFrom(queue.index)
     }
 
     /** Reading aloud gets the same automatic bedtime timer as audiobooks. */
@@ -214,9 +217,9 @@ class ReadAloudController @Inject constructor(
         player.refresh()
     }
 
-    fun nextSentence() = jumpTo(chunkIndex + 1)
+    fun nextSentence() = jumpTo(queue.index + 1)
 
-    fun previousSentence() = jumpTo(chunkIndex - 1)
+    fun previousSentence() = jumpTo(queue.index - 1)
 
     fun setSpeechRate(rate: Float) {
         val clamped = ReadAloudPreferences.clampRate(rate)
@@ -225,13 +228,13 @@ class ReadAloudController @Inject constructor(
         _state.value = _state.value.copy(speechRate = clamped)
         player.refresh()
         // Queued sentences were synthesised at the old rate; restart the current one.
-        if (_state.value.isPlaying) speakFrom(chunkIndex)
+        if (_state.value.isPlaying) speakFrom(queue.index)
     }
 
     /** Applies a newly picked voice to the next sentence. */
     fun reloadVoice() {
         tts?.let(::applyVoice)
-        if (_state.value.isPlaying) speakFrom(chunkIndex)
+        if (_state.value.isPlaying) speakFrom(queue.index)
     }
 
     /** The user picked a timer; turning off an automatic one keeps it off for tonight's window. */
@@ -323,15 +326,14 @@ class ReadAloudController @Inject constructor(
         }
     }
 
-    /** Synthesised sentences waiting to play, by index; null marks one the engine could not synthesise. */
-    private val synthesized = mutableMapOf<Int, File?>()
     private var requestedUpTo = -1
     private var mediaPlayer: MediaPlayer? = null
     private val audioDir by lazy { File(context.cacheDir, "read-aloud") }
 
     private fun speakFrom(index: Int) {
+        if (chunks.isEmpty()) return
         haltPlayback()
-        chunkIndex = index.coerceIn(0, chunks.lastIndex)
+        queue.startAt(index)
         publishSentence()
         requestAhead()
     }
@@ -340,9 +342,9 @@ class ReadAloudController @Inject constructor(
     private fun requestAhead() {
         val engine = tts ?: return
         audioDir.mkdirs()
-        val last = (chunkIndex + QUEUE_AHEAD - 1).coerceAtMost(chunks.lastIndex)
+        val last = (queue.index + QUEUE_AHEAD - 1).coerceAtMost(chunks.lastIndex)
         while (requestedUpTo < last) {
-            requestedUpTo = maxOf(requestedUpTo + 1, chunkIndex)
+            requestedUpTo = maxOf(requestedUpTo + 1, queue.index)
             val index = requestedUpTo
             val chunk = chunks[index]
             val result = engine.synthesizeToFile(
@@ -364,13 +366,20 @@ class ReadAloudController @Inject constructor(
             File(audioDir, utteranceId.replace(':', '-') + ".wav").delete()
             return
         }
-        synthesized[index] = audioFile(generation, index).takeIf { ok && it.length() > 0 }
-        if (index == chunkIndex && mediaPlayer == null && _state.value.isPlaying) playCurrent()
+        queue.synthesized(index, audioFile(generation, index).takeIf { ok && it.length() > 0 })
+        if (index == queue.index && mediaPlayer == null && _state.value.isPlaying) playCurrent()
     }
 
     private fun playCurrent() {
-        if (!synthesized.containsKey(chunkIndex)) return // still synthesising; onSynthesized calls back
-        val file = synthesized.remove(chunkIndex) ?: return advance() // the engine skipped it
+        when (val step = queue.step()) {
+            SpeechStep.Wait -> Unit // still synthesising; onSynthesized calls back
+            SpeechStep.Failed -> onSpeechFailed()
+            is SpeechStep.Play -> startPlayback(step.file)
+            SpeechStep.ChapterEnd -> Unit // step() only reports it from completed()
+        }
+    }
+
+    private fun startPlayback(file: File) {
         val player = MediaPlayer()
         val started = runCatching {
             player.setAudioAttributes(SPEECH_ATTRIBUTES)
@@ -378,7 +387,7 @@ class ReadAloudController @Inject constructor(
             player.setDataSource(file.path)
             player.setOnCompletionListener { scope.launch { onSentenceFinished(it, file) } }
             player.setOnErrorListener { failed, _, _ ->
-                scope.launch { onSentenceFinished(failed, file) }
+                scope.launch { onSentencePlaybackFailed(failed, file) }
                 true
             }
             player.prepare()
@@ -387,7 +396,7 @@ class ReadAloudController @Inject constructor(
         if (!started) {
             player.release()
             file.delete()
-            return advance()
+            return onSpeechFailed()
         }
         mediaPlayer = player
         acquireWakeLock()
@@ -399,16 +408,48 @@ class ReadAloudController @Inject constructor(
         if (mediaPlayer !== player) return
         player.release()
         mediaPlayer = null
-        advance()
+        when (val step = queue.completed()) {
+            // The next sentence has not been synthesised yet: move the highlight
+            // and keep the engine busy, and onSynthesized starts it when it lands.
+            SpeechStep.Wait -> {
+                publishSentence()
+                requestAhead()
+            }
+            SpeechStep.Failed -> onSpeechFailed()
+            SpeechStep.ChapterEnd -> onChapterFinished()
+            is SpeechStep.Play -> {
+                publishSentence()
+                requestAhead()
+                startPlayback(step.file)
+            }
+        }
     }
 
-    private fun advance() {
-        if (!_state.value.isPlaying) return
-        if (chunkIndex >= chunks.lastIndex) return onChapterFinished()
-        chunkIndex += 1
-        publishSentence()
-        requestAhead()
-        playCurrent()
+    /** Synthesis produced a file that would not play: the same dead end as a failed synthesis. */
+    private fun onSentencePlaybackFailed(player: MediaPlayer, file: File) {
+        file.delete()
+        if (mediaPlayer !== player) return
+        player.release()
+        mediaPlayer = null
+        onSpeechFailed()
+    }
+
+    /**
+     * The engine could not speak the sentence the reader is on. The run stops
+     * with a visible error and the reader's place is kept: carrying on would
+     * walk the rest of the book and mark it finished without a word heard.
+     */
+    private fun onSpeechFailed() {
+        val language = (tts?.voice?.locale ?: Locale.getDefault()).displayLanguage
+        haltSpeech()
+        saveProgress(force = true)
+        _state.value = _state.value.copy(
+            isPlaying = false,
+            error = "Read aloud stopped: the speech engine could not speak this book. " +
+                "Pick a voice for $language in Android's text-to-speech settings, " +
+                "or install that language's speech data.",
+        )
+        player.refresh()
     }
 
     /** Abandons queued and playing speech; late engine callbacks are recognised as stale and dropped. */
@@ -417,7 +458,7 @@ class ReadAloudController @Inject constructor(
         tts?.stop()
         mediaPlayer?.release()
         mediaPlayer = null
-        synthesized.clear()
+        queue.abandon()
         requestedUpTo = -1
         audioDir.listFiles()?.forEach { it.delete() }
     }
@@ -436,7 +477,7 @@ class ReadAloudController @Inject constructor(
             if (loadChapter(current + 1, 0)) pause() else finishBook()
             return
         }
-        if (loadChapter(current + 1, 0)) speakFrom(chunkIndex) else finishBook()
+        if (loadChapter(current + 1, 0)) speakFrom(queue.index) else finishBook()
     }
 
     /** Loads the first chapter from [index] onward that has text to read; false when there is none. */
@@ -454,7 +495,8 @@ class ReadAloudController @Inject constructor(
             if (sentences.isNotEmpty()) {
                 chapterText = chapter.text
                 chunks = sentences
-                chunkIndex = SpeechChunker.chunkIndexAt(sentences, if (target == index) textOffset else 0)
+                queue.reset(sentences.size)
+                queue.startAt(SpeechChunker.chunkIndexAt(sentences, if (target == index) textOffset else 0))
                 _state.value = _state.value.copy(
                     chapterIndex = target,
                     chapterTitle = current.chapterTitles.getOrNull(target).orEmpty(),
@@ -468,6 +510,11 @@ class ReadAloudController @Inject constructor(
         return false
     }
 
+    /**
+     * Marks the book finished. Only [onChapterFinished] calls this, and only
+     * speech that played to its end reaches that, so a failed run cannot record
+     * a finished book.
+     */
     private fun finishBook() {
         val current = book
         if (current != null) {
@@ -495,13 +542,13 @@ class ReadAloudController @Inject constructor(
         if (_state.value.isPlaying) {
             speakFrom(target)
         } else {
-            chunkIndex = target
+            queue.startAt(target)
             publishSentence()
         }
     }
 
     private fun publishSentence() {
-        val chunk = chunks.getOrNull(chunkIndex) ?: return
+        val chunk = chunks.getOrNull(queue.index) ?: return
         _state.value = _state.value.copy(
             sentenceStart = chunk.start,
             sentenceEnd = chunk.end,
@@ -523,7 +570,7 @@ class ReadAloudController @Inject constructor(
         if (!force && now - lastProgressSaveMs < PROGRESS_SAVE_INTERVAL_MS) return
         lastProgressSaveMs = now
         val chapter = _state.value.chapterIndex
-        val fraction = SpeechChunker.chapterFraction(chunks.getOrNull(chunkIndex), chapterText.length)
+        val fraction = SpeechChunker.chapterFraction(chunks.getOrNull(queue.index), chapterText.length)
         val progress = ReaderNavigation.progressForChapter(chapter, current.chapterHtml.size, fraction)
         val title = current.chapterTitles.getOrNull(chapter)
         scope.launch {
