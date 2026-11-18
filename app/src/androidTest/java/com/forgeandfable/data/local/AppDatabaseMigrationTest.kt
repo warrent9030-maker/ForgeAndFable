@@ -551,7 +551,9 @@ class AppDatabaseMigrationTest {
             assertEquals(LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT, everything.size)
             assertEquals(
                 "results are newest first",
-                ((seededRows + ebookRows) downTo (ebookRows + 1)).map { it.toLong() },
+                ((seededRows + ebookRows) downTo (ebookRows + 1))
+                    .take(LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT)
+                    .map { it.toLong() },
                 everything.map { it.item.id },
             )
 
