@@ -34,6 +34,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -195,18 +196,19 @@ class MainActivity : ComponentActivity() {
                     val selectedDestination = currentRoute.toBottomNavDestination()
                     val showBottomNav = selectedDestination != null
                     val useRail = NavigationLayout.useRail(LocalConfiguration.current.screenWidthDp)
-                    val playerState by playerManager.playbackState.collectAsStateWithLifecycle()
-                    val showMiniPlayer = showBottomNav &&
-                        MiniPlayerVisibility.shouldShow(
-                            isPlaying = playerState.showsPauseButton,
-                            durationMs = playerState.durationMs,
-                            hasTitle = playerState.currentTitle.isNotBlank(),
-                        )
+                    // `playbackState` ticks once a second while audio plays and
+                    // carries a List, so it is unstable to Compose. Nothing at this
+                    // scope may read it directly: a position tick would then
+                    // recompose the Scaffold, AppNavigation and the current
+                    // screen. Only this boolean is derived here, and the mini
+                    // player reads the state inside its own bottom-bar scope.
+                    val playback by playerManager.playbackState.collectAsStateWithLifecycle()
+                    val playbackActive by remember { derivedStateOf { playback.showsPauseButton } }
 
                     // Notifications are asked for when they are first needed, not on launch.
                     val activeDownloads by libraryRepository.countActiveDownloads()
                         .collectAsStateWithLifecycle(initialValue = 0)
-                    val workStarted = playerState.showsPauseButton || activeDownloads > 0
+                    val workStarted = playbackActive || activeDownloads > 0
                     var explainNotifications by rememberSaveable { mutableStateOf(false) }
                     LaunchedEffect(workStarted) {
                         if (!workStarted) return@LaunchedEffect
@@ -257,34 +259,11 @@ class MainActivity : ComponentActivity() {
                         bottomBar = {
                             selectedDestination?.let { destination ->
                                 Column(modifier = Modifier.fillMaxWidth()) {
-                                    if (showMiniPlayer) {
-                                        val playbackProgress = PlaybackUx.progressMetrics(playerState)
-                                        val currentChapterLabel =
-                                            PlaybackUx.displayCurrentChapterLabel(playerState)
-                                        MiniPlayer(
-                                            title = playerState.currentTitle.ifBlank { "Nothing playing" },
-                                            subtitle = currentChapterLabel.ifBlank {
-                                                playerState.currentAuthor
-                                            },
-                                            progressFraction = playbackProgress.chapterProgressFraction,
-                                            trailingSubtitle = PlaybackUx.compactRemainingLabel(
-                                                playbackProgress.bookRemainingMs,
-                                            ),
-                                            isPlaying = playerState.showsPauseButton,
-                                            statusMessage = playerState.statusMessage,
-                                            coverUrl = playerState.coverUrl,
-                                            onPlayPauseClick = playerManager::togglePlayPause,
-                                            rewindSeconds = playerState.rewindSeconds,
-                                            forwardSeconds = playerState.forwardSeconds,
-                                            onReplayClick = { playerManager.seekBy(-playerState.rewindSeconds * 1_000L) },
-                                            onForwardClick = { playerManager.seekBy(playerState.forwardSeconds * 1_000L) },
-                                            onCloseClick = playerManager::stop,
-                                            onClick = { navController.navigate(Routes.PLAYER) },
-                                            modifier = Modifier
-                                                .then(if (useRail) Modifier.navigationBarsPadding() else Modifier)
-                                                .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
-                                        )
-                                    }
+                                    ForgeMiniPlayerBar(
+                                        playerManager = playerManager,
+                                        navController = navController,
+                                        addNavigationBarPadding = useRail,
+                                    )
 
                                     if (!useRail) ForgeBottomNavBar(
                                         selected = destination,
@@ -361,6 +340,50 @@ class MainActivity : ComponentActivity() {
         const val WIDGET_OPEN_LIBRARY = "library"
         private const val EXTRA_SHARE_HANDLED = "com.forgeandfable.share_handled"
     }
+}
+
+/**
+ * The mini player, which is the only surface that needs the per-second
+ * [com.forgeandfable.domain.player.PlaybackState]. It collects that state here
+ * rather than in [MainActivity]'s root scope so its position tick recomposes
+ * this bar alone, leaving navigation and the current screen skippable.
+ */
+@androidx.compose.runtime.Composable
+private fun ForgeMiniPlayerBar(
+    playerManager: ForgePlayerManager,
+    navController: androidx.navigation.NavHostController,
+    addNavigationBarPadding: Boolean,
+) {
+    val playerState by playerManager.playbackState.collectAsStateWithLifecycle()
+    if (!MiniPlayerVisibility.shouldShow(
+            isPlaying = playerState.showsPauseButton,
+            durationMs = playerState.durationMs,
+            hasTitle = playerState.currentTitle.isNotBlank(),
+        )
+    ) {
+        return
+    }
+    val playbackProgress = PlaybackUx.progressMetrics(playerState)
+    val currentChapterLabel = PlaybackUx.displayCurrentChapterLabel(playerState)
+    MiniPlayer(
+        title = playerState.currentTitle.ifBlank { "Nothing playing" },
+        subtitle = currentChapterLabel.ifBlank { playerState.currentAuthor },
+        progressFraction = playbackProgress.chapterProgressFraction,
+        trailingSubtitle = PlaybackUx.compactRemainingLabel(playbackProgress.bookRemainingMs),
+        isPlaying = playerState.showsPauseButton,
+        statusMessage = playerState.statusMessage,
+        coverUrl = playerState.coverUrl,
+        onPlayPauseClick = playerManager::togglePlayPause,
+        rewindSeconds = playerState.rewindSeconds,
+        forwardSeconds = playerState.forwardSeconds,
+        onReplayClick = { playerManager.seekBy(-playerState.rewindSeconds * 1_000L) },
+        onForwardClick = { playerManager.seekBy(playerState.forwardSeconds * 1_000L) },
+        onCloseClick = playerManager::stop,
+        onClick = { navController.navigate(Routes.PLAYER) },
+        modifier = Modifier
+            .then(if (addNavigationBarPadding) Modifier.navigationBarsPadding() else Modifier)
+            .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+    )
 }
 
 /** A blocking card while shared files are copied in; it clears itself when the import finishes. */
