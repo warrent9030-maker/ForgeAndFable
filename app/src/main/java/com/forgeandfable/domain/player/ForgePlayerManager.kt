@@ -982,17 +982,7 @@ class ForgePlayerManager @Inject constructor(
     fun seekToPreviousChapter() {
         val state = _playbackState.value
         if (!state.hasChapters) return
-        val positionMs = currentBookPositionMs()
-        val currentIndex = state.chapters.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
-        val currentChapter = state.chapters.getOrNull(currentIndex)
-        val targetIndex = if (currentChapter != null &&
-            positionMs - currentChapter.startMs > CHAPTER_RESTART_THRESHOLD_MS
-        ) {
-            currentIndex
-        } else {
-            (currentIndex - 1).coerceAtLeast(0)
-        }
-        state.chapters.getOrNull(targetIndex)?.let { seekTo(it.startMs) }
+        ChapterNavigation.previousStartMs(state.chapters, currentBookPositionMs())?.let { seekTo(it) }
     }
 
     fun seekToNextChapter() {
@@ -1752,7 +1742,6 @@ class ForgePlayerManager @Inject constructor(
         internal fun createPlayerErrorRecoveryControllerForTest(port: PlayerErrorRecoveryPort): ForgePlayerErrorRecoveryController =
             ForgePlayerErrorRecoveryController(StreamRefreshSessionController(), port)
 
-        const val CHAPTER_RESTART_THRESHOLD_MS = 5_000L
 
         /** The automatic timer's length when it is set to end of chapter and the book has none. */
         const val BEDTIME_FALLBACK_MINUTES = 30
