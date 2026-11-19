@@ -17,7 +17,7 @@ Manual backups contain the same records, but intentionally omit filesystem paths
 
 ## Build and test
 
-The project requires JDK 17 and Android SDK 36. From the repository root:
+The project requires JDK 17 and Android SDK Platform 37.0. From the repository root:
 
 ```bash
 ./gradlew :app:testDebugUnitTest --no-daemon --console=plain

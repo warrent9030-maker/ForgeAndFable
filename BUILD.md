@@ -3,11 +3,11 @@
 ## Prerequisites
 
 - JDK 17.
-- Android SDK 36 and platform-tools.
+- Android SDK Platform 37.0 (`platforms;android-37.0`) and platform-tools. The app still targets API 36 and supports API 26 and up.
 - An Android device or emulator for instrumentation tests.
 - Git.
 
-The Gradle wrapper is committed and currently uses Gradle 8.14.5. Do not regenerate it as part of a normal build. Configure `local.properties` with the SDK path appropriate to the machine, or set `ANDROID_HOME`/`ANDROID_SDK_ROOT` for command-line builds.
+The Gradle wrapper is committed and currently uses Gradle 9.9.1. Do not regenerate it as part of a normal build. Configure `local.properties` with the SDK path appropriate to the machine, or set `ANDROID_HOME`/`ANDROID_SDK_ROOT` for command-line builds.
 
 ## Local commands
 
