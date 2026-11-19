@@ -15,6 +15,7 @@ data class KindleExportStatus(
         QUEUED,
         PREPARING,
         SENDING,
+        /** The email is ready to open from a notification; delivery is unconfirmed. */
         DONE,
         FAILED,
     }

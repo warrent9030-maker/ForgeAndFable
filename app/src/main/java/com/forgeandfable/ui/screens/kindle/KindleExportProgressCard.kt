@@ -45,6 +45,9 @@ import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.Warning
 
+internal const val KINDLE_EMAIL_READY = "Kindle email ready"
+internal const val KINDLE_EMAIL_SEND_INSTRUCTION = "Open the notification to send it in your email app."
+
 /**
  * Full-featured card that displays the current status of a bulk Kindle export job.
  *
@@ -128,11 +131,11 @@ fun KindleExportProgressCard(
                     ProgressBar(
                         processed = status.totalBooks,
                         total = status.totalBooks,
-                        label = "Sending to Kindle…",
+                        label = "Preparing email attachments…",
                     )
                 }
                 KindleExportStatus.State.DONE -> {
-                    DoneIndicator(successCount = status.successCount, total = status.totalBooks)
+                    ReadyIndicator(readyCount = status.successCount, total = status.totalBooks)
                 }
                 KindleExportStatus.State.FAILED -> {
                     FailedIndicator(failureCount = status.failures.size)
@@ -211,7 +214,7 @@ private fun ProgressBar(
 }
 
 @Composable
-private fun DoneIndicator(successCount: Int, total: Int) {
+private fun ReadyIndicator(readyCount: Int, total: Int) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             imageVector = Icons.Default.CheckCircle,
@@ -221,12 +224,18 @@ private fun DoneIndicator(successCount: Int, total: Int) {
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            "$successCount / $total sent successfully",
+            "$readyCount / $total ready to send",
             style = MaterialTheme.typography.bodySmall,
             color = Primary,
             fontWeight = FontWeight.Medium,
         )
     }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        KINDLE_EMAIL_SEND_INSTRUCTION,
+        style = MaterialTheme.typography.bodySmall,
+        color = OnSurfaceVariant,
+    )
 }
 
 @Composable
@@ -380,14 +389,14 @@ private fun StatusIcon(state: KindleExportStatus.State) {
         KindleExportStatus.State.SENDING ->
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Send,
-                contentDescription = "Sending",
+                contentDescription = null,
                 tint = Primary,
                 modifier = Modifier.size(24.dp),
             )
         KindleExportStatus.State.DONE ->
             Icon(
                 imageVector = Icons.Default.CheckCircle,
-                contentDescription = "Done",
+                contentDescription = null,
                 tint = Primary,
                 modifier = Modifier.size(24.dp),
             )
@@ -401,11 +410,10 @@ private fun StatusIcon(state: KindleExportStatus.State) {
     }
 }
 
-@Composable
-private fun statusTitle(status: KindleExportStatus): String = when (status.state) {
+internal fun statusTitle(status: KindleExportStatus): String = when (status.state) {
     KindleExportStatus.State.QUEUED -> "Export queued"
     KindleExportStatus.State.PREPARING -> "Preparing books"
-    KindleExportStatus.State.SENDING -> "Sending to Kindle"
-    KindleExportStatus.State.DONE -> "Export complete"
+    KindleExportStatus.State.SENDING -> "Preparing email"
+    KindleExportStatus.State.DONE -> KINDLE_EMAIL_READY
     KindleExportStatus.State.FAILED -> "Export failed"
 }

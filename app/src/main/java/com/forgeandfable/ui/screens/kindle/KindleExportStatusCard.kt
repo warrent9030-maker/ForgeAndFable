@@ -67,7 +67,7 @@ fun KindleExportStatusCard(
                 }
                 KindleExportStatus.State.SENDING -> {
                     Text(
-                        "Sending to Kindle…",
+                        statusTitle(status),
                         style = MaterialTheme.typography.labelLarge,
                         color = Primary,
                         modifier = Modifier.weight(1f),
@@ -82,7 +82,7 @@ fun KindleExportStatusCard(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "${status.successCount}/${status.totalBooks} sent to Kindle",
+                        KINDLE_EMAIL_READY,
                         style = MaterialTheme.typography.labelLarge,
                         color = OnSurface,
                         modifier = Modifier.weight(1f),
@@ -108,6 +108,14 @@ fun KindleExportStatusCard(
             TextButton(onClick = onDismiss) {
                 Text("Dismiss", style = MaterialTheme.typography.labelLarge)
             }
+        }
+
+        if (status.state == KindleExportStatus.State.DONE) {
+            Text(
+                KINDLE_EMAIL_SEND_INSTRUCTION,
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
         }
 
         if (status.failures.isNotEmpty()) {
