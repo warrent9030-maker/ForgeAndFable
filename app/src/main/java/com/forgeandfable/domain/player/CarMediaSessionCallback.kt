@@ -3,6 +3,7 @@ package com.forgeandfable.domain.player
 import androidx.media3.session.MediaConstants
 import kotlinx.coroutines.withTimeoutOrNull
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
@@ -27,6 +28,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.asListenableFuture
 import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 /**
@@ -392,10 +394,11 @@ private object CarPlayableMediaPolicy {
     fun build(item: LibraryItemEntity, urls: List<String>): List<MediaItem> {
         val playable = PlaybackDescriptorRestorePolicy.playableUrls(urls) ?: return emptyList()
         return playable.mapIndexed { index, url ->
-            val uri = if (url.startsWith("/")) android.net.Uri.fromFile(java.io.File(url)) else url.toUri()
             MediaItem.Builder()
                 .setMediaId(AutoPlaybackResolver.partMediaId(item.id, index))
-                .setUri(uri)
+                .apply {
+                    if (url.startsWith("/")) setUri(Uri.fromFile(File(url))) else setUri(url)
+                }
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(item.title)

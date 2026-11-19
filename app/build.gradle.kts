@@ -299,6 +299,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("com.squareup.retrofit2:converter-kotlinx-serialization:3.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.11.0")
+    implementation("com.google.guava:guava:33.7.2-android") // GHSA-xxph-c9ww-hj94
 
     // ═══ Coil (Image Loading) ═════════════════════════════════
     implementation("io.coil-kt:coil-compose:2.7.0")

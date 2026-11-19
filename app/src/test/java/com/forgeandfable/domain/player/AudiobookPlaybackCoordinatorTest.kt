@@ -541,7 +541,7 @@ class AudiobookPlaybackCoordinatorTest {
 
     @Test
     fun `car browse policy preserves metadata without requiring a playable uri`() {
-        val source = item(id = 104, sourceId = "remote")
+        val source = item(id = 104, sourceId = "remote").copy(coverUrl = null)
 
         val mediaItem = CarBrowseMediaPolicy.build(source)
 
