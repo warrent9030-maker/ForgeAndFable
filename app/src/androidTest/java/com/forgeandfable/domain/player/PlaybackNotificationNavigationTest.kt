@@ -9,6 +9,7 @@ import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
@@ -26,6 +27,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.readaloud.ReadAloudBook
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -35,6 +37,8 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /** Uses the real Hilt app, playback service and notification on a disposable API 33+ device. */
 @RunWith(AndroidJUnit4::class)
@@ -45,10 +49,13 @@ class PlaybackNotificationNavigationTest {
     private val context get() = instrumentation.targetContext
     private val itemId = 97_201L
     private val title = "Notification navigation audiobook"
+    private val ebookId = 97_202L
+    private val ebookTitle = "Notification navigation speaking book"
     private lateinit var database: AppDatabase
     private lateinit var activity: MainActivity
     private lateinit var player: ForgePlayerManager
     private lateinit var audio: File
+    private var ebook: File? = null
 
     @Before
     fun startLocalPlayback() {
@@ -82,6 +89,7 @@ class PlaybackNotificationNavigationTest {
 
     @After
     fun cleanUp() {
+        if (::activity.isInitialized) instrumentation.runOnMainSync { activity.readAloudController.stop() }
         if (::player.isInitialized) instrumentation.runOnMainSync { player.stop() }
         instrumentation.runOnMainSync {
             ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
@@ -89,10 +97,14 @@ class PlaybackNotificationNavigationTest {
         }
         instrumentation.waitForIdleSync()
         if (::database.isInitialized) {
-            runBlocking { database.libraryItemDao().deleteById(itemId) }
+            runBlocking {
+                database.libraryItemDao().deleteById(itemId)
+                database.libraryItemDao().deleteById(ebookId)
+            }
             database.close()
         }
         if (::audio.isInitialized) audio.delete()
+        ebook?.delete()
     }
 
     @Test
@@ -111,6 +123,64 @@ class PlaybackNotificationNavigationTest {
         instrumentation.runOnMainSync { activity.finishAndRemoveTask() }
         body.send()
         assertActivePlayer()
+    }
+
+    @Test
+    fun readAloudNotificationOpensSpeakingBookInsteadOfPreviousAudiobook() {
+        val text = "This book is being read aloud. ".repeat(200)
+        val chapter = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>$ebookTitle</title></head><body><p>$text</p></body></html>"
+        val file = File(context.filesDir, "notification-navigation.epub").also { ebook = it }
+        ZipOutputStream(file.outputStream()).use { zip ->
+            mapOf(
+                "mimetype" to "application/epub+zip",
+                "META-INF/container.xml" to """<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""",
+                "book.opf" to """<package version="2.0" unique-identifier="id" xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">notification-test</dc:identifier><dc:title>$ebookTitle</dc:title><dc:language>en</dc:language></metadata><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="chapter"/></spine></package>""",
+                "chapter.xhtml" to chapter,
+            ).forEach { (path, content) ->
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(content.toByteArray())
+                zip.closeEntry()
+            }
+        }
+        runBlocking {
+            database.libraryItemDao().insert(LibraryItemEntity(
+                id = ebookId, title = ebookTitle, author = "Device test",
+                mediaType = MediaType.EBOOK, format = MediaFormat.EPUB,
+                source = ContentSource.CUSTOM_SCRAPER, sourceId = "notification-navigation-$ebookId",
+                localFilePath = file.absolutePath, downloadStatus = DownloadStatus.DOWNLOADED,
+            ))
+        }
+        instrumentation.runOnMainSync {
+            activity.readAloudController.start(
+                ReadAloudBook(ebookId, ebookTitle, "Device test", listOf(chapter), listOf(ebookTitle)),
+                chapterIndex = 0, textOffset = 0,
+            )
+        }
+        compose.waitUntil(30_000) {
+            activity.readAloudController.state.value.isPlaying &&
+                playbackNotification()?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() == ebookTitle
+        }
+        notificationBody().send()
+        assertSpeakingReader()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithContentDescription("Bookmark this position").fetchSemanticsNodes().isEmpty()
+        }
+        instrumentation.runOnMainSync { activity.readAloudController.pause() }
+        notificationBody().send()
+        assertSpeakingReader()
+    }
+
+    private fun assertSpeakingReader() {
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithContentDescription("Bookmark this position").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText(ebookTitle).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Bookmark this position").assertIsDisplayed()
+        compose.onAllNodesWithText(ebookTitle).onFirst().assertIsDisplayed()
+        compose.onNodeWithText("NOW PLAYING").assertDoesNotExist()
+        org.junit.Assert.assertEquals(ebookId, activity.readAloudController.state.value.itemId)
+        org.junit.Assert.assertEquals(itemId, player.playbackState.value.libraryItemId)
     }
 
     private fun assertActivePlayer() {

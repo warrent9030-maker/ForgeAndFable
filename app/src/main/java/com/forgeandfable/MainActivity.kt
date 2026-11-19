@@ -45,6 +45,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.domain.readaloud.ReadAloudController
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
@@ -85,6 +86,7 @@ import kotlinx.coroutines.flow.first
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var playerManager: ForgePlayerManager
+    @Inject lateinit var readAloudController: ReadAloudController
     @Inject lateinit var snackbarController: SnackbarController
     @Inject lateinit var sharedFileImporter: SharedFileImporter
     @Inject lateinit var libraryRepository: LibraryRepository
@@ -168,7 +170,9 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(notificationOpensPlayer) {
                         if (notificationOpensPlayer) {
                             navController.currentBackStackEntryFlow.first()
-                            navController.navigate(Routes.PLAYER) { launchSingleTop = true }
+                            val route = readAloudController.state.value.itemId
+                                ?.let(Routes::readerRoute) ?: Routes.PLAYER
+                            navController.navigate(route) { launchSingleTop = true }
                             notificationOpensPlayer = false
                             intent.action = null
                         }
