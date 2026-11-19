@@ -43,12 +43,15 @@ jobs:
           ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug -PversionCode=${{ github.run_number }} --no-daemon
           ./gradlew :app:lintRelease :app:assembleRelease :app:bundleRelease :app:minifyReleaseWithR8 -PversionCode=${{ github.run_number }} -PversionName=0.0.0-ci -PallowUnsigned=true --no-daemon
 
+      - name: Export release runtime dependencies
+        run: ./gradlew -I gradle/osv-runtime.init.gradle :app:exportReleaseRuntimeSbom --no-daemon --no-configuration-cache
+
       - name: OSV dependency scan
         uses: google/osv-scanner-action/osv-scanner-action@v2.3.8
         with:
           scan-args: |-
-            --recursive
-            .
+            --no-ignore
+            app/build/reports/osv/release.cdx.json
 
   migration-instrumentation:
     name: Room migration instrumentation

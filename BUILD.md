@@ -146,6 +146,8 @@ Sideload Google’s [Media Controller Test](https://developer.android.com/media/
 
 `.github/workflows/build.yml` keeps the normal checks together: debug unit tests, debug lint/build, release lint/build/R8, **release AAB**, OSV dependency scanning, and Gitleaks history scanning. A separate `Room migration instrumentation` job runs the migration tests on an API 35 emulator with JDK 17. Gitleaks uses an explicit pinned image version.
 
+OSV scans a Gradle-generated CycloneDX SBOM of the resolved release runtime dependencies, including transitive Maven modules.
+
 Pushes to `main` also build and publish the current debug APK as a dated alpha GitHub Release. Pull requests run checks but do not publish releases. The published APK is a debug build for testing, not a production-signed release.
 
 CI does not hold the Play upload key. Its release job passes `-PallowUnsigned=true` and explicit version numbers, so the bundle it builds is unsigned and never uploaded, and `verifyReleaseBundle` reports that. No signing key or password belongs in this repository.
