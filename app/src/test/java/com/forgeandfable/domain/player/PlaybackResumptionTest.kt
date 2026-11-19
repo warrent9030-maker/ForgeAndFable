@@ -96,28 +96,6 @@ class PlaybackResumptionTest {
     }
 
     @Test
-    fun startingTheUpNextPickUsesItUp() = runBlocking {
-        val loads = mutableListOf<Pair<Long, Long>>()
-        val cleared = mutableListOf<Long>()
-        val finished = progress(dune, positionMs = 9_000_000, fraction = 1.0, completed = true)
-
-        val target = controller(listOf(finished), pickId = messiah.id, loads = loads, clearedPicks = cleared).loadTarget()
-
-        assertEquals(messiah.id, target?.item?.id)
-        assertEquals(listOf(messiah.id to 0L), loads)
-        assertEquals(listOf(messiah.id), cleared)
-    }
-
-    @Test
-    fun resumingTheLastBookKeepsTheUpNextPick() = runBlocking {
-        val cleared = mutableListOf<Long>()
-
-        controller(listOf(progress(dune, positionMs = 754_000)), pickId = messiah.id, clearedPicks = cleared).loadTarget()
-
-        assertTrue(cleared.isEmpty())
-    }
-
-    @Test
     fun noHistoryResumesNothing() = runBlocking {
         assertNull(controller(progress = emptyList()).loadTarget())
     }
@@ -128,21 +106,18 @@ class PlaybackResumptionTest {
         loadedItemId: Long? = null,
         prepared: AudiobookPreparationResult? = null,
         loads: MutableList<Pair<Long, Long>> = mutableListOf(),
-        clearedPicks: MutableList<Long> = mutableListOf(),
     ): PlaybackResumptionController {
         val items = listOf(dune, messiah, notes).associateBy { it.id }
-        var pick = pickId
         return PlaybackResumptionController(
             allProgress = { progress },
             getItem = { items[it] },
             getProgress = { id -> progress.firstOrNull { it.libraryItemId == id } },
-            upNextPickId = { pick },
+            upNextPickId = { pickId },
             loadedItemId = { loadedItemId },
             prepare = { item ->
                 prepared ?: AudiobookPreparationResult.Ready(AudiobookPlaybackPreparation(item, listOf("/books/${item.id}.m4b"), emptyList()))
             },
             load = { preparation, positionMs -> loads += preparation.source.id to positionMs },
-            clearPick = { pick?.let(clearedPicks::add); pick = null },
         )
     }
 

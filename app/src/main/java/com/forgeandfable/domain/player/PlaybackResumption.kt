@@ -49,8 +49,6 @@ internal class PlaybackResumptionController(
     private val loadedItemId: () -> Long?,
     private val prepare: suspend (LibraryItemEntity) -> AudiobookPreparationResult,
     private val load: suspend (AudiobookPlaybackPreparation, positionMs: Long) -> Unit,
-    /** The Up next pick was started, as UpNextController.startNext does; it is used up. */
-    private val clearPick: () -> Unit = {},
 ) {
     suspend fun target(): ResumptionTarget? {
         val lastAudiobook = allProgress()
@@ -70,7 +68,6 @@ internal class PlaybackResumptionController(
         if (loadedItemId() == target.item.id) return target
         val prepared = prepare(target.item) as? AudiobookPreparationResult.Ready ?: return null
         load(prepared.preparation, target.positionMs)
-        if (upNextPickId() == target.item.id) clearPick()
         return target
     }
 }

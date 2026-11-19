@@ -69,7 +69,6 @@ class CarMediaSessionCallback @Inject constructor(
         getItem = libraryRepository::getById,
         getProgress = libraryRepository::getProgress,
         upNextPickId = { upNextPreferences.explicitNextId },
-        clearPick = { upNextPreferences.explicitNextId = null },
         loadedItemId = { playerManager.playbackState.value.libraryItemId },
         prepare = { audiobookPlaybackCoordinator.prepareDefault(it) },
         load = { preparation, positionMs ->
