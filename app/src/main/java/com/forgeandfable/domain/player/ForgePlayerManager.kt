@@ -982,10 +982,11 @@ class ForgePlayerManager @Inject constructor(
     fun seekToPreviousChapter() {
         val state = _playbackState.value
         if (!state.hasChapters) return
-        val currentIndex = state.currentChapterIndex.coerceAtLeast(0)
+        val positionMs = currentBookPositionMs()
+        val currentIndex = state.chapters.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
         val currentChapter = state.chapters.getOrNull(currentIndex)
         val targetIndex = if (currentChapter != null &&
-            state.positionMs - currentChapter.startMs > CHAPTER_RESTART_THRESHOLD_MS
+            positionMs - currentChapter.startMs > CHAPTER_RESTART_THRESHOLD_MS
         ) {
             currentIndex
         } else {

@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.IntentCompat
 import androidx.media3.common.Player
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
@@ -54,6 +55,19 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var upNextController: UpNextController
     private var bookEndHold: Job? = null
     private var bookEndHeldItemId: Long? = null
+    private val audiobookSessionPlayer: Player by lazy {
+        object : ForwardingPlayer(playerManager.exoPlayer) {
+            override fun seekToPrevious() {
+                if (playerManager.playbackState.value.hasChapters) {
+                    playerManager.seekToPreviousChapter()
+                } else {
+                    super.seekToPrevious()
+                }
+            }
+
+            override fun seekToPreviousMediaItem() = seekToPrevious()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -85,7 +99,7 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun sessionPlayer(): Player = readAloudController.sessionPlayer.value ?: playerManager.exoPlayer
+    private fun sessionPlayer(): Player = readAloudController.sessionPlayer.value ?: audiobookSessionPlayer
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaLibrarySession
