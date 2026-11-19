@@ -683,6 +683,12 @@ class ForgePlayerManager @Inject constructor(
                 playbackDescriptorStore.clear()
                 return@launch
             }
+            // Restored at its end, a finished book restarts from 0:00 on the next
+            // system Play; leave it unloaded so playback resumption decides instead.
+            if (libraryRepository.getProgress(descriptor.libraryItemId)?.isCompleted == true) {
+                playbackDescriptorStore.clear()
+                return@launch
+            }
             val storedIdentity = descriptor.refreshIdentity
             val identity = storedIdentity?.toDescriptor()
             if (storedIdentity != null && identity == null) {
