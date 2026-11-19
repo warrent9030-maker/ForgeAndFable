@@ -5,12 +5,12 @@ import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
 import kotlin.random.Random
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.sqlite.ProgressHandler
 
 /**
  * Cost of the library's search query against a seeded library.
@@ -57,16 +57,14 @@ class LibrarySearchQueryCostTest {
 
         val beforePlan = plan(unbounded, unboundedSql, listOf("dragon", "dragon", "dragon"))
         val afterPlan = plan(bounded, boundedSql, listOf("dragon", "dragon", "dragon", LIMIT))
-        val beforeMs = medianMillis(unbounded, unboundedSql, listOf("dragon", "dragon", "dragon"))
-        val afterMs = medianMillis(bounded, boundedSql, listOf("dragon", "dragon", "dragon", LIMIT))
-        val beforeRows = ids(unbounded, unboundedSql, listOf("dragon", "dragon", "dragon")).size
-        val afterRows = ids(bounded, boundedSql, listOf("dragon", "dragon", "dragon", LIMIT)).size
+        val before = measureQuery(unbounded, unboundedSql, listOf("dragon", "dragon", "dragon"))
+        val after = measureQuery(bounded, boundedSql, listOf("dragon", "dragon", "dragon", LIMIT))
 
         val table = """
             |
             |  library rows: $libraryRows, query "dragon"
-            |  before  ${"%.2f".format(beforeMs)} ms, $beforeRows rows: $beforePlan
-            |  after   ${"%.2f".format(afterMs)} ms, $afterRows rows: $afterPlan
+            |  before  $before: $beforePlan
+            |  after   $after: $afterPlan
             |
         """.trimMargin()
         println(table)
@@ -77,12 +75,15 @@ class LibrarySearchQueryCostTest {
             afterPlan.contains("USING INDEX index_library_items_added_at"),
         )
         assertFalse("after must not sort: $afterPlan", afterPlan.contains("TEMP B-TREE"))
-        assertTrue("after should be cheaper: before=$beforeMs after=$afterMs", afterMs < beforeMs)
+        assertTrue("fixture should exceed the search limit", before.rows > LIMIT)
+        assertEquals(LIMIT, after.rows)
+        assertTrue("after should do less work: before=$before after=$after", after.steps < before.steps)
     }
 
     @Test
     fun boundedSearchCostDoesNotFollowLibrarySize() {
-        val term = "dragon"
+        // Both fixtures contain enough matches to fill the page in the shared prefix.
+        val term = "silent"
         val sql = """
             SELECT * FROM library_items
             WHERE title LIKE '%' || ? || '%'
@@ -95,18 +96,12 @@ class LibrarySearchQueryCostTest {
 
         val small = seededDatabase(1_000, withOrderIndexes = true)
         val large = seededDatabase(20_000, withOrderIndexes = true)
-        val smallMs = medianMillis(small, sql, params)
-        val largeMs = medianMillis(large, sql, params)
+        val smallCost = measureQuery(small, sql, params)
+        val largeCost = measureQuery(large, sql, params)
 
-        println("  1k rows: ${"%.2f".format(smallMs)} ms   20k rows: ${"%.2f".format(largeMs)} ms")
-
-        // Twenty times the library must not cost twenty times the read: the
-        // LIMIT stops the index scan. The margin is wide because this is a
-        // timing assertion on a shared machine.
-        assertTrue(
-            "bounded search grew with library size: 1k=${smallMs}ms 20k=${largeMs}ms",
-            largeMs < smallMs * 4 + 1.0,
-        )
+        assertEquals(LIMIT, smallCost.rows)
+        assertTrue("query must execute enough instructions to measure", smallCost.steps > 0)
+        assertEquals("bounded search should do the same work", smallCost, largeCost)
     }
 
     @Test
@@ -263,14 +258,22 @@ class LibrarySearchQueryCostTest {
             }
         }
 
-    private fun medianMillis(connection: Connection, sql: String, params: List<Any?>): Double {
-        repeat(3) { ids(connection, sql, params) }
-        val samples = (1..7).map {
-            val started = System.nanoTime()
-            ids(connection, sql, params)
-            (System.nanoTime() - started) / 1_000_000.0
+    private data class QueryCost(val rows: Int, val steps: Int)
+
+    private fun measureQuery(connection: Connection, sql: String, params: List<Any?>): QueryCost {
+        // SQLite reports progress every 100 VM instructions, independent of runner load.
+        var steps = 0
+        ProgressHandler.setHandler(connection, 100, object : ProgressHandler() {
+            override fun progress(): Int {
+                steps += 100
+                return 0
+            }
+        })
+        return try {
+            QueryCost(ids(connection, sql, params).size, steps)
+        } finally {
+            ProgressHandler.clearHandler(connection)
         }
-        return samples.sorted()[samples.size / 2]
     }
 
     /**
