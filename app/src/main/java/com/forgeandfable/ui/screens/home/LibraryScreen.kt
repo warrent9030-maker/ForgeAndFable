@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -340,6 +341,14 @@ fun LibraryScreen(
                     ),
             ) {
                 Spacer(Modifier.height(6.dp))
+
+                if (selectedLibraryTab == LibraryTab.Reading && uiState.inProgressItems.isEmpty()) {
+                    ForgeEmptyState(
+                        icon = Icons.Filled.MenuBook,
+                        title = "Nothing in progress yet",
+                        subtitle = "Start reading or listening to a book to see it here.",
+                    )
+                }
 
                 // ── Continue Reading (horizontal row) ──────────
                 if (selectedLibraryTab == LibraryTab.Reading &&
@@ -742,4 +751,3 @@ private fun ImportStatus(
         }
     }
 }
-
