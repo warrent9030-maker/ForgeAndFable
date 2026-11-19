@@ -76,6 +76,9 @@ class BackupImportUseCaseTest {
                 localPartDurationsMs = "[1000,2000]",
                 torBoxAudioParts = "[{\"id\":11,\"localPath\":\"/storage/books/existing-part1.m4b\"}]",
                 downloadStatus = DownloadStatus.DOWNLOADED,
+                streamPrepareTorrentId = "torrent-77",
+                streamPrepareProvider = "TORBOX",
+                streamPrepareStartedAt = 1757000000000,
             ),
         )
 
@@ -113,6 +116,9 @@ class BackupImportUseCaseTest {
             merged.torBoxAudioParts,
         )
         assertEquals(DownloadStatus.DOWNLOADED, merged.downloadStatus)
+        assertEquals("torrent-77", merged.streamPrepareTorrentId)
+        assertEquals("TORBOX", merged.streamPrepareProvider)
+        assertEquals(1757000000000, merged.streamPrepareStartedAt)
         assertEquals(1, summary.mergedItems)
         assertEquals(0, summary.importedItems)
         assertTrue(summary.redownloadableItemIds.isEmpty())
