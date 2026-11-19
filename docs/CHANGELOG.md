@@ -4,7 +4,7 @@ Newest first. Play uploads are manual signed AABs with no git tags, so each rele
 
 # Next Play upload — versionCode 7 or higher (proposed versionName `0.2.0`, not decided)
 
-Covers main from `b61d0eb` (12 Nov 2026, closed test live) to `a30fe39` (18 Nov 2026). Before uploading, see the open release questions in the Play notes: the versionCode floor and the Room schema 29 collision with the v6 build.
+Covers main from `b61d0eb` (12 Nov 2026, closed test live) to `a30fe39` (18 Nov 2026). Before uploading, see the open release questions in the Play notes: the versionCode floor and the Room schema 29 collision with the v6 build (fixed separately in #160).
 
 ## Reader
 - EPUB books with missing or unusable resources show an error instead of crashing. That error now suggests re-importing or re-downloading the book (#150).
