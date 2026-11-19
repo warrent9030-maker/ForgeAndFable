@@ -80,6 +80,7 @@ import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -89,12 +90,14 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var libraryRepository: LibraryRepository
 
     private var notificationItemId by mutableStateOf<Long?>(null)
+    private var notificationOpensPlayer by mutableStateOf(false)
     private var widgetTarget by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         notificationItemId = notificationTarget(intent)
+        notificationOpensPlayer = intent.action == ACTION_OPEN_PLAYER
         widgetTarget = intent.getStringExtra(EXTRA_WIDGET_OPEN)
         handleSharedFiles(intent)
     }
@@ -144,6 +147,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         notificationItemId = notificationTarget(intent)
+        notificationOpensPlayer = intent.action == ACTION_OPEN_PLAYER
         widgetTarget = intent.getStringExtra(EXTRA_WIDGET_OPEN)
         handleSharedFiles(intent)
         // The app is dark-only, so the system bars always get light icons. Left
@@ -161,6 +165,14 @@ class MainActivity : ComponentActivity() {
                     color = Background,
                 ) {
                     val navController = rememberNavController()
+                    LaunchedEffect(notificationOpensPlayer) {
+                        if (notificationOpensPlayer) {
+                            navController.currentBackStackEntryFlow.first()
+                            navController.navigate(Routes.PLAYER) { launchSingleTop = true }
+                            notificationOpensPlayer = false
+                            intent.action = null
+                        }
+                    }
                     LaunchedEffect(notificationItemId) {
                         notificationItemId?.let { id ->
                             navController.navigate(if (id > 0L) Routes.bookDetailRoute(id) else Routes.DOWNLOADS) { launchSingleTop = true }
@@ -332,6 +344,7 @@ class MainActivity : ComponentActivity() {
         private val notificationPrompt = NotificationPermissionPrompt()
 
         const val EXTRA_OPEN_DOWNLOADS = "open_downloads"
+        const val ACTION_OPEN_PLAYER = "com.forgeandfable.OPEN_PLAYER"
         const val EXTRA_OPEN_ITEM = "open_item_id"
         const val EXTRA_OPEN_TAB = "open_tab"
         const val OPEN_TAB_LIBRARY = "library"

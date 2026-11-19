@@ -59,6 +59,7 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
 
         val intent = Intent(this, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_PLAYER
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
