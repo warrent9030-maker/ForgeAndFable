@@ -408,6 +408,7 @@ fun LibraryScreen(
                         onAdd = viewModel::addTorrentToLibrary,
                         onMediaTypeFilter = viewModel::setInboxMediaTypeFilter,
                         onSearchQueryChange = viewModel::setInboxSearchQuery,
+                        onConnectProvider = onNavigateToSources,
                     )
                 }
 

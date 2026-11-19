@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,8 +72,12 @@ internal fun TorBoxInboxSection(
     onAdd: (DebridInboxItem) -> Unit,
     onMediaTypeFilter: (MediaType?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onConnectProvider: () -> Unit,
 ) {
-    if (!uiState.torBoxInboxEnabled) return
+    if (!uiState.torBoxInboxEnabled) {
+        InboxDisconnectedState(onConnectProvider = onConnectProvider)
+        return
+    }
 
     // UI UX Batch 2: open by default when there are unhandled items, so the
     // user can't miss pending inbox content. Collapsed only when truly empty.
@@ -255,6 +261,61 @@ internal fun TorBoxInboxSection(
         }
     }
 
+    Spacer(Modifier.height(24.dp))
+}
+
+@Composable
+private fun InboxDisconnectedState(onConnectProvider: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(SurfaceContainerLow)
+            .border(
+                width = 1.dp,
+                color = OnSurface.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(14.dp),
+            )
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Inbox,
+            contentDescription = null,
+            tint = Primary,
+            modifier = Modifier.size(28.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "No debrid provider connected",
+            style = MaterialTheme.typography.titleSmall,
+            color = OnSurface,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Add a TorBox or Real-Debrid key in Sources and the books and audiobooks in your account will show up here, ready to add.",
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Primary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(onClick = onConnectProvider),
+        ) {
+            Text(
+                "Open Sources",
+                style = MaterialTheme.typography.labelMedium,
+                color = OnPrimary,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+    }
     Spacer(Modifier.height(24.dp))
 }
 
