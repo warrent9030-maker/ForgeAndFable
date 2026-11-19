@@ -1,10 +1,9 @@
 package com.forgeandfable.data.repository
 
 import com.forgeandfable.data.remote.OpenLibraryApi
-import com.forgeandfable.data.remote.model.OpenLibrarySearchResult
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -12,54 +11,34 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.CoroutineContext
+import org.junit.Assert.assertSame
 import org.junit.Test
+import java.util.concurrent.Executors
 
 /** WAR-46: ranking a large Open Library result set blocked the main thread. */
 class OpenLibraryRankingOffMainTest {
 
     @Test
-    fun searchRanksOnTheRankingDispatcherNotTheCaller() = runBlocking {
-        val dispatcher = CountingDispatcher()
-        val repository = OpenLibraryRepository(OpenLibraryApi(clientReturning(searchJson(120))), dispatcher)
+    fun searchScoresEachResultOnceOnTheRankingDispatcherAndKeepsTheExactTitleFirst() = runBlocking {
+        val resultCount = 300
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val rankingThread = withContext(dispatcher) { Thread.currentThread() }
+            val scoreCalls = mutableMapOf<String, Int>()
+            val api = OpenLibraryApi(clientReturning(searchJson(resultCount)))
+            val repository = OpenLibraryRepository(api, dispatcher) { result, query, dominantAuthors ->
+                assertSame("scoring must run on the ranking dispatcher", rankingThread, Thread.currentThread())
+                scoreCalls.merge(result.openLibrarySourceId(), 1, Int::plus)
+                openLibraryQualityScore(result, query, dominantAuthors)
+            }
 
-        val items = repository.search("pride and prejudice").getOrThrow()
+            val items = repository.search("pride and prejudice").getOrThrow()
 
-        assertEquals(120, items.size)
-        assertTrue("ranking never moved to the ranking dispatcher", dispatcher.dispatches.get() > 0)
-    }
-
-    @Test
-    fun rankingAPageOfResultsIsQuickAndKeepsTheExactTitleFirst() {
-        val results = (1..300).map { i ->
-            OpenLibrarySearchResult(
-                title = if (i == 150) "Pride and Prejudice" else "Pride and Prejudice: Study Guide $i",
-                author = if (i % 3 == 0) "Jane Austen" else "Editor $i",
-                workKey = "/works/OL${i}W",
-                editionCount = i % 40,
-                languages = listOf("eng"),
-            )
-        }
-        rankOpenLibraryResultsForSearch("pride and prejudice", results) // warm up
-
-        val started = System.nanoTime()
-        val ranked = rankOpenLibraryResultsForSearch("pride and prejudice", results)
-        val elapsedMs = (System.nanoTime() - started) / 1_000_000
-
-        assertEquals("Pride and Prejudice", ranked.first().title)
-        assertEquals(300, ranked.size)
-        // Scoring inside the comparator took about 800ms here (150ms once each
-        // score is computed once), and several times that on a phone.
-        assertTrue("ranking 300 results took ${elapsedMs}ms", elapsedMs < 500)
-    }
-
-    private class CountingDispatcher : CoroutineDispatcher() {
-        val dispatches = AtomicInteger()
-        override fun dispatch(context: CoroutineContext, block: Runnable) {
-            dispatches.incrementAndGet()
-            Dispatchers.Default.dispatch(context, block)
+            assertEquals(resultCount, items.size)
+            assertEquals("Pride and Prejudice", items.first().title)
+            for (i in 1..resultCount) {
+                val id = "OL${i}W"
+                assertEquals("score calls for $id", 1, scoreCalls.getOrDefault(id, 0))
+            }
         }
     }
 
@@ -81,6 +60,8 @@ class OpenLibraryRankingOffMainTest {
         prefix = """{"numFound":$count,"docs":[""",
         postfix = "]}",
     ) { i ->
-        """{"title":"Pride and Prejudice $i","author_name":["Jane Austen"],"key":"/works/OL${i}W","language":["eng"],"edition_count":$i}"""
+        val title = if (i == count / 2) "Pride and Prejudice" else "Pride and Prejudice: Study Guide $i"
+        val author = if (i % 3 == 0) "Jane Austen" else "Editor $i"
+        """{"title":"$title","author_name":["$author"],"key":"/works/OL${i}W","language":["eng"],"edition_count":${i % 40}}"""
     }
 }
