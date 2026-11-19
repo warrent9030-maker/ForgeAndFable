@@ -1,5 +1,7 @@
 package com.forgeandfable.data.remote.auth
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.Response
@@ -42,6 +44,9 @@ interface DebridTokenProvider {
 
 /** TorBox compatibility wrapper for existing call sites. */
 interface TokenProvider : DebridTokenProvider {
+    /** Emits on subscription and when stored credentials change, without exposing them. */
+    val tokenChanges: Flow<Unit> get() = flowOf(Unit)
+
     suspend fun getToken(): String?
     suspend fun saveToken(token: String)
     suspend fun clearToken()
