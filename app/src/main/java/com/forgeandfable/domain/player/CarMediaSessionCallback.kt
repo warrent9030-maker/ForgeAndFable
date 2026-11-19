@@ -230,7 +230,7 @@ class CarMediaSessionCallback @Inject constructor(
         val target = withTimeoutOrNull(RESUMPTION_TIMEOUT_MS) { resumption.loadTarget() }
             ?: throw UnsupportedOperationException("Nothing to resume")
         val player = mediaSession.player
-        check(player === playerManager.exoPlayer && player.mediaItemCount > 0) { "Nothing to resume" }
+        check(PlaybackResumptionPlayer.isLoadedAudiobook(player, playerManager.exoPlayer)) { "Nothing to resume" }
         val items = (0 until player.mediaItemCount).map { index ->
             ResumptionMediaItems.withCompletion(player.getMediaItemAt(index), target.progress)
         }
