@@ -144,9 +144,9 @@ Sideload Google’s [Media Controller Test](https://developer.android.com/media/
 
 ## CI and release
 
-`.github/workflows/build.yml` keeps the normal checks together: debug unit tests, debug lint/build, release lint/build/R8, **release AAB**, OSV dependency scanning, and Gitleaks history scanning. A separate `Room migration instrumentation` job runs the migration tests on an API 35 emulator with JDK 17. Gitleaks uses an explicit pinned image version.
+`.github/workflows/build.yml` keeps the normal checks together: debug unit tests, debug lint/build, release lint/build/R8, **release AAB**, OSV dependency scanning, and Gitleaks history scanning. A separate `Room migration instrumentation` job runs the migration tests and the car browse artwork test on an API 35 emulator with JDK 17. Gitleaks uses an explicit pinned image version.
 
-OSV scans a Gradle-generated CycloneDX SBOM of the resolved release runtime dependencies, including transitive Maven modules.
+OSV scans a Gradle-generated CycloneDX SBOM of the app's resolved release runtime classpath, including transitive Maven modules. This checks the app's runtime dependencies, not Gradle plugins, KSP processors, or test-only dependencies.
 
 Pushes to `main` also build and publish the current debug APK as a dated alpha GitHub Release. Pull requests run checks but do not publish releases. The published APK is a debug build for testing, not a production-signed release.
 

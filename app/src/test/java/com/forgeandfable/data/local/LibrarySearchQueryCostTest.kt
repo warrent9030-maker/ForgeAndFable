@@ -82,7 +82,8 @@ class LibrarySearchQueryCostTest {
 
     @Test
     fun boundedSearchCostDoesNotFollowLibrarySize() {
-        // Both fixtures contain enough matches to fill the page in the shared prefix.
+        // Deterministic inserts and descending added_at make the small fixture a prefix of the large one.
+        // "silent" fills the page within that prefix in both fixtures.
         val term = "silent"
         val sql = """
             SELECT * FROM library_items

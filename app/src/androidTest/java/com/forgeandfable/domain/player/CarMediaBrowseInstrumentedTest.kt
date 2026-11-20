@@ -19,6 +19,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -47,6 +48,7 @@ class CarMediaBrowseInstrumentedTest {
     /** High ids so seeded rows are identifiable and removable. */
     private val seedIds = (9_001L..9_007L).toList()
     private val ebookId = 9_100L
+    private val coverUrl = "https://example.test/cover.jpg"
 
     @Before
     fun setUp() {
@@ -83,6 +85,18 @@ class CarMediaBrowseInstrumentedTest {
         val root = await(onMain { browser.getLibraryRoot(null) })
         assertEquals(LibraryResult.RESULT_SUCCESS, root.resultCode)
         assertEquals(CarMediaSessionCallback.ROOT_ID, root.value!!.mediaId)
+    }
+
+    @Test
+    fun browseItemPreservesArtworkWithoutPlaybackUri() {
+        val mediaId = seedIds.first().toString()
+        val result = await(onMain { browser.getItem(mediaId) })
+
+        assertEquals(LibraryResult.RESULT_SUCCESS, result.resultCode)
+        val item = checkNotNull(result.value)
+        assertEquals(mediaId, item.mediaId)
+        assertEquals(coverUrl, item.mediaMetadata.artworkUri?.toString())
+        assertNull(item.localConfiguration)
     }
 
     @Test
@@ -204,7 +218,7 @@ class CarMediaBrowseInstrumentedTest {
         id = id,
         title = title,
         author = author,
-        coverUrl = null,
+        coverUrl = coverUrl,
         mediaType = MediaType.AUDIOBOOK,
         format = MediaFormat.M4B,
         source = ContentSource.CUSTOM_SCRAPER,

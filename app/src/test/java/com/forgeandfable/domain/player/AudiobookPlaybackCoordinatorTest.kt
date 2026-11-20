@@ -541,6 +541,7 @@ class AudiobookPlaybackCoordinatorTest {
 
     @Test
     fun `car browse policy preserves metadata without requiring a playable uri`() {
+        // The JVM's Uri.parse stub returns null; CarMediaBrowseInstrumentedTest covers artwork on Android.
         val source = item(id = 104, sourceId = "remote").copy(coverUrl = null)
 
         val mediaItem = CarBrowseMediaPolicy.build(source)
