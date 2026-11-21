@@ -27,8 +27,13 @@ class ChapterNavigationTest {
     }
 
     @Test
-    fun firstChapterDoesNotGoBeforeItsStart() {
-        assertEquals(10_000L, ChapterNavigation.previousStartMs(chapters, 10_000))
+    fun nearFirstChapterStartRewindsThroughIntro() {
+        assertEquals(0L, ChapterNavigation.previousStartMs(chapters, 10_000))
+        assertEquals(0L, ChapterNavigation.previousStartMs(chapters, 15_000))
+    }
+
+    @Test
+    fun beyondThresholdRestartsFirstChapter() {
         assertEquals(10_000L, ChapterNavigation.previousStartMs(chapters, 17_000))
     }
 

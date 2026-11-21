@@ -10,8 +10,8 @@ internal object ChapterNavigation {
         val targetIndex = if (positionMs - chapters[currentIndex].startMs > RESTART_THRESHOLD_MS) {
             currentIndex
         } else {
-            (currentIndex - 1).coerceAtLeast(0)
+            currentIndex - 1
         }
-        return chapters[targetIndex].startMs
+        return chapters.getOrNull(targetIndex)?.startMs ?: 0L
     }
 }
