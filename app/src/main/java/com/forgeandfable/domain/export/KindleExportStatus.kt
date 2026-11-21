@@ -31,4 +31,12 @@ data class KindleExportStatus(
 
     val successCount: Int
         get() = processedCount - failures.size
+
+    /** A terminal partial export can have attachments; a job-level failure cannot. */
+    val readyCount: Int
+        get() = when {
+            state == State.DONE -> successCount
+            state == State.FAILED && failures.isNotEmpty() && failures.all { it.bookId > 0 } -> successCount
+            else -> 0
+        }.coerceAtLeast(0)
 }

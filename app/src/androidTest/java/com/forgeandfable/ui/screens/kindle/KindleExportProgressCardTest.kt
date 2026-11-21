@@ -20,7 +20,7 @@ class KindleExportProgressCardTest {
 
         composeRule.onNodeWithText("Kindle email ready").assertIsDisplayed()
         composeRule.onNodeWithText("1 / 1 ready to send").assertIsDisplayed()
-        composeRule.onNodeWithText("Open the notification to send it in your email app.").assertIsDisplayed()
+        composeRule.onNodeWithText("Open the “Kindle export ready” notification", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("sent successfully", substring = true).assertDoesNotExist()
     }
 
@@ -33,14 +33,39 @@ class KindleExportProgressCardTest {
         composeRule.onNodeWithText("ready to send", substring = true).assertDoesNotExist()
     }
 
-    private fun showCard(state: KindleExportStatus.State) {
+    @Test
+    fun partialPreparationShowsTheReadyAttachmentAndRetryAction() {
+        val failures = listOf(KindleExportStatus.BookFailure(1L, "Missing book", "File missing on device"))
+        showCard(KindleExportStatus.State.FAILED, total = 2, failures = failures)
+
+        composeRule.onNodeWithText("Kindle email ready").assertIsDisplayed()
+        composeRule.onNodeWithText("1 / 2 ready to send").assertIsDisplayed()
+        composeRule.onNodeWithText("Missing book").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry failed (1)").assertIsDisplayed()
+    }
+
+    @Test
+    fun noNotificationDoesNotShowEmailReady() {
+        val failures = listOf(KindleExportStatus.BookFailure(1L, "Book", "Enable notifications"))
+        showCard(KindleExportStatus.State.FAILED, failures = failures)
+
+        composeRule.onNodeWithText("Export failed").assertIsDisplayed()
+        composeRule.onNodeWithText("Kindle email ready").assertDoesNotExist()
+    }
+
+    private fun showCard(
+        state: KindleExportStatus.State,
+        total: Int = 1,
+        failures: List<KindleExportStatus.BookFailure> = emptyList(),
+    ) {
         composeRule.setContent {
             KindleExportProgressCard(
                 status = KindleExportStatus(
                     jobId = "test-export",
-                    totalBooks = 1,
-                    processedCount = 1,
+                    totalBooks = total,
+                    processedCount = total,
                     state = state,
+                    failures = failures,
                 ),
                 onDismiss = {},
                 onRetry = {},

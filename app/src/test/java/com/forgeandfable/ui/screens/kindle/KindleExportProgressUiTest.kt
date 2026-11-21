@@ -49,6 +49,17 @@ class KindleExportProgressUiTest {
     }
 
     @Test
+    fun jobLevelFailureDoesNotReportAttachmentsReady() {
+        val status = makeStatus(
+            state = KindleExportStatus.State.FAILED,
+            total = 2,
+            failures = listOf(KindleExportStatus.BookFailure(0L, "Export", "Kindle email missing")),
+        )
+        assertEquals(0, status.readyCount)
+        assertEquals("Export failed", statusTitle(status))
+    }
+
+    @Test
     fun successCountExcludesFailures() {
         val status = KindleExportStatus(
             jobId = "test",

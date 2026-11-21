@@ -77,6 +77,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -1397,10 +1398,10 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             WorkManager.getInstance(appContext)
                 .getWorkInfoByIdFlow(workId)
-                .collect { info ->
-                    if (info == null) return@collect
-                    showKindleExportStatus(KindleExportWorker.parseStatus(info))
-                }
+                .filterNotNull()
+                .map(KindleExportWorker::parseStatus)
+                .distinctUntilChanged()
+                .collect(::showKindleExportStatus)
         }
     }
 
@@ -1423,10 +1424,11 @@ class LibraryViewModel @Inject constructor(
 
     private fun showKindleExportStatus(status: KindleExportStatus?) {
         _uiState.value = _uiState.value.copy(kindleExportStatus = status)
-        when (status?.state) {
-            KindleExportStatus.State.DONE ->
+        if (status == null) return
+        when {
+            status.readyCount > 0 ->
                 snackbarController.show("$KINDLE_EMAIL_READY. $KINDLE_EMAIL_SEND_INSTRUCTION")
-            KindleExportStatus.State.FAILED ->
+            status.state == KindleExportStatus.State.FAILED ->
                 snackbarController.show("Kindle export failed: ${status.failures.size} book(s) failed")
             else -> Unit
         }

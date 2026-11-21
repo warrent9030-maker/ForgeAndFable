@@ -46,7 +46,8 @@ import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.Warning
 
 internal const val KINDLE_EMAIL_READY = "Kindle email ready"
-internal const val KINDLE_EMAIL_SEND_INSTRUCTION = "Open the notification to send it in your email app."
+internal const val KINDLE_EMAIL_SEND_INSTRUCTION =
+    "Open the “Kindle export ready” notification to send it in your email app."
 
 /**
  * Full-featured card that displays the current status of a bulk Kindle export job.
@@ -134,11 +135,13 @@ fun KindleExportProgressCard(
                         label = "Preparing email attachments…",
                     )
                 }
-                KindleExportStatus.State.DONE -> {
-                    ReadyIndicator(readyCount = status.successCount, total = status.totalBooks)
-                }
+                KindleExportStatus.State.DONE,
                 KindleExportStatus.State.FAILED -> {
-                    FailedIndicator(failureCount = status.failures.size)
+                    if (status.readyCount > 0) {
+                        ReadyIndicator(readyCount = status.readyCount, total = status.totalBooks)
+                    } else {
+                        FailedIndicator(failureCount = status.failures.size)
+                    }
                 }
             }
 
@@ -414,6 +417,6 @@ internal fun statusTitle(status: KindleExportStatus): String = when (status.stat
     KindleExportStatus.State.QUEUED -> "Export queued"
     KindleExportStatus.State.PREPARING -> "Preparing books"
     KindleExportStatus.State.SENDING -> "Preparing email"
-    KindleExportStatus.State.DONE -> KINDLE_EMAIL_READY
-    KindleExportStatus.State.FAILED -> "Export failed"
+    KindleExportStatus.State.DONE,
+    KindleExportStatus.State.FAILED -> if (status.readyCount > 0) KINDLE_EMAIL_READY else "Export failed"
 }
