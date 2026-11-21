@@ -121,7 +121,7 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.ui.screens.home.LibraryReadingEmptyStateTest --no-daemon --console=plain
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.ui.screens.home.LibraryReadingEmptyStateTest,com.forgeandfable.domain.player.NotificationPreviousChapterTest --no-daemon --console=plain
 
   secret-scan:
     name: Secret scan
