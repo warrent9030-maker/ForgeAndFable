@@ -31,7 +31,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -344,7 +344,7 @@ fun LibraryScreen(
 
                 if (selectedLibraryTab == LibraryTab.Reading && uiState.inProgressItems.isEmpty()) {
                     ForgeEmptyState(
-                        icon = Icons.Filled.MenuBook,
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
                         title = "Nothing in progress yet",
                         subtitle = "Start reading or listening to a book to see it here.",
                     )

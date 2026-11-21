@@ -1,7 +1,6 @@
 package com.forgeandfable.ui.screens.home
 
 import android.content.Intent
-import androidx.room.Room
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,7 +10,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.forgeandfable.MainActivity
-import com.forgeandfable.data.local.AppDatabase
+import com.forgeandfable.di.DebugDatabaseEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,12 +24,10 @@ class LibraryReadingEmptyStateTest {
     @Test
     fun readingWithZeroItemsShowsEmptyState() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val database = Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME).build()
-        try {
-            database.clearAllTables()
-        } finally {
-            database.close()
-        }
+        val database = EntryPointAccessors.fromApplication(context, DebugDatabaseEntryPoint::class.java)
+            .database()
+        // Clear the debug library before checking the empty Reading tab.
+        database.clearAllTables()
 
         val intent = Intent(context, MainActivity::class.java)
         ActivityScenario.launch<MainActivity>(intent).use {
