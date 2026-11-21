@@ -9,19 +9,20 @@ This is the authoritative quick orientation for the current application. Read it
 - Application startup: `app/src/main/java/com/forgeandfable/ForgeAndFableApp.kt`.
 - Compose host/navigation: `MainActivity.kt`, `ui/navigation/AppNavigation.kt`.
 - Build prerequisites and exact commands: `BUILD.md`.
-- CI workflow: `.github/workflows/build.yml`.
+- Merge gate: `scripts/local-check.sh`, run locally by Devin with results reported on the PR. GitHub Actions (`.github/workflows/build.yml`, `semgrep.yml`) are manual-only; GitHub does not enforce the gate.
 - Play Billing: `di/PlayBillingModule.kt` builds a `BillingClient` with Play Billing Library 9.1.0 so release manifests merge `com.android.vending.BILLING`. The client is not connected and does not query products or launch purchases.
 
 ## Database and local state
 
-- Database: `data/local/AppDatabase.kt`, file `forge_and_fable.db`, schema version **29**.
-- Explicit migrations run from `1→2` through `28→29`; there is no destructive fallback.
+- Database: `data/local/AppDatabase.kt`, file `forge_and_fable.db`, schema version **30**.
+- Explicit migrations run from `1→2` through `29→30`; there is no destructive fallback.
 - `AppDatabase.VERSION` must track the `@Database` version: it stamps exported backups and gates imports.
 - `23→24` adds global `audiobookDeliveryPreference` (default `STREAM_FIRST`) and per-book `audiobookDeliveryOverride` (default `NULL`).
 - `25→26` rebuilds `library_items` so upgraded and fresh databases agree on column defaults.
 - `26→27` adds `library_items.release_date`, a user-editable publication date held as a partial ISO-8601 string (`YYYY`, `YYYY-MM`, or `YYYY-MM-DD`). Columns added by a bare `ALTER TABLE` must not declare a `defaultValue` on the entity, because SQLite does not record one in `PRAGMA table_info`.
 - `27→28` adds `library_items.edition_group_id` (indexed) and `progress.mirrored_from_item_id`, which link editions of the same work and mark a position mirrored from the other edition. Added by bare `ALTER TABLE`, so neither declares a `defaultValue` on the entity.
 - `28→29` adds three `library_items` indexes — `added_at`, `(last_opened_at, added_at)` and `(download_status, added_at)` — so library ordering and download-state reads use an index instead of a temporary b-tree sort.
+- `29→30` reconciles two different version-29 databases. The versionCode 6 Play build (`release/0.1.0-alpha-v7`, from `c1ce0a8`) shipped a 28→29 that added nullable `library_items.stream_prepare_*` columns and no indexes. Version 30 carries both the indexes and those columns (unused on main for now), and the migration checks `PRAGMA table_info` and adds only what is missing.
 - Library search is a case-insensitive substring match over title, author and file path. A leading `%` cannot use an index, so the query is bounded instead: it applies the open media-type tab and finished filter in SQL, reads newest-first through the `added_at` index and stops at `LibraryRepository.LIBRARY_SEARCH_RESULT_LIMIT` (200). Keystroke debounce is `LibrarySearchTiming.DEBOUNCE_MS` (120 ms), shared by the library and search screens. Measured by `app/src/test/.../LibrarySearchQueryCostTest.kt`.
 - Exported schemas are in `app/schemas/com.forgeandfable.data.local.AppDatabase/`.
 - Core entities include library items, progress, chapters, collections, bookmarks/highlights, listening sessions/history, scraper configs, user settings, playback-speed overrides, and bulk export jobs.
@@ -82,9 +83,9 @@ This is the authoritative quick orientation for the current application. Read it
 - Unit tests: `app/src/test/`.
 - Instrumentation tests: `app/src/androidTest/`, especially `AppDatabaseMigrationTest.kt` for v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28.
 - Reader flows: `ui/screens/reader/ReaderFlowsInstrumentedTest.kt` drives the real `ReaderScreen` and `ReaderViewModel` on a device with generated EPUB and PDF files: paging, resume, bookmarks, contents, search, text size and the missing/damaged-file errors.
-- The full CI check keeps unit tests, lint, debug build, release lint/build/R8, OSV, and Gitleaks. A separate API 35 emulator job makes Room migration and reader-flow tests mandatory.
+- PRs merge on the local check run by Devin, with results reported on the PR: full unit tests, lint, debug build, unsigned release lint/build/R8/AAB, and Room migration and reader-flow instrumentation on a running API 35+ emulator/device. OSV and Gitleaks run when installed locally. Skipping unavailable-device instrumentation is explicitly a partial check, not a full gate pass.
 
 ## GitHub/release status
 
-- The workflow creates a dated debug alpha release on pushes to `main`; release APKs are currently unsigned.
+- GitHub Actions are manual-only while Actions spending is unavailable. Push-to-main dated debug alpha releases no longer run automatically; the retained push-only release job also skips manual dispatch. Release APKs are currently unsigned.
 - Do not treat open draft website/dev-environment PRs or historical markdown roadmaps as current architecture. Review their diffs against `main` before deciding whether they are obsolete or contain unique work.
