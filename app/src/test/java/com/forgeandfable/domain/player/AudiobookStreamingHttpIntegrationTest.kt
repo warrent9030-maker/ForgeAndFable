@@ -16,6 +16,7 @@ import com.forgeandfable.data.repository.DebridAudioProvider
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -200,6 +201,7 @@ class AudiobookStreamingHttpIntegrationTest {
         AudiobookPlaybackCoordinator(resolver, { UserSettingsEntity() }, { progress }, { calls += it }, { false })
     private fun audioResponse(body: String) = MockResponse().setResponseCode(200).setHeader("Content-Type", "audio/mp4").setBody(body)
     private fun tokens() = object : TokenProvider {
+        override val tokenChanges = flowOf(0L)
         override suspend fun getToken(): String = "token"
         override suspend fun saveToken(token: String) = Unit
         override suspend fun clearToken() = Unit

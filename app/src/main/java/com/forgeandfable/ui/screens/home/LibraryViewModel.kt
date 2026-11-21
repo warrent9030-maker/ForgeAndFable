@@ -62,10 +62,13 @@ import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.toUserMessage
+import com.forgeandfable.ui.screens.kindle.KINDLE_EMAIL_READY
+import com.forgeandfable.ui.screens.kindle.KINDLE_EMAIL_SEND_INSTRUCTION
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -75,6 +78,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -258,6 +262,7 @@ class LibraryViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
     private val _searchQuery = MutableStateFlow("")
+    private var inboxLoadJob: Job? = null
 
     /**
      * The view a search runs against. Search results are bounded, so the query
@@ -311,21 +316,20 @@ class LibraryViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            userSettingsDao.observe().collect { settings ->
-                val hasDebridToken = !tokenProvider.getToken().isNullOrBlank() ||
-                    !tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).isNullOrBlank()
-                val current = _uiState.value
-                _uiState.value = current.copy(
-                    kindleEmail = settings?.kindleEmail ?: "",
-                    torBoxInboxEnabled = hasDebridToken,
-                    torBoxInboxItems = if (hasDebridToken) current.torBoxInboxItems else emptyList(),
-                    torBoxInboxError = if (hasDebridToken) current.torBoxInboxError else null,
-                    torBoxInboxLoading = if (hasDebridToken) current.torBoxInboxLoading else false,
-                )
-                if (hasDebridToken) {
-                    loadTorBoxInbox()
+            userSettingsDao.observe()
+                .map { it?.kindleEmail.orEmpty() }
+                .distinctUntilChanged()
+                .collect { email ->
+                    _uiState.value = _uiState.value.copy(kindleEmail = email)
                 }
-            }
+        }
+
+        viewModelScope.launch {
+            val providerSelection = userSettingsDao.observe()
+                .map { (it?.torBoxEnabled == true) to (it?.realDebridEnabled == true) }
+                .distinctUntilChanged()
+            combine(providerSelection, tokenProvider.tokenChanges) { _, _ -> Unit }
+                .collect { loadTorBoxInbox() }
         }
 
         localImportScheduler.lastWorkId()?.let(::observeLocalImportWork)
@@ -420,20 +424,29 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun loadTorBoxInbox() {
-        viewModelScope.launch {
-            val torBoxToken = tokenProvider.getToken()
-            val realDebridToken = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID)
-            if (torBoxToken.isNullOrBlank() && realDebridToken.isNullOrBlank()) {
+    private fun loadTorBoxInbox() {
+        inboxLoadJob?.cancel()
+        inboxLoadJob = viewModelScope.launch {
+            val hasTorBoxToken = !tokenProvider.getToken().isNullOrBlank()
+            val hasRealDebridToken = !tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).isNullOrBlank()
+            if (!hasTorBoxToken && !hasRealDebridToken) {
                 _uiState.value = _uiState.value.copy(
+                    torBoxInboxEnabled = false,
                     torBoxInboxItems = emptyList(),
                     torBoxInboxLoading = false,
-                    torBoxInboxError = "Add a debrid API key in Settings to show the inbox.",
+                    torBoxInboxError = null,
                 )
                 return@launch
             }
 
             _uiState.value = _uiState.value.copy(
+                torBoxInboxEnabled = true,
+                torBoxInboxItems = _uiState.value.torBoxInboxItems.filter { item ->
+                    when (item.provider) {
+                        DebridInboxProvider.TORBOX -> hasTorBoxToken
+                        DebridInboxProvider.REAL_DEBRID -> hasRealDebridToken
+                    }
+                },
                 torBoxInboxLoading = true,
                 torBoxInboxError = null,
             )
@@ -444,12 +457,12 @@ class LibraryViewModel @Inject constructor(
             // Providers are independent. Fetch both inboxes concurrently so a
             // slow provider cannot hold the other provider's results hostage.
             coroutineScope {
-                val torBoxFetch = if (!torBoxToken.isNullOrBlank()) {
+                val torBoxFetch = if (hasTorBoxToken) {
                     async { torBoxRepository.fetchRemoteInboxItems(bypassCache = true) }
                 } else {
                     null
                 }
-                val realDebridFetch = if (!realDebridToken.isNullOrBlank()) {
+                val realDebridFetch = if (hasRealDebridToken) {
                     async { realDebridRepository.fetchTorrents() }
                 } else {
                     null
@@ -1377,7 +1390,7 @@ class LibraryViewModel @Inject constructor(
             )
             when (apiResponse) {
                 is BulkExportResponse.Success -> {
-                    snackbarController.show("Sending ${request.itemIds.size} book(s) to Kindle…")
+                    snackbarController.show("Preparing ${request.itemIds.size} book(s) for Kindle…")
                     observeKindleExportWork(apiResponse.workId)
                 }
                 is BulkExportResponse.Error -> {
@@ -1395,26 +1408,10 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             WorkManager.getInstance(appContext)
                 .getWorkInfoByIdFlow(workId)
-                .collect { info ->
-                    if (info == null) return@collect
-                    val status = KindleExportWorker.parseStatus(info)
-                    _uiState.value = _uiState.value.copy(kindleExportStatus = status)
-                    if (status?.isComplete == true) {
-                        when (status.state) {
-                            KindleExportStatus.State.DONE -> {
-                                snackbarController.show(
-                                    "Sent ${status.successCount}/${status.totalBooks} book(s) to Kindle"
-                                )
-                            }
-                            KindleExportStatus.State.FAILED -> {
-                                snackbarController.show(
-                                    "Kindle export failed: ${status.failures.size} book(s) failed"
-                                )
-                            }
-                            else -> { /* no-op */ }
-                        }
-                    }
-                }
+                .filterNotNull()
+                .map(KindleExportWorker::parseStatus)
+                .distinctUntilChanged()
+                .collect(::showKindleExportStatus)
         }
     }
 
@@ -1431,22 +1428,19 @@ class LibraryViewModel @Inject constructor(
                 jobId = jobId,
                 intervalMillis = 2_000L,
                 fetch = { id -> bulkExportApi.getExportStatus(id) },
-            ).collect { status ->
-                _uiState.value = _uiState.value.copy(kindleExportStatus = status)
-                if (status.isComplete) {
-                    when (status.state) {
-                        KindleExportStatus.State.DONE ->
-                            snackbarController.show(
-                                "Sent ${status.successCount}/${status.totalBooks} book(s) to Kindle"
-                            )
-                        KindleExportStatus.State.FAILED ->
-                            snackbarController.show(
-                                "Kindle export failed: ${status.failures.size} book(s) failed"
-                            )
-                        else -> { /* no-op */ }
-                    }
-                }
-            }
+            ).collect { status -> showKindleExportStatus(status) }
+        }
+    }
+
+    private fun showKindleExportStatus(status: KindleExportStatus?) {
+        _uiState.value = _uiState.value.copy(kindleExportStatus = status)
+        if (status == null) return
+        when {
+            status.readyCount > 0 ->
+                snackbarController.show("$KINDLE_EMAIL_READY. $KINDLE_EMAIL_SEND_INSTRUCTION")
+            status.state == KindleExportStatus.State.FAILED ->
+                snackbarController.show("Kindle export failed: ${status.failures.size} book(s) failed")
+            else -> Unit
         }
     }
 

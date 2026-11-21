@@ -12,6 +12,7 @@ import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,6 +45,7 @@ class DefaultAudiobookStreamResolverTest {
     private var torToken: String? = "tor-secret"
     private var rdToken: String? = "rd-secret"
     private val tokens = object : TokenProvider {
+        override val tokenChanges = flowOf(0L)
         override suspend fun getToken() = torToken
         override suspend fun saveToken(token: String) = Unit
         override suspend fun clearToken() = Unit
