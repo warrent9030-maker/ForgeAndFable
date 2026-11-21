@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
@@ -34,6 +38,8 @@ class EncryptedTokenProvider(
     private val tokens = CachingTokenStore { provider ->
         withContext(Dispatchers.IO) { provider.prefs.getString(provider.prefKey, null) }
     }
+
+    override val tokenChanges: Flow<Long> = tokens.changes
 
     override suspend fun getToken(): String? {
         return getToken(DebridProviderKey.TORBOX)
@@ -91,6 +97,8 @@ internal class CachingTokenStore(
     private val load: suspend (DebridProviderKey) -> String?,
 ) {
     private val cache = java.util.concurrent.ConcurrentHashMap<DebridProviderKey, String>()
+    private val revision = MutableStateFlow(0L)
+    val changes = revision.asStateFlow()
 
     suspend fun get(provider: DebridProviderKey): String? {
         cache[provider]?.let { return it.takeIf(String::isNotEmpty) }
@@ -101,9 +109,11 @@ internal class CachingTokenStore(
 
     fun put(provider: DebridProviderKey, token: String) {
         cache[provider] = token
+        revision.update { it + 1 }
     }
 
     fun evict(provider: DebridProviderKey) {
         cache[provider] = ""
+        revision.update { it + 1 }
     }
 }

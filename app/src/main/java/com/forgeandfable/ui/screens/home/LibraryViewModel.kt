@@ -68,6 +68,7 @@ import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -261,6 +262,7 @@ class LibraryViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
     private val _searchQuery = MutableStateFlow("")
+    private var inboxLoadJob: Job? = null
 
     /**
      * The view a search runs against. Search results are bounded, so the query
@@ -314,21 +316,20 @@ class LibraryViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            userSettingsDao.observe().collect { settings ->
-                val hasDebridToken = !tokenProvider.getToken().isNullOrBlank() ||
-                    !tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).isNullOrBlank()
-                val current = _uiState.value
-                _uiState.value = current.copy(
-                    kindleEmail = settings?.kindleEmail ?: "",
-                    torBoxInboxEnabled = hasDebridToken,
-                    torBoxInboxItems = if (hasDebridToken) current.torBoxInboxItems else emptyList(),
-                    torBoxInboxError = if (hasDebridToken) current.torBoxInboxError else null,
-                    torBoxInboxLoading = if (hasDebridToken) current.torBoxInboxLoading else false,
-                )
-                if (hasDebridToken) {
-                    loadTorBoxInbox()
+            userSettingsDao.observe()
+                .map { it?.kindleEmail.orEmpty() }
+                .distinctUntilChanged()
+                .collect { email ->
+                    _uiState.value = _uiState.value.copy(kindleEmail = email)
                 }
-            }
+        }
+
+        viewModelScope.launch {
+            val providerSelection = userSettingsDao.observe()
+                .map { (it?.torBoxEnabled == true) to (it?.realDebridEnabled == true) }
+                .distinctUntilChanged()
+            combine(providerSelection, tokenProvider.tokenChanges) { _, _ -> Unit }
+                .collect { loadTorBoxInbox() }
         }
 
         localImportScheduler.lastWorkId()?.let(::observeLocalImportWork)
@@ -423,20 +424,29 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun loadTorBoxInbox() {
-        viewModelScope.launch {
-            val torBoxToken = tokenProvider.getToken()
-            val realDebridToken = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID)
-            if (torBoxToken.isNullOrBlank() && realDebridToken.isNullOrBlank()) {
+    private fun loadTorBoxInbox() {
+        inboxLoadJob?.cancel()
+        inboxLoadJob = viewModelScope.launch {
+            val hasTorBoxToken = !tokenProvider.getToken().isNullOrBlank()
+            val hasRealDebridToken = !tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).isNullOrBlank()
+            if (!hasTorBoxToken && !hasRealDebridToken) {
                 _uiState.value = _uiState.value.copy(
+                    torBoxInboxEnabled = false,
                     torBoxInboxItems = emptyList(),
                     torBoxInboxLoading = false,
-                    torBoxInboxError = "Add a debrid API key in Settings to show the inbox.",
+                    torBoxInboxError = null,
                 )
                 return@launch
             }
 
             _uiState.value = _uiState.value.copy(
+                torBoxInboxEnabled = true,
+                torBoxInboxItems = _uiState.value.torBoxInboxItems.filter { item ->
+                    when (item.provider) {
+                        DebridInboxProvider.TORBOX -> hasTorBoxToken
+                        DebridInboxProvider.REAL_DEBRID -> hasRealDebridToken
+                    }
+                },
                 torBoxInboxLoading = true,
                 torBoxInboxError = null,
             )
@@ -447,12 +457,12 @@ class LibraryViewModel @Inject constructor(
             // Providers are independent. Fetch both inboxes concurrently so a
             // slow provider cannot hold the other provider's results hostage.
             coroutineScope {
-                val torBoxFetch = if (!torBoxToken.isNullOrBlank()) {
+                val torBoxFetch = if (hasTorBoxToken) {
                     async { torBoxRepository.fetchRemoteInboxItems(bypassCache = true) }
                 } else {
                     null
                 }
-                val realDebridFetch = if (!realDebridToken.isNullOrBlank()) {
+                val realDebridFetch = if (hasRealDebridToken) {
                     async { realDebridRepository.fetchTorrents() }
                 } else {
                     null

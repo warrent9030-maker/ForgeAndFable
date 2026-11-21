@@ -1,5 +1,6 @@
 package com.forgeandfable.data.remote.auth
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
@@ -114,14 +115,11 @@ class TokenInterceptorTest {
 
         private var torBoxToken: String? = torBoxToken
         private var realDebridToken: String? = realDebridToken
+        override val tokenChanges = MutableStateFlow(0L)
 
         override suspend fun getToken(): String? = torBoxToken
-        override suspend fun saveToken(token: String) {
-            torBoxToken = token
-        }
-        override suspend fun clearToken() {
-            torBoxToken = null
-        }
+        override suspend fun saveToken(token: String) = saveToken(DebridProviderKey.TORBOX, token)
+        override suspend fun clearToken() = clearToken(DebridProviderKey.TORBOX)
         override suspend fun getToken(provider: DebridProviderKey): String? = when (provider) {
             DebridProviderKey.TORBOX -> torBoxToken
             DebridProviderKey.REAL_DEBRID -> realDebridToken
@@ -131,12 +129,14 @@ class TokenInterceptorTest {
                 DebridProviderKey.TORBOX -> torBoxToken = token
                 DebridProviderKey.REAL_DEBRID -> realDebridToken = token
             }
+            tokenChanges.value++
         }
         override suspend fun clearToken(provider: DebridProviderKey) {
             when (provider) {
                 DebridProviderKey.TORBOX -> torBoxToken = null
                 DebridProviderKey.REAL_DEBRID -> realDebridToken = null
             }
+            tokenChanges.value++
         }
     }
 }
