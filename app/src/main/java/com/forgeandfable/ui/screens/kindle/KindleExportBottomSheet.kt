@@ -118,7 +118,7 @@ fun KindleExportBottomSheet(
             if (emailConfigured) {
                 // Show the configured email read-only
                 Text(
-                    text = "Sending to:",
+                    text = "Kindle email:",
                     style = MaterialTheme.typography.bodySmall,
                     color = OnSurfaceVariant,
                 )
