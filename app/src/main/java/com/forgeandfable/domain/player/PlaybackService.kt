@@ -55,6 +55,7 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var upNextController: UpNextController
     private var bookEndHold: Job? = null
     private var bookEndHeldItemId: Long? = null
+    @OptIn(UnstableApi::class)
     private val audiobookSessionPlayer: Player by lazy {
         object : ForwardingPlayer(playerManager.exoPlayer) {
             override fun seekToPrevious() {
