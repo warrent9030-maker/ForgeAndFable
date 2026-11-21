@@ -4,7 +4,7 @@ Newest first. Play uploads are manual signed AABs with no git tags, so each rele
 
 # Next Play upload — versionCode 7 or higher (proposed versionName `0.2.0`, not decided)
 
-Covers main from `b61d0eb` (12 Nov 2026, closed test live) to `371ef2d` (#160, 21 Nov 2026). Before uploading, see the open release questions in the Play notes, mainly the versionCode floor. Build from `main` or a branch that contains `MIGRATION_29_30`.
+Covers main from `b61d0eb` (12 Nov 2026, closed test live) to `371ef2d` (#160, 21 Nov 2026). Before uploading, see the open release questions in the Play notes, mainly the versionCode floor, which What's new block to use, and an in-place upgrade check from a v6/v7 build. Build from `main` or a branch that contains `MIGRATION_29_30`.
 
 ## Reader
 - EPUB books with missing or unusable resources show an error instead of crashing. That error now suggests re-importing or re-downloading the book (#150).
