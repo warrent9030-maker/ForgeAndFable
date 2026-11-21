@@ -9,7 +9,7 @@ This is the authoritative quick orientation for the current application. Read it
 - Application startup: `app/src/main/java/com/forgeandfable/ForgeAndFableApp.kt`.
 - Compose host/navigation: `MainActivity.kt`, `ui/navigation/AppNavigation.kt`.
 - Build prerequisites and exact commands: `BUILD.md`.
-- CI workflow: `.github/workflows/build.yml`.
+- Merge gate: `scripts/local-check.sh`, run locally by Devin with results reported on the PR. GitHub Actions (`.github/workflows/build.yml`, `semgrep.yml`) are manual-only; GitHub does not enforce the gate.
 - Play Billing: `di/PlayBillingModule.kt` builds a `BillingClient` with Play Billing Library 9.1.0 so release manifests merge `com.android.vending.BILLING`. The client is not connected and does not query products or launch purchases.
 
 ## Database and local state
@@ -81,9 +81,9 @@ This is the authoritative quick orientation for the current application. Read it
 
 - Unit tests: `app/src/test/`.
 - Instrumentation tests: `app/src/androidTest/`, especially `AppDatabaseMigrationTest.kt` for v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28.
-- The full CI check keeps unit tests, lint, debug build, release lint/build/R8, OSV, and Gitleaks. A separate API 35 emulator job makes Room migration tests mandatory.
+- PRs merge on the local check run by Devin, with results reported on the PR: full unit tests, lint, debug build, unsigned release lint/build/R8/AAB, and Room migration instrumentation on a running API 35+ emulator/device. OSV and Gitleaks run when installed locally. Skipping unavailable-device instrumentation is explicitly a partial check, not a full gate pass.
 
 ## GitHub/release status
 
-- The workflow creates a dated debug alpha release on pushes to `main`; release APKs are currently unsigned.
+- GitHub Actions are manual-only while Actions spending is unavailable. Push-to-main dated debug alpha releases no longer run automatically; the retained push-only release job also skips manual dispatch. Release APKs are currently unsigned.
 - Do not treat open draft website/dev-environment PRs or historical markdown roadmaps as current architecture. Review their diffs against `main` before deciding whether they are obsolete or contain unique work.
