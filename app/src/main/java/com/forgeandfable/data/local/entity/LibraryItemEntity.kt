@@ -169,6 +169,21 @@ data class LibraryItemEntity(
      */
     @ColumnInfo(name = "edition_group_id")
     val editionGroupId: String? = null,
+
+    /**
+     * Debrid stream-preparation state written by the versionCode 6 Play build,
+     * which persisted an in-flight preparation here. Main does not read or
+     * write these yet; they exist so that build's databases and fresh ones
+     * share one schema. See MIGRATION_29_30 for why there is no `defaultValue`.
+     */
+    @ColumnInfo(name = "stream_prepare_torrent_id")
+    val streamPrepareTorrentId: String? = null,
+
+    @ColumnInfo(name = "stream_prepare_provider")
+    val streamPrepareProvider: String? = null,
+
+    @ColumnInfo(name = "stream_prepare_started_at")
+    val streamPrepareStartedAt: Long? = null,
 ) {
     /**
      * Provider-supplied quality for this search hit. Transient: Room does not

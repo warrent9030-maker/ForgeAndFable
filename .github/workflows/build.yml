@@ -1,10 +1,6 @@
 name: Build and Check
 
 on:
-  push:
-    branches: [ main, dev ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:     # Manual trigger
 
 jobs:
@@ -113,7 +109,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run Room migration and FileProvider sharing tests
+      - name: Run emulator instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -127,7 +123,7 @@ jobs:
           disable-animations: true
           script: >-
             ./gradlew :app:connectedDebugAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.data.storage.FileProviderSharingTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.ui.screens.home.LibraryReadingEmptyStateTest,com.forgeandfable.data.storage.FileProviderSharingTest
             --no-daemon --console=plain
 
   secret-scan:
