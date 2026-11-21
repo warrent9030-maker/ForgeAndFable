@@ -62,6 +62,8 @@ import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.toUserMessage
+import com.forgeandfable.ui.screens.kindle.KINDLE_EMAIL_READY
+import com.forgeandfable.ui.screens.kindle.KINDLE_EMAIL_SEND_INSTRUCTION
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -75,6 +77,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -1377,7 +1380,7 @@ class LibraryViewModel @Inject constructor(
             )
             when (apiResponse) {
                 is BulkExportResponse.Success -> {
-                    snackbarController.show("Sending ${request.itemIds.size} book(s) to Kindle…")
+                    snackbarController.show("Preparing ${request.itemIds.size} book(s) for Kindle…")
                     observeKindleExportWork(apiResponse.workId)
                 }
                 is BulkExportResponse.Error -> {
@@ -1395,26 +1398,10 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             WorkManager.getInstance(appContext)
                 .getWorkInfoByIdFlow(workId)
-                .collect { info ->
-                    if (info == null) return@collect
-                    val status = KindleExportWorker.parseStatus(info)
-                    _uiState.value = _uiState.value.copy(kindleExportStatus = status)
-                    if (status?.isComplete == true) {
-                        when (status.state) {
-                            KindleExportStatus.State.DONE -> {
-                                snackbarController.show(
-                                    "Sent ${status.successCount}/${status.totalBooks} book(s) to Kindle"
-                                )
-                            }
-                            KindleExportStatus.State.FAILED -> {
-                                snackbarController.show(
-                                    "Kindle export failed: ${status.failures.size} book(s) failed"
-                                )
-                            }
-                            else -> { /* no-op */ }
-                        }
-                    }
-                }
+                .filterNotNull()
+                .map(KindleExportWorker::parseStatus)
+                .distinctUntilChanged()
+                .collect(::showKindleExportStatus)
         }
     }
 
@@ -1431,22 +1418,19 @@ class LibraryViewModel @Inject constructor(
                 jobId = jobId,
                 intervalMillis = 2_000L,
                 fetch = { id -> bulkExportApi.getExportStatus(id) },
-            ).collect { status ->
-                _uiState.value = _uiState.value.copy(kindleExportStatus = status)
-                if (status.isComplete) {
-                    when (status.state) {
-                        KindleExportStatus.State.DONE ->
-                            snackbarController.show(
-                                "Sent ${status.successCount}/${status.totalBooks} book(s) to Kindle"
-                            )
-                        KindleExportStatus.State.FAILED ->
-                            snackbarController.show(
-                                "Kindle export failed: ${status.failures.size} book(s) failed"
-                            )
-                        else -> { /* no-op */ }
-                    }
-                }
-            }
+            ).collect { status -> showKindleExportStatus(status) }
+        }
+    }
+
+    private fun showKindleExportStatus(status: KindleExportStatus?) {
+        _uiState.value = _uiState.value.copy(kindleExportStatus = status)
+        if (status == null) return
+        when {
+            status.readyCount > 0 ->
+                snackbarController.show("$KINDLE_EMAIL_READY. $KINDLE_EMAIL_SEND_INSTRUCTION")
+            status.state == KindleExportStatus.State.FAILED ->
+                snackbarController.show("Kindle export failed: ${status.failures.size} book(s) failed")
+            else -> Unit
         }
     }
 

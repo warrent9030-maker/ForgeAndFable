@@ -31,20 +31,31 @@ class KindleExportProgressUiTest {
     }
 
     @Test
-    fun sendingStateShowsSendingTitle() {
+    fun sendingStateShowsPreparingEmailTitle() {
         val status = makeStatus(state = KindleExportStatus.State.SENDING)
-        assertEquals("Sending to Kindle", statusTitle(status))
+        assertEquals("Preparing email", statusTitle(status))
     }
 
     @Test
-    fun doneStateShowsCompleteTitle() {
+    fun doneStateShowsEmailReadyTitle() {
         val status = makeStatus(state = KindleExportStatus.State.DONE)
-        assertEquals("Export complete", statusTitle(status))
+        assertEquals("Kindle email ready", statusTitle(status))
     }
 
     @Test
     fun failedStateShowsFailedTitle() {
         val status = makeStatus(state = KindleExportStatus.State.FAILED)
+        assertEquals("Export failed", statusTitle(status))
+    }
+
+    @Test
+    fun jobLevelFailureDoesNotReportAttachmentsReady() {
+        val status = makeStatus(
+            state = KindleExportStatus.State.FAILED,
+            total = 2,
+            failures = listOf(KindleExportStatus.BookFailure(0L, "Export", "Kindle email missing")),
+        )
+        assertEquals(0, status.readyCount)
         assertEquals("Export failed", statusTitle(status))
     }
 
@@ -147,15 +158,6 @@ class KindleExportProgressUiTest {
     }
 
     // ─── Helpers ───────────────────────────────────────────────────────
-
-    /** Mirror of the private Composable helper for unit testing */
-    private fun statusTitle(status: KindleExportStatus): String = when (status.state) {
-        KindleExportStatus.State.QUEUED -> "Export queued"
-        KindleExportStatus.State.PREPARING -> "Preparing books"
-        KindleExportStatus.State.SENDING -> "Sending to Kindle"
-        KindleExportStatus.State.DONE -> "Export complete"
-        KindleExportStatus.State.FAILED -> "Export failed"
-    }
 
     private fun makeStatus(
         state: KindleExportStatus.State,
