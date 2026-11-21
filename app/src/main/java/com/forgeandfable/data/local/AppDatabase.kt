@@ -45,7 +45,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
         ListeningPositionHistoryEntity::class,
         BulkExportJobEntity::class,
     ],
-    version = 29,
+    version = 30,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -71,7 +71,7 @@ abstract class AppDatabase : RoomDatabase() {
          * database was on 25, so backups were being labelled with a version
          * that was not theirs.
          */
-        const val VERSION = 29
+        const val VERSION = 30
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -587,19 +587,62 @@ abstract class AppDatabase : RoomDatabase() {
          */
         val MIGRATION_28_29 = object : Migration(28, 29) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_library_items_added_at` " +
-                        "ON `library_items` (`added_at`)",
-                )
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_library_items_last_opened_at_added_at` " +
-                        "ON `library_items` (`last_opened_at`, `added_at`)",
-                )
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_library_items_download_status_added_at` " +
-                        "ON `library_items` (`download_status`, `added_at`)",
-                )
+                createLibraryOrderIndexes(db)
             }
+        }
+
+        /**
+         * Reconciles the two databases that both call themselves version 29.
+         *
+         * The versionCode 6 Play build (the `release/0.1.0-alpha-v7` lineage)
+         * shipped a different 28→29: it added the three nullable
+         * `stream_prepare_*` columns to `library_items` and none of the order
+         * indexes. Main's 28→29 adds only the indexes. Room never re-runs a
+         * migration for a database already on 29, so a v6 install opened by a
+         * main build failed Room's identity check at launch.
+         *
+         * Version 30 is the union of both shapes, and this migration adds
+         * whichever half is missing, so it is safe on either. The columns are
+         * added bare, so their entity fields declare no `defaultValue`; see
+         * MIGRATION_25_26.
+         */
+        val MIGRATION_29_30 = object : Migration(29, 30) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val existing = columnNames(db, "library_items")
+                STREAM_PREPARE_COLUMNS.forEach { (name, type) ->
+                    if (name !in existing) {
+                        db.execSQL("ALTER TABLE `library_items` ADD COLUMN `$name` $type")
+                    }
+                }
+                createLibraryOrderIndexes(db)
+            }
+        }
+
+        private val STREAM_PREPARE_COLUMNS = listOf(
+            "stream_prepare_torrent_id" to "TEXT",
+            "stream_prepare_provider" to "TEXT",
+            "stream_prepare_started_at" to "INTEGER",
+        )
+
+        private fun columnNames(db: SupportSQLiteDatabase, table: String): Set<String> =
+            db.query("PRAGMA table_info(`$table`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                buildSet { while (cursor.moveToNext()) add(cursor.getString(nameIndex)) }
+            }
+
+        private fun createLibraryOrderIndexes(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_library_items_added_at` " +
+                    "ON `library_items` (`added_at`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_library_items_last_opened_at_added_at` " +
+                    "ON `library_items` (`last_opened_at`, `added_at`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_library_items_download_status_added_at` " +
+                    "ON `library_items` (`download_status`, `added_at`)",
+            )
         }
     }
 }
