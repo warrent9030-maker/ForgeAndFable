@@ -127,6 +127,9 @@ class BackupImportUseCase @Inject constructor(
                     // A link the user made on this device outlives a restore that
                     // simply has nothing to say about editions.
                     editionGroupId = dto.editionGroupId ?: match.editionGroupId,
+                    streamPrepareTorrentId = match.streamPrepareTorrentId,
+                    streamPrepareProvider = match.streamPrepareProvider,
+                    streamPrepareStartedAt = match.streamPrepareStartedAt,
                 )
                 libraryItemDao.update(mergedEntity)
                 idMap[dto.id] = match.id

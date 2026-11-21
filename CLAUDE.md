@@ -408,7 +408,7 @@ EncryptedScraperSecretStore
 ### Testing Strategy
 - **Unit tests**: `app/src/test/` — mock-based, no live APIs or provider accounts
 - **Instrumentation tests**: `app/src/androidTest/` — esp. Room migration tests (v20→latest, v23→v24, v25→v26, v26→v27, v27→v28)
-- **CI**: `.github/workflows/build.yml` — unit tests, lint, debug build, release build, OSV, Gitleaks
+- **Merge gate**: `scripts/local-check.sh` — PRs merge on the local check run by Devin, with results reported on the PR: full unit tests, lint, debug build, unsigned release lint/build/R8/AAB, and Room migration instrumentation on a running emulator/device; OSV/Gitleaks run if installed. GitHub Actions (`build.yml`, `semgrep.yml`) are manual-only and GitHub does not enforce the gate. Push-to-main dated alpha releases no longer run automatically.
 
 ### Schemas & Migrations
 - Room schema snapshots: `app/schemas/com.forgeandfable.data.local.AppDatabase/`
@@ -482,4 +482,3 @@ Retrofit (Network Responses)
 - **Retrofit**: HTTP client (code-generated from interfaces)
 - **OkHttp**: Underlying HTTP layer (interceptor-based request/response manipulation)
 - **EncryptedSharedPreferences**: Key-value storage backed by Android Keystore (hardware-backed encryption)
-
