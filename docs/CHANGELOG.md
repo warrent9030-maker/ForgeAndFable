@@ -4,7 +4,7 @@ Newest first. Play uploads are manual signed AABs with no git tags, so each rele
 
 # Next Play upload — versionCode 7 or higher (proposed versionName `0.2.0`, not decided)
 
-Covers main from `b61d0eb` (12 Nov 2026, closed test live) to `a30fe39` (18 Nov 2026). Before uploading, see the open release questions in the Play notes: the versionCode floor and the Room schema 29 collision with the v6 build (fixed separately in #160).
+Covers main from `b61d0eb` (12 Nov 2026, closed test live) to `371ef2d` (#160, 21 Nov 2026). Before uploading, see the open release questions in the Play notes, mainly the versionCode floor. Build from `main` or a branch that contains `MIGRATION_29_30`.
 
 ## Reader
 - EPUB books with missing or unusable resources show an error instead of crashing. That error now suggests re-importing or re-downloading the book (#150).
@@ -17,6 +17,7 @@ Covers main from `b61d0eb` (12 Nov 2026, closed test live) to `a30fe39` (18 Nov 
 - Streamed audiobooks get chapters when the provider or container exposes them, and the chapters are kept for later sessions. Multipart streams without a timeline mapping keep chapters off (#151).
 
 ## Library and backup
+- Testers on the versionCode 6 closed-test build can update without a crash at launch. Room schema 30 reconciles that build's schema 29 (`stream_prepare_*` columns) with main's schema 29 (indexes), and a restore keeps a book's migrated stream-preparation state (#160).
 - Your library records travel to a new phone through Android's device backup, and a fresh install offers to restore them. The snapshot is the sanitized backup: no database, credentials, signed URLs, paths or book files (#155).
 - Library search stops at 200 results. Room schema 28→29 adds indexes for library order and download-state queries (#156).
 - Playback progress no longer re-sorts the library every tick. Per-second playback state no longer recomposes the whole app, and grid/tab work is cheaper (#153).

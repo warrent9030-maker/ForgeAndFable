@@ -64,6 +64,8 @@ recorded in release/shipped-version-code.txt. See BUILD.md, "Play upload signing
 
 `release/shipped-version-code.txt` records the highest versionCode uploaded to Play (4, from closed testing). A release build at or below it fails, because Play refuses a code it already has. Set that file to the code you actually uploaded after each upload.
 
+Build the next Play upload from `main`, or from a branch that contains `MIGRATION_29_30`. The versionCode 6 closed-test build shipped a different schema 29, so a build without that migration crashes at launch for those testers. See [release/play-release-notes.md](release/play-release-notes.md) for the open release checks.
+
 The same guard refuses a release build with no upload key, so `:app:bundleRelease` cannot quietly produce an unsigned bundle:
 
 ```
