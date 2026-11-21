@@ -68,7 +68,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun seekToPreviousMediaItem() {
                 if (playerManager.playbackState.value.hasChapters) {
-                    playerManager.seekToPreviousChapter()
+                    playerManager.seekToPreviousChapterStart()
                 } else {
                     super.seekToPreviousMediaItem()
                 }

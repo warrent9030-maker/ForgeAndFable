@@ -86,6 +86,8 @@ class NotificationPreviousChapterTest {
         assertPrevious(67_000, 60_000)
         assertPrevious(65_000, 30_000)
         assertPrevious(1_000, 0)
+        assertPrevious(67_000, 30_000, previousMediaItem = true)
+        assertPrevious(37_000, 0, previousMediaItem = true)
     }
 
     @Test
@@ -116,10 +118,19 @@ class NotificationPreviousChapterTest {
         assertTrue(onMain { controller.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS) })
     }
 
-    private fun assertPrevious(from: Long, expected: Long) {
+    private fun assertPrevious(from: Long, expected: Long, previousMediaItem: Boolean = false) {
         onMain { manager.seekTo(from) }
         await { manager.exoPlayer.playbackState == Player.STATE_READY }
-        onMain { controller.seekToPrevious() }
+        val fromPart = if (onMain { controller.mediaItemCount } > 1) (from / 30_000).toInt() else 0
+        await { controller.currentMediaItemIndex == fromPart && controller.currentPosition == from - fromPart * 30_000L }
+        onMain {
+            if (previousMediaItem) {
+                assertTrue(controller.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM))
+                controller.seekToPreviousMediaItem()
+            } else {
+                controller.seekToPrevious()
+            }
+        }
         await {
             val state = manager.playbackState.value
             state.positionMs == expected && manager.exoPlayer.playbackState == Player.STATE_READY

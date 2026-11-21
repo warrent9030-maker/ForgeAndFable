@@ -994,6 +994,12 @@ class ForgePlayerManager @Inject constructor(
         ChapterNavigation.previousStartMs(state.chapters, currentBookPositionMs())?.let { seekTo(it) }
     }
 
+    fun seekToPreviousChapterStart() {
+        val state = _playbackState.value
+        if (!state.hasChapters) return
+        ChapterNavigation.previousChapterStartMs(state.chapters, currentBookPositionMs())?.let { seekTo(it) }
+    }
+
     fun seekToNextChapter() {
         val state = _playbackState.value
         // A book with one whole-book chapter has nowhere to go: staying put beats

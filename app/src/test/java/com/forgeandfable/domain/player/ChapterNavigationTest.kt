@@ -41,4 +41,24 @@ class ChapterNavigationTest {
     fun noChaptersHasNoTarget() {
         assertNull(ChapterNavigation.previousStartMs(emptyList(), 7_000))
     }
+
+    @Test
+    fun strictPreviousAlwaysGoesToPrecedingChapter() {
+        assertEquals(30_000L, ChapterNavigation.previousChapterStartMs(chapters, 60_000))
+        assertEquals(30_000L, ChapterNavigation.previousChapterStartMs(chapters, 65_000))
+        assertEquals(30_000L, ChapterNavigation.previousChapterStartMs(chapters, 90_000))
+    }
+
+    @Test
+    fun strictPreviousInFirstChapterOrIntroGoesToZero() {
+        assertEquals(0L, ChapterNavigation.previousChapterStartMs(chapters, 0))
+        assertEquals(0L, ChapterNavigation.previousChapterStartMs(chapters, 7_000))
+        assertEquals(0L, ChapterNavigation.previousChapterStartMs(chapters, 10_000))
+        assertEquals(0L, ChapterNavigation.previousChapterStartMs(chapters, 29_000))
+    }
+
+    @Test
+    fun strictPreviousWithoutChaptersHasNoTarget() {
+        assertNull(ChapterNavigation.previousChapterStartMs(emptyList(), 7_000))
+    }
 }
