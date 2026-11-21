@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -58,6 +59,9 @@ import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
 import com.forgeandfable.ui.theme.SurfaceDim
 import java.util.Locale
+
+internal const val TorBoxKeyFieldTag = "TorBoxKeyField"
+internal const val TorBoxSaveButtonTag = "TorBoxSaveButton"
 
 /** TorBox key, then Save & test, then the one switch that turns it on. */
 @Composable
@@ -94,7 +98,7 @@ internal fun TorBoxProviderSection(
             )
         },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag(TorBoxKeyFieldTag),
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = OnSurface),
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Password,
@@ -113,7 +117,8 @@ internal fun TorBoxProviderSection(
         onClick = { viewModel.saveAndTestTorBox() },
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .height(48.dp)
+            .testTag(TorBoxSaveButtonTag),
         enabled = !uiState.isTestingTorBoxConnection && !uiState.isSaving,
         colors = ButtonDefaults.buttonColors(
             containerColor = SurfaceContainerHigh,

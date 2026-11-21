@@ -313,11 +313,20 @@ class LibraryViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            combine(userSettingsDao.observe(), tokenProvider.tokenChanges) { settings, _ -> settings }
-                .collect { settings ->
-                    _uiState.value = _uiState.value.copy(kindleEmail = settings?.kindleEmail ?: "")
-                    loadTorBoxInbox()
+            userSettingsDao.observe()
+                .map { it?.kindleEmail.orEmpty() }
+                .distinctUntilChanged()
+                .collect { email ->
+                    _uiState.value = _uiState.value.copy(kindleEmail = email)
                 }
+        }
+
+        viewModelScope.launch {
+            val providerSelection = userSettingsDao.observe()
+                .map { (it?.torBoxEnabled == true) to (it?.realDebridEnabled == true) }
+                .distinctUntilChanged()
+            combine(providerSelection, tokenProvider.tokenChanges) { _, _ -> Unit }
+                .collect { loadTorBoxInbox() }
         }
 
         localImportScheduler.lastWorkId()?.let(::observeLocalImportWork)

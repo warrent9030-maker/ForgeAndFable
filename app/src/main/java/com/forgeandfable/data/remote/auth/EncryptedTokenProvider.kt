@@ -6,7 +6,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
@@ -39,7 +39,7 @@ class EncryptedTokenProvider(
         withContext(Dispatchers.IO) { provider.prefs.getString(provider.prefKey, null) }
     }
 
-    override val tokenChanges: Flow<Unit> = tokens.changes
+    override val tokenChanges: Flow<Long> = tokens.changes
 
     override suspend fun getToken(): String? {
         return getToken(DebridProviderKey.TORBOX)
@@ -98,7 +98,7 @@ internal class CachingTokenStore(
 ) {
     private val cache = java.util.concurrent.ConcurrentHashMap<DebridProviderKey, String>()
     private val revision = MutableStateFlow(0L)
-    val changes: Flow<Unit> = revision.map { Unit }
+    val changes = revision.asStateFlow()
 
     suspend fun get(provider: DebridProviderKey): String? {
         cache[provider]?.let { return it.takeIf(String::isNotEmpty) }

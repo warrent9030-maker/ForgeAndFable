@@ -1,11 +1,15 @@
 package com.forgeandfable.data.remote.auth
 
+import kotlinx.coroutines.flow.flowOf
+
 /**
  * Legacy no-op token provider retained for tests or old call sites.
  *
  * Production uses [EncryptedTokenProvider]; API keys must not be stored in Room.
  */
 class RoomTokenProvider : TokenProvider {
+
+    override val tokenChanges = flowOf(0L)
 
     override suspend fun getToken(): String? = null
 
