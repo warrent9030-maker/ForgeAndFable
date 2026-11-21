@@ -43,9 +43,9 @@ echo "== Unsigned release lint, APK, AAB, R8 =="
   -PversionCode=5 -PversionName=1.0.0 -PallowUnsigned=true --no-daemon --console=plain
 
 if "$run_migrations"; then
-  echo "== Room migration instrumentation =="
+  echo "== Room migration and reader-flow instrumentation =="
   ./gradlew :app:connectedDebugAndroidTest \
-    -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest \
+    -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.ui.screens.reader.ReaderFlowsInstrumentedTest \
     --no-daemon --console=plain
 fi
 

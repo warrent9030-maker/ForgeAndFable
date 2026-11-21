@@ -117,7 +117,7 @@ With a booted API 35+ emulator or connected device:
   --no-daemon --console=plain
 ```
 
-The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. The local merge gate runs this class against a running emulator/device; the manual-only workflow retains a dedicated API 35 emulator job.
+The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. `com.forgeandfable.ui.screens.reader.ReaderFlowsInstrumentedTest` covers reader flows (EPUB/PDF paging, resume, bookmarks, contents, search, text size, file errors). The local merge gate runs both classes against a running emulator/device; the manual-only workflow retains a dedicated API 35 emulator job.
 
 ## Android Auto
 

@@ -82,7 +82,8 @@ This is the authoritative quick orientation for the current application. Read it
 
 - Unit tests: `app/src/test/`.
 - Instrumentation tests: `app/src/androidTest/`, especially `AppDatabaseMigrationTest.kt` for v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28.
-- PRs merge on the local check run by Devin, with results reported on the PR: full unit tests, lint, debug build, unsigned release lint/build/R8/AAB, and Room migration instrumentation on a running API 35+ emulator/device. OSV and Gitleaks run when installed locally. Skipping unavailable-device instrumentation is explicitly a partial check, not a full gate pass.
+- Reader flows: `ui/screens/reader/ReaderFlowsInstrumentedTest.kt` drives the real `ReaderScreen` and `ReaderViewModel` on a device with generated EPUB and PDF files: paging, resume, bookmarks, contents, search, text size and the missing/damaged-file errors.
+- PRs merge on the local check run by Devin, with results reported on the PR: full unit tests, lint, debug build, unsigned release lint/build/R8/AAB, and Room migration and reader-flow instrumentation on a running API 35+ emulator/device. OSV and Gitleaks run when installed locally. Skipping unavailable-device instrumentation is explicitly a partial check, not a full gate pass.
 
 ## GitHub/release status
 
