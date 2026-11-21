@@ -59,6 +59,8 @@ class FinishedBookRestorationInstrumentedTest {
 
     @Before
     fun setUp() {
+        // A second instance on the app's live database file: direct reads and writes are
+        // shared, but the app's invalidation tracker won't see them, so Flows don't update.
         database = Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME).build()
         audio = File(context.filesDir, "downloads/instrumented-finished-restore.wav").also { writeSilentWav(it, AUDIO_SECONDS) }
         onMain { playerManager.stop() }
@@ -142,6 +144,7 @@ class FinishedBookRestorationInstrumentedTest {
                 libraryItemId = bookId,
                 progress = if (completed) 1.0 else positionMs.toDouble() / (AUDIO_SECONDS * 1_000L),
                 positionMs = positionMs,
+                // Newest on the device, so resumption considers this book and not another one.
                 lastUpdatedAt = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(365),
                 isCompleted = completed,
             ),

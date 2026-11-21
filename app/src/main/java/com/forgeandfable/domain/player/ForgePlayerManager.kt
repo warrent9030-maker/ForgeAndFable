@@ -683,9 +683,12 @@ class ForgePlayerManager @Inject constructor(
                 playbackDescriptorStore.clear()
                 return@launch
             }
+            val progress = libraryRepository.getProgress(descriptor.libraryItemId)
             // Restored at its end, a finished book restarts from 0:00 on the next
             // system Play; leave it unloaded so playback resumption decides instead.
-            if (libraryRepository.getProgress(descriptor.libraryItemId)?.isCompleted == true) {
+            // Accepted: an in-app replay killed before its first progress save (~10 s)
+            // still reads as finished, so it is dropped (before, it came back at its end).
+            if (progress?.isCompleted == true) {
                 playbackDescriptorStore.clear()
                 return@launch
             }
@@ -725,7 +728,7 @@ class ForgePlayerManager @Inject constructor(
                 .firstOrNull()
                 ?.positionMs
                 ?.takeIf { it >= 0L }
-            val currentProgress = libraryRepository.getProgress(descriptor.libraryItemId)?.positionMs
+            val currentProgress = progress?.positionMs
             val restorePosition = listOfNotNull(
                 descriptor.positionMs,
                 currentProgress,
