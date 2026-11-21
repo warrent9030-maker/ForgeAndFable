@@ -4,7 +4,6 @@ import android.content.ComponentName
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,9 +12,11 @@ import com.forgeandfable.ForgeAndFableApp
 import com.forgeandfable.data.local.AppDatabase
 import com.forgeandfable.data.local.entity.ChapterEntity
 import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.di.DebugDatabaseEntryPoint
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import dagger.hilt.android.EntryPointAccessors
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -45,7 +46,7 @@ class NotificationPreviousChapterTest {
     fun setUp() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         manager = (context.applicationContext as ForgeAndFableApp).playerManager
-        database = Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME).build()
+        database = EntryPointAccessors.fromApplication(context, DebugDatabaseEntryPoint::class.java).database()
         audio = File(context.cacheDir, "previous-$itemId.wav")
         val samples = 30 * 8_000 * 2
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
@@ -66,7 +67,6 @@ class NotificationPreviousChapterTest {
         if (::manager.isInitialized) onMain { manager.stop() }
         if (::database.isInitialized) {
             runBlocking { database.libraryItemDao().deleteById(itemId) }
-            database.close()
         }
         if (::audio.isInitialized) audio.delete()
         if (::scenario.isInitialized) scenario.close()
