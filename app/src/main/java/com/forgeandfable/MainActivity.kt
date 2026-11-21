@@ -170,9 +170,17 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(notificationOpensPlayer) {
                         if (notificationOpensPlayer) {
                             navController.currentBackStackEntryFlow.first()
-                            val route = readAloudController.state.value.itemId
-                                ?.let(Routes::readerRoute) ?: Routes.PLAYER
-                            navController.navigate(route) { launchSingleTop = true }
+                            val speakingItemId = readAloudController.state.value.itemId
+                            if (speakingItemId == null) {
+                                navController.navigate(Routes.PLAYER) { launchSingleTop = true }
+                            } else {
+                                val entry = navController.currentBackStackEntry
+                                val alreadyShowingBook = entry?.destination?.route == Routes.READER &&
+                                    entry.arguments?.getLong("itemId") == speakingItemId
+                                if (!alreadyShowingBook) {
+                                    navController.navigate(Routes.readerRoute(speakingItemId))
+                                }
+                            }
                             notificationOpensPlayer = false
                             intent.action = null
                         }
