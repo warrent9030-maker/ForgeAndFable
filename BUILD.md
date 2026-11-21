@@ -13,6 +13,16 @@ The Gradle wrapper is committed and currently uses Gradle 8.14.5. Do not regener
 
 From the repository root:
 
+PRs merge on the local check run by Devin, with results reported on the PR. GitHub Actions are manual-only; GitHub does not enforce this gate.
+
+```bash
+./scripts/local-check.sh
+```
+
+The script runs whitespace checks, the full unit suite, lint, debug and unsigned release APK/AAB/R8 builds, and Room migrations on a running API 35+ emulator or device. OSV and Gitleaks run only when installed locally (otherwise a notice is printed). `--skip-emulator-if-unavailable` permits a partial run only when no device is attached; it cannot bypass an offline/unauthorized device or failing instrumentation. A partial run is not a full merge-gate pass. Release checks use explicit `versionCode=5` and `versionName=1.0.0`; raise the script's version code when the shipped code advances.
+
+Individual commands:
+
 ```bash
 ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
 ./gradlew :app:lintDebug --no-daemon --console=plain
@@ -107,7 +117,7 @@ With a booted API 35+ emulator or connected device:
   --no-daemon --console=plain
 ```
 
-The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. The CI workflow runs this class in a dedicated API 35 emulator job.
+The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. The local merge gate runs this class against a running emulator/device; the manual-only workflow retains a dedicated API 35 emulator job.
 
 ## Android Auto
 
@@ -144,9 +154,9 @@ Sideload Google’s [Media Controller Test](https://developer.android.com/media/
 
 ## CI and release
 
-`.github/workflows/build.yml` keeps the normal checks together: debug unit tests, debug lint/build, release lint/build/R8, **release AAB**, OSV dependency scanning, and Gitleaks history scanning. A separate `Room migration instrumentation` job runs the migration tests on an API 35 emulator with JDK 17. Gitleaks uses an explicit pinned image version.
+PRs merge on `scripts/local-check.sh` run locally by Devin, with the results reported on the PR: full unit tests, lint, debug build, release lint/build/R8/AAB, and Room migration instrumentation on a running emulator. GitHub itself does not enforce this gate. OSV and Gitleaks are optional locally when their tools are not installed.
 
-Pushes to `main` also build and publish the current debug APK as a dated alpha GitHub Release. Pull requests run checks but do not publish releases. The published APK is a debug build for testing, not a production-signed release.
+GitHub Actions (`.github/workflows/build.yml` and `semgrep.yml`) are manual-only via `workflow_dispatch` while Actions spending is unavailable. Their jobs are retained for future use. Pushes and pull requests no longer trigger them, and Semgrep is no longer scheduled. The push-to-main dated debug alpha release no longer runs automatically; its retained job is push-only and will not publish on manual dispatch either. A debug APK is for testing, not a production-signed release.
 
 CI does not hold the Play upload key. Its release job passes `-PallowUnsigned=true` and explicit version numbers, so the bundle it builds is unsigned and never uploaded, and `verifyReleaseBundle` reports that. No signing key or password belongs in this repository.
 
