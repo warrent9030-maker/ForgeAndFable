@@ -67,7 +67,7 @@ app/src/main/java/com/forgeandfable/
 │
 ├── data/                       # Persistence + networking
 │   ├── local/
-│   │   ├── AppDatabase.kt      # Room DB (schema v28)
+│   │   ├── AppDatabase.kt      # Room DB (schema v30)
 │   │   ├── dao/                # Data Access Objects
 │   │   │   ├── LibraryItemDao.kt
 │   │   │   ├── ProgressDao.kt
@@ -143,7 +143,7 @@ app/src/main/java/com/forgeandfable/
 
 ---
 
-## Database Schema (v28)
+## Database Schema (v30)
 
 **Single source of truth**: All UI state comes from Room flows. Network operations write to Room first, then UI reacts.
 
@@ -179,7 +179,7 @@ app/src/main/java/com/forgeandfable/
 |-------|------|
 | `bulk_export_jobs` | Async Kindle export tracking (status, progress, result) |
 
-**Migrations**: Explicit v1→v2 through v27→v28. No destructive fallback. Schema snapshots in `app/schemas/`.
+**Migrations**: Explicit v1→v2 through v29→v30. No destructive fallback. `MIGRATION_29_30` must stay safe on both shipped schema 29 shapes (main's indexes and the versionCode 6 Play build's `stream_prepare_*` columns); see `AGENTS.md`. Schema snapshots in `app/schemas/`.
 
 ---
 
@@ -348,7 +348,7 @@ EncryptedScraperSecretStore
 - **`SourcesViewModel`** — Scraper/provider management
 
 ### Database & Persistence
-- **`AppDatabase.kt`** — Room DB class (v28, all entities, migrations 1→28)
+- **`AppDatabase.kt`** — Room DB class (v30, all entities, migrations 1→30)
 - **`LibraryItemDao.kt`** — Books/audiobooks CRUD + reactive flows
 - **`ProgressDao.kt`** — Progress tracking, last-active resolution
 - **`ScraperConfigDao.kt`** — Scraper config management
@@ -407,12 +407,12 @@ EncryptedScraperSecretStore
 
 ### Testing Strategy
 - **Unit tests**: `app/src/test/` — mock-based, no live APIs or provider accounts
-- **Instrumentation tests**: `app/src/androidTest/` — esp. Room migration tests (v20→latest, v23→v24, v25→v26, v26→v27, v27→v28)
+- **Instrumentation tests**: `app/src/androidTest/` — esp. Room migration tests (v20→latest, v23→v24, v25→v26, v26→v27, v27→v28, v28→latest, and v29→v30 from both schema 29 shapes)
 - **Merge gate**: `scripts/local-check.sh` — PRs merge on the local check run by Devin, with results reported on the PR: full unit tests, lint, debug build, unsigned release lint/build/R8/AAB, and Room migration instrumentation on a running emulator/device; OSV/Gitleaks run if installed. GitHub Actions (`build.yml`, `semgrep.yml`) are manual-only and GitHub does not enforce the gate. Push-to-main dated alpha releases no longer run automatically.
 
 ### Schemas & Migrations
 - Room schema snapshots: `app/schemas/com.forgeandfable.data.local.AppDatabase/`
-- Migrations: Explicit v1→2→...→28; no destructive fallback
+- Migrations: Explicit v1→2→...→30; no destructive fallback
 
 ---
 
