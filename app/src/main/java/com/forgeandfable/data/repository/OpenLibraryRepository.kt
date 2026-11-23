@@ -17,11 +17,16 @@ import kotlinx.coroutines.withContext
  * Wraps [OpenLibraryApi] and maps responses to [LibraryItemEntity]
  * records tagged with [ContentSource.OPEN_LIBRARY].
  */
-class OpenLibraryRepository(
+class OpenLibraryRepository internal constructor(
     private val openLibraryApi: OpenLibraryApi,
     /** Ranking is CPU work; callers such as Discover search from the main thread. */
-    private val rankingDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val rankingDispatcher: CoroutineDispatcher,
+    private val scoreResult: (OpenLibrarySearchResult, String, Set<String>) -> Int,
 ) {
+    constructor(
+        openLibraryApi: OpenLibraryApi,
+        rankingDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(openLibraryApi, rankingDispatcher, ::openLibraryQualityScore)
 
     /**
      * Search Open Library by title and optional author.
@@ -36,7 +41,7 @@ class OpenLibraryRepository(
         val results = openLibraryApi.search(query, author).getOrThrow()
 
         val ranked = withContext(rankingDispatcher) {
-            rankOpenLibraryResultsForSearch(query, results)
+            rankOpenLibraryResultsForSearch(query, results, scoreResult)
         }.map { result ->
             if (fetchDescriptions && result.workKey != null) {
                 result.copy(
@@ -187,6 +192,7 @@ private fun List<String>.joinToGenreString(): String =
 internal fun rankOpenLibraryResultsForSearch(
     query: String,
     results: List<OpenLibrarySearchResult>,
+    scoreResult: (OpenLibrarySearchResult, String, Set<String>) -> Int = ::openLibraryQualityScore,
 ): List<OpenLibrarySearchResult> {
     val organizedResults = organizeOpenLibraryResultsForSearch(query, results)
     val dominantAuthors = BookSearchRanking.inferDominantAuthors(
@@ -206,7 +212,7 @@ internal fun rankOpenLibraryResultsForSearch(
         .map { result ->
             RankedOpenLibraryResult(
                 result = result,
-                score = openLibraryQualityScore(result, query, dominantAuthors),
+                score = scoreResult(result, query, dominantAuthors),
                 titleKey = result.title.normalizedForBookSearch(),
             )
         }
@@ -306,7 +312,7 @@ private fun openLibraryRepresentativeScore(
     ).sum()
 }
 
-private fun openLibraryQualityScore(
+internal fun openLibraryQualityScore(
     result: OpenLibrarySearchResult,
     query: String,
     dominantAuthors: Set<String>,
