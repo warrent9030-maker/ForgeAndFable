@@ -62,7 +62,9 @@ versionCode must be above the last one uploaded to Play, which is
 recorded in release/shipped-version-code.txt. See BUILD.md, "Play upload signing".
 ```
 
-`release/shipped-version-code.txt` records the highest versionCode uploaded to Play (4, from closed testing). A release build at or below it fails, because Play refuses a code it already has. Set that file to the code you actually uploaded after each upload.
+`release/shipped-version-code.txt` records the highest versionCode uploaded to Play. It says 4, but Play Console may already hold a higher code (see [release/play-release-notes.md](release/play-release-notes.md)), so check Console before each upload. A release build at or below it fails, because Play refuses a code it already has. Set that file to the code you actually uploaded after each upload.
+
+Build the next Play upload from `main`, or from a branch that contains `MIGRATION_29_30`. The versionCode 6 closed-test build shipped a different schema 29, so a build without that migration crashes at launch for those testers. See [release/play-release-notes.md](release/play-release-notes.md) for the open release checks.
 
 The same guard refuses a release build with no upload key, so `:app:bundleRelease` cannot quietly produce an unsigned bundle:
 
@@ -97,10 +99,10 @@ export FORGE_RELEASE_KEY_PASSWORD='…'
 3. Build and check the upload:
 
 ```bash
-./gradlew :app:bundleRelease -PversionCode=5 -PversionName=1.0.0 --no-daemon --console=plain
+./gradlew :app:bundleRelease -PversionCode=<next unused code from Play Console> -PversionName=<x.y.z> --no-daemon --console=plain
 ```
 
-Do **not** use `app/keystores/forgeandfable-debug.jks` as the Play upload key. Enrol Play App Signing on the first Console upload, keep the mapping file from `app/build/outputs/mapping/release/` for any tester crash that needs deobfuscation, and raise `release/shipped-version-code.txt` to 5 afterwards.
+Take the versionCode from Play Console, as one above the highest code it lists, not from this file. Do **not** use `app/keystores/forgeandfable-debug.jks` as the Play upload key. Enrol Play App Signing on the first Console upload, keep the mapping file from `app/build/outputs/mapping/release/` for any tester crash that needs deobfuscation, and after the upload, raise `release/shipped-version-code.txt` to the versionCode you actually uploaded.
 
 ## Commercial model
 

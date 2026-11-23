@@ -45,6 +45,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.forgeandfable.domain.model.SnackbarController
 import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.domain.readaloud.ReadAloudController
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.ui.components.BottomNavDestination
 import com.forgeandfable.ui.components.ForgeBottomNavBar
@@ -80,21 +81,25 @@ import com.forgeandfable.ui.theme.Primary
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var playerManager: ForgePlayerManager
+    @Inject lateinit var readAloudController: ReadAloudController
     @Inject lateinit var snackbarController: SnackbarController
     @Inject lateinit var sharedFileImporter: SharedFileImporter
     @Inject lateinit var libraryRepository: LibraryRepository
 
     private var notificationItemId by mutableStateOf<Long?>(null)
+    private var notificationOpensPlayer by mutableStateOf(false)
     private var widgetTarget by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         notificationItemId = notificationTarget(intent)
+        notificationOpensPlayer = intent.action == ACTION_OPEN_PLAYER
         widgetTarget = intent.getStringExtra(EXTRA_WIDGET_OPEN)
         handleSharedFiles(intent)
     }
@@ -144,6 +149,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         notificationItemId = notificationTarget(intent)
+        notificationOpensPlayer = intent.action == ACTION_OPEN_PLAYER
         widgetTarget = intent.getStringExtra(EXTRA_WIDGET_OPEN)
         handleSharedFiles(intent)
         // The app is dark-only, so the system bars always get light icons. Left
@@ -161,6 +167,24 @@ class MainActivity : ComponentActivity() {
                     color = Background,
                 ) {
                     val navController = rememberNavController()
+                    LaunchedEffect(notificationOpensPlayer) {
+                        if (notificationOpensPlayer) {
+                            navController.currentBackStackEntryFlow.first()
+                            val speakingItemId = readAloudController.state.value.itemId
+                            if (speakingItemId == null) {
+                                navController.navigate(Routes.PLAYER) { launchSingleTop = true }
+                            } else {
+                                val entry = navController.currentBackStackEntry
+                                val alreadyShowingBook = entry?.destination?.route == Routes.READER &&
+                                    entry.arguments?.getLong("itemId") == speakingItemId
+                                if (!alreadyShowingBook) {
+                                    navController.navigate(Routes.readerRoute(speakingItemId))
+                                }
+                            }
+                            notificationOpensPlayer = false
+                            intent.action = null
+                        }
+                    }
                     LaunchedEffect(notificationItemId) {
                         notificationItemId?.let { id ->
                             navController.navigate(if (id > 0L) Routes.bookDetailRoute(id) else Routes.DOWNLOADS) { launchSingleTop = true }
@@ -332,6 +356,7 @@ class MainActivity : ComponentActivity() {
         private val notificationPrompt = NotificationPermissionPrompt()
 
         const val EXTRA_OPEN_DOWNLOADS = "open_downloads"
+        const val ACTION_OPEN_PLAYER = "com.forgeandfable.OPEN_PLAYER"
         const val EXTRA_OPEN_ITEM = "open_item_id"
         const val EXTRA_OPEN_TAB = "open_tab"
         const val OPEN_TAB_LIBRARY = "library"

@@ -112,7 +112,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run Room migration, car artwork and Reading empty state tests
+      - name: Run Android instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -126,7 +126,7 @@ jobs:
           disable-animations: true
           script: >-
             ./gradlew :app:connectedDebugAndroidTest
-            "-Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.domain.player.CarMediaBrowseInstrumentedTest#browseItemPreservesArtworkWithoutPlaybackUri,com.forgeandfable.ui.screens.home.LibraryReadingEmptyStateTest"
+            "-Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.domain.player.CarMediaBrowseInstrumentedTest#browseItemPreservesArtworkWithoutPlaybackUri,com.forgeandfable.ui.screens.home.LibraryReadingEmptyStateTest,com.forgeandfable.domain.player.NotificationPreviousChapterTest"
             --no-daemon --console=plain
 
   secret-scan:

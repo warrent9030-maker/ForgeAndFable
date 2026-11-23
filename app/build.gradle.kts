@@ -326,6 +326,7 @@ dependencies {
     // ═══ Testing ═══════════════════════════════════════════════
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    testImplementation("org.mockito:mockito-core:5.18.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     // Plain SQLite for the library query-plan test: Room needs an Android
     // SQLite, so the search query's cost is measured against the exported
