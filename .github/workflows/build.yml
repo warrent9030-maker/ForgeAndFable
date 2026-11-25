@@ -29,7 +29,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Install Android SDK platform
-        run: sdkmanager --install "platforms;android-36"
+        run: sdkmanager --install "platforms;android-37.0"
 
       - name: Whitespace check
         run: git diff --check
@@ -39,12 +39,15 @@ jobs:
           ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug -PversionCode=${{ github.run_number }} --no-daemon
           ./gradlew :app:lintRelease :app:assembleRelease :app:bundleRelease :app:minifyReleaseWithR8 -PversionCode=${{ github.run_number }} -PversionName=0.0.0-ci -PallowUnsigned=true --no-daemon
 
+      - name: Export release runtime dependencies
+        run: ./gradlew -I gradle/osv-runtime.init.gradle :app:exportReleaseRuntimeSbom --no-daemon --no-configuration-cache
+
       - name: OSV dependency scan
         uses: google/osv-scanner-action/osv-scanner-action@v2.3.8
         with:
           scan-args: |-
-            --recursive
-            .
+            --no-ignore
+            app/build/reports/osv/release.cdx.json
 
   migration-instrumentation:
     name: Room migration instrumentation
@@ -98,7 +101,7 @@ jobs:
       - name: Install Android emulator image
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platform-tools" "emulator" "platforms;android-35" "system-images;android-35;google_apis;x86_64"
+          sdkmanager --install "platform-tools" "emulator" "platforms;android-37.0" "platforms;android-35" "system-images;android-35;google_apis;x86_64"
 
       - name: Grant execute permission
         run: chmod +x gradlew
@@ -109,7 +112,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run Room migration tests
+      - name: Run Android instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -121,7 +124,10 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.ui.screens.home.LibraryReadingEmptyStateTest,com.forgeandfable.domain.player.NotificationPreviousChapterTest --no-daemon --console=plain
+          script: >-
+            ./gradlew :app:connectedDebugAndroidTest
+            "-Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.domain.player.CarMediaBrowseInstrumentedTest#browseItemPreservesArtworkWithoutPlaybackUri,com.forgeandfable.ui.screens.home.LibraryReadingEmptyStateTest,com.forgeandfable.domain.player.NotificationPreviousChapterTest"
+            --no-daemon --console=plain
 
   secret-scan:
     name: Secret scan
@@ -171,7 +177,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Install Android SDK platform
-        run: sdkmanager --install "platforms;android-36"
+        run: sdkmanager --install "platforms;android-37.0"
 
       - name: Build release debug APK
         run: ./gradlew :app:assembleDebug -PversionCode=${{ github.run_number }} --no-daemon

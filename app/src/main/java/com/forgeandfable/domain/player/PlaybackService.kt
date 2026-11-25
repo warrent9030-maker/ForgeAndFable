@@ -55,23 +55,23 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var upNextController: UpNextController
     private var bookEndHold: Job? = null
     private var bookEndHeldItemId: Long? = null
-    @OptIn(UnstableApi::class)
-    private val audiobookSessionPlayer: Player by lazy {
-        object : ForwardingPlayer(playerManager.exoPlayer) {
-            override fun seekToPrevious() {
-                if (playerManager.playbackState.value.hasChapters) {
-                    playerManager.seekToPreviousChapter()
-                } else {
-                    super.seekToPrevious()
-                }
-            }
+    private val audiobookSessionPlayer: Player by lazy(::createAudiobookSessionPlayer)
 
-            override fun seekToPreviousMediaItem() {
-                if (playerManager.playbackState.value.hasChapters) {
-                    playerManager.seekToPreviousChapterStart()
-                } else {
-                    super.seekToPreviousMediaItem()
-                }
+    @OptIn(UnstableApi::class)
+    private fun createAudiobookSessionPlayer(): Player = object : ForwardingPlayer(playerManager.exoPlayer) {
+        override fun seekToPrevious() {
+            if (playerManager.playbackState.value.hasChapters) {
+                playerManager.seekToPreviousChapter()
+            } else {
+                super.seekToPrevious()
+            }
+        }
+
+        override fun seekToPreviousMediaItem() {
+            if (playerManager.playbackState.value.hasChapters) {
+                playerManager.seekToPreviousChapterStart()
+            } else {
+                super.seekToPreviousMediaItem()
             }
         }
     }

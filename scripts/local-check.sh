@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   echo "Usage: $0 [--skip-emulator-if-unavailable]"
-  echo "Requires JDK 17, Android SDK 36, and a booted API 35+ device/emulator."
+  echo "Requires JDK 17, Android SDK Platform 37.0, and a booted API 35+ device/emulator."
 }
 
 skip_emulator=false
@@ -23,7 +23,7 @@ ready=$(printf '%s\n' "$devices" | awk 'NR > 1 && $2 == "device" { count++ } END
 run_migrations=true
 if (( attached == 0 )); then
   if "$skip_emulator"; then
-    echo "WARNING: SKIPPING Room migration instrumentation: no device attached. This is NOT a full merge-gate pass." >&2
+    echo "WARNING: SKIPPING instrumentation: no device attached. This is NOT a full merge-gate pass." >&2
     run_migrations=false
   else
     echo "ERROR: No device attached. Boot an API 35+ emulator, or explicitly use --skip-emulator-if-unavailable for a partial check." >&2
@@ -43,14 +43,17 @@ echo "== Unsigned release lint, APK, AAB, R8 =="
   -PversionCode=5 -PversionName=1.0.0 -PallowUnsigned=true --no-daemon --console=plain
 
 if "$run_migrations"; then
-  echo "== Room migration instrumentation =="
+  echo "== Room migration and car artwork instrumentation =="
   ./gradlew :app:connectedDebugAndroidTest \
-    -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest \
+    "-Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.domain.player.CarMediaBrowseInstrumentedTest#browseItemPreservesArtworkWithoutPlaybackUri" \
     --no-daemon --console=plain
 fi
 
 if command -v osv-scanner >/dev/null; then
-  osv-scanner --recursive .
+  echo "== OSV release dependencies =="
+  ./gradlew -I gradle/osv-runtime.init.gradle :app:exportReleaseRuntimeSbom \
+    --no-daemon --no-configuration-cache --console=plain
+  osv-scanner scan source --no-ignore app/build/reports/osv/release.cdx.json
 else
   echo "NOTICE: osv-scanner not installed; skipping OSV dependency scan."
 fi
@@ -67,5 +70,5 @@ fi
 if "$run_migrations"; then
   echo "Local merge gate PASSED (see notices for optional scans)."
 else
-  echo "PARTIAL checks passed; Room migration instrumentation still required before merge."
+  echo "PARTIAL checks passed; instrumentation still required before merge."
 fi

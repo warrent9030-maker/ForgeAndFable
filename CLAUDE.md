@@ -386,7 +386,7 @@ EncryptedScraperSecretStore
 
 ### Build Prerequisites
 - **JDK 17** (or later)
-- **Android SDK 36** (minSdkVersion varies per module; check `build.gradle.kts`)
+- **Android SDK Platform 37.0** (minSdkVersion varies per module; check `build.gradle.kts`)
 
 ### Quick Build Commands
 ```bash

@@ -3,11 +3,11 @@
 ## Prerequisites
 
 - JDK 17.
-- Android SDK 36 and platform-tools.
+- Android SDK Platform 37.0 (`platforms;android-37.0`) and platform-tools. The app still targets API 36 and supports API 26 and up.
 - An Android device or emulator for instrumentation tests.
 - Git.
 
-The Gradle wrapper is committed and currently uses Gradle 8.14.5. Do not regenerate it as part of a normal build. Configure `local.properties` with the SDK path appropriate to the machine, or set `ANDROID_HOME`/`ANDROID_SDK_ROOT` for command-line builds.
+The Gradle wrapper is committed and currently uses Gradle 9.9.1. Do not regenerate it as part of a normal build. Configure `local.properties` with the SDK path appropriate to the machine, or set `ANDROID_HOME`/`ANDROID_SDK_ROOT` for command-line builds.
 
 ## Local commands
 
@@ -19,7 +19,7 @@ PRs merge on the local check run by Devin, with results reported on the PR. GitH
 ./scripts/local-check.sh
 ```
 
-The script runs whitespace checks, the full unit suite, lint, debug and unsigned release APK/AAB/R8 builds, and Room migrations on a running API 35+ emulator or device. OSV and Gitleaks run only when installed locally (otherwise a notice is printed). `--skip-emulator-if-unavailable` permits a partial run only when no device is attached; it cannot bypass an offline/unauthorized device or failing instrumentation. A partial run is not a full merge-gate pass. Release checks use explicit `versionCode=5` and `versionName=1.0.0`; raise the script's version code when the shipped code advances.
+The script runs whitespace checks, the full unit suite, lint, debug and unsigned release APK/AAB/R8 builds, and Room migration and car artwork tests on a running API 35+ emulator or device. OSV Scanner v2 and Gitleaks run only when installed locally (otherwise a notice is printed). `--skip-emulator-if-unavailable` permits a partial run only when no device is attached; it cannot bypass an offline/unauthorized device or failing instrumentation. A partial run is not a full merge-gate pass. Release checks use explicit `versionCode=5` and `versionName=1.0.0`; raise the script's version code when the shipped code advances.
 
 Individual commands:
 
@@ -156,7 +156,7 @@ Sideload Google’s [Media Controller Test](https://developer.android.com/media/
 
 ## CI and release
 
-PRs merge on `scripts/local-check.sh` run locally by Devin, with the results reported on the PR: full unit tests, lint, debug build, release lint/build/R8/AAB, and Room migration instrumentation on a running emulator. GitHub itself does not enforce this gate. OSV and Gitleaks are optional locally when their tools are not installed.
+The local merge checks are described above. Both the local script and the manual build workflow scan a Gradle-generated CycloneDX SBOM of the app's resolved release runtime classpath, including transitive Maven modules. The scan does not include Gradle plugins, KSP processors, or test-only dependencies.
 
 GitHub Actions (`.github/workflows/build.yml` and `semgrep.yml`) are manual-only via `workflow_dispatch` while Actions spending is unavailable. Their jobs are retained for future use. Pushes and pull requests no longer trigger them, and Semgrep is no longer scheduled. The push-to-main dated debug alpha release no longer runs automatically; its retained job is push-only and will not publish on manual dispatch either. A debug APK is for testing, not a production-signed release.
 
