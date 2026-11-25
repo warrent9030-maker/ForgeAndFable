@@ -1,0 +1,101 @@
+name: Manual Play closed-track draft
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Full current-main SHA independently approved in PLAY_APPROVED_SHA
+        required: true
+        type: string
+      version_code:
+        description: Unused code above all historical Play codes
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: play-com-forgeandfable
+  cancel-in-progress: false
+jobs:
+  draft:
+    # Evaluate approval before checking out or executing any caller-selected code.
+    if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha && vars.PLAY_APPROVED_SHA == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      APPROVED_SHA: ${{ inputs.approved_sha }}
+      VERSION_CODE: ${{ inputs.version_code }}
+      PLAY_APPROVED_SHA: ${{ vars.PLAY_APPROVED_SHA }}
+      PLAY_CLOSED_TRACK: ${{ vars.PLAY_CLOSED_TRACK }}
+      PLAY_VERSION_CODE_FLOOR: ${{ vars.PLAY_VERSION_CODE_FLOOR }}
+      PLAY_UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.approved_sha }}
+          persist-credentials: false
+      - name: Verify independent approval and successful main checks
+        run: python3 scripts/play/release.py gate
+      - name: Offline safety tests
+        run: python3 -m unittest discover -s scripts/play/tests -v
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager --install 'platforms;android-36'
+      - name: Require signing and federation configuration
+        env:
+          KEYSTORE: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.FORGE_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FORGE_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.FORGE_RELEASE_KEY_PASSWORD }}
+          PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          for name in ('KEYSTORE', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD', 'PROVIDER', 'SERVICE_ACCOUNT',
+                       'PLAY_CLOSED_TRACK', 'PLAY_VERSION_CODE_FLOOR', 'PLAY_UPLOAD_CERT_SHA256'):
+              if not os.environ.get(name, '').strip():
+                  raise SystemExit('Missing configuration: ' + name)
+          path = Path(os.environ['RUNNER_TEMP']) / 'play-upload.jks'
+          path.write_bytes(base64.b64decode(os.environ['KEYSTORE'], validate=True))
+          path.chmod(0o600)
+          PY
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 3600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Build signed AAB and commit a closed-track draft
+        env:
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
+          FORGE_RELEASE_STORE_FILE: ${{ runner.temp }}/play-upload.jks
+          FORGE_RELEASE_STORE_PASSWORD: ${{ secrets.FORGE_RELEASE_STORE_PASSWORD }}
+          FORGE_RELEASE_KEY_ALIAS: ${{ secrets.FORGE_RELEASE_KEY_ALIAS }}
+          FORGE_RELEASE_KEY_PASSWORD: ${{ secrets.FORGE_RELEASE_KEY_PASSWORD }}
+        run: python3 scripts/play/release.py publish
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: play-draft-${{ inputs.version_code }}
+          path: |
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove upload keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/play-upload.jks"
