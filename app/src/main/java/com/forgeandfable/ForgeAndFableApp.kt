@@ -97,10 +97,6 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
                 com.forgeandfable.domain.download.DownloadActivityStore.allowMobileData.value = settings?.allowMobileDataDownloads == true
             }
         }
-        // A foreground transfer can be interrupted without running coroutine cleanup when
-        // Android kills the process. On every cold start, remove hidden partial files and
-        // enqueue the durable worker so QUEUED/WAITING/READY/DOWNLOADING rows resume.
-        // User-paused rows stay PAUSED until an explicit resume.
         recoveryScope.launch {
             // Android's automatic backup copies app files while the app is closed, so
             // the snapshot it carries has to be current before that: refresh it on
@@ -123,23 +119,30 @@ class ForgeAndFableApp : Application(), Configuration.Provider, ImageLoaderFacto
             // scheduled sync can read the definitions. Failures are represented on the
             // provider row; no credential value is logged or retained in Room.
             scraperConfigRepository.get().migrateLegacyCredentials()
-            appStorageDownloader.get().cleanUpIncompleteDownloads()
-            localFileImporter.get().cleanUpIncompleteImports()
-            val allowMobileData = userSettingsDao.get().get()?.allowMobileDataDownloads == true
-            // Only when there is a row to resume. An empty run still started a
-            // foreground service, and its job arrived while the main thread was
-            // busy starting up, which Android reported as "isn't responding".
-            val library = libraryRepository.get()
-            if (DebridDownloadRecoveryPolicy.hasBatchWork(
-                    pending = library.getPendingDebridDownloads(),
-                    retryable = library.getRetryableFailedDownloads(DownloadAttemptPolicy.MAX_AUTO_RETRY_ATTEMPTS),
-                )
-            ) {
-                DebridDownloadRetryWorker.enqueue(this@ForgeAndFableApp, allowMobileData)
-            }
+            recoverInterruptedTransfers()
             // Schedule scraper sync only after legacy credentials have been migrated or marked
             // as requiring re-entry, so a worker cannot race the persistence boundary.
             SyncWorker.schedule(this@ForgeAndFableApp)
+        }
+    }
+
+    // A foreground transfer can be interrupted without running coroutine cleanup when
+    // Android kills the process. Clean up partial files and resume pending downloads on
+    // cold start, leaving user-paused downloads alone.
+    internal suspend fun recoverInterruptedTransfers() {
+        appStorageDownloader.get().cleanUpIncompleteDownloads()
+        localFileImporter.get().cleanUpIncompleteImports()
+        val allowMobileData = userSettingsDao.get().get()?.allowMobileDataDownloads == true
+        // Only when there is a row to resume. An empty run still started a
+        // foreground service, and its job arrived while the main thread was
+        // busy starting up, which Android reported as "isn't responding".
+        val library = libraryRepository.get()
+        if (DebridDownloadRecoveryPolicy.hasBatchWork(
+                pending = library.getPendingDebridDownloads(),
+                retryable = library.getRetryableFailedDownloads(DownloadAttemptPolicy.MAX_AUTO_RETRY_ATTEMPTS),
+            )
+        ) {
+            DebridDownloadRetryWorker.enqueue(this, allowMobileData)
         }
     }
 
