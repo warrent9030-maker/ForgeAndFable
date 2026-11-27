@@ -43,7 +43,7 @@ jobs:
         run: ./gradlew -I gradle/osv-runtime.init.gradle :app:exportReleaseRuntimeSbom --no-daemon --no-configuration-cache
 
       - name: OSV dependency scan
-        uses: google/osv-scanner-action/osv-scanner-action@v2.3.8
+        uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
         with:
           scan-args: |-
             --no-ignore
