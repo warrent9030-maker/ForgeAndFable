@@ -3,7 +3,10 @@ package com.forgeandfable.ui.screens.detail
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.player.DebridCacheHints
+import com.forgeandfable.domain.search.EbookFormatPreference
+import com.forgeandfable.domain.search.SourceResultRanker
 import java.util.Locale
 
 object SourceTrustMapper {
@@ -28,6 +31,7 @@ object SourceTrustMapper {
         if (targetAuthor.isNotBlank() && candidateTitle.contains(targetAuthor)) score += 8
         if (candidate.format == target.format) score += 18
         if (candidate.format == MediaFormat.M4B) score += 8
+        if (candidate.mediaType == MediaType.EBOOK) score += EbookFormatPreference.sourceScore(candidate.format)
         if (candidate.fileSize > 0L) score += 10
         if (candidate.downloadStatus == DownloadStatus.READY || candidate.downloadStatus == DownloadStatus.DOWNLOADED) score += 20
         score += DebridCacheHints.fromDescription(candidate.description)
@@ -37,6 +41,30 @@ object SourceTrustMapper {
         if (candidate.title.contains("collection", ignoreCase = true)) score -= 20
         if (candidate.title.contains("complete", ignoreCase = true) && !target.title.contains("complete", ignoreCase = true)) score -= 10
         return score
+    }
+
+    /**
+     * Orders one source's hits for [target]: title-and-author matches first, then
+     * title matches, then the rest. Inside each tier the trust [score] decides, so a
+     * cached, well-formed copy leads its tier instead of whatever the source sent first.
+     */
+    fun rank(
+        target: LibraryItemEntity,
+        items: List<LibraryItemEntity>,
+        torBoxEnabled: Boolean = false,
+        realDebridEnabled: Boolean = false,
+    ): List<LibraryItemEntity> {
+        val scores = items.associateWith { score(target, it, torBoxEnabled, realDebridEnabled) }
+        return SourceResultRanker.rank(
+            items = items,
+            title = target.title,
+            author = target.author,
+            titleOf = LibraryItemEntity::title,
+            authorOf = LibraryItemEntity::author,
+            thenBy = compareByDescending<LibraryItemEntity> { scores.getValue(it) }
+                .thenBy { it.format.name }
+                .thenBy { it.title.lowercase() },
+        )
     }
 
     fun confidenceLabel(score: Int): String = when {

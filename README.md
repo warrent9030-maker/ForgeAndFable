@@ -11,11 +11,13 @@ Forge & Fable is a local-first Android audiobook and ebook library. Library data
 - Read EPUB, MOBI, and PDF files; organise the library with search, filters, collections, imports, and metadata editing.
 - Send supported downloaded ebooks to Kindle through the user’s chosen email application.
 
-Manual backups contain local metadata and progress, but intentionally omit filesystem paths, provider credentials, transient provider/CDN URLs, and scraper secrets. Restored authenticated scraper definitions require their credential to be entered again.
+Your library records — titles, reading and listening positions, collections, bookmarks and settings — are copied automatically into your device's own backup, and a new phone offers to restore them on its empty shelf. Book files are not part of that copy.
+
+Manual backups contain the same records, but intentionally omit filesystem paths, provider credentials, transient provider/CDN URLs, and scraper secrets. Restored authenticated scraper definitions require their credential to be entered again.
 
 ## Build and test
 
-The project requires JDK 17 and Android SDK 36. From the repository root:
+The project requires JDK 17 and Android SDK Platform 37.0. From the repository root:
 
 ```bash
 ./gradlew :app:testDebugUnitTest --no-daemon --console=plain

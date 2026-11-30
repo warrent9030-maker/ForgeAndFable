@@ -7,6 +7,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.DebridAudioParts
 import com.forgeandfable.data.repository.LibraryRepository
 import java.io.File
+import kotlin.math.roundToLong
 
 sealed interface AudiobookPlaybackResult {
     data object Started : AudiobookPlaybackResult
@@ -92,6 +93,14 @@ class AudiobookPlaybackCoordinator internal constructor(
                 AudiobookPreparationResult.Ready(AudiobookPlaybackPreparation(item, it.urls, it.partDurationsMs))
             } ?: AudiobookPreparationResult.DownloadRequired(item)
             AudiobookDeliveryPreference.STREAM_FIRST -> {
+                // A complete downloaded copy always wins: streaming a book that is
+                // already on the device spends data and fails offline for nothing.
+                // Stream first decides what happens when there is no such copy.
+                localMedia(item)?.let {
+                    return AudiobookPreparationResult.Ready(
+                        AudiobookPlaybackPreparation(item, it.urls, it.partDurationsMs),
+                    )
+                }
                 var actionableFailure: AudiobookStreamResult? = null
                 val candidatesToTry = rankedCandidates.ifEmpty {
                     listOf(item).filterNot(::isMagnetOnlyCandidate)
@@ -107,9 +116,7 @@ class AudiobookPlaybackCoordinator internal constructor(
                         is AudiobookStreamResult.ResolutionFailed -> actionableFailure = resolved
                     }
                 }
-                localMedia(item)?.let {
-                    AudiobookPreparationResult.Ready(AudiobookPlaybackPreparation(item, it.urls, it.partDurationsMs))
-                } ?: AudiobookPreparationResult.Failed(actionableFailure ?: AudiobookStreamResult.NoPlayableAudio)
+                AudiobookPreparationResult.Failed(actionableFailure ?: AudiobookStreamResult.NoPlayableAudio)
             }
         }
     }
@@ -171,13 +178,37 @@ class AudiobookPlaybackCoordinator internal constructor(
                 title = item.title,
                 author = item.author,
                 coverUrl = item.coverUrl,
-                seekToMs = progressReader(item.id)?.positionMs?.coerceAtLeast(0L) ?: 0L,
+                // A finished book is parked at its very end. Resuming there would
+                // end again at once, so playing it again starts from the beginning.
+                seekToMs = progressReader(item.id)
+                    ?.takeUnless { it.isCompleted }
+                    ?.let { startPositionMs(it, item, partDurationsMs) }
+                    ?: 0L,
                 libraryItemId = item.id,
                 chapterTitles = chapterTitles,
                 partDurationsMs = partDurationsMs,
                 refreshDescriptor = refreshDescriptor,
             ),
         )
+    }
+
+    /**
+     * Where to resume. A position mirrored from a linked edition is only
+     * trustworthy as a fraction: its milliseconds were projected onto the
+     * item's stored duration, which is often unknown for provider items and
+     * then comes out as zero. Re-project it onto the best duration known here.
+     */
+    private fun startPositionMs(
+        progress: ProgressEntity,
+        item: LibraryItemEntity,
+        partDurationsMs: List<Long>,
+    ): Long {
+        val stored = progress.positionMs.coerceAtLeast(0L)
+        if (progress.mirroredFromItemId == null) return stored
+        val totalMs = partDurationsMs.sum().takeIf { it > 0L }
+            ?: item.durationMs.takeIf { it > 0L }
+            ?: return stored
+        return (progress.progress.coerceIn(0.0, 1.0) * totalMs).roundToLong().coerceIn(0L, totalMs)
     }
 
     private fun localMedia(item: LibraryItemEntity): AudiobookLocalMedia? {

@@ -13,6 +13,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.forgeandfable.data.download.TransferProgress
 import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.download.AutoDownloadPolicy
 import com.forgeandfable.data.download.DebridDownloadLocks
@@ -41,12 +42,17 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
+import com.forgeandfable.domain.model.TorBoxSourceIdentity
 import com.forgeandfable.security.SensitiveDataRedactor
 import com.forgeandfable.ui.screens.detail.DownloadSourcePolicy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -65,14 +71,41 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     private val downloadNetworkPolicy: DownloadNetworkPolicy,
     private val notifications: DownloadNotificationManager,
 ) : CoroutineWorker(appContext, workerParams) {
+    private val notificationLock = Any()
     private val activeStates = ConcurrentHashMap<Long, DownloadProgressState>()
     private val speedTrackers = ConcurrentHashMap<Long, DownloadProgressState.SpeedTracker>()
     private val lastProgressNotifyAt = ConcurrentHashMap<Long, Long>()
+    private val lastHaltCheckAt = ConcurrentHashMap<Long, Long>()
 
     override suspend fun getForegroundInfo(): ForegroundInfo =
         notifications.foregroundInfo(activeStates.values)
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = coroutineScope {
+        val heartbeat = launch {
+            while (true) {
+                delay(5_000L)
+                val now = downloadElapsedTimeMs()
+                activeStates.keys.forEach { id ->
+                    synchronized(notificationLock) {
+                        val activity = DownloadActivityStore.activities.value[id] ?: return@forEach
+                        activeStates[id]?.copy(detail = activity.label(now))?.let { state ->
+                            activeStates[id] = state
+                            notifications.notifyItem(state)
+                        }
+                    }
+                }
+                synchronized(notificationLock) {
+                    if (activeStates.isNotEmpty()) notifications.notifySummary(activeStates.values)
+                }
+            }
+        }
+        try { runDownloads() } finally {
+            heartbeat.cancel()
+            activeStates.keys.forEach(DownloadActivityStore::remove)
+        }
+    }
+
+    private suspend fun runDownloads(): Result {
         // A long-running transfer must never proceed as an ordinary worker. A bounded retry
         // gives WorkManager time to establish the foreground service; after that the item is
         // left in a visible recoverable failure state rather than falsely reported healthy.
@@ -100,7 +133,15 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             isWifiConnected = downloadNetworkPolicy.isWifiConnected(),
             hasInternetConnection = downloadNetworkPolicy.hasInternetConnection(),
         )
-        if (!canDownload) return Result.retry()
+        if (!canDownload) {
+            val reason = if (!downloadNetworkPolicy.hasInternetConnection())
+                "Waiting for an internet connection · resumes automatically"
+            else "Waiting for Wi-Fi · resumes automatically"
+            val id = inputData.getLong(KEY_ITEM_ID, 0L)
+            val held = if (id > 0L) listOfNotNull(libraryRepository.getById(id)) else libraryRepository.getPendingDebridDownloads()
+            held.filter { it.isDebridPending() }.forEach { markWaiting(it, reason) }
+            return Result.retry()
+        }
 
         val requestedItemId = inputData.getLong(KEY_ITEM_ID, 0L)
         val pending = if (requestedItemId > 0L) {
@@ -121,75 +162,26 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         // processTorBox/processRealDebrid logic re-resolves the URL and re-downloads. This is
         // what stops the user from having to tap Retry over and over for a transient blip.
         val retryable = if (requestedItemId > 0L) {
-            emptyList()
+            listOfNotNull(libraryRepository.getById(requestedItemId)).filter(DownloadAttemptPolicy::isRetryEligible)
         } else {
             libraryRepository.getRetryableFailedDownloads(DownloadAttemptPolicy.MAX_AUTO_RETRY_ATTEMPTS)
         }
 
-        pending.forEach { item ->
+        (pending + retryable).distinctBy { it.id }.forEach { item ->
             if (!DebridDownloadLocks.tryAcquire(item.id)) {
                 shouldRetry = true
                 return@forEach
             }
             try {
-                when (processItem(item)) {
-                    PendingResult.Completed -> Unit
-                    PendingResult.Waiting -> shouldRetry = true
-                    PendingResult.Skipped -> Unit
-                }
+                if (DownloadAttemptRunner.run(
+                        item.id, libraryRepository::getById, ::persistTransferSnapshot,
+                        process = { processItem(it) == PendingResult.Waiting },
+                    )) shouldRetry = true
             } finally {
                 DebridDownloadLocks.release(item.id)
             }
         }
-
-        retryable.forEach { item ->
-            if (!DebridDownloadLocks.tryAcquire(item.id)) {
-                shouldRetry = true
-                return@forEach
-            }
-            try {
-                when (processFailedForRetry(item)) {
-                    PendingResult.Completed -> Unit
-                    PendingResult.Waiting -> shouldRetry = true
-                    PendingResult.Skipped -> Unit
-                }
-            } finally {
-                DebridDownloadLocks.release(item.id)
-            }
-        }
-
         return if (shouldRetry) Result.retry() else Result.success()
-    }
-
-    /**
-     * Promotes a retry-eligible FAILED item back into the normal processing pipeline. Bumps
-     * retryCount and sets WAITING so the standard readiness/URL-resolve/download logic in
-     * [processItem] runs again. If the budget would be exhausted by this attempt we leave it
-     * FAILED so the user sees a hard failure and can manually retry.
-     */
-    private suspend fun processFailedForRetry(item: LibraryItemEntity): PendingResult {
-        val nextAttempt = item.retryCount + 1
-        if (nextAttempt > DownloadAttemptPolicy.MAX_AUTO_RETRY_ATTEMPTS) {
-            return PendingResult.Skipped
-        }
-        val promoted = item.copy(
-            downloadStatus = DownloadStatus.WAITING,
-            retryCount = nextAttempt,
-            downloadError = "Retrying download\u2026",
-        )
-        libraryRepository.update(promoted)
-        processItem(promoted)
-        // Inspect the resulting state: a successful download completes the item; a re-failure
-        // that is still within budget should keep the worker looping on WorkManager's backoff
-        // so the user doesn't have to tap Retry; an exhausted budget is terminal.
-        val after = libraryRepository.getById(item.id)
-        return when {
-            after == null -> PendingResult.Completed
-            !after.localFilePath.isNullOrBlank() || after.downloadStatus == DownloadStatus.DOWNLOADED ->
-                PendingResult.Completed
-            DownloadAttemptPolicy.isRetryEligible(after) -> PendingResult.Waiting
-            else -> PendingResult.Completed
-        }
     }
 
     private suspend fun processItem(item: LibraryItemEntity): PendingResult {
@@ -204,13 +196,15 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         if (fresh.downloadStatus == DownloadStatus.PAUSED) {
             return PendingResult.Skipped
         }
-        return if (fresh.realDebridTorrentId != null || fresh.source == ContentSource.REAL_DEBRID) {
+        val result = if (fresh.realDebridTorrentId != null || fresh.source == ContentSource.REAL_DEBRID) {
             processRealDebrid(fresh)
         } else if (DownloadSourcePolicy.canStartTorBoxDownload(fresh)) {
             processTorBox(fresh)
         } else {
             PendingResult.Skipped
         }
+        val after = libraryRepository.getById(item.id)
+        return if (after != null && DownloadAttemptPolicy.isRetryEligible(after)) PendingResult.Waiting else result
     }
 
     private suspend fun processTorBox(item: LibraryItemEntity): PendingResult {
@@ -228,8 +222,8 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         )
         val torrent = torrentResult.getOrNull()
         if (torrentResult.isFailure) {
-            markWaiting(item, "TorBox is preparing this download. This will continue automatically.")
-            return PendingResult.Waiting
+            markFailed(item, torrentResult.exceptionOrNull()?.message ?: "TorBox is unavailable", torrentResult.exceptionOrNull())
+            return PendingResult.Completed
         }
         if (torrent == null) {
             markWaiting(item, "TorBox is preparing this download. This will continue automatically.")
@@ -248,7 +242,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             is TorBoxReadiness.Ready -> {
                 when (val selection = DownloadContentSelectionPolicy.select(
                     requestedMediaType = item.mediaType,
-                    files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
+                    files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType, it.format) },
                     selectedFileId = item.torBoxFileId,
                 )) {
                     is DownloadContentSelection.Single -> readiness.files.firstOrNull { it.id == selection.fileId }
@@ -291,8 +285,12 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
 
         val torrentResult = realDebridRepository.fetchTorrent(torrentId)
         val torrent = torrentResult.getOrNull()
-        if (torrentResult.isFailure || torrent == null) {
-            markWaiting(item, "Real-Debrid is preparing this download. This will continue automatically.")
+        if (torrentResult.isFailure) {
+            markFailed(item, torrentResult.exceptionOrNull()?.message ?: "Real-Debrid is unavailable", torrentResult.exceptionOrNull())
+            return PendingResult.Completed
+        }
+        if (torrent == null) {
+            markWaiting(item, "Real-Debrid has not returned the files yet · checking again automatically")
             return PendingResult.Waiting
         }
 
@@ -308,7 +306,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             is RealDebridReadiness.Ready -> {
                 when (val selection = DownloadContentSelectionPolicy.select(
                     requestedMediaType = item.mediaType,
-                    files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType) },
+                    files = readiness.files.map { DownloadContentCandidate(it.id, it.mediaType, it.format) },
                     selectedFileId = item.realDebridFileId,
                 )) {
                     is DownloadContentSelection.Single -> readiness.files.firstOrNull { it.id == selection.fileId }
@@ -354,19 +352,17 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             fileId = file.id,
             remoteUrl = file.downloadUrl,
         ).getOrElse { error ->
-            markFailed(downloading, error.message ?: "Failed to request download URL")
+            markFailed(downloading, error.message ?: "Failed to request download URL", error)
             return
         }
         appStorageDownloader.downloadToAppStorage(
             url = resolved.url,
             fileNameHint = file.name,
-            bearerToken = token,
-        ) { progress ->
-            notifyDownloadProgress(downloading, progress, file.size)
-            throwIfHalted(downloading)
-        }.fold(
+            bearerToken = torBoxDownloadToken(token, resolved.url),
+            onTransfer = { reportTransfer(downloading, it) },
+        ).fold(
             onSuccess = { path ->
-                libraryRepository.update(
+                libraryRepository.updateTransferState(
                     downloading.copy(
                         localFilePath = path,
                         remoteUrl = downloading.remoteUrl,
@@ -379,7 +375,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             },
             onFailure = { error ->
                 handleTransferFailure(downloading, error) {
-                    markFailed(downloading, error.message ?: "Failed to download file")
+                    markFailed(downloading, error.message ?: "Failed to download file", error)
                 }
             },
         )
@@ -417,12 +413,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         val downloadedParts = initialState.parts.toMutableList()
         initialState.parts.forEachIndexed { index, part ->
             if (MultipartDownloadResumePolicy.isValidManagedFile(part.localPath, appStorageDownloader.managedDownloadsDirectory)) {
-                notifyDownloadProgress(
-                    downloading,
-                    ((index + 1f) / initialState.parts.size).coerceIn(0f, 1f),
-                    downloading.fileSize,
-                    discontinuous = true,
-                )
+                multipartReporter(downloading, index, downloadedParts)(TransferProgress(File(part.localPath!!).length(), File(part.localPath).length()))
                 return@forEachIndexed
             }
                 if (abortMultipartIfHalted(downloading, downloadedParts)) return
@@ -434,19 +425,16 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                     remoteUrl = part.downloadUrl,
                 ).getOrElse { error ->
                     val partial = downloading.copy(torBoxAudioParts = DebridAudioParts.encode(downloadedParts))
-                    libraryRepository.update(partial)
-                    markFailed(partial, error.message ?: "Failed to request TorBox download URL")
+                    libraryRepository.updateTransferState(partial)
+                    markFailed(partial, error.message ?: "Failed to request TorBox download URL", error)
                     return
                 }
                 appStorageDownloader.downloadToAppStorage(
                     url = resolved.url,
                     fileNameHint = groupedPartFileName(downloading, index, part),
-                    bearerToken = token,
-                ) { progress ->
-                    val overall = ((index + progress) / parts.size).coerceIn(0f, 1f)
-                    notifyDownloadProgress(downloading, overall, downloading.fileSize)
-                    throwIfHalted(downloading)
-                }.fold(
+                    bearerToken = torBoxDownloadToken(token, resolved.url),
+                    onTransfer = multipartReporter(downloading, index, downloadedParts),
+                ).fold(
                     onSuccess = { path ->
                         downloadedParts[index] = part.copy(downloadUrl = null, localPath = path)
                         if (!persistTransferSnapshot(
@@ -460,8 +448,8 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                         handleTransferFailure(downloading, error, downloadedParts) {
                             // Keep valid completed parts and persist them for the next attempt.
                             val partial = downloading.copy(torBoxAudioParts = DebridAudioParts.encode(downloadedParts))
-                            libraryRepository.update(partial)
-                            markFailed(partial, error.message ?: "Failed to download file")
+                            libraryRepository.updateTransferState(partial)
+                            markFailed(partial, error.message ?: "Failed to download file", error)
                         }
                         return
                     },
@@ -487,7 +475,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         if (!persistTransferSnapshot(downloading)) return
         startDownloadNotification(downloading)
         val resolved = realDebridRepository.resolveDownloadUrl(torrentId, file.id).getOrElse { error ->
-            markFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL")
+            markFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL", error)
             return
         }
         val resolvedFile = resolved.file ?: file
@@ -501,12 +489,10 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         appStorageDownloader.downloadToAppStorage(
             url = resolved.downloadUrl,
             fileNameHint = resolved.fileName ?: resolvedFile.name,
-        ) { progress ->
-            notifyDownloadProgress(resolvedItem, progress, resolvedItem.fileSize)
-            throwIfHalted(resolvedItem)
-        }.fold(
+            onTransfer = { reportTransfer(downloading, it) },
+        ).fold(
             onSuccess = { path ->
-                libraryRepository.update(
+                libraryRepository.updateTransferState(
                     resolvedItem.copy(
                         localFilePath = path,
                         remoteUrl = null,
@@ -519,7 +505,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             },
             onFailure = { error ->
                 handleTransferFailure(resolvedItem, error) {
-                    markFailed(resolvedItem, error.message ?: "Failed to download file")
+                    markFailed(resolvedItem, error.message ?: "Failed to download file", error)
                 }
             },
         )
@@ -556,12 +542,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         downloadedParts.forEachIndexed { index, part ->
                 if (abortMultipartIfHalted(downloading, downloadedParts)) return
                 if (MultipartDownloadResumePolicy.isValidManagedFile(part.localPath, appStorageDownloader.managedDownloadsDirectory)) {
-                    notifyDownloadProgress(
-                        downloading,
-                        ((index + 1f) / downloadedParts.size).coerceIn(0f, 1f),
-                        downloading.fileSize,
-                        discontinuous = true,
-                    )
+                    multipartReporter(downloading, index, downloadedParts)(TransferProgress(File(part.localPath!!).length(), File(part.localPath).length()))
                     return@forEachIndexed
                 }
                 val file = files.firstOrNull { it.id == part.id } ?: files[index]
@@ -575,11 +556,8 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 appStorageDownloader.downloadToAppStorage(
                     url = resolution.downloadUrl,
                     fileNameHint = resolution.fileName ?: groupedPartFileName(downloading, index, part),
-                ) { progress ->
-                    val overall = ((index + progress) / downloadedParts.size).coerceIn(0f, 1f)
-                    notifyDownloadProgress(downloading, overall, downloading.fileSize)
-                    throwIfHalted(downloading)
-                }.fold(
+                    onTransfer = multipartReporter(downloading, index, downloadedParts),
+        ).fold(
                     onSuccess = { path ->
                         downloadedParts[index] = part.copy(
                             downloadUrl = null,
@@ -596,8 +574,8 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                     onFailure = { error ->
                         handleTransferFailure(downloading, error, downloadedParts) {
                             val partial = downloading.copy(torBoxAudioParts = DebridAudioParts.encode(downloadedParts))
-                            libraryRepository.update(partial)
-                            markFailed(partial, error.message ?: "Failed to download file")
+                            libraryRepository.updateTransferState(partial)
+                            markFailed(partial, error.message ?: "Failed to download file", error)
                         }
                         return
                     },
@@ -610,25 +588,22 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         val downloading = item.copy(
             downloadStatus = DownloadStatus.DOWNLOADING,
             downloadError = null,
-            // The source link is supplied for this one-shot resolution only. Do not put it in
-            // the durable row while Real-Debrid is unrestricting it.
-            remoteUrl = null,
+            // Keep the original source for retries; never persist the resolved CDN URL.
+            remoteUrl = remote,
         )
         if (!persistTransferSnapshot(downloading)) return
         startDownloadNotification(downloading)
         val resolved = realDebridRepository.unrestrict(remote).getOrElse { error ->
-            markFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL")
+            markFailed(downloading, error.message ?: "Failed to request Real-Debrid download URL", error)
             return
         }
         appStorageDownloader.downloadToAppStorage(
             url = resolved.downloadUrl,
             fileNameHint = resolved.fileName ?: directFileName(downloading),
-        ) { progress ->
-            notifyDownloadProgress(downloading, progress, resolved.fileSize ?: downloading.fileSize)
-            throwIfHalted(downloading)
-        }.fold(
+            onTransfer = { reportTransfer(downloading, it) },
+        ).fold(
             onSuccess = { path ->
-                libraryRepository.update(
+                libraryRepository.updateTransferState(
                     downloading.copy(
                         localFilePath = path,
                         remoteUrl = null,
@@ -642,11 +617,19 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             },
             onFailure = { error ->
                 handleTransferFailure(downloading, error) {
-                    markFailed(downloading, error.message ?: "Failed to download file")
+                    markFailed(downloading, error.message ?: "Failed to download file", error)
                 }
             },
         )
     }
+
+    /**
+     * The API key belongs to TorBox's own hosts only. A resolved download link
+     * usually points at a separate file host that needs no key (streaming plays
+     * the same links without one), so sending it there would only expose it.
+     */
+    private fun torBoxDownloadToken(token: String, url: String): String? =
+        token.takeIf { TorBoxSourceIdentity.isTorBoxDirectUrl(url) }
 
     private fun rollBackDownloadedParts(downloadedParts: Iterable<DebridAudioPart>) {
         appStorageDownloader.cleanUpCompletedDownloads(downloadedParts.mapNotNull { it.localPath })
@@ -689,7 +672,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
 
     private suspend fun markDownloadedParts(item: LibraryItemEntity, downloadedParts: List<DebridAudioPart>) {
         val paths = downloadedParts.mapNotNull { it.localPath }
-        libraryRepository.update(
+        libraryRepository.updateTransferState(
             item.copy(
                 localFilePath = paths.firstOrNull(),
                 localPartPaths = DebridAudioParts.encodeLocalPaths(paths),
@@ -713,7 +696,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
                 return false
             }
             DownloadTransferHalt.NONE -> {
-                libraryRepository.update(item)
+                libraryRepository.updateTransferState(item)
                 return true
             }
         }
@@ -728,15 +711,16 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         )
     }
 
-    private suspend fun markFailed(item: LibraryItemEntity, message: String) {
+    private suspend fun markFailed(item: LibraryItemEntity, message: String, error: Throwable? = null) {
         val safeMessage = SensitiveDataRedactor.redactMessage(message).orEmpty()
-        libraryRepository.update(
-            item.copy(
-                downloadStatus = DownloadStatus.FAILED,
-                downloadError = safeMessage,
-            ),
+        val failed = item.copy(
+            downloadStatus = DownloadStatus.FAILED,
+            downloadError = safeMessage,
+            retryCount = DownloadAttemptPolicy.failureRetryCount(item.retryCount, error ?: IllegalStateException(message)),
         )
+        if (!persistTransferSnapshot(failed)) return
         clearDownloadNotification(item.id)
+        notifications.notifyOutcome(failed)
     }
 
     private suspend fun markForegroundPromotionFailure(message: String) {
@@ -744,12 +728,14 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             ?: libraryRepository.getPendingDebridDownloads().map { it.id }
         itemIds.forEach { itemId ->
             libraryRepository.getById(itemId)?.let { item ->
-                libraryRepository.update(
+                persistTransferSnapshot(
                     item.copy(
                         downloadStatus = DownloadStatus.FAILED,
                         downloadError = message,
+                        retryCount = if (ForegroundPromotionPolicy.shouldRetry(runAttemptCount)) item.retryCount else DownloadAttemptPolicy.MAX_AUTO_RETRY_ATTEMPTS,
                     ),
                 )
+                libraryRepository.getById(itemId)?.let(notifications::notifyOutcome)
             }
         }
     }
@@ -760,7 +746,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
             markCancelled(fresh)
             return
         }
-        libraryRepository.update(
+        libraryRepository.updateTransferState(
             fresh.copy(
                 downloadStatus = DownloadStatus.PAUSED,
                 downloadError = "Paused",
@@ -771,7 +757,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     }
 
     private suspend fun markCancelled(item: LibraryItemEntity) {
-        libraryRepository.update(
+        libraryRepository.updateTransferState(
             item.copy(
                 downloadStatus = DownloadStatus.NONE,
                 downloadError = "Cancelled",
@@ -785,82 +771,101 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         activeStates[item.id] = DownloadProgressState(itemId = item.id, title = item.title)
         speedTrackers[item.id] = DownloadProgressState.SpeedTracker()
         lastProgressNotifyAt.remove(item.id)
-        notifyDownloadProgress(item, 0f, item.fileSize)
+        lastHaltCheckAt.remove(item.id)
+        notifications.notifyItem(activeStates.getValue(item.id))
     }
 
-    private fun notifyDownloadProgress(
-        item: LibraryItemEntity,
-        progress: Float,
-        totalBytes: Long,
-        discontinuous: Boolean = false,
-    ) {
-        val safeProgress = progress.coerceIn(0f, 1f)
-        val knownTotal = totalBytes.takeIf { it > 0L } ?: item.fileSize.takeIf { it > 0L } ?: -1L
-        val bytesRead = if (knownTotal > 0L) {
-            (knownTotal * safeProgress).roundToLong().coerceIn(0L, knownTotal)
-        } else {
-            -1L
-        }
-        val tracker = speedTrackers.getOrPut(item.id) { DownloadProgressState.SpeedTracker() }
-        // Crediting an already-finished part is an instant jump, not throughput.
-        if (discontinuous) tracker.reset()
-        val speed = tracker.addSample(bytesRead)
-        val state = (activeStates[item.id] ?: DownloadProgressState(itemId = item.id, title = item.title)).copy(
-            progress = safeProgress,
-            bytesRead = bytesRead,
-            totalBytes = knownTotal,
-            speedBytesPerSec = speed,
-            etaSeconds = tracker.etaSeconds(knownTotal, bytesRead),
-        )
-        activeStates[item.id] = state
+    private fun multipartReporter(item: LibraryItemEntity, index: Int, parts: List<DebridAudioPart>): (TransferProgress) -> Unit {
+        val completed = parts.take(index).sumOf { part -> part.localPath?.let { File(it).length() } ?: 0L }
+        val remaining = parts.drop(index + 1)
+        val remainingBytes = remaining.takeIf { files -> files.all { it.size > 0L } }?.sumOf { it.size }
+        return { transfer -> reportTransfer(item, transfer, index + 1, parts.size, completed, remainingBytes) }
+    }
 
-        // Throttle item updates to avoid notification spam; always emit completion.
-        val now = System.currentTimeMillis()
-        val previous = lastProgressNotifyAt[item.id] ?: 0L
-        if (safeProgress >= 1f || now - previous >= PROGRESS_NOTIFY_INTERVAL_MS) {
+    private fun reportTransfer(
+        item: LibraryItemEntity, transfer: TransferProgress, part: Int = 1, parts: Int = 1,
+        completedBytes: Long = 0L, remainingBytes: Long? = 0L,
+    ) {
+        synchronized(notificationLock) {
+            val now = downloadElapsedTimeMs()
+            throwIfHalted(item, now)
+            val tracker = speedTrackers.getOrPut(item.id) { DownloadProgressState.SpeedTracker() }
+            val previous = DownloadActivityStore.activities.value[item.id]
+            val received = completedBytes + transfer.bytesRead
+            val total = transfer.totalBytes?.let { length -> remainingBytes?.let { completedBytes + length + it } }
+            if (transfer.restarting || previous?.part != part || received < (previous?.bytes ?: 0L)) tracker.reset()
+            val speed = tracker.addSample(received, now)
+            val previousAt = lastProgressNotifyAt[item.id] ?: 0L
+            if (!transfer.finalizing && !transfer.restarting && previous?.part == part && now - previousAt < PROGRESS_NOTIFY_INTERVAL_MS) return
             lastProgressNotifyAt[item.id] = now
+            val activity = DownloadActivity(received, total, speed, now, part, parts, transfer.finalizing, transfer.restarting)
+            DownloadActivityStore.put(item.id, activity)
+            val fraction = total?.takeIf { it > 0 }?.let { received.toFloat() / it }
+            val overall = fraction?.coerceIn(0f, 0.999f) ?: 0f
+            val state = DownloadProgressState(
+                itemId = item.id, title = item.title, progress = fraction?.coerceIn(0f, 0.999f) ?: 0f,
+                bytesRead = received, totalBytes = total ?: -1L,
+                speedBytesPerSec = speed, etaSeconds = tracker.etaSeconds(total ?: -1L, received),
+                detail = activity.label(now),
+            )
+            activeStates[item.id] = state
             notifications.notifyItem(state)
-            // Persist on the same throttle so the UI has a durable percentage
-            // without a database write per received chunk. Written blocking so
-            // it stays ordered against the status writes that bracket it — an
-            // async write could land after completion and revive a stale bar.
-            runBlocking { libraryRepository.updateDownloadProgress(item.id, safeProgress) }
+            notifications.notifySummary(activeStates.values)
+            runBlocking { libraryRepository.updateDownloadProgress(item.id, overall) }
         }
-        notifications.notifySummary(activeStates.values)
     }
 
     private fun completeDownloadNotification(itemId: Long) {
-        clearDownloadNotification(itemId)
+        synchronized(notificationLock) {
+            clearDownloadNotification(itemId)
+            runBlocking { libraryRepository.getById(itemId) }?.let(notifications::notifyOutcome)
+        }
     }
 
     private fun clearDownloadNotification(itemId: Long) {
-        activeStates.remove(itemId)
-        speedTrackers.remove(itemId)
-        lastProgressNotifyAt.remove(itemId)
-        // Every transfer ending — completed, failed, or cancelled — routes
-        // through here, so this is the one place a stale bar can be retired.
-        runBlocking { libraryRepository.updateDownloadProgress(itemId, 0f) }
-        notifications.cancelItem(itemId)
-        if (activeStates.isEmpty()) {
-            notifications.cancelSummary()
-        } else {
-            notifications.notifySummary(activeStates.values)
+        synchronized(notificationLock) {
+            DownloadActivityStore.remove(itemId)
+            activeStates.remove(itemId)
+            speedTrackers.remove(itemId)
+            lastProgressNotifyAt.remove(itemId)
+            lastHaltCheckAt.remove(itemId)
+            // Every transfer ending — completed, failed, or cancelled — routes
+            // through here, so this is the one place a stale bar can be retired.
+            runBlocking { libraryRepository.updateDownloadProgress(itemId, 0f) }
+            notifications.cancelItem(itemId)
+            if (activeStates.isEmpty()) {
+                notifications.cancelSummary()
+            } else {
+                notifications.notifySummary(activeStates.values)
+            }
         }
     }
 
     private fun retainPausedNotification(item: LibraryItemEntity) {
-        activeStates.remove(item.id)
-        speedTrackers.remove(item.id)
-        lastProgressNotifyAt.remove(item.id)
-        notifications.notifyPaused(item)
-        if (activeStates.isEmpty()) {
-            notifications.cancelSummary()
-        } else {
-            notifications.notifySummary(activeStates.values)
+        synchronized(notificationLock) {
+            DownloadActivityStore.remove(item.id)
+            activeStates.remove(item.id)
+            speedTrackers.remove(item.id)
+            lastProgressNotifyAt.remove(item.id)
+            lastHaltCheckAt.remove(item.id)
+            notifications.notifyPaused(item)
+            if (activeStates.isEmpty()) {
+                notifications.cancelSummary()
+            } else {
+                notifications.notifySummary(activeStates.values)
+            }
         }
     }
 
-    private fun throwIfHalted(item: LibraryItemEntity) {
+    /**
+     * Called for every buffer read from the network, so the pause/cancel lookup
+     * (two database reads) is rationed to a few times a second. A stopped
+     * worker is always checked at once; that flag costs nothing to read.
+     */
+    private fun throwIfHalted(item: LibraryItemEntity, now: Long) {
+        val lastCheck = lastHaltCheckAt[item.id]
+        if (!isStopped && lastCheck != null && now - lastCheck < HALT_CHECK_INTERVAL_MS) return
+        lastHaltCheckAt[item.id] = now
         when (currentHalt(item)) {
             DownloadTransferHalt.CANCEL -> throw CancellationException("Download cancelled")
             DownloadTransferHalt.PAUSE -> throw CancellationException("Download paused")
@@ -969,6 +974,7 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
         private const val KEY_ITEM_ID = "item_id"
         private const val KEY_ERROR = "error"
         private const val PROGRESS_NOTIFY_INTERVAL_MS = 500L
+        private const val HALT_CHECK_INTERVAL_MS = 250L
         private val pendingStatuses = setOf(
             DownloadStatus.QUEUED,
             DownloadStatus.WAITING,

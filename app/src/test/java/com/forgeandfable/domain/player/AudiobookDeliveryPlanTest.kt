@@ -26,6 +26,17 @@ class AudiobookDeliveryPlanTest {
     }
 
     @Test
+    fun `stream first plays valid local media even when remote capability exists`() {
+        val source = audiobook()
+        val local = AudiobookLocalMedia(listOf("/books/book.m4b"), emptyList())
+
+        assertEquals(
+            PlayLocal(local.urls, local.partDurationsMs),
+            AudiobookDeliveryPlanner.plan(source, STREAM_FIRST, local, AudiobookRemoteStreamCapability.Available),
+        )
+    }
+
+    @Test
     fun `stream first falls back to valid local media without remote capability`() {
         val source = audiobook()
         val local = AudiobookLocalMedia(listOf("/books/book.m4b"), emptyList())

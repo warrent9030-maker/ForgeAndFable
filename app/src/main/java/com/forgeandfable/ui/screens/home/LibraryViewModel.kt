@@ -9,6 +9,8 @@ import com.forgeandfable.data.download.AppStorageDownloader
 import com.forgeandfable.data.download.DebridDownloadLocks
 import com.forgeandfable.data.download.DownloadAttemptPolicy
 import com.forgeandfable.data.download.ManagedDownloadCleanup
+import com.forgeandfable.data.storage.ArtworkStore
+import com.forgeandfable.data.storage.ManagedStorageRoots
 import com.forgeandfable.data.download.MultipartDownloadResumePolicy
 import com.forgeandfable.data.localimport.LocalImportScheduler
 import com.forgeandfable.data.localimport.LocalImportSummary
@@ -48,6 +50,7 @@ import com.forgeandfable.domain.model.selectAll
 import com.forgeandfable.domain.model.selectedCount
 import com.forgeandfable.domain.model.toggleBook
 import com.forgeandfable.domain.model.toggleSeries
+import com.forgeandfable.domain.search.LibrarySearchTiming
 import com.forgeandfable.domain.export.BulkExportApi
 import com.forgeandfable.domain.export.BulkExportResponse
 import com.forgeandfable.domain.export.KindleExportRequestBuilder
@@ -59,18 +62,23 @@ import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.toUserMessage
+import com.forgeandfable.ui.screens.kindle.KINDLE_EMAIL_READY
+import com.forgeandfable.ui.screens.kindle.KINDLE_EMAIL_SEND_INSTRUCTION
 import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -245,6 +253,7 @@ class LibraryViewModel @Inject constructor(
     private val audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
     private val snackbarController: SnackbarController,
     private val downloadQueueController: DownloadQueueController,
+    private val artworkStore: ArtworkStore,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -253,21 +262,40 @@ class LibraryViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
     private val _searchQuery = MutableStateFlow("")
+    private var inboxLoadJob: Job? = null
+
+    /**
+     * The view a search runs against. Search results are bounded, so the query
+     * has to be filtered by the open tab and finished filter before that bound is
+     * applied; otherwise switching tab would refilter an already-truncated list
+     * and a matching book outside the bound would never appear.
+     */
+    private val _searchScope = _uiState
+        .map { state -> state.selectedCategory to state.finishedFilter }
+        .distinctUntilChanged()
+
     init {
         _uiState.value = _uiState.value.copy(finishedFilter = filterPreferences.read())
         viewModelScope.launch {
             _searchQuery
-                .debounce { query -> if (query.isEmpty()) 0L else 300L }
-                .flatMapLatest { query ->
+                .debounce { query -> if (query.isEmpty()) 0L else LibrarySearchTiming.DEBOUNCE_MS }
+                .combine(_searchScope) { query, scope -> query to scope }
+                .flatMapLatest { (query, scope) ->
                     val trimmed = query.trim()
-                    if (trimmed.length >= 2) {
-                        libraryRepository.searchWithProgress(trimmed)
-                    } else {
+                    if (trimmed.length < 2) {
                         libraryRepository.observeAll()
+                    } else {
+                        val (category, finished) = scope
+                        libraryRepository.searchWithProgress(
+                            query = trimmed,
+                            mediaType = category,
+                            includeFinished = finished != LibraryFinishedFilter.IN_PROGRESS,
+                            includeUnfinished = finished != LibraryFinishedFilter.FINISHED,
+                        )
                     }
                 }
                 .collect { allItems ->
-                    _uiState.value = _uiState.value.applyFilters(allItems)
+                    publishLibraryItems(allItems)
                 }
         }
 
@@ -288,21 +316,20 @@ class LibraryViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            userSettingsDao.observe().collect { settings ->
-                val hasDebridToken = !tokenProvider.getToken().isNullOrBlank() ||
-                    !tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).isNullOrBlank()
-                val current = _uiState.value
-                _uiState.value = current.copy(
-                    kindleEmail = settings?.kindleEmail ?: "",
-                    torBoxInboxEnabled = hasDebridToken,
-                    torBoxInboxItems = if (hasDebridToken) current.torBoxInboxItems else emptyList(),
-                    torBoxInboxError = if (hasDebridToken) current.torBoxInboxError else null,
-                    torBoxInboxLoading = if (hasDebridToken) current.torBoxInboxLoading else false,
-                )
-                if (hasDebridToken) {
-                    loadTorBoxInbox()
+            userSettingsDao.observe()
+                .map { it?.kindleEmail.orEmpty() }
+                .distinctUntilChanged()
+                .collect { email ->
+                    _uiState.value = _uiState.value.copy(kindleEmail = email)
                 }
-            }
+        }
+
+        viewModelScope.launch {
+            val providerSelection = userSettingsDao.observe()
+                .map { (it?.torBoxEnabled == true) to (it?.realDebridEnabled == true) }
+                .distinctUntilChanged()
+            combine(providerSelection, tokenProvider.tokenChanges) { _, _ -> Unit }
+                .collect { loadTorBoxInbox() }
         }
 
         localImportScheduler.lastWorkId()?.let(::observeLocalImportWork)
@@ -318,6 +345,32 @@ class LibraryViewModel @Inject constructor(
                     }
             }
         }
+    }
+
+    /**
+     * Rebuilds the grid, rails and series shelves from a fresh list read.
+     *
+     * Grouping, sorting and shelf inference are O(n log n) over the whole
+     * library and used to run on the main thread for every database emission;
+     * they now run on [Dispatchers.Default] and only the finished lists are
+     * published here. If a filter changes while that mapping is in flight the
+     * result is recomputed against the newer filter, so the visible list always
+     * matches the selected one.
+     */
+    private suspend fun publishLibraryItems(allItems: List<LibraryWithProgress>) {
+        val snapshot = _uiState.value
+        val derived = withContext(Dispatchers.Default) { snapshot.applyFilters(allItems) }
+        val latest = _uiState.value
+        _uiState.value =
+            if (latest.selectedCategory == snapshot.selectedCategory &&
+                latest.finishedFilter == snapshot.finishedFilter
+            ) {
+                // Swap in only the list-derived fields so a collections update
+                // that landed during the mapping is not clobbered.
+                latest.withLibraryItems(derived).withCollectionShelves()
+            } else {
+                latest.applyFilters(allItems)
+            }
     }
 
     /** Handle item tap: open details so playback, sources, and download state are available. */
@@ -371,20 +424,29 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun loadTorBoxInbox() {
-        viewModelScope.launch {
-            val torBoxToken = tokenProvider.getToken()
-            val realDebridToken = tokenProvider.getToken(DebridProviderKey.REAL_DEBRID)
-            if (torBoxToken.isNullOrBlank() && realDebridToken.isNullOrBlank()) {
+    private fun loadTorBoxInbox() {
+        inboxLoadJob?.cancel()
+        inboxLoadJob = viewModelScope.launch {
+            val hasTorBoxToken = !tokenProvider.getToken().isNullOrBlank()
+            val hasRealDebridToken = !tokenProvider.getToken(DebridProviderKey.REAL_DEBRID).isNullOrBlank()
+            if (!hasTorBoxToken && !hasRealDebridToken) {
                 _uiState.value = _uiState.value.copy(
+                    torBoxInboxEnabled = false,
                     torBoxInboxItems = emptyList(),
                     torBoxInboxLoading = false,
-                    torBoxInboxError = "Add a debrid API key in Settings to show the inbox.",
+                    torBoxInboxError = null,
                 )
                 return@launch
             }
 
             _uiState.value = _uiState.value.copy(
+                torBoxInboxEnabled = true,
+                torBoxInboxItems = _uiState.value.torBoxInboxItems.filter { item ->
+                    when (item.provider) {
+                        DebridInboxProvider.TORBOX -> hasTorBoxToken
+                        DebridInboxProvider.REAL_DEBRID -> hasRealDebridToken
+                    }
+                },
                 torBoxInboxLoading = true,
                 torBoxInboxError = null,
             )
@@ -395,12 +457,12 @@ class LibraryViewModel @Inject constructor(
             // Providers are independent. Fetch both inboxes concurrently so a
             // slow provider cannot hold the other provider's results hostage.
             coroutineScope {
-                val torBoxFetch = if (!torBoxToken.isNullOrBlank()) {
+                val torBoxFetch = if (hasTorBoxToken) {
                     async { torBoxRepository.fetchRemoteInboxItems(bypassCache = true) }
                 } else {
                     null
                 }
-                val realDebridFetch = if (!realDebridToken.isNullOrBlank()) {
+                val realDebridFetch = if (hasRealDebridToken) {
                     async { realDebridRepository.fetchTorrents() }
                 } else {
                     null
@@ -1133,17 +1195,37 @@ class LibraryViewModel @Inject constructor(
 
     fun removeItem(item: LibraryItemEntity) {
         viewModelScope.launch {
+            // Unload it wherever playback was started from; a player left
+            // holding a removed book keeps saving progress against a row that
+            // no longer exists.
+            if (playerManager.playbackState.value.libraryItemId == item.id) {
+                playerManager.stop()
+            }
             if (_uiState.value.nowPlayingItemId == item.id) {
-                playerManager.pause()
                 _uiState.value = _uiState.value.copy(nowPlayingItemId = null)
             }
-            ManagedDownloadCleanup.deleteFilesForItem(
-                item = item,
-                downloadsDirectory = File(appContext.filesDir, "downloads"),
-            )
+            deleteStoredFiles(item)
             libraryRepository.delete(item.id)
             snackbarController.show("Removed from library")
         }
+    }
+
+    /**
+     * Frees everything the app stored for a book being removed: its downloads,
+     * the private copies made when it was imported, and a cover picked from
+     * the device. Each helper refuses paths outside the app's own directories.
+     */
+    private suspend fun deleteStoredFiles(item: LibraryItemEntity) {
+        withContext(Dispatchers.IO) {
+            ManagedDownloadCleanup.deleteFilesForItem(
+                item = item,
+                managedDirectories = listOf(
+                    ManagedStorageRoots.downloads(appContext.filesDir),
+                    ManagedStorageRoots.imports(appContext.filesDir),
+                ),
+            )
+        }
+        artworkStore.deleteLocal(item.coverUrl)
     }
 
     /**
@@ -1155,16 +1237,15 @@ class LibraryViewModel @Inject constructor(
         if (itemIds.isEmpty()) return
         viewModelScope.launch {
             val current = _uiState.value
-            // Pause playback if any of the removed items is the now-playing one.
+            // Unload the player if any of the removed items is the one it holds,
+            // wherever playback was started from.
             val playingId = current.nowPlayingItemId
-            if (playingId != null && playingId in itemIds) {
-                playerManager.pause()
+            val loadedId = playerManager.playbackState.value.libraryItemId
+            if (loadedId != null && loadedId in itemIds) {
+                playerManager.stop()
             }
-            val managedDownloads = File(appContext.filesDir, "downloads")
             itemIds.forEach { itemId ->
-                libraryRepository.getById(itemId)?.let { item ->
-                    ManagedDownloadCleanup.deleteFilesForItem(item, managedDownloads)
-                }
+                libraryRepository.getById(itemId)?.let { item -> deleteStoredFiles(item) }
                 libraryRepository.delete(itemId)
             }
             _uiState.value = _uiState.value.copy(
@@ -1309,7 +1390,7 @@ class LibraryViewModel @Inject constructor(
             )
             when (apiResponse) {
                 is BulkExportResponse.Success -> {
-                    snackbarController.show("Sending ${request.itemIds.size} book(s) to Kindle…")
+                    snackbarController.show("Preparing ${request.itemIds.size} book(s) for Kindle…")
                     observeKindleExportWork(apiResponse.workId)
                 }
                 is BulkExportResponse.Error -> {
@@ -1327,26 +1408,10 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             WorkManager.getInstance(appContext)
                 .getWorkInfoByIdFlow(workId)
-                .collect { info ->
-                    if (info == null) return@collect
-                    val status = KindleExportWorker.parseStatus(info)
-                    _uiState.value = _uiState.value.copy(kindleExportStatus = status)
-                    if (status?.isComplete == true) {
-                        when (status.state) {
-                            KindleExportStatus.State.DONE -> {
-                                snackbarController.show(
-                                    "Sent ${status.successCount}/${status.totalBooks} book(s) to Kindle"
-                                )
-                            }
-                            KindleExportStatus.State.FAILED -> {
-                                snackbarController.show(
-                                    "Kindle export failed: ${status.failures.size} book(s) failed"
-                                )
-                            }
-                            else -> { /* no-op */ }
-                        }
-                    }
-                }
+                .filterNotNull()
+                .map(KindleExportWorker::parseStatus)
+                .distinctUntilChanged()
+                .collect(::showKindleExportStatus)
         }
     }
 
@@ -1363,22 +1428,19 @@ class LibraryViewModel @Inject constructor(
                 jobId = jobId,
                 intervalMillis = 2_000L,
                 fetch = { id -> bulkExportApi.getExportStatus(id) },
-            ).collect { status ->
-                _uiState.value = _uiState.value.copy(kindleExportStatus = status)
-                if (status.isComplete) {
-                    when (status.state) {
-                        KindleExportStatus.State.DONE ->
-                            snackbarController.show(
-                                "Sent ${status.successCount}/${status.totalBooks} book(s) to Kindle"
-                            )
-                        KindleExportStatus.State.FAILED ->
-                            snackbarController.show(
-                                "Kindle export failed: ${status.failures.size} book(s) failed"
-                            )
-                        else -> { /* no-op */ }
-                    }
-                }
-            }
+            ).collect { status -> showKindleExportStatus(status) }
+        }
+    }
+
+    private fun showKindleExportStatus(status: KindleExportStatus?) {
+        _uiState.value = _uiState.value.copy(kindleExportStatus = status)
+        if (status == null) return
+        when {
+            status.readyCount > 0 ->
+                snackbarController.show("$KINDLE_EMAIL_READY. $KINDLE_EMAIL_SEND_INSTRUCTION")
+            status.state == KindleExportStatus.State.FAILED ->
+                snackbarController.show("Kindle export failed: ${status.failures.size} book(s) failed")
+            else -> Unit
         }
     }
 
@@ -1454,6 +1516,15 @@ internal class LibraryPlaybackController(
         }
     }
 }
+
+/** The fields that come from the item list alone; see [LibraryUiState]. */
+private fun LibraryUiState.withLibraryItems(from: LibraryUiState): LibraryUiState = copy(
+    allItems = from.allItems,
+    items = from.items,
+    libraryEntries = from.libraryEntries,
+    inProgressItems = from.inProgressItems,
+    isLoading = from.isLoading,
+)
 
 private fun LibraryUiState.withCollectionShelves(): LibraryUiState {
     return copy(

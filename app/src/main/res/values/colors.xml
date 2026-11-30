@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="background">#FF0B0B0A</color>
+    <!-- Home-screen widget: the app's dark surface and gold accent. -->
+    <color name="widget_surface">#F2151411</color>
+    <color name="widget_on_surface">#FFF1EEE6</color>
+    <color name="widget_on_surface_variant">#FFA9A196</color>
+    <color name="widget_primary">#FFD8B15F</color>
+    <color name="widget_track">#33F1EEE6</color>
+    <color name="widget_cover_placeholder">#FF26241F</color>
 </resources>

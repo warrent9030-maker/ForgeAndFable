@@ -11,6 +11,9 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
+import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.model.MediaFormat
+import com.forgeandfable.domain.model.MediaType
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -58,14 +61,23 @@ interface LibraryItemDao {
     @Query("SELECT * FROM library_items WHERE source = :source AND source_id = :sourceId")
     suspend fun getBySource(source: String, sourceId: String): LibraryItemEntity?
 
+    /**
+     * Case-insensitive substring search over title, author and file path.
+     *
+     * A leading `%` cannot use an index, so the read is bounded instead: the
+     * `added_at` index supplies the ordering, which lets SQLite walk rows newest
+     * first and stop at [limit] matches. Without the bound every keystroke
+     * materialised every match in the library.
+     */
     @Query("""
         SELECT * FROM library_items 
         WHERE title LIKE '%' || :query || '%' 
            OR author LIKE '%' || :query || '%'
            OR local_file_path LIKE '%' || :query || '%'
-        ORDER BY added_at DESC
+        ORDER BY added_at DESC, id DESC
+        LIMIT :limit
     """)
-    fun search(query: String): Flow<List<LibraryItemEntity>>
+    fun search(query: String, limit: Int): Flow<List<LibraryItemEntity>>
 
     @Query("SELECT * FROM library_items WHERE media_type = :mediaType ORDER BY added_at DESC")
     fun observeByType(mediaType: String): Flow<List<LibraryItemEntity>>
@@ -201,6 +213,67 @@ interface LibraryItemDao {
     @Query("UPDATE library_items SET download_progress = :progress WHERE id = :itemId")
     suspend fun updateDownloadProgress(itemId: Long, progress: Float)
 
+    /**
+     * Writes only the columns a transfer owns. The worker holds a snapshot of
+     * the row for the whole download, so a full entity update would revert
+     * anything the user changed in the meantime (metadata, edition links,
+     * reading state).
+     */
+    @Query("""
+        UPDATE library_items
+        SET media_type = :mediaType,
+            format = :format,
+            file_size = :fileSize,
+            remote_url = :remoteUrl,
+            local_file_path = :localFilePath,
+            local_part_paths = :localPartPaths,
+            torbox_audio_parts = :torBoxAudioParts,
+            torbox_torrent_id = :torBoxTorrentId,
+            torbox_file_id = :torBoxFileId,
+            real_debrid_torrent_id = :realDebridTorrentId,
+            real_debrid_file_id = :realDebridFileId,
+            download_status = :downloadStatus,
+            download_error = :downloadError,
+            retry_count = :retryCount,
+            download_cancellation_requested = :downloadCancellationRequested
+        WHERE id = :id
+    """)
+    suspend fun updateTransferState(
+        id: Long,
+        mediaType: MediaType,
+        format: MediaFormat,
+        fileSize: Long,
+        remoteUrl: String?,
+        localFilePath: String?,
+        localPartPaths: String?,
+        torBoxAudioParts: String?,
+        torBoxTorrentId: Int?,
+        torBoxFileId: Int?,
+        realDebridTorrentId: String?,
+        realDebridFileId: Int?,
+        downloadStatus: DownloadStatus,
+        downloadError: String?,
+        retryCount: Int,
+        downloadCancellationRequested: Boolean,
+    )
+
+    /**
+     * Targeted "recently opened" write, used when a book is opened, resumed,
+     * paused or closed. It must not run on a progress tick: `last_opened_at` is
+     * the ordering key of every library query, so writing it re-sorts the grid
+     * under the reader's thumb.
+     */
+    @Query("UPDATE library_items SET last_opened_at = :lastOpenedAt WHERE id = :itemId")
+    suspend fun updateLastOpenedAt(itemId: Long, lastOpenedAt: Long)
+
+    /**
+     * Targeted completion write, used when saved progress crosses 0% or 100%,
+     * so it cannot overwrite a download status written between a read and a
+     * full update.
+     */
+    @Query("UPDATE library_items SET is_finished = :isFinished WHERE id = :itemId")
+    suspend fun updateFinishedState(itemId: Long, isFinished: Boolean)
+
     // ── Progress (convenience, embedded in item queries) ──
 
     @Transaction
@@ -211,15 +284,39 @@ interface LibraryItemDao {
     @Query("SELECT * FROM library_items ORDER BY last_opened_at DESC, added_at DESC")
     fun observeAllWithProgress(): Flow<List<LibraryWithProgress>>
 
+    /**
+     * [search] joined with each match's progress row, bounded the same way.
+     *
+     * The library's media-type tab and finished filter are applied here, before
+     * the bound, so a filtered view cannot lose its own matches to the LIMIT:
+     * this returns the newest [limit] matches *within the filter*, not the newest
+     * [limit] matches overall. [includeFinished] and [includeUnfinished] mirror
+     * the library's finished filter and never exclude rows the caller's own
+     * filtering would have kept.
+     */
     @Transaction
     @Query("""
         SELECT * FROM library_items
-        WHERE title LIKE '%' || :query || '%'
-           OR author LIKE '%' || :query || '%'
-           OR local_file_path LIKE '%' || :query || '%'
-        ORDER BY added_at DESC
+        WHERE (title LIKE '%' || :query || '%'
+            OR author LIKE '%' || :query || '%'
+            OR local_file_path LIKE '%' || :query || '%')
+          AND (:mediaType IS NULL OR media_type = :mediaType)
+          AND (:includeFinished = 1 OR (is_finished = 0 AND NOT EXISTS (
+                SELECT 1 FROM progress
+                WHERE progress.library_item_id = library_items.id AND progress.is_completed = 1)))
+          AND (:includeUnfinished = 1 OR (is_finished = 1 OR EXISTS (
+                SELECT 1 FROM progress
+                WHERE progress.library_item_id = library_items.id AND progress.is_completed = 1)))
+        ORDER BY added_at DESC, id DESC
+        LIMIT :limit
     """)
-    fun searchWithProgress(query: String): Flow<List<LibraryWithProgress>>
+    fun searchWithProgress(
+        query: String,
+        mediaType: String?,
+        includeFinished: Boolean,
+        includeUnfinished: Boolean,
+        limit: Int,
+    ): Flow<List<LibraryWithProgress>>
 }
 
 /** Result wrapper that joins an item with its progress row. */

@@ -1,5 +1,23 @@
 package com.forgeandfable.ui.screens.player
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import com.forgeandfable.ui.theme.SurfaceContainerHighest
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import kotlin.math.roundToInt
+import com.forgeandfable.domain.player.EqualizerPreset
+import com.forgeandfable.domain.player.EqualizerSetting
+import com.forgeandfable.domain.player.EqualizerCurves
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.GraphicEq
+import com.forgeandfable.domain.player.showsPauseButton
+import com.forgeandfable.domain.player.statusMessage
+import com.forgeandfable.domain.player.PlaybackPhase
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -41,8 +59,11 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,11 +93,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,7 +109,9 @@ import com.forgeandfable.domain.player.PlaybackState
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.PlayerChapter
 import com.forgeandfable.domain.player.ScrubberSegment
+import com.forgeandfable.domain.player.UpNextCountdown
 import com.forgeandfable.domain.player.SleepTimerPreset
+import com.forgeandfable.domain.player.VolumeBoost
 import com.forgeandfable.ui.components.BookmarkSheet
 import com.forgeandfable.ui.components.ForgeCoverImage
 import com.forgeandfable.ui.theme.Background
@@ -117,13 +138,75 @@ import kotlin.math.sin
  * block scrubs within the chapter exactly as the slider did, and tapping
  * another block is the same seek the chapter sheet performs.
  */
+internal val NextUpSlotHeight = 48.dp
+internal const val NextUpSlotTag = "next-up-slot"
+
+/**
+ * The row under the scrubber: "Next: <title>" while a book plays, then the
+ * Up-next countdown with Cancel / Play now once it ends. Both share one fixed
+ * height, so the seek bar and transport controls stay where the user's thumb
+ * already is when the countdown starts (lens ux-2026-10-29-3).
+ */
+@Composable
+internal fun NextUpSlot(
+    nextUp: NextUpPreview?,
+    upNext: UpNextCountdown?,
+    onClearPick: () -> Unit,
+    onCancelUpNext: () -> Unit,
+    onPlayUpNextNow: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(NextUpSlotHeight)
+            .testTag(NextUpSlotTag),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val label = when {
+            upNext != null -> "Up next in ${upNext.secondsLeft}s: ${upNext.title}"
+            nextUp != null -> "Next: ${nextUp.title}"
+            else -> return@Row
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .semantics { if (upNext != null) liveRegion = LiveRegionMode.Polite },
+        )
+        if (upNext != null) {
+            // Icons, so the title keeps the width: with "Cancel" and "Play now"
+            // spelled out it was cut to "Up next in 4s: Ali…" at large text
+            // (lens ux-2026-10-30-3). Each stays a 48dp target with a spoken label.
+            IconButton(onClick = onCancelUpNext) {
+                Icon(Icons.Filled.Close, contentDescription = "Cancel Up next", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onPlayUpNextNow) {
+                Icon(Icons.Filled.SkipNext, contentDescription = "Play ${upNext.title} now", tint = Primary)
+            }
+        } else if (nextUp?.isPick == true) {
+            // "Clear, button" alone didn't say what it clears (lens ux-2026-10-29-5).
+            TextButton(
+                onClick = onClearPick,
+                modifier = Modifier.semantics { contentDescription = "Clear Play next: ${nextUp.title}" },
+            ) { Text("Clear", maxLines = 1) }
+        }
+    }
+}
+
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel,
     onNavigateBack: () -> Unit,
+    onOpenBook: (Long) -> Unit = {},
 ) {
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val nextUp by viewModel.nextUp.collectAsStateWithLifecycle()
     val pageScroll = rememberScrollState()
     val snackbarHostState = remember { SnackbarHostState() }
     var showChapters by rememberSaveable { mutableStateOf(false) }
@@ -170,11 +253,35 @@ fun PlayerScreen(
 
             Spacer(Modifier.height(24.dp))
 
+            // The Up-next countdown lives in the Next row under the scrubber.
+            state.statusMessage?.takeIf { state.upNext == null }?.let { message ->
+                Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (state.phase == PlaybackPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.phase == PlaybackPhase.FAILED) {
+                    androidx.compose.material3.TextButton(onClick = viewModel::togglePlayPause) { Text("Retry playback") }
+                    state.libraryItemId?.let { id ->
+                        androidx.compose.material3.TextButton(onClick = { onOpenBook(id) }) { Text("Choose source or download") }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
             ChapterScrubberBar(
                 state = state,
                 onSeekTo = viewModel::seekTo,
                 onSelectChapter = viewModel::seekToChapter,
             )
+
+            if (nextUp != null || state.upNext != null) {
+                Spacer(Modifier.height(8.dp))
+                NextUpSlot(
+                    nextUp = nextUp,
+                    upNext = state.upNext,
+                    onClearPick = viewModel::clearPlayNext,
+                    onCancelUpNext = viewModel::cancelUpNext,
+                    onPlayUpNextNow = viewModel::playUpNextNow,
+                )
+            }
 
             Spacer(Modifier.height(22.dp))
 
@@ -195,6 +302,9 @@ fun PlayerScreen(
                 onSelectSpeed = viewModel::selectPlaybackSpeed,
                 onSetSleepTimer = viewModel::setSleepTimer,
                 onExtendSleepTimer = viewModel::extendSleepTimer,
+                onSetVolumeBoost = viewModel::setVolumeBoost,
+                onSetEqualizer = viewModel::setEqualizer,
+                onToggleSkipSilence = viewModel::toggleSkipSilence,
                 onOpenNotes = { showBookmarks = true },
                 onOpenChapters = { showChapters = true },
                 pageScroll = pageScroll,
@@ -224,7 +334,7 @@ fun PlayerScreen(
         )
     }
 
-    if (showChapters && state.hasChapters) {
+    if (showChapters && state.canSkipChapter) {
         ChapterSheet(
             chapters = state.chapters,
             currentChapterIndex = state.currentChapterIndex,
@@ -408,10 +518,18 @@ private fun NowPlayingTitleBlock(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(
-                        onClickLabel = "Open chapters list, current chapter $eyebrow",
-                        role = Role.Button,
-                        onClick = onOpenChapters,
+                    // Only a book with more than one chapter has a list behind this label;
+                    // a single whole-book chapter would advertise a sheet that cannot open.
+                    .then(
+                        if (state.canSkipChapter) {
+                            Modifier.clickable(
+                                onClickLabel = "Open chapters list, current chapter $eyebrow",
+                                role = Role.Button,
+                                onClick = onOpenChapters,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )
@@ -691,7 +809,7 @@ private fun TransportControls(
         SkipButton(
             icon = Icons.Filled.SkipPrevious,
             contentDescription = "Previous chapter",
-            enabled = state.hasChapters,
+            enabled = state.canSkipChapter,
             onClick = onPreviousChapter,
         )
         SeekByButton(
@@ -700,7 +818,7 @@ private fun TransportControls(
             contentDescription = "Replay ${state.rewindSeconds} seconds",
             onClick = onReplay,
         )
-        PlayPauseButton(isPlaying = state.isPlaying, onClick = onPlayPause)
+        PlayPauseButton(isPlaying = state.showsPauseButton, onClick = onPlayPause)
         SeekByButton(
             icon = Icons.AutoMirrored.Filled.RotateRight,
             seconds = state.forwardSeconds,
@@ -710,7 +828,7 @@ private fun TransportControls(
         SkipButton(
             icon = Icons.Filled.SkipNext,
             contentDescription = "Next chapter",
-            enabled = state.hasChapters,
+            enabled = state.canSkipChapter,
             onClick = onNextChapter,
         )
     }
@@ -807,6 +925,9 @@ private fun PlayerUtilityChips(
     onSelectSpeed: (Float) -> Unit,
     onSetSleepTimer: (SleepTimerPreset) -> Unit,
     onExtendSleepTimer: () -> Unit,
+    onSetVolumeBoost: (VolumeBoost) -> Unit,
+    onSetEqualizer: (EqualizerSetting) -> Unit,
+    onToggleSkipSilence: () -> Unit,
     onOpenNotes: () -> Unit,
     onOpenChapters: () -> Unit,
     pageScroll: ScrollState,
@@ -837,7 +958,8 @@ private fun PlayerUtilityChips(
             PlayerChip(
                 label = speedLabel,
                 icon = Icons.Filled.Speed,
-                selected = expandedPanel == PlayerOptionPanel.Speed,
+                // A speed other than normal is a setting that's on, like a running sleep timer.
+                selected = expandedPanel == PlayerOptionPanel.Speed || PlaybackUx.isCustomSpeed(state.playbackSpeed),
                 accessibilityLabel = "Playback speed, current $speedLabel",
                 onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.Speed) },
             )
@@ -850,11 +972,35 @@ private fun PlayerUtilityChips(
                 accessibilityLabel = "Sleep timer, ${PlaybackUx.sleepTimerStatus(state)}",
                 onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.SleepTimer) },
             )
+            val boostLabel = if (state.volumeBoost == VolumeBoost.OFF) "Boost" else state.volumeBoost.label
+            PlayerChip(
+                label = boostLabel,
+                icon = Icons.AutoMirrored.Filled.VolumeUp,
+                selected = expandedPanel == PlayerOptionPanel.VolumeBoost || state.volumeBoost != VolumeBoost.OFF,
+                accessibilityLabel = "Volume boost, ${state.volumeBoost.label}",
+                onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.VolumeBoost) },
+            )
+            val eqOn = state.equalizer.preset != EqualizerPreset.OFF
+            PlayerChip(
+                label = if (eqOn) state.equalizer.preset.label else "EQ",
+                icon = Icons.Filled.Equalizer,
+                selected = expandedPanel == PlayerOptionPanel.Equalizer || eqOn,
+                accessibilityLabel = "Equalizer, ${state.equalizer.preset.label}",
+                onClick = { expandedPanel = expandedPanel.toggle(PlayerOptionPanel.Equalizer) },
+            )
+            PlayerChip(
+                label = "Skip silence",
+                icon = Icons.Filled.GraphicEq,
+                selected = state.skipSilence,
+                checked = state.skipSilence,
+                accessibilityLabel = "Skip silence, ${if (state.skipSilence) "on" else "off"}",
+                onClick = onToggleSkipSilence,
+            )
             PlayerChip(
                 label = if (bookmarkCount == 0) "Note" else "Notes $bookmarkCount",
                 icon = Icons.Filled.EditNote,
+                // An action, not a setting: styled like Chapters, never as selected.
                 selected = false,
-                outlined = bookmarkCount == 0,
                 accessibilityLabel = if (bookmarkCount == 0) {
                     "Add a note"
                 } else {
@@ -862,7 +1008,7 @@ private fun PlayerUtilityChips(
                 },
                 onClick = onOpenNotes,
             )
-            if (state.hasChapters) {
+            if (state.canSkipChapter) {
                 PlayerChip(
                     label = chapterFallbackLabel(state.chapters),
                     icon = Icons.AutoMirrored.Filled.FormatListBulleted,
@@ -896,9 +1042,14 @@ private fun PlayerUtilityChips(
                     }
                     PlayerOptionPanel.SleepTimer -> {
                         PlayerChip(
-                            label = "Off",
+                            // Turning off an automatic timer only lasts until tonight's window closes.
+                            label = if (state.sleepTimerIsAutomatic) "Off for tonight" else "Off",
                             selected = state.sleepTimerRemainingMs == null && !state.sleepTimerIsEndOfChapter,
-                            accessibilityLabel = "Turn sleep timer off",
+                            accessibilityLabel = if (state.sleepTimerIsAutomatic) {
+                                "Turn the automatic sleep timer off for tonight. It starts again tomorrow night."
+                            } else {
+                                "Turn sleep timer off"
+                            },
                             onClick = {
                                 onSetSleepTimer(SleepTimerPreset.Off)
                                 expandedPanel = null
@@ -936,8 +1087,50 @@ private fun PlayerUtilityChips(
                             )
                         }
                     }
+                    PlayerOptionPanel.VolumeBoost -> {
+                        VolumeBoost.entries.forEach { boost ->
+                            PlayerChip(
+                                label = boost.label,
+                                selected = boost == state.volumeBoost,
+                                accessibilityLabel = "Set volume boost to ${boost.label}",
+                                onClick = {
+                                    onSetVolumeBoost(boost)
+                                    expandedPanel = null
+                                },
+                            )
+                        }
+                    }
+                    PlayerOptionPanel.Equalizer -> if (state.equalizerAvailable) {
+                        EqualizerPreset.entries.forEach { preset ->
+                            PlayerChip(
+                                label = preset.label,
+                                selected = preset == state.equalizer.preset,
+                                accessibilityLabel = "Set equalizer to ${preset.label}",
+                                onClick = { onSetEqualizer(state.equalizer.copy(preset = preset)) },
+                            )
+                        }
+                        PlayerChip(
+                            label = "This book only",
+                            selected = state.equalizer.forThisBookOnly,
+                            checked = state.equalizer.forThisBookOnly,
+                            accessibilityLabel = "Equalizer for this book only, ${if (state.equalizer.forThisBookOnly) "on" else "off"}",
+                            onClick = { onSetEqualizer(state.equalizer.copy(forThisBookOnly = !state.equalizer.forThisBookOnly)) },
+                        )
+                    }
                     null -> Unit
                 }
+            }
+            if (expandedPanel == PlayerOptionPanel.Equalizer) {
+                EqualizerDetails(state = state, onSetEqualizer = onSetEqualizer)
+            }
+            if (expandedPanel == PlayerOptionPanel.VolumeBoost) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Raises quiet recordings for this book. High boost can distort loud passages.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
 
@@ -948,37 +1141,34 @@ private fun PlayerUtilityChips(
  * Compact chip wording. [PlaybackUx.sleepTimerStatus] reads as a sentence,
  * which is right for a11y but too long for a 38dp chip.
  */
-internal fun sleepTimerChipLabel(state: PlaybackState): String = when {
-    state.sleepTimerIsFading -> "Fading"
-    state.sleepTimerIsEndOfChapter -> "End of chapter"
-    state.sleepTimerRemainingMs == null -> "Sleep"
-    state.sleepTimerRemainingMs <= 0L -> "Stopping"
-    else -> {
-        val minutes = ((state.sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-        if (minutes >= 60L) "${minutes / 60L}h ${minutes % 60L}m".removeSuffix(" 0m") else "${minutes}m"
+internal fun sleepTimerChipLabel(state: PlaybackState): String {
+    val label = when {
+        state.sleepTimerIsFading -> "Fading"
+        state.sleepTimerIsEndOfChapter -> "End of chapter"
+        state.sleepTimerRemainingMs == null -> "Sleep"
+        state.sleepTimerRemainingMs <= 0L -> "Stopping"
+        else -> {
+            val minutes = ((state.sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+            if (minutes >= 60L) "${minutes / 60L}h ${minutes % 60L}m".removeSuffix(" 0m") else "${minutes}m"
+        }
     }
+    // Set by the bedtime window, not by hand.
+    return if (state.sleepTimerIsAutomatic && !state.sleepTimerIsFading) "Auto · $label" else label
 }
 
 @Composable
-private fun PlayerChip(
+internal fun PlayerChip(
     label: String,
     selected: Boolean,
     accessibilityLabel: String = label,
     icon: ImageVector? = null,
-    outlined: Boolean = false,
+    /** An on/off option that is on: a check replaces its icon, as on a Material filter chip. */
+    checked: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val contentColor = if (selected || outlined) Primary else OnSurfaceVariant
-    val borderColor = when {
-        selected -> Primary.copy(alpha = 0.45f)
-        outlined -> Primary.copy(alpha = 0.45f)
-        else -> WhiteOverlay5
-    }
-    val background = when {
-        selected -> Primary.copy(alpha = 0.14f)
-        outlined -> Primary.copy(alpha = 0.08f)
-        else -> SurfaceContainerHigh
-    }
+    val contentColor = if (selected) Primary else OnSurfaceVariant
+    val borderColor = if (selected) Primary.copy(alpha = 0.45f) else WhiteOverlay5
+    val background = if (selected) Primary.copy(alpha = 0.14f) else SurfaceContainerHigh
 
     // 38dp chip centred in a 48dp row so the touch target stays accessible
     // while the visual keeps the mockup's lighter weight.
@@ -999,7 +1189,14 @@ private fun PlayerChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (icon != null) {
+            if (checked) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(15.dp).testTag(PlayerChipCheckTag),
+                )
+            } else if (icon != null) {
                 Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(15.dp))
             }
             Text(
@@ -1012,6 +1209,8 @@ private fun PlayerChip(
         }
     }
 }
+
+internal const val PlayerChipCheckTag = "player_chip_check"
 
 // ─── Chapter sheet ───────────────────────────────────────────────
 
@@ -1171,7 +1370,95 @@ internal fun chapterCountLabel(count: Int): String =
 private enum class PlayerOptionPanel {
     Speed,
     SleepTimer,
+    VolumeBoost,
+    Equalizer,
+}
+
+/** Under the equalizer chips: why it's missing, or Custom's band sliders. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EqualizerDetails(state: PlaybackState, onSetEqualizer: (EqualizerSetting) -> Unit) {
+    Spacer(Modifier.height(6.dp))
+    if (!state.equalizerAvailable) {
+        Text(
+            "The equalizer isn't available on this device.",
+            style = MaterialTheme.typography.bodySmall,
+            color = OnSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        return
+    }
+    Text(
+        if (state.equalizer.forThisBookOnly) "Used for this book only." else "Used for every book without its own setting.",
+        style = MaterialTheme.typography.bodySmall,
+        color = OnSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (state.equalizer.preset != EqualizerPreset.CUSTOM) return
+    // Dragging changes only the sliders; the sound is set when a slider is let go.
+    var levels by remember(state.equalizer.customDb) { mutableStateOf(state.equalizer.customDb) }
+    EqualizerCurves.CUSTOM_FREQUENCIES_HZ.forEachIndexed { band, hz ->
+        val label = if (hz >= 1_000) "${hz / 1_000} kHz" else "$hz Hz"
+        val db = levels[band]
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = OnSurfaceVariant, modifier = Modifier.width(56.dp))
+            Slider(
+                value = db.toFloat(),
+                onValueChange = { value -> levels = levels.toMutableList().also { it[band] = value.roundToInt() } },
+                onValueChangeFinished = { onSetEqualizer(state.equalizer.copy(customDb = levels)) },
+                valueRange = -EqualizerCurves.CUSTOM_RANGE_DB.toFloat()..EqualizerCurves.CUSTOM_RANGE_DB.toFloat(),
+                // No tick dots: 24 of them crowded the track. Values still snap to whole decibels.
+                colors = SliderDefaults.colors(thumbColor = Primary, activeTrackColor = Primary),
+                track = { sliderState -> CenteredTrack(sliderState.value, sliderState.valueRange) },
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = "$label, ${if (db > 0) "+" else ""}$db decibels" },
+            )
+            Text(
+                "${if (db > 0) "+" else ""}$db dB",
+                style = MaterialTheme.typography.labelMedium,
+                color = OnSurface,
+                modifier = Modifier.width(52.dp),
+                textAlign = TextAlign.End,
+            )
+        }
+    }
 }
 
 private fun PlayerOptionPanel?.toggle(panel: PlayerOptionPanel): PlayerOptionPanel? =
     if (this == panel) null else panel
+
+/**
+ * Where an equalizer band's fill starts and ends along the track, as
+ * fractions: from the 0 dB centre to the value, so a flat band shows no
+ * fill and a cut fills leftwards (lens ux-2026-11-01-4).
+ */
+internal fun centeredFill(value: Float, range: ClosedFloatingPointRange<Float>): Pair<Float, Float> {
+    val span = range.endInclusive - range.start
+    if (span <= 0f) return 0.5f to 0.5f
+    val center = ((0f - range.start) / span).coerceIn(0f, 1f)
+    val at = ((value - range.start) / span).coerceIn(0f, 1f)
+    return minOf(center, at) to maxOf(center, at)
+}
+
+/** A slider track filled from 0 dB, with a small mark at the centre. */
+@Composable
+private fun CenteredTrack(value: Float, range: ClosedFloatingPointRange<Float>) {
+    val (from, to) = centeredFill(value, range)
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(16.dp),
+    ) {
+        val y = size.height / 2
+        val thickness = 4.dp.toPx()
+        drawLine(SurfaceContainerHighest, Offset(0f, y), Offset(size.width, y), thickness, StrokeCap.Round)
+        if (to > from) {
+            drawLine(Primary, Offset(size.width * from, y), Offset(size.width * to, y), thickness, StrokeCap.Round)
+        }
+        val center = size.width * centeredFill(0f, range).first
+        drawLine(OnSurfaceVariant, Offset(center, y - 5.dp.toPx()), Offset(center, y + 5.dp.toPx()), 1.5.dp.toPx())
+    }
+}

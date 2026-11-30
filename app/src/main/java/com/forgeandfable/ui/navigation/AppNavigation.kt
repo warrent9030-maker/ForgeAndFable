@@ -1,10 +1,13 @@
 package com.forgeandfable.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.NavOptions
@@ -17,6 +20,8 @@ import com.forgeandfable.ui.screens.discover.DiscoverViewModel
 import com.forgeandfable.ui.screens.home.HomeScreen
 import com.forgeandfable.ui.screens.home.LibraryScreen
 import com.forgeandfable.ui.screens.home.LibraryViewModel
+import com.forgeandfable.ui.screens.opds.OpdsBrowseScreen
+import com.forgeandfable.ui.screens.opds.OpdsBrowseViewModel
 import com.forgeandfable.ui.screens.sources.SourcesScreen
 import com.forgeandfable.ui.screens.sources.SourcesViewModel
 import com.forgeandfable.ui.screens.settings.BackupSettingsScreen
@@ -64,6 +69,7 @@ object Routes {
     const val SETTINGS_BACKUP = "settings/backup"
     const val SETTINGS_PRIVACY = "settings/privacy"
     const val SEARCH = "search"
+    const val DOWNLOADS = "downloads"
     const val PLAYER = "player"
     const val TORBOX_QUEUE = "torbox_queue"
     const val REALDEBRID_QUEUE = "realdebrid_queue"
@@ -71,15 +77,31 @@ object Routes {
     const val BOOK_DETAIL = "bookdetail/{itemId}"
     const val PERSON_DETAIL = "person/{kind}/{name}"
     const val PEOPLE = "people"
+    const val OPDS = "opds/{catalogueId}?url={url}"
 
     fun readerRoute(itemId: Long): String = "reader/$itemId"
     fun bookDetailRoute(itemId: Long): String = "bookdetail/$itemId"
     fun personDetailRoute(kind: String, name: String): String =
         "person/${Uri.encode(kind)}/${Uri.encode(name)}"
+
+    /** A catalogue's page at [url], or its first page. */
+    fun opdsRoute(catalogueId: String, url: String? = null): String =
+        "opds/${Uri.encode(catalogueId)}" + url?.let { "?url=${Uri.encode(it)}" }.orEmpty()
 }
 
-/** Navigate between bottom-nav tabs with state preservation. */
+/**
+ * Navigate between bottom-nav tabs with state preservation.
+ *
+ * A tab already on the back stack (Home always is; Sources is when it was
+ * opened from Settings or a book) is shown by going back to it. Navigating
+ * to it would save the pages above it and then restore them straight away,
+ * so Home kept reopening Sources (lens ux-2026-11-01-1).
+ */
 fun NavHostController.navigateToBottomTab(route: String) {
+    if (runCatching { getBackStackEntry(route) }.isSuccess) {
+        popBackStack(route, inclusive = false)
+        return
+    }
     val options = NavOptions.Builder()
         .setPopUpTo(graph.findStartDestination().id, inclusive = false, saveState = true)
         .setLaunchSingleTop(true)
@@ -87,6 +109,13 @@ fun NavHostController.navigateToBottomTab(route: String) {
         .build()
     navigate(route = route, navOptions = options)
 }
+
+/** The four bottom-bar destinations. */
+private val bottomTabRoutes = setOf(Routes.HOME, Routes.LIBRARY, Routes.DISCOVER, Routes.SOURCES)
+
+/** True when one bottom tab is replacing another, which must not crossfade. */
+private fun isBottomTabSwitch(target: NavBackStackEntry, initial: NavBackStackEntry): Boolean =
+    target.destination.route in bottomTabRoutes && initial.destination.route in bottomTabRoutes
 
 @Composable
 fun AppNavigation(
@@ -96,11 +125,47 @@ fun AppNavigation(
     NavHost(
         navController = navController,
         startDestination = Routes.HOME,
-        enterTransition = { fadeIn(animationSpec = tween(transitionMs)) },
-        exitTransition = { fadeOut(animationSpec = tween(transitionMs)) },
-        popEnterTransition = { fadeIn(animationSpec = tween(transitionMs)) },
-        popExitTransition = { fadeOut(animationSpec = tween(transitionMs)) },
+        // Bottom tabs are siblings of one surface, not pushes into new content,
+        // so they swap without a crossfade. Before this, a tab switch composed
+        // and drew both destinations — the library grid included — for 220 ms.
+        // Push navigation into a detail, player, reader or settings keeps the fade.
+        enterTransition = {
+            if (isBottomTabSwitch(targetState, initialState)) {
+                EnterTransition.None
+            } else {
+                fadeIn(animationSpec = tween(transitionMs))
+            }
+        },
+        exitTransition = {
+            if (isBottomTabSwitch(targetState, initialState)) {
+                ExitTransition.None
+            } else {
+                fadeOut(animationSpec = tween(transitionMs))
+            }
+        },
+        popEnterTransition = {
+            if (isBottomTabSwitch(targetState, initialState)) {
+                EnterTransition.None
+            } else {
+                fadeIn(animationSpec = tween(transitionMs))
+            }
+        },
+        popExitTransition = {
+            if (isBottomTabSwitch(targetState, initialState)) {
+                ExitTransition.None
+            } else {
+                fadeOut(animationSpec = tween(transitionMs))
+            }
+        },
     ) {
+        composable(Routes.DOWNLOADS) {
+            val viewModel: LibraryViewModel = hiltViewModel()
+            com.forgeandfable.ui.screens.home.DownloadsScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onItemClick = { navController.navigate(Routes.bookDetailRoute(it)) },
+            )
+        }
         // ── Home (activity overview) ────────────────────────────
         composable(Routes.HOME) {
             val libraryViewModel: LibraryViewModel = hiltViewModel()
@@ -113,6 +178,8 @@ fun AppNavigation(
                 onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                 onNavigateToDiscover = { navController.navigateToBottomTab(Routes.DISCOVER) },
                 onNavigateToLibrary = { navController.navigateToBottomTab(Routes.LIBRARY) },
+                onNavigateToDownloads = { navController.navigate(Routes.DOWNLOADS) },
+                onNavigateToReader = { itemId -> navController.navigate(Routes.readerRoute(itemId)) },
             )
         }
 
@@ -125,7 +192,6 @@ fun AppNavigation(
                     navController.navigate(Routes.bookDetailRoute(itemId))
                 },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
-                onNavigateToSearch = { navController.navigate(Routes.SEARCH) },
                 onNavigateToDiscover = { navController.navigateToBottomTab(Routes.DISCOVER) },
                 onNavigateToSources = { navController.navigateToBottomTab(Routes.SOURCES) },
                 onNavigateToPeople = { navController.navigate(Routes.PEOPLE) },
@@ -153,6 +219,30 @@ fun AppNavigation(
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToTorBoxQueue = { navController.navigate(Routes.TORBOX_QUEUE) },
                 onNavigateToRealDebridQueue = { navController.navigate(Routes.REALDEBRID_QUEUE) },
+                onOpenOpdsCatalogue = { navController.navigate(Routes.opdsRoute(it)) },
+            )
+        }
+
+        composable(
+            route = Routes.OPDS,
+            arguments = listOf(
+                navArgument("catalogueId") { type = NavType.StringType },
+                navArgument("url") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) { entry ->
+            val catalogueId = entry.arguments?.getString("catalogueId").orEmpty()
+            val viewModel: OpdsBrowseViewModel = hiltViewModel()
+            OpdsBrowseScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onOpenFeed = { url -> navController.navigate(Routes.opdsRoute(catalogueId, url)) },
+                onOpenBook = { itemId, isAudiobook ->
+                    navController.navigate(if (isAudiobook) Routes.bookDetailRoute(itemId) else Routes.readerRoute(itemId))
+                },
             )
         }
 
@@ -277,7 +367,9 @@ fun AppNavigation(
                     navController.navigate(Routes.readerRoute(id))
                 },
                 onNavigateToPlayer = { navController.navigate(Routes.PLAYER) },
-                onNavigateToSources = { navController.navigateToBottomTab(Routes.SOURCES) },
+                // Pushed, as Settings does, so Back returns to this book; switching
+                // tabs dropped it and Back went Home (lens ux-2026-10-27-2).
+                onNavigateToSources = { navController.navigate(Routes.SOURCES) },
                 onNavigateToAuthor = { name -> navController.navigate(Routes.personDetailRoute("author", name)) },
                 onNavigateToNarrator = { name -> navController.navigate(Routes.personDetailRoute("narrator", name)) },
                 onNavigateToBook = { id -> navController.navigate(Routes.bookDetailRoute(id)) },
@@ -313,6 +405,7 @@ fun AppNavigation(
             PlayerScreen(
                 viewModel = playerViewModel,
                 onNavigateBack = { navController.popBackStack() },
+                onOpenBook = { navController.navigate(Routes.bookDetailRoute(it)) },
             )
         }
     }

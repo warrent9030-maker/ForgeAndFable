@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.home
 
+import com.forgeandfable.ui.components.DownloadStatusText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,9 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,9 +95,18 @@ fun HomeScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToDiscover: () -> Unit,
     onNavigateToLibrary: () -> Unit = {},
+    onNavigateToDownloads: () -> Unit = {},
+    onNavigateToReader: (Long) -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
+    // Each of these filters and sorts the whole library. They used to run inline
+    // in composition, so a download-progress tick or a play/pause flip re-sorted
+    // all three rails; now they only re-run when the list itself changes.
+    val allItems = uiState.allItems
+    val recentlyPlayed = remember(allItems) { allItems.recentlyPlayed(limit = 8) }
+    val recentlyAdded = remember(allItems) { allItems.recentlyAdded(limit = 8) }
+    val activeDownloads = remember(allItems) { allItems.activeDownloads(limit = 8) }
 
     Box(modifier = Modifier.fillMaxSize().background(Background)) {
         PullToRefreshBox(
@@ -124,6 +134,12 @@ fun HomeScreen(
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 28.dp),
                 ) {
+                    // Outside the empty branch: a finished restore fills the shelf and
+                    // must still be able to say what came back and what did not.
+                    LibraryBackupCard(
+                        onOpenBackupSettings = onNavigateToSettings,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
                     if (uiState.allItems.isEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         ForgeEmptyState(
@@ -134,12 +150,11 @@ fun HomeScreen(
                             onAction = onNavigateToDiscover,
                         )
                     } else {
-                        val recentlyPlayed = uiState.allItems.recentlyPlayed(limit = 8)
-
                         HomeContinueSection(
                             items = recentlyPlayed,
                             onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
                             onPlayClick = { item -> viewModel.playItem(item) },
+                            onReadClick = { item -> onNavigateToReader(item.id) },
                             streamStartingItemId = uiState.streamStartingItemId,
                         )
 
@@ -155,7 +170,7 @@ fun HomeScreen(
 
                         HomeRailSection(
                             title = "Recently added",
-                            items = uiState.allItems.recentlyAdded(limit = 8),
+                            items = recentlyAdded,
                             emptyMessage = "New imports and downloads show up here.",
                             actionLabel = "See all",
                             onAction = onNavigateToLibrary,
@@ -164,9 +179,12 @@ fun HomeScreen(
 
                         Spacer(Modifier.height(20.dp))
 
+                        androidx.compose.material3.TextButton(onClick = onNavigateToDownloads) {
+                            Text("See all downloads")
+                        }
                         HomeActiveDownloadsSection(
-                            items = uiState.allItems.activeDownloads(limit = 8),
-                            onItemClick = { item -> viewModel.onItemTap(item, onNavigateToBookDetail) },
+                            items = activeDownloads,
+                            onItemClick = { item -> onNavigateToBookDetail(item.id) },
                             onPause = viewModel::pauseDownload,
                             onResume = viewModel::resumeDownload,
                             onCancel = viewModel::cancelDownload,
@@ -276,6 +294,7 @@ fun HomeContinueSection(
     items: List<LibraryWithProgress>,
     onItemClick: (LibraryItemEntity) -> Unit,
     onPlayClick: (LibraryItemEntity) -> Unit = {},
+    onReadClick: (LibraryItemEntity) -> Unit = {},
     streamStartingItemId: Long? = null,
 ) {
     if (items.isEmpty()) {
@@ -284,25 +303,35 @@ fun HomeContinueSection(
         return
     }
 
+    // An ebook picks up in the reader, an audiobook plays; each item is decided on its own.
+    fun open(item: LibraryItemEntity, kind: ContinueKind) =
+        if (kind == ContinueKind.READ) onReadClick(item) else onItemClick(item)
+    fun resume(item: LibraryItemEntity, kind: ContinueKind) =
+        if (kind == ContinueKind.READ) onReadClick(item) else onPlayClick(item)
+
     val hero = items.first()
+    val heroKind = ContinueCardPolicy.kindFor(hero.item)
     HomeContinueHeroCard(
         entry = hero,
+        kind = heroKind,
         isStarting = streamStartingItemId == hero.item.id,
-        onClick = { onItemClick(hero.item) },
-        onPlayClick = { onPlayClick(hero.item) },
+        onClick = { open(hero.item, heroKind) },
+        onActionClick = { resume(hero.item, heroKind) },
     )
 
     val rest = items.drop(1)
     if (rest.isNotEmpty()) {
+        val kinds = rest.map { ContinueCardPolicy.kindFor(it.item) }
         Spacer(Modifier.height(20.dp))
-        ForgeSectionHeader("Recently played")
+        ForgeSectionHeader(ContinueCardPolicy.recentSectionTitle(kinds))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            rest.forEach { entry ->
+            rest.zip(kinds).forEach { (entry, kind) ->
                 RecentlyPlayedRow(
                     entry = entry,
+                    kind = kind,
                     isStarting = streamStartingItemId == entry.item.id,
-                    onClick = { onItemClick(entry.item) },
-                    onPlayClick = { onPlayClick(entry.item) },
+                    onClick = { open(entry.item, kind) },
+                    onActionClick = { resume(entry.item, kind) },
                 )
             }
         }
@@ -312,9 +341,10 @@ fun HomeContinueSection(
 @Composable
 private fun HomeContinueHeroCard(
     entry: LibraryWithProgress,
+    kind: ContinueKind,
     isStarting: Boolean,
     onClick: () -> Unit,
-    onPlayClick: () -> Unit,
+    onActionClick: () -> Unit,
 ) {
     val progress = (entry.progress?.progress ?: 0.0).toFloat().coerceIn(0f, 1f)
     Row(
@@ -346,7 +376,7 @@ private fun HomeContinueHeroCard(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "CONTINUE LISTENING",
+                text = ContinueCardPolicy.heading(kind),
                 style = MaterialTheme.typography.labelSmall,
                 color = Primary,
                 fontWeight = FontWeight.Bold,
@@ -376,12 +406,12 @@ private fun HomeContinueHeroCard(
                         .size(44.dp)
                         .clip(RoundedCornerShape(22.dp))
                         .background(Brush.linearGradient(listOf(PrimaryFixed, PrimaryContainer)))
-                        .clickable(enabled = !isStarting, onClick = onPlayClick),
+                        .clickable(enabled = !isStarting, onClick = onActionClick),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = if (isStarting) "Starting" else "Play ${entry.item.title}",
+                        continueIcon(kind),
+                        contentDescription = if (isStarting) "Starting" else ContinueCardPolicy.actionDescription(kind, entry.item.title),
                         tint = OnPrimary,
                         modifier = Modifier.size(22.dp),
                     )
@@ -515,9 +545,9 @@ fun HomeRailSection(
     }
 }
 
-/** Play badge for started titles, download badge for queued ones; nothing otherwise. */
+/** Started titles show how they continue (read or play), queued ones a download badge; nothing otherwise. */
 private fun railBadgeFor(entry: LibraryWithProgress): ImageVector? = when {
-    (entry.progress?.progress ?: 0.0) > 0.0 -> Icons.Filled.PlayArrow
+    (entry.progress?.progress ?: 0.0) > 0.0 -> continueIcon(ContinueCardPolicy.kindFor(entry.item))
     entry.item.downloadStatus in ActiveDownloadStatuses -> Icons.Filled.Download
     else -> null
 }
@@ -550,7 +580,7 @@ fun HomeActiveDownloadsSection(
         },
     )
     ForgeSectionHeader(
-        title = "Downloading",
+        title = "Downloads",
         actionLabel = when (queueAction) {
             DownloadQueueLevelAction.PAUSE_ALL -> "Pause all"
             DownloadQueueLevelAction.RESUME_ALL -> "Resume all"
@@ -608,13 +638,8 @@ fun HomeActiveDownloadsSection(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (percent == null) {
-                            Text(
-                                downloadStatusLabel(entry.item.downloadStatus),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Primary,
-                            )
-                        } else {
+                        DownloadStatusText(entry.item)
+                        if (percent != null) {
                             Spacer(Modifier.height(8.dp))
                             LinearProgressIndicator(
                                 progress = { entry.item.downloadProgress.coerceIn(0f, 1f) },
@@ -688,9 +713,10 @@ private fun QueueIconButton(
 @Composable
 private fun RecentlyPlayedRow(
     entry: LibraryWithProgress,
+    kind: ContinueKind,
     isStarting: Boolean,
     onClick: () -> Unit,
-    onPlayClick: () -> Unit,
+    onActionClick: () -> Unit,
 ) {
     val progress = (entry.progress?.progress ?: 0.0).toFloat().coerceIn(0f, 1f)
     Row(
@@ -742,17 +768,22 @@ private fun RecentlyPlayedRow(
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .clickable(enabled = !isStarting, onClick = onPlayClick),
+                .clickable(enabled = !isStarting, onClick = onActionClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Filled.PlayArrow,
-                contentDescription = if (isStarting) "Starting" else "Play ${entry.item.title}",
+                continueIcon(kind),
+                contentDescription = if (isStarting) "Starting" else ContinueCardPolicy.actionDescription(kind, entry.item.title),
                 tint = if (isStarting) OnSurfaceVariant else Primary,
                 modifier = Modifier.size(24.dp),
             )
         }
     }
+}
+
+private fun continueIcon(kind: ContinueKind): ImageVector = when (kind) {
+    ContinueKind.READ -> Icons.AutoMirrored.Filled.MenuBook
+    ContinueKind.LISTEN -> Icons.Filled.PlayArrow
 }
 
 @Composable

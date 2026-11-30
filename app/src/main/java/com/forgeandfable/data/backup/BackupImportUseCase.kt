@@ -62,6 +62,17 @@ class BackupImportUseCase @Inject constructor(
                 ?: error("Could not open backup file")
             GZIPInputStream(input).bufferedReader().use { it.readTextLimited(MAX_BACKUP_CHARS) }
         }
+        emit(restore(raw))
+    }
+
+    /**
+     * The automatic copy the app wrote for itself, restored through exactly the
+     * checks a user-picked file goes through: the checksum still has to match and
+     * the payload is sanitized again before it reaches Room.
+     */
+    suspend fun restoreSnapshot(encoded: String): BackupImportSummary = restore(encoded)
+
+    private suspend fun restore(raw: String): BackupImportSummary {
         val file = BackupJsonCodec.decodeFile(raw)
         val rawPayload = BackupJsonCodec.json.parseToJsonElement(raw).jsonObject["payload"]
             ?: error("Backup payload is missing.")
@@ -74,10 +85,9 @@ class BackupImportUseCase @Inject constructor(
         require(validationErrors.isEmpty()) { validationErrors.joinToString("\n") }
 
         val safePayload = BackupSanitizer.sanitizePayload(file.payload)
-        val summary = db.withTransaction {
+        return db.withTransaction {
             importPayload(safePayload)
         }
-        emit(summary)
     }
 
     internal suspend fun importPayload(payload: BackupPayloadDto): BackupImportSummary {
@@ -117,6 +127,9 @@ class BackupImportUseCase @Inject constructor(
                     // A link the user made on this device outlives a restore that
                     // simply has nothing to say about editions.
                     editionGroupId = dto.editionGroupId ?: match.editionGroupId,
+                    streamPrepareTorrentId = match.streamPrepareTorrentId,
+                    streamPrepareProvider = match.streamPrepareProvider,
+                    streamPrepareStartedAt = match.streamPrepareStartedAt,
                 )
                 libraryItemDao.update(mergedEntity)
                 idMap[dto.id] = match.id
@@ -167,12 +180,32 @@ class BackupImportUseCase @Inject constructor(
 
         payload.bookmarks.forEach { dto ->
             val newItemId = idMap[dto.libraryItemId] ?: run { recordSkip("bookmarks"); return@forEach }
-            bookmarkDao.insertBookmark(dto.toEntity(libraryItemId = newItemId))
+            // Restoring onto a library that already holds this bookmark (the same
+            // backup imported twice, or a restore onto the original device) must
+            // not double it. The copy already here wins: it may carry a newer note.
+            val bookmark = dto.toEntity(libraryItemId = newItemId)
+            val alreadyPresent = bookmarkDao.countBookmarksAt(
+                itemId = newItemId,
+                mediaType = bookmark.mediaType,
+                positionMs = bookmark.positionMs,
+                chapterIndex = bookmark.chapterIndex,
+                pageNumber = bookmark.pageNumber,
+                scrollFraction = bookmark.scrollFraction,
+            ) > 0
+            if (!alreadyPresent) bookmarkDao.insertBookmark(bookmark)
         }
 
         payload.highlights.forEach { dto ->
             val newItemId = idMap[dto.libraryItemId] ?: run { recordSkip("highlights"); return@forEach }
-            bookmarkDao.insertHighlight(dto.toEntity(libraryItemId = newItemId))
+            val highlight = dto.toEntity(libraryItemId = newItemId)
+            val alreadyPresent = bookmarkDao.countHighlightsAt(
+                itemId = newItemId,
+                chapterIndex = highlight.chapterIndex,
+                pageNumber = highlight.pageNumber,
+                selectedText = highlight.selectedText,
+                locator = highlight.locator,
+            ) > 0
+            if (!alreadyPresent) bookmarkDao.insertHighlight(highlight)
         }
 
         val collectionMap = mutableMapOf<Long, Long>()

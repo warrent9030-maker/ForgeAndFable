@@ -1,6 +1,9 @@
 package com.forgeandfable.domain.player
 
+import androidx.media3.session.MediaConstants
+import kotlinx.coroutines.withTimeoutOrNull
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
@@ -25,21 +28,29 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.asListenableFuture
 import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
-/** Media browse callback for Android Auto / Android Automotive OS. */
+/**
+ * Media browse callback for Android Auto / Android Automotive OS, and the
+ * session callback that resumes playback when the app isn't running.
+ */
 class CarMediaSessionCallback @Inject constructor(
     @ApplicationContext private val context: Context,
     libraryRepository: LibraryRepository,
-    playerManager: ForgePlayerManager,
+    private val playerManager: ForgePlayerManager,
     audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
+    upNextPreferences: UpNextPreferences,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val controller = CarMediaRequestController(
         observeItems = { libraryRepository.observeAll().first().map { it.item } },
         getItem = libraryRepository::getById,
-        getProgressMs = { libraryRepository.getProgress(it)?.positionMs },
+        // A finished book restarts from the beginning; see AudiobookPlaybackCoordinator.
+        getProgressMs = { id ->
+            libraryRepository.getProgress(id)?.let { if (it.isCompleted) 0L else it.positionMs }
+        },
         prepare = audiobookPlaybackCoordinator::prepareDefault,
         startPlayback = { preparation, seekToMs, refreshDescriptor ->
             playerManager.loadAndPlay(
@@ -55,8 +66,33 @@ class CarMediaSessionCallback @Inject constructor(
         },
     )
 
+    private val resumption = PlaybackResumptionController(
+        allProgress = libraryRepository::allProgress,
+        getItem = libraryRepository::getById,
+        getProgress = libraryRepository::getProgress,
+        upNextPickId = { upNextPreferences.explicitNextId },
+        loadedItemId = { playerManager.playbackState.value.libraryItemId },
+        prepare = { audiobookPlaybackCoordinator.prepareDefault(it) },
+        load = { preparation, positionMs ->
+            playerManager.loadAndPlay(
+                urls = preparation.urls,
+                title = preparation.source.title,
+                author = preparation.source.author,
+                coverUrl = preparation.source.coverUrl,
+                seekToMs = positionMs,
+                libraryItemId = preparation.source.id,
+                partDurationsMs = preparation.partDurationsMs,
+                playWhenReady = false,
+                refreshDescriptor = preparation.refreshDescriptor,
+            )
+        },
+    )
+
     companion object {
         const val ROOT_ID = "__ROOT__"
+
+        /** A slow stream resolution must not hold the media button or the boot card for long. */
+        private const val RESUMPTION_TIMEOUT_MS = 10_000L
     }
 
     fun cancel() = scope.cancel()
@@ -180,6 +216,28 @@ class CarMediaSessionCallback @Inject constructor(
             )
         }.asListenableFuture()
     }
+
+    /**
+     * Play on headphones or the system media card while the app isn't running,
+     * and the resume card Android builds at boot (idea-2026-10-29-2). Loads the
+     * book to resume, paused, through the normal player path, then hands Media3
+     * exactly what is on the player. A failed future means "nothing to resume":
+     * Media3 then does nothing.
+     */
+    @OptIn(UnstableApi::class)
+    override fun onPlaybackResumption(
+        mediaSession: MediaSession,
+        controller: MediaSession.ControllerInfo,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.async {
+        val target = withTimeoutOrNull(RESUMPTION_TIMEOUT_MS) { resumption.loadTarget() }
+            ?: throw UnsupportedOperationException("Nothing to resume")
+        val player = mediaSession.player
+        check(PlaybackResumptionPlayer.isLoadedAudiobook(player, playerManager.exoPlayer)) { "Nothing to resume" }
+        val items = (0 until player.mediaItemCount).map { index ->
+            ResumptionMediaItems.withCompletion(player.getMediaItemAt(index), target.progress)
+        }
+        MediaSession.MediaItemsWithStartPosition(items, player.currentMediaItemIndex, player.currentPosition)
+    }.asListenableFuture()
 
     @OptIn(UnstableApi::class)
     override fun onSetMediaItems(
@@ -336,10 +394,11 @@ private object CarPlayableMediaPolicy {
     fun build(item: LibraryItemEntity, urls: List<String>): List<MediaItem> {
         val playable = PlaybackDescriptorRestorePolicy.playableUrls(urls) ?: return emptyList()
         return playable.mapIndexed { index, url ->
-            val uri = if (url.startsWith("/")) android.net.Uri.fromFile(java.io.File(url)) else url.toUri()
             MediaItem.Builder()
                 .setMediaId(AutoPlaybackResolver.partMediaId(item.id, index))
-                .setUri(uri)
+                .apply {
+                    if (url.startsWith("/")) setUri(Uri.fromFile(File(url))) else setUri(url)
+                }
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(item.title)
@@ -355,5 +414,17 @@ private object CarPlayableMediaPolicy {
                 )
                 .build()
         }
+    }
+}
+
+/** The resume card shows how far through the book the user is. */
+internal object ResumptionMediaItems {
+    @OptIn(UnstableApi::class)
+    fun withCompletion(item: MediaItem, progress: Double): MediaItem {
+        val extras = android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle.EMPTY).apply {
+            putDouble(MediaConstants.EXTRAS_KEY_COMPLETION_PERCENTAGE, progress.coerceIn(0.0, 1.0))
+            putInt(MediaConstants.EXTRAS_KEY_COMPLETION_STATUS, MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED)
+        }
+        return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
     }
 }

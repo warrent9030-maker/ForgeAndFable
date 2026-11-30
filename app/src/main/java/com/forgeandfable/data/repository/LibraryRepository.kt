@@ -27,6 +27,9 @@ import com.forgeandfable.domain.model.Progress
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -43,6 +46,10 @@ class LibraryRepository(
     private val listeningPositionHistoryDao: ListeningPositionHistoryDao,
     private val chapterDao: ChapterDao,
 ) {
+    private val finishedItemEvents = MutableSharedFlow<Long>(extraBufferCapacity = 16)
+
+    /** Emits a book's id when saved progress first marks it finished. */
+    val finishedItems: SharedFlow<Long> = finishedItemEvents.asSharedFlow()
 
     // ── Library items ────────────────────────────────────────────
 
@@ -68,11 +75,30 @@ class LibraryRepository(
     suspend fun getDownloadedItems(): List<LibraryItemEntity> =
         libraryItemDao.getDownloadedItems()
 
-    fun search(query: String): Flow<List<LibraryItemEntity>> =
-        libraryItemDao.search(query)
+    fun search(
+        query: String,
+        limit: Int = LIBRARY_SEARCH_RESULT_LIMIT,
+    ): Flow<List<LibraryItemEntity>> = libraryItemDao.search(query, limit)
 
-    fun searchWithProgress(query: String): Flow<List<LibraryWithProgress>> =
-        libraryItemDao.searchWithProgress(query)
+    /**
+     * Library search constrained to the visible view, then bounded.
+     *
+     * [mediaType] is the open tab and the two flags mirror the finished filter,
+     * so the bound applies after filtering and a filtered tab keeps its matches.
+     */
+    fun searchWithProgress(
+        query: String,
+        mediaType: MediaType? = null,
+        includeFinished: Boolean = true,
+        includeUnfinished: Boolean = true,
+        limit: Int = LIBRARY_SEARCH_RESULT_LIMIT,
+    ): Flow<List<LibraryWithProgress>> = libraryItemDao.searchWithProgress(
+        query = query,
+        mediaType = mediaType?.name,
+        includeFinished = includeFinished,
+        includeUnfinished = includeUnfinished,
+        limit = limit,
+    )
 
     fun observeAuthors(): Flow<List<String>> = observeAll().map { entries ->
         entries.flatMap { splitPeople(it.item.author) }.distinctBy(String::lowercase).sortedBy(String::lowercase)
@@ -110,6 +136,33 @@ class LibraryRepository(
 
     suspend fun update(item: LibraryItemEntity) =
         libraryItemDao.update(item.sanitizeProviderData())
+
+    /**
+     * Persists a transfer worker's view of [item] without touching anything the
+     * worker does not own. The worker's copy of the row can be minutes or hours
+     * old by the time it is written back.
+     */
+    suspend fun updateTransferState(item: LibraryItemEntity) {
+        val safe = item.sanitizeProviderData()
+        libraryItemDao.updateTransferState(
+            id = safe.id,
+            mediaType = safe.mediaType,
+            format = safe.format,
+            fileSize = safe.fileSize,
+            remoteUrl = safe.remoteUrl,
+            localFilePath = safe.localFilePath,
+            localPartPaths = safe.localPartPaths,
+            torBoxAudioParts = safe.torBoxAudioParts,
+            torBoxTorrentId = safe.torBoxTorrentId,
+            torBoxFileId = safe.torBoxFileId,
+            realDebridTorrentId = safe.realDebridTorrentId,
+            realDebridFileId = safe.realDebridFileId,
+            downloadStatus = safe.downloadStatus,
+            downloadError = safe.downloadError,
+            retryCount = safe.retryCount,
+            downloadCancellationRequested = safe.downloadCancellationRequested,
+        )
+    }
 
     suspend fun updateAudiobookDeliveryOverride(itemId: Long, value: String?) =
         libraryItemDao.updateAudiobookDeliveryOverride(itemId, value)
@@ -325,10 +378,25 @@ class LibraryRepository(
     suspend fun getProgress(itemId: Long): ProgressEntity? =
         progressDao.getByItemId(itemId)
 
+    suspend fun allProgress(): List<ProgressEntity> = progressDao.getAllSync()
+
     suspend fun upsertProgress(progress: ProgressEntity) =
         progressDao.upsert(progress)
 
-    /** Save progress and update the parent item's lastOpenedAt in one shot. */
+    /**
+     * Records that the user opened, resumed, paused or closed this book, which
+     * is what "recently opened" and the library's default order mean.
+     *
+     * Deliberately separate from [saveProgress]: `last_opened_at` is the first
+     * column in every library `ORDER BY`, so rewriting it on a ten-second
+     * position tick re-queries and re-sorts the whole grid while a book plays.
+     * Progress keeps the position; this keeps the opening.
+     */
+    suspend fun markOpened(itemId: Long) {
+        libraryItemDao.updateLastOpenedAt(itemId, System.currentTimeMillis())
+    }
+
+    /** Save progress. Completion state changes here; "recently opened" does not. */
     suspend fun saveProgress(
         itemId: Long,
         progress: Double,
@@ -337,30 +405,32 @@ class LibraryRepository(
         chapterIndex: Int = 0,
         currentChapter: String? = null,
     ) {
+        // The book can be removed while the player or reader still holds it;
+        // a progress row for a missing item would fail its foreign key.
+        val item = libraryItemDao.getById(itemId) ?: return
         val existing = progressDao.getByItemId(itemId)
+        val now = System.currentTimeMillis()
         val entity = (existing ?: ProgressEntity(libraryItemId = itemId)).copy(
             progress = progress,
             positionMs = positionMs,
             currentPage = currentPage,
             chapterIndex = chapterIndex,
             currentChapter = currentChapter,
-            lastUpdatedAt = System.currentTimeMillis(),
+            lastUpdatedAt = now,
             isCompleted = progress >= 1.0,
             // This is a first-hand position, so it supersedes any mirror that
             // an edition peer previously wrote here.
             mirroredFromItemId = null,
         )
         progressDao.upsert(entity)
-        val item = libraryItemDao.getById(itemId)
-        item?.let {
-            libraryItemDao.update(
-                it.copy(
-                    lastOpenedAt = System.currentTimeMillis(),
-                    isFinished = progress >= 1.0,
-                ).sanitizeProviderData(),
-            )
+        // Only write the completion flag when it actually flips, so a position
+        // tick does not invalidate the `library_items` observers at all.
+        val finished = progress >= 1.0
+        if (item.isFinished != finished) {
+            libraryItemDao.updateFinishedState(itemId, finished)
+            if (finished) finishedItemEvents.tryEmit(itemId)
         }
-        item?.editionGroupId?.let { mirrorProgressToEditions(entity, it, itemId) }
+        item.editionGroupId?.let { mirrorProgressToEditions(entity, it, itemId) }
     }
 
     // ── Linked editions ──────────────────────────────────────────
@@ -503,6 +573,18 @@ class LibraryRepository(
 
     fun LibraryItemEntity.toDomainWithProgress(progress: ProgressEntity?): LibraryItem =
         toDomain().copy(progress = progress?.progress ?: 0.0)
+
+    companion object {
+        /**
+         * Most rows one search may return, newest first.
+         *
+         * Chosen well above what a phone screen shows so a keystroke result is
+         * never visibly clipped during normal use, but small enough that the
+         * query stays bounded: the search predicate is an unindexable substring
+         * match, so the only way to keep it cheap is to stop reading early.
+         */
+        const val LIBRARY_SEARCH_RESULT_LIMIT = 200
+    }
 }
 
 fun splitPeople(value: String): List<String> =

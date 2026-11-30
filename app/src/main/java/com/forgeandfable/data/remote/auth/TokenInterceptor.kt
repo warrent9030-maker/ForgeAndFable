@@ -1,5 +1,6 @@
 package com.forgeandfable.data.remote.auth
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.Response
@@ -42,6 +43,12 @@ interface DebridTokenProvider {
 
 /** TorBox compatibility wrapper for existing call sites. */
 interface TokenProvider : DebridTokenProvider {
+    /**
+     * Emits the credential revision, not the credentials themselves, on subscription and after writes.
+     * Rapid writes may be conflated; observers should re-read the current credentials.
+     */
+    val tokenChanges: Flow<Long>
+
     suspend fun getToken(): String?
     suspend fun saveToken(token: String)
     suspend fun clearToken()

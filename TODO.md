@@ -5,7 +5,7 @@ This file lists work that is genuinely not complete. Implemented features belong
 ## Validation and operations
 
 - Add broader device coverage for Media3 service restoration, WorkManager recovery, notification actions, FileProvider sharing, and reader flows.
-- Add a protected production signing/distribution workflow; current release APKs are unsigned and CI publishes a debug alpha build.
+- Production signing: the build now refuses an unsigned or already-used release artifact (`validateReleaseInputs`, `verifyReleaseBundle`, `release/shipped-version-code.txt`). What remains is on the upload machine, not in the repository: keep the upload keystore outside the repo, set `FORGE_RELEASE_STORE_FILE`, `FORGE_RELEASE_STORE_PASSWORD`, `FORGE_RELEASE_KEY_ALIAS` and `FORGE_RELEASE_KEY_PASSWORD` (or `keystore.properties`), enrol Play App Signing on the first Console upload, and raise `release/shipped-version-code.txt` after each upload. See BUILD.md, "Play upload signing". CI still publishes only the debug alpha build.
 
 ## Boundaries
 

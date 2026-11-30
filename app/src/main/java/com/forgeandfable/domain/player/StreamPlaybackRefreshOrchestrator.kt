@@ -17,6 +17,8 @@ internal interface PlayerErrorRecoveryPort {
     suspend fun load(request: PlayerRecoveryLoadRequest)
 }
 
+internal enum class PlaybackRecoveryOutcome { RECOVERED, FAILED, SUPERSEDED, NOT_ELIGIBLE }
+
 /** Exact stream-error recovery controller owned and invoked by [ForgePlayerManager]. */
 internal class ForgePlayerErrorRecoveryController(
     private val session: StreamRefreshSessionController,
@@ -27,19 +29,20 @@ internal class ForgePlayerErrorRecoveryController(
 ) {
     fun beginExplicitLoad(descriptor: StreamRefreshDescriptor?): Long = session.beginExplicitLoad(descriptor)
 
-    suspend fun recover(error: PlaybackException, playWhenReady: Boolean): Boolean {
-        if (!shouldRefresh(error)) return false
-        val attempt = session.claimRefresh(port.currentBookPositionMs()) ?: return false
+    suspend fun recover(error: PlaybackException, playWhenReady: Boolean): PlaybackRecoveryOutcome {
+        if (!shouldRefresh(error)) return PlaybackRecoveryOutcome.NOT_ELIGIBLE
+        val attempt = session.claimRefresh(port.currentBookPositionMs()) ?: return PlaybackRecoveryOutcome.NOT_ELIGIBLE
         val refreshed = try {
             port.resolve(attempt.descriptor) as? AudiobookStreamResult.Playable
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (_: Exception) {
             null
-        } ?: return true
+        } ?: return if (session.owns(attempt)) PlaybackRecoveryOutcome.FAILED else PlaybackRecoveryOutcome.SUPERSEDED
         currentCoroutineContext().ensureActive()
-        if (!session.owns(attempt) || refreshed.urls.isEmpty() || refreshed.urls.any(String::isBlank)) return true
-        if (!session.acceptRefreshReload(attempt, refreshed.refreshDescriptor)) return true
+        if (!session.owns(attempt)) return PlaybackRecoveryOutcome.SUPERSEDED
+        if (refreshed.urls.isEmpty() || refreshed.urls.any(String::isBlank)) return PlaybackRecoveryOutcome.FAILED
+        if (!session.acceptRefreshReload(attempt, refreshed.refreshDescriptor)) return PlaybackRecoveryOutcome.SUPERSEDED
         port.load(
             PlayerRecoveryLoadRequest(
                 playable = refreshed,
@@ -48,6 +51,6 @@ internal class ForgePlayerErrorRecoveryController(
                 playWhenReady = playWhenReady,
             ),
         )
-        return true
+        return PlaybackRecoveryOutcome.RECOVERED
     }
 }

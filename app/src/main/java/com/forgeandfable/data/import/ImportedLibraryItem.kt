@@ -13,12 +13,14 @@ data class ImportedLibraryItem(
     val sizeBytes: Long,
     val sourceId: String,
     val warnings: List<String> = emptyList(),
-    /** Per-file audio metadata, parallel to [copiedPaths]. Empty for ebooks. */
+    /** Per-file metadata, parallel to [copiedPaths]: audio tags, or an ebook's own title and author. */
     val perFileMetadata: List<AudioFileMetadata> = emptyList(),
     /** Tag-derived title from the first part, if any; used to override filename parsing. */
     val tagTitle: String? = null,
     /** Tag-derived author from the first part, if any. */
     val tagAuthor: String? = null,
+    /** `file://` URL of the embedded cover saved on import, if the file had one. */
+    val coverUrl: String? = null,
 ) {
     /** Sum of per-file durations in ms. 0 when no metadata was read. */
     val totalDurationMs: Long

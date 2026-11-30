@@ -6,12 +6,12 @@ import org.junit.Test
 
 class ReaderFormatSupportTest {
 
-
     @Test
-    fun azw3ReturnsActionableUnsupportedMessage() {
-        val message = unsupportedReaderFormatMessage(MediaFormat.AZW3)
+    fun unsupportedFormatGetsAnActionableMessage() {
+        val message = unsupportedReaderFormatMessage(MediaFormat.UNKNOWN)
 
-        assertTrue(message.contains("AZW3"))
-        assertTrue(message.contains("EPUB or PDF"))
+        assertTrue(message.contains("UNKNOWN"))
+        // AZW3 now opens, so it is offered as an alternative rather than refused.
+        assertTrue(message.contains("EPUB, AZW3, MOBI or PDF"))
     }
 }

@@ -18,6 +18,8 @@ data class LocalImportSummary(
     val importedCount: Int,
     val duplicateCount: Int,
     val failures: List<String>,
+    /** Library ids of the books imported, repaired or already present, in import order. */
+    val itemIds: List<Long> = emptyList(),
 ) {
     val hasWork: Boolean = importedCount > 0 || duplicateCount > 0 || failures.isNotEmpty()
 }
@@ -34,6 +36,7 @@ class ImportLocalFilesUseCase @Inject constructor(
         var importedCount = 0
         var duplicateCount = 0
         val failures = result.failures.toMutableList()
+        val itemIds = mutableListOf<Long>()
 
         result.items.forEachIndexed { index, imported ->
             onProgress(if (result.items.isEmpty()) 1f else index.toFloat() / result.items.size)
@@ -44,21 +47,28 @@ class ImportLocalFilesUseCase @Inject constructor(
                     // file on disk — most likely a stub left behind by a backup restore (backups
                     // never include local files). Repair it in place instead of silently
                     // discarding the file the user just re-imported.
+                    val repaired = repairLibraryItem(existing, imported)
                     runCatching {
                         db.withTransaction {
-                            libraryRepository.update(repairLibraryItem(existing, imported))
+                            libraryRepository.update(repaired)
                             persistChapters(existing.id, imported)
                         }
                     }.fold(
-                        onSuccess = { importedCount++ },
+                        onSuccess = {
+                            importedCount++
+                            itemIds += existing.id
+                            // The stub kept a cover of its own.
+                            if (repaired.coverUrl != imported.coverUrl) localFileImporter.discardCover(imported.coverUrl)
+                        },
                         onFailure = { error ->
-                            imported.copiedPaths.forEach { path -> File(path).delete() }
+                            discardFiles(imported)
                             failures += "${imported.title}: ${error.message ?: "could not repair existing entry"}"
                         },
                     )
                 } else {
                     duplicateCount++
-                    imported.copiedPaths.forEach { path -> File(path).delete() }
+                    itemIds += existing.id
+                    discardFiles(imported)
                 }
                 return@forEachIndexed
             }
@@ -67,22 +77,24 @@ class ImportLocalFilesUseCase @Inject constructor(
             runCatching {
                 db.withTransaction {
                     val duplicate = libraryRepository.findBySource(ContentSource.LOCAL.name, imported.sourceId)
-                    if (duplicate != null) return@withTransaction false
+                    if (duplicate != null) return@withTransaction -duplicate.id
                     val newId = libraryRepository.insert(entity)
                     persistChapters(newId, imported)
-                    true
+                    newId
                 }
             }.fold(
-                onSuccess = { inserted ->
-                    if (inserted) {
+                onSuccess = { id ->
+                    // A negative id is the duplicate that won a race with this insert.
+                    itemIds += kotlin.math.abs(id)
+                    if (id > 0) {
                         importedCount++
                     } else {
                         duplicateCount++
-                        imported.copiedPaths.forEach { path -> File(path).delete() }
+                        discardFiles(imported)
                     }
                 },
                 onFailure = { error ->
-                    imported.copiedPaths.forEach { path -> File(path).delete() }
+                    discardFiles(imported)
                     failures += "${imported.title}: ${error.message ?: "could not be added to library"}"
                 },
             )
@@ -93,7 +105,13 @@ class ImportLocalFilesUseCase @Inject constructor(
             importedCount = importedCount,
             duplicateCount = duplicateCount,
             failures = failures,
+            itemIds = itemIds,
         )
+    }
+
+    private fun discardFiles(imported: ImportedLibraryItem) {
+        imported.copiedPaths.forEach { path -> File(path).delete() }
+        localFileImporter.discardCover(imported.coverUrl)
     }
 
     private suspend fun persistChapters(itemId: Long, imported: ImportedLibraryItem) {
@@ -119,6 +137,7 @@ class ImportLocalFilesUseCase @Inject constructor(
             description = warnings.joinToString("\n"),
             mediaType = mediaType,
             format = format,
+            coverUrl = coverUrl,
             source = ContentSource.LOCAL,
             sourceId = sourceId,
             fileSize = sizeBytes,
@@ -152,4 +171,6 @@ internal fun repairLibraryItem(existing: LibraryItemEntity, imported: ImportedLi
         localPartDurationsMs = imported.encodeLocalPartDurationsMs(),
         downloadStatus = DownloadStatus.DOWNLOADED,
         downloadError = null,
+        // A restored stub has no local cover (backups drop them); take the file's own.
+        coverUrl = existing.coverUrl ?: imported.coverUrl,
     )

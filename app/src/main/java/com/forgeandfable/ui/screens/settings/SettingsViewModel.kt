@@ -8,6 +8,10 @@ import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.backup.BackupExportUseCase
 import com.forgeandfable.data.backup.BackupImportSummary
 import com.forgeandfable.data.backup.BackupImportUseCase
+import com.forgeandfable.data.backup.LibrarySnapshotStore
+import com.forgeandfable.data.backup.RestoreFromSnapshotUseCase
+import com.forgeandfable.data.backup.RestoredDownloadQueue
+import com.forgeandfable.data.backup.SnapshotSummary
 import com.forgeandfable.data.localimport.LocalImportScheduler
 import com.forgeandfable.data.localimport.LocalImportSummary
 import com.forgeandfable.data.localimport.LocalImportWorker
@@ -19,16 +23,27 @@ import com.forgeandfable.data.repository.DebridAudioParts
 import com.forgeandfable.data.repository.LibraryRepository
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.data.download.DownloadRemovalPreferences
+import com.forgeandfable.data.storage.ManagedStorageRoots
+import com.forgeandfable.data.storage.StorageFormatting
 import com.forgeandfable.data.storage.StorageManager
-import com.forgeandfable.domain.download.DebridDownloadRetryWorker
-import com.forgeandfable.domain.model.DownloadStatus
+import com.forgeandfable.domain.player.UpNextPreferences
 import com.forgeandfable.data.storage.DownloadRecordFileState
 import com.forgeandfable.data.storage.classifyDownloadRecordFiles
 import com.forgeandfable.domain.player.AudiobookDeliveryPreference
+import com.forgeandfable.domain.player.BedtimeSleepTimer
+import com.forgeandfable.domain.player.BedtimeTimerSettings
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import com.forgeandfable.domain.player.ResumeRewindResolver
 import com.forgeandfable.domain.export.KindleEmailValidator
+import com.forgeandfable.domain.epub.ReaderLineSpacing
+import com.forgeandfable.domain.epub.ReaderMargin
+import com.forgeandfable.domain.epub.ReaderTheme
+import com.forgeandfable.domain.readaloud.ReadAloudController
+import com.forgeandfable.domain.readaloud.ReadAloudPreferences
+import com.forgeandfable.domain.readaloud.ReadAloudVoice
+import com.forgeandfable.ui.screens.reader.ReaderThemePreferences
 import com.forgeandfable.ui.screens.stats.StatsCalculator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -57,17 +72,28 @@ data class SettingsUiState(
     val forwardSeconds: Int = 10,
     val fontSize: Int = 16,
     val fontFamily: String = "Inter",
+    val readerTheme: ReaderTheme = ReaderTheme.DARK,
+    val readerMargin: ReaderMargin = ReaderMargin.NORMAL,
+    val readerLineSpacing: ReaderLineSpacing = ReaderLineSpacing.NORMAL,
+    val readAloudRate: Float = ReadAloudPreferences.DEFAULT_RATE,
+    /** Null lets the app choose an offline voice. */
+    val readAloudVoiceName: String? = null,
+    /** Loaded when the voice picker opens; null until then. */
+    val readAloudVoices: List<ReadAloudVoice>? = null,
     val dailyPageGoalText: String = "0",
     val dailyMinutesGoalText: String = "0",
     val weeklyPageGoalText: String = "0",
     val weeklyMinutesGoalText: String = "0",
     val allowMobileDataDownloads: Boolean = false,
+    val removeDownloadsWhenFinished: Boolean = false,
+    val continueToNextInSeries: Boolean = true,
     val audiobookDeliveryPreference: AudiobookDeliveryPreference = AudiobookDeliveryPreference.STREAM_FIRST,
     val loudnessNormalizationEnabled: Boolean = true,
     val shakeResetEnabled: Boolean = false,
     val shakeResetWindowStart: Int = 22,  // default 10pm
     val shakeResetWindowEnd: Int = 7,     // default 7am
     val fadeOutAtChapterEnd: Boolean = false,
+    val bedtimeTimer: BedtimeTimerSettings = BedtimeTimerSettings(),
     val kindleEmail: String = "",
     val kindleEmailError: String? = null,
     val isSaving: Boolean = false,
@@ -89,6 +115,9 @@ data class SettingsUiState(
 data class BackupState(
     val isExporting: Boolean = false,
     val isImporting: Boolean = false,
+    /** The automatic copy on this device, when there is one to restore from Settings. */
+    val snapshot: SnapshotSummary? = null,
+    val isRestoringSnapshot: Boolean = false,
     val progress: Float = 0f,
     val lastBackupAt: Long? = null,
     val importSummary: BackupImportSummary? = null,
@@ -98,6 +127,12 @@ data class BackupState(
 
 data class StorageState(
     val totalSizeBytes: Long = 0L,
+    /** What "Clear all downloads" deletes: the listed downloads plus [unlinkedSizeBytes]. */
+    val clearableSizeBytes: Long = 0L,
+    /** Files in the downloads folder that belong to no book, listed as a row of their own. */
+    val unlinkedFiles: List<String> = emptyList(),
+    val unlinkedSizeBytes: Long = 0L,
+    val showRemoveUnlinkedConfirmation: Boolean = false,
     val downloadedItemCount: Int = 0,
     val activeDownloadCount: Int = 0,
     val downloadedItems: List<StorageItemState> = emptyList(),
@@ -109,8 +144,48 @@ data class StorageState(
     val repairingItemId: Long? = null,
     val showRepairAllConfirmation: Boolean = false,
     val showClearAllConfirmation: Boolean = false,
+    /** The download row whose "Remove download?" confirmation is showing. */
+    val pendingClearItemId: Long? = null,
     val error: String? = null,
-)
+) {
+    /** Rows "Clear all downloads" acts on: everything except imports. */
+    val clearableItemCount: Int get() = downloadedItems.count { !it.isImported }
+
+    val clearableItemLabel: String
+        get() = if (clearableItemCount == 1) "1 download" else "$clearableItemCount downloads"
+
+    val unlinkedFileLabel: String
+        get() = if (unlinkedFiles.size == 1) "1 file" else "${unlinkedFiles.size} files"
+
+    val canClearAll: Boolean get() = clearableItemCount > 0 || unlinkedFiles.isNotEmpty()
+
+    /**
+     * The "Clear all downloads?" summary. Its sizes add up to the rows listed;
+     * it used to give the whole folder's size next to the row count, so an
+     * unlisted leftover file doubled the figure (lens ux-2026-10-30-4).
+     */
+    val clearAllSummary: String
+        get() {
+            val removed = when {
+                unlinkedFiles.isEmpty() -> "$clearableItemLabel and ${StorageFormatting.formatFileSize(clearableSizeBytes)}"
+                clearableItemCount == 0 -> "${StorageFormatting.formatFileSize(unlinkedSizeBytes)} of unlinked files"
+                else -> "$clearableItemLabel (${StorageFormatting.formatFileSize(clearableSizeBytes - unlinkedSizeBytes)}) and " +
+                    "${StorageFormatting.formatFileSize(unlinkedSizeBytes)} of unlinked files"
+            }
+            return "$removed will be removed from this device. Library entries stay in your library. Imported files are kept."
+        }
+
+    /** Header line; imports are counted apart so they don't read as downloads. */
+    val countSummary: String
+        get() {
+            val imported = downloadedItems.size - clearableItemCount
+            return listOfNotNull(
+                "$clearableItemCount downloaded",
+                "$imported imported".takeIf { imported > 0 },
+                "$activeDownloadCount active",
+            ).joinToString(" · ")
+        }
+}
 
 data class StorageItemState(
     val id: Long,
@@ -120,6 +195,8 @@ data class StorageItemState(
     val paths: List<String>,
     val fileState: DownloadRecordFileState = DownloadRecordFileState.COMPLETE,
     val missingFileCount: Int = 0,
+    /** A copy of a file the user imported; it is listed but never offered for deletion. */
+    val isImported: Boolean = false,
 )
 
 private fun StorageState.hasOperationInProgress(): Boolean =
@@ -162,11 +239,32 @@ class SettingsViewModel @Inject constructor(
     private val storageManager: StorageManager,
     private val backupExportUseCase: BackupExportUseCase,
     private val backupImportUseCase: BackupImportUseCase,
+    private val restoredDownloadQueue: RestoredDownloadQueue,
+    private val restoreFromSnapshot: RestoreFromSnapshotUseCase,
+    private val snapshotStore: LibrarySnapshotStore,
     private val playerManager: ForgePlayerManager,
+    private val readAloudController: ReadAloudController,
+    private val readAloudPreferences: ReadAloudPreferences,
+    private val bedtimeSleepTimer: BedtimeSleepTimer,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SettingsUiState())
+    private val readerPagePreferences = ReaderThemePreferences.from(appContext)
+    private val downloadRemovalPreferences = DownloadRemovalPreferences(appContext)
+    private val upNextPreferences = UpNextPreferences(appContext)
+
+    private val _uiState = MutableStateFlow(
+        SettingsUiState(
+            readerTheme = readerPagePreferences.read(),
+            removeDownloadsWhenFinished = downloadRemovalPreferences.removeWhenFinished,
+            continueToNextInSeries = upNextPreferences.continueSeries,
+            bedtimeTimer = bedtimeSleepTimer.settings(),
+            readerMargin = readerPagePreferences.readMargin(),
+            readerLineSpacing = readerPagePreferences.readLineSpacing(),
+            readAloudRate = readAloudPreferences.speechRate(),
+            readAloudVoiceName = readAloudPreferences.voiceName(),
+        ),
+    )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     init {
@@ -202,7 +300,10 @@ class SettingsViewModel @Inject constructor(
                 shakeResetWindowEnd = normalized.shakeResetWindowEnd ?: 7,
                 fadeOutAtChapterEnd = normalized.fadeOutAtChapterEnd,
                 kindleEmail = normalized.kindleEmail,
-                backupState = BackupState(lastBackupAt = lastBackupTimestamp()),
+                backupState = BackupState(
+                    lastBackupAt = lastBackupTimestamp(),
+                    snapshot = snapshotStore.latest(),
+                ),
             )
         }
 
@@ -230,10 +331,7 @@ class SettingsViewModel @Inject constructor(
             enabled = enabled,
             currentRealDebridEnabled = _uiState.value.realDebridEnabled,
         )
-        _uiState.value = _uiState.value.copy(
-            torBoxEnabled = torBoxEnabled,
-            realDebridEnabled = realDebridEnabled,
-        )
+        setProviderSelection(torBoxEnabled, realDebridEnabled)
     }
 
     fun updateRealDebridApiKey(key: String) {
@@ -249,10 +347,47 @@ class SettingsViewModel @Inject constructor(
             enabled = enabled,
             currentTorBoxEnabled = _uiState.value.torBoxEnabled,
         )
+        setProviderSelection(torBoxEnabled, realDebridEnabled)
+    }
+
+    /**
+     * The provider switch takes effect at once, like any other switch, rather
+     * than waiting for a save. [saveSettings] leaves these flags alone, so a
+     * Settings screen opened earlier cannot write back a stale value.
+     */
+    private fun setProviderSelection(torBoxEnabled: Boolean, realDebridEnabled: Boolean) {
         _uiState.value = _uiState.value.copy(
             torBoxEnabled = torBoxEnabled,
             realDebridEnabled = realDebridEnabled,
         )
+        viewModelScope.launch {
+            val existing = userSettingsDao.get() ?: UserSettingsEntity()
+            userSettingsDao.upsert(
+                existing.copy(torBoxEnabled = torBoxEnabled, realDebridEnabled = realDebridEnabled),
+            )
+        }
+    }
+
+    /** Stores the TorBox key as typed (blank clears it), then checks it. */
+    fun saveAndTestTorBox() {
+        val apiKey = _uiState.value.torBoxApiKey.trim()
+        viewModelScope.launch {
+            if (apiKey.isNotBlank()) tokenProvider.saveToken(apiKey) else tokenProvider.clearToken()
+            testTorBoxConnection()
+        }
+    }
+
+    /** Stores the Real-Debrid token as typed (blank clears it), then checks it. */
+    fun saveAndTestRealDebrid() {
+        val apiKey = _uiState.value.realDebridApiKey.trim()
+        viewModelScope.launch {
+            if (apiKey.isNotBlank()) {
+                tokenProvider.saveToken(DebridProviderKey.REAL_DEBRID, apiKey)
+            } else {
+                tokenProvider.clearToken(DebridProviderKey.REAL_DEBRID)
+            }
+            testRealDebridConnection()
+        }
     }
 
     fun updatePlaybackSpeed(speed: Float) {
@@ -281,6 +416,33 @@ class SettingsViewModel @Inject constructor(
 
     fun updateFontFamily(family: String) {
         _uiState.value = _uiState.value.copy(fontFamily = family)
+    }
+
+    fun updateReaderTheme(theme: ReaderTheme) {
+        _uiState.value = _uiState.value.copy(readerTheme = theme)
+    }
+
+    fun updateReaderMargin(margin: ReaderMargin) {
+        _uiState.value = _uiState.value.copy(readerMargin = margin)
+    }
+
+    fun updateReaderLineSpacing(lineSpacing: ReaderLineSpacing) {
+        _uiState.value = _uiState.value.copy(readerLineSpacing = lineSpacing)
+    }
+
+    fun updateReadAloudRate(rate: Float) {
+        _uiState.value = _uiState.value.copy(readAloudRate = ReadAloudPreferences.clampRate(rate))
+    }
+
+    fun updateReadAloudVoice(name: String?) {
+        _uiState.value = _uiState.value.copy(readAloudVoiceName = name)
+    }
+
+    fun loadReadAloudVoices() {
+        if (_uiState.value.readAloudVoices != null) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(readAloudVoices = readAloudController.voices())
+        }
     }
 
     fun updateDailyPageGoal(value: String) {
@@ -324,12 +486,31 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(allowMobileDataDownloads = enabled)
     }
 
+    /** Saved at once, like the provider switches; there is nothing to batch. */
+    fun toggleRemoveDownloadsWhenFinished(enabled: Boolean) {
+        downloadRemovalPreferences.removeWhenFinished = enabled
+        _uiState.value = _uiState.value.copy(removeDownloadsWhenFinished = enabled)
+    }
+
     fun updateAudiobookDeliveryPreference(preference: AudiobookDeliveryPreference) {
         _uiState.value = _uiState.value.copy(audiobookDeliveryPreference = preference)
     }
 
     fun toggleLoudnessNormalization(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(loudnessNormalizationEnabled = enabled)
+    }
+
+    /** Saved at once; it only changes what happens when a book ends. */
+    /** The automatic sleep timer saves as it's changed, like Up next. */
+    fun updateBedtimeTimer(change: (BedtimeTimerSettings) -> BedtimeTimerSettings) {
+        val next = change(_uiState.value.bedtimeTimer)
+        bedtimeSleepTimer.update(next)
+        _uiState.value = _uiState.value.copy(bedtimeTimer = next)
+    }
+
+    fun toggleContinueToNextInSeries(enabled: Boolean) {
+        upNextPreferences.continueSeries = enabled
+        _uiState.value = _uiState.value.copy(continueToNextInSeries = enabled)
     }
 
     fun toggleFadeOutAtChapterEnd(enabled: Boolean) {
@@ -372,9 +553,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val existing = userSettingsDao.get()
+                // Provider switches and keys are saved where they are edited,
+                // on Sources; writing this screen's copy back would undo them.
                 val entity = normalizeDownloadProvider((existing ?: UserSettingsEntity()).copy(
-                    torBoxEnabled = state.torBoxEnabled,
-                    realDebridEnabled = state.realDebridEnabled,
                     playbackSpeed = PlaybackSpeedResolver.settingsSpeed(state.playbackSpeed),
                     resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(state.resumeRewindSeconds),
                     fontSize = state.fontSize,
@@ -394,22 +575,19 @@ class SettingsViewModel @Inject constructor(
                     kindleEmail = trimmedKindle,
                 ))
                 userSettingsDao.upsert(entity)
+                readerPagePreferences.write(state.readerTheme)
+                readerPagePreferences.writeMargin(state.readerMargin)
+                readerPagePreferences.writeLineSpacing(state.readerLineSpacing)
+                readAloudPreferences.setVoiceName(state.readAloudVoiceName)
+                readAloudController.reloadVoice()
+                readAloudController.setSpeechRate(state.readAloudRate)
                 playerManager.setShakeWindow(
                     start = if (state.shakeResetEnabled) state.shakeResetWindowStart else null,
                     end = if (state.shakeResetEnabled) state.shakeResetWindowEnd else null,
                 )
                 playerManager.setFadeOutAtChapterEnd(state.fadeOutAtChapterEnd)
-                // Also save the API key to the encrypted token provider
-                if (state.torBoxApiKey.isNotBlank()) {
-                    tokenProvider.saveToken(state.torBoxApiKey)
-                } else {
-                    tokenProvider.clearToken()
-                }
-                if (state.realDebridApiKey.isNotBlank()) {
-                    tokenProvider.saveToken(DebridProviderKey.REAL_DEBRID, state.realDebridApiKey)
-                } else {
-                    tokenProvider.clearToken(DebridProviderKey.REAL_DEBRID)
-                }
+                // Applied now, not only at the next start, as the other playback settings are.
+                playerManager.setLoudnessNormalizationEnabled(state.loudnessNormalizationEnabled)
                 _uiState.value = _uiState.value.copy(isSaving = false, saveSuccess = true)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
@@ -471,6 +649,10 @@ class SettingsViewModel @Inject constructor(
             )
             runCatching {
                 val downloadedItems = libraryRepository.getDownloadedItems()
+                val linkedPaths = libraryRepository.getAllItems().flatMap { item ->
+                    downloadPathsFor(item.localFilePath, item.localPartPaths, item.torBoxAudioParts)
+                }
+                val unlinked = storageManager.unlinkedDownloads(linkedPaths)
                 val itemStates = downloadedItems.map { item ->
                     val paths = downloadPathsFor(item.localFilePath, item.localPartPaths, item.torBoxAudioParts)
                     val check = classifyDownloadRecordFiles(
@@ -485,10 +667,15 @@ class SettingsViewModel @Inject constructor(
                         paths = paths,
                         fileState = check.state,
                         missingFileCount = check.missingFileCount,
+                        isImported = ManagedStorageRoots.isImported(paths, appContext.filesDir),
                     )
                 }
                 _uiState.value.storageState.copy(
-                    totalSizeBytes = storageManager.totalDownloadSizeBytes(),
+                    totalSizeBytes = storageManager.totalBookSizeBytes(),
+                    clearableSizeBytes = itemStates.filterNot { it.isImported }.sumOf { it.sizeBytes } +
+                        unlinked.sumOf { it.second },
+                    unlinkedFiles = unlinked.map { it.first },
+                    unlinkedSizeBytes = unlinked.sumOf { it.second },
                     downloadedItemCount = downloadedItems.size,
                     missingDownloadItemCount = itemStates.count { it.fileState != DownloadRecordFileState.COMPLETE },
                     downloadedItems = itemStates,
@@ -504,6 +691,45 @@ class SettingsViewModel @Inject constructor(
                         storageState = _uiState.value.storageState.copy(
                             isScanning = false,
                             error = error.message ?: "Storage scan failed",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun requestRemoveUnlinkedFiles() {
+        val storage = _uiState.value.storageState
+        if (storage.unlinkedFiles.isEmpty()) return
+        _uiState.value = _uiState.value.copy(storageState = storage.copy(showRemoveUnlinkedConfirmation = true))
+    }
+
+    fun dismissRemoveUnlinkedFiles() {
+        _uiState.value = _uiState.value.copy(
+            storageState = _uiState.value.storageState.copy(showRemoveUnlinkedConfirmation = false),
+        )
+    }
+
+    /** Deletes only the files listed as unlinked; no library entry is touched. */
+    fun removeUnlinkedFiles() {
+        val storage = _uiState.value.storageState
+        if (storage.unlinkedFiles.isEmpty() || storage.activeDownloadCount > 0 || storage.hasOperationInProgress()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                storageState = storage.copy(isClearing = true, showRemoveUnlinkedConfirmation = false, error = null),
+            )
+            runCatching {
+                check(storageManager.deleteFiles(storage.unlinkedFiles)) { "Some files could not be removed" }
+            }.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(storageState = _uiState.value.storageState.copy(isClearing = false))
+                    scanStorage()
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        storageState = _uiState.value.storageState.copy(
+                            isClearing = false,
+                            error = error.message ?: "Could not remove unlinked files",
                         ),
                     )
                 },
@@ -599,7 +825,17 @@ class SettingsViewModel @Inject constructor(
             )
             runCatching {
                 check(storageManager.deleteAllDownloads()) { "Some downloaded files could not be removed" }
-                libraryRepository.clearAllDownloadStates()
+                // Only rows whose files lived in the downloads folder. Clearing
+                // every DOWNLOADED row also cut imported books off from their
+                // files, which this action never deletes.
+                libraryRepository.getDownloadedItems()
+                    .filterNot { item ->
+                        ManagedStorageRoots.isImported(
+                            downloadPathsFor(item.localFilePath, item.localPartPaths, item.torBoxAudioParts),
+                            appContext.filesDir,
+                        )
+                    }
+                    .forEach { libraryRepository.clearDownloadStateForItem(it.id) }
             }.fold(
                 onSuccess = {
                     _uiState.value = _uiState.value.copy(
@@ -619,9 +855,30 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun clearSingleDownload(itemId: Long) {
+    /** Asks before removing a download; imported books are never offered. */
+    fun requestClearSingleDownload(itemId: Long) {
         val storage = _uiState.value.storageState
         val item = storage.downloadedItems.firstOrNull { it.id == itemId } ?: return
+        if (item.isImported) return
+        _uiState.value = _uiState.value.copy(storageState = storage.copy(pendingClearItemId = itemId))
+    }
+
+    fun dismissClearSingleDownload() {
+        _uiState.value = _uiState.value.copy(
+            storageState = _uiState.value.storageState.copy(pendingClearItemId = null),
+        )
+    }
+
+    fun confirmClearSingleDownload() {
+        val itemId = _uiState.value.storageState.pendingClearItemId ?: return
+        dismissClearSingleDownload()
+        clearSingleDownload(itemId)
+    }
+
+    private fun clearSingleDownload(itemId: Long) {
+        val storage = _uiState.value.storageState
+        val item = storage.downloadedItems.firstOrNull { it.id == itemId } ?: return
+        if (item.isImported) return
         if (storage.activeDownloadCount > 0 || storage.hasOperationInProgress()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
@@ -681,6 +938,7 @@ class SettingsViewModel @Inject constructor(
                             isExporting = false,
                             progress = 1f,
                             lastBackupAt = now,
+                            snapshot = snapshotStore.latest(),
                             message = "Backup created",
                         ),
                     )
@@ -722,33 +980,61 @@ class SettingsViewModel @Inject constructor(
                             isImporting = false,
                             progress = 1f,
                             importSummary = summary,
+                            snapshot = snapshotStore.latest(),
                             message = "Restore complete",
                         ),
                     )
                     scanStorage()
-                    if (summary.redownloadableItemIds.isNotEmpty()) {
-                        val allowMobileData = userSettingsDao.get()?.allowMobileDataDownloads == true
-                        summary.redownloadableItemIds.forEach { itemId ->
-                            // The worker only picks up rows already in a pending download
-                            // state (QUEUED/WAITING/READY/DOWNLOADING); restored rows land as
-                            // NONE, so without this update enqueueItem is a silent no-op.
-                            libraryRepository.getById(itemId)?.let { item ->
-                                libraryRepository.update(
-                                    item.copy(
-                                        downloadStatus = DownloadStatus.QUEUED,
-                                        downloadError = null,
-                                        downloadCancellationRequested = false,
-                                    ),
-                                )
-                            }
-                            DebridDownloadRetryWorker.enqueueItem(appContext, itemId, allowMobileData)
-                        }
-                    }
+                    restoredDownloadQueue.enqueue(summary)
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
                         backupState = _uiState.value.backupState.copy(
                             isImporting = false,
+                            error = error.message ?: "Restore failed",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    /**
+     * Restores the copy the app made for itself, without a file picker.
+     *
+     * The card on an empty shelf is the obvious route back, but a user who
+     * dismissed it — or who imported a book first — needs one that is always
+     * here, and the snapshot in private storage is invisible to the document
+     * picker.
+     */
+    fun restoreFromAutomaticBackup() {
+        val backup = _uiState.value.backupState
+        if (backup.isExporting || backup.isImporting || backup.isRestoringSnapshot) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                backupState = backup.copy(
+                    isRestoringSnapshot = true,
+                    message = null,
+                    error = null,
+                    importSummary = null,
+                ),
+            )
+            restoreFromSnapshot.restore().fold(
+                onSuccess = { summary ->
+                    _uiState.value = _uiState.value.copy(
+                        backupState = _uiState.value.backupState.copy(
+                            isRestoringSnapshot = false,
+                            importSummary = summary,
+                            snapshot = snapshotStore.latest(),
+                            message = "Library restored from this device's automatic backup",
+                        ),
+                    )
+                    scanStorage()
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        backupState = _uiState.value.backupState.copy(
+                            isRestoringSnapshot = false,
                             error = error.message ?: "Restore failed",
                         ),
                     )

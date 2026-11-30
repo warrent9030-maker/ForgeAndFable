@@ -34,12 +34,14 @@ object PlaybackUx {
     fun remainingTimerMs(endsAtMs: Long?, nowMs: Long): Long? =
         endsAtMs?.minus(nowMs)?.coerceAtLeast(0L)
 
-    fun sleepTimerStatus(state: PlaybackState): String =
-        when {
+    fun sleepTimerStatus(state: PlaybackState): String {
+        val status = when {
             state.sleepTimerIsFading -> "Fading out\u2026"
             state.sleepTimerIsEndOfChapter -> "Stops after chapter"
             else -> sleepTimerStatus(state.sleepTimerRemainingMs)
         }
+        return if (state.sleepTimerIsAutomatic) "automatic, $status" else status
+    }
 
     fun sleepTimerStatus(remainingMs: Long?): String =
         when {
@@ -179,6 +181,13 @@ object PlaybackUx {
 
     fun bookRemainingLabel(remainingMs: Long): String =
         "${formatTime(remainingMs)} left in book"
+
+    /** The mini player's short form: its one line has no room for "in book". */
+    fun compactRemainingLabel(remainingMs: Long): String =
+        "${formatTime(remainingMs)} left"
+
+    /** Any speed but normal, which the player marks as a setting that's on. */
+    fun isCustomSpeed(speed: Float): Boolean = !speed.nearlyEquals(1f)
 
     fun formatSpeed(speed: Float): String =
         if (speed.nearlyEquals(speed.toInt().toFloat())) {

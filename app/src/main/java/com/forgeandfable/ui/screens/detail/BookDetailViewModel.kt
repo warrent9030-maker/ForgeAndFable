@@ -45,7 +45,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import com.forgeandfable.data.download.DownloadRemovalEligibility
+import com.forgeandfable.data.download.DownloadRemovalResult
+import com.forgeandfable.data.download.DownloadRemover
+import com.forgeandfable.data.download.DebridDownloadLocks
+import com.forgeandfable.data.storage.StorageFormatting
+import com.forgeandfable.domain.player.UpNextPreferences
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -68,6 +78,8 @@ class BookDetailViewModel @Inject constructor(
     private val snackbarController: SnackbarController,
     private val artworkStore: ArtworkStore,
     private val downloadQueueController: DownloadQueueController,
+    private val downloadRemover: DownloadRemover,
+    private val upNextPreferences: UpNextPreferences,
     @ApplicationContext
     private val appContext: Context,
 ) : ViewModel() {
@@ -122,10 +134,87 @@ class BookDetailViewModel @Inject constructor(
     private var chapterCountJob: Job? = null
     private var overrideWriteGeneration = 0L
     private var sourceSearchJob: Job? = null
+    private var loadedItemId: Long? = null
     private var sourceSearchGeneration = 0L
 
     init {
         audiobookPlaybackCoordinator.initialize()
+        viewModelScope.launch {
+            _uiState.map { it.item?.id }.distinctUntilChanged().collect { id ->
+                _uiState.update { it.copy(isPlayNextPick = id != null && id == upNextPreferences.explicitNextId) }
+            }
+        }
+        // Re-evaluated whenever the row changes, and when this book's download
+        // lock is released: a transfer writes its final row while still
+        // holding the lock, so the row change alone saw it as busy (WAR-53).
+        viewModelScope.launch {
+            combine(
+                _uiState.map { it.item }.distinctUntilChanged(),
+                DebridDownloadLocks.held,
+            ) { item, held -> item to (item?.id?.let { it in held } == true) }
+                .distinctUntilChanged()
+                .collectLatest { (item, _) ->
+                    val bytes = item?.takeIf { it.id > 0 }?.let { downloadRemover.removableBytes(it) }
+                    _uiState.update { it.copy(removableDownloadBytes = bytes) }
+                }
+        }
+        // "Set up a source" opens Sources over this page. Once one is switched
+        // on, search again so Back lands on results rather than the same prompt.
+        viewModelScope.launch {
+            scraperConfigRepository.observeActive()
+                .map { it.isNotEmpty() }
+                .distinctUntilChanged()
+                .collect { hasSources -> if (hasSources && _uiState.value.noSourcesConfigured) retrySourceSearch() }
+        }
+    }
+
+    fun requestRemoveDownload() {
+        if (_uiState.value.removableDownloadBytes == null) return
+        _uiState.update { it.copy(showRemoveDownloadConfirmation = true) }
+    }
+
+    fun dismissRemoveDownload() {
+        _uiState.update { it.copy(showRemoveDownloadConfirmation = false) }
+    }
+
+    fun confirmRemoveDownload() {
+        val itemId = _uiState.value.item?.id?.takeIf { it > 0 } ?: return
+        _uiState.update { it.copy(showRemoveDownloadConfirmation = false, isRemovingDownload = true) }
+        viewModelScope.launch {
+            val result = downloadRemover.remove(itemId)
+            val refreshed = libraryRepository.getById(itemId)
+            _uiState.update { state ->
+                state.copy(
+                    isRemovingDownload = false,
+                    item = refreshed ?: state.item,
+                    // No longer "your downloaded copy": the book now plays
+                    // from the debrid source it came from.
+                    settledSource = if (result is DownloadRemovalResult.Removed) {
+                        SettledSourcePolicy.reason(refreshed)
+                    } else {
+                        state.settledSource
+                    },
+                    sourceActionError = null,
+                    sourceActionMessage = when (result) {
+                        is DownloadRemovalResult.Removed ->
+                            "Download removed. ${StorageFormatting.formatFileSize(result.bytesFreed)} freed."
+                        else -> null
+                    },
+                ).let {
+                    if (result is DownloadRemovalResult.Removed) it
+                    else it.copy(sourceActionError = removalFailureMessage(result))
+                }
+            }
+        }
+    }
+
+    private fun removalFailureMessage(result: DownloadRemovalResult): String = when (result) {
+        is DownloadRemovalResult.Failed -> result.message
+        is DownloadRemovalResult.Refused -> when (result.reason) {
+            DownloadRemovalEligibility.Busy -> "This book is downloading. Remove it once the download stops."
+            else -> "This book's files can't be removed here."
+        }
+        is DownloadRemovalResult.Removed -> ""
     }
 
     /**
@@ -135,6 +224,9 @@ class BookDetailViewModel @Inject constructor(
     fun loadItem(itemId: Long) {
         viewModelScope.launch {
             stopLoadedItemObservers()
+            val shownItem = _uiState.value.item
+            val previousItemId = loadedItemId
+            loadedItemId = itemId
             val settings = userSettingsDao.get()
             val (torBoxEnabled, realDebridEnabled) = DebridDownloadProviderSelection.normalize(
                 torBoxEnabled = settings?.torBoxEnabled == true,
@@ -168,7 +260,12 @@ class BookDetailViewModel @Inject constructor(
             }
 
             // 2. Fall back to the shared holder (search result, not yet in library)
-            val pendingItem = selectedItemHolder.item
+            val pendingItem = pendingCatalogueItem(
+                handedOver = selectedItemHolder.item,
+                shown = shownItem,
+                shownForItemId = previousItemId,
+                requestedItemId = itemId,
+            )
             if (pendingItem != null) {
                 selectedItemHolder.item = null // consume
                 val mediaFilter = selectedItemHolder.searchMediaFilter
@@ -193,6 +290,15 @@ class BookDetailViewModel @Inject constructor(
             // 3. Nothing found
             _uiState.update { it.copy(isLoading = false) }
         }
+    }
+
+    /** "Play next": queue this book after the one playing now, or take it off again. */
+    fun togglePlayNext() {
+        val id = _uiState.value.item?.id?.takeIf { it > 0 } ?: return
+        val picked = upNextPreferences.explicitNextId == id
+        upNextPreferences.explicitNextId = if (picked) null else id
+        _uiState.update { it.copy(isPlayNextPick = !picked) }
+        snackbarController.show(if (picked) "Removed from Play next" else "Plays after the current book")
     }
 
     private fun parseTargetMediaType(filterName: String?): MediaType? = when (filterName) {
@@ -238,9 +344,9 @@ class BookDetailViewModel @Inject constructor(
     }
 
     /**
-     * Run all active scrapers against this book's title + author
-     * to populate the Sources section. Each scraper publishes its own row as
-     * soon as it finishes so a slow provider does not hide the others.
+     * Run all active scrapers against this book's title to populate the Sources
+     * section. The author and trust score order the results. Each scraper publishes
+     * its own row as soon as it finishes so a slow provider does not hide the others.
      */
     private suspend fun searchSources(
         item: LibraryItemEntity,
@@ -252,6 +358,7 @@ class BookDetailViewModel @Inject constructor(
             sources = emptyList(),
             sourcesLoading = true,
             settledSource = null,
+            noSourcesConfigured = false,
         ) }
         val activeScrapers = scraperConfigRepository.observeActive().first()
         if (!isCurrentSearch(generation, sourceSearchGeneration)) return
@@ -259,29 +366,35 @@ class BookDetailViewModel @Inject constructor(
             sources = SourceSearchProgress.placeholders(activeScrapers.map { it.name }),
             sourcesLoading = activeScrapers.isNotEmpty(),
             settledSource = null,
+            noSourcesConfigured = activeScrapers.isEmpty(),
         ) }
         if (activeScrapers.isEmpty()) return
-
-        val query = listOfNotNull(
-            item.title,
-            item.author.takeIf { it.isNotBlank() },
-        ).joinToString(" ")
 
         coroutineScope {
             activeScrapers.forEach { scraper ->
                 launch {
                     val result = withTimeoutOrNull(SCRAPER_SEARCH_TIMEOUT_MS) {
-                        scraperEngine.search(scraper, query)
+                        scraperEngine.search(
+                            scraper,
+                            query = item.title,
+                            title = item.title,
+                            author = item.author,
+                        )
                     }
                     result?.rethrowIfCancelled()
                     if (!isCurrentSearch(generation, sourceSearchGeneration)) return@launch
                     val sourceResult = result?.fold(
                         onSuccess = { items ->
                             val filtered = items.filter { it.mediaType == targetMediaType }
+                            val state = _uiState.value
                             SourceResult(
                                 scraperName = scraper.name,
-                                items = SourceTrustMapper.collapseDuplicates(filtered)
-                                    .sortedWith(sourceItemComparator(item)),
+                                items = SourceTrustMapper.rank(
+                                    target = item,
+                                    items = SourceTrustMapper.collapseDuplicates(filtered),
+                                    torBoxEnabled = state.torBoxEnabled,
+                                    realDebridEnabled = state.realDebridEnabled,
+                                ),
                             )
                         },
                         onFailure = { error ->
@@ -492,6 +605,12 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    fun cancelStreamPreparation() {
+        streamGeneration++
+        streamJob?.cancel()
+        _uiState.update { it.copy(streamResolvingSourceId = null, sourceActionMessage = "Stream preparation cancelled", sourceActionError = null) }
+    }
+
     private fun runStream(
         operationKey: String,
         play: suspend () -> AudiobookPlaybackResult,
@@ -501,6 +620,7 @@ class BookDetailViewModel @Inject constructor(
         streamJob = viewModelScope.launch {
             _uiState.update { it.copy(
                 streamResolvingSourceId = operationKey,
+                sourceActionMessage = "Finding a playable audio link…",
                 failedStreamSource = null,
                 sourceActionError = null,
             ) }
@@ -556,12 +676,8 @@ class BookDetailViewModel @Inject constructor(
         playerManager.togglePlayPause()
     }
 
-    fun previousChapter() {
-        playerManager.seekToPreviousChapter()
-    }
-
-    fun nextChapter() {
-        playerManager.seekToNextChapter()
+    fun seekBy(offsetMs: Long) {
+        playerManager.seekBy(offsetMs)
     }
 
     fun stopPlayback() {
@@ -790,22 +906,20 @@ class BookDetailViewModel @Inject constructor(
             remoteUrl == other.remoteUrl
     }
 
-    private fun sourceItemComparator(target: LibraryItemEntity): Comparator<LibraryItemEntity> =
-        compareByDescending<LibraryItemEntity> { sourceMatchScore(target, it) }
-            .thenBy { it.format.name }
-            .thenBy { it.title.lowercase() }
+    internal companion object {
+        private const val SCRAPER_SEARCH_TIMEOUT_MS = 15_000L
 
-    private fun sourceMatchScore(target: LibraryItemEntity, candidate: LibraryItemEntity): Int {
-        val state = _uiState.value
-        return SourceTrustMapper.score(
-            target = target,
-            candidate = candidate,
-            torBoxEnabled = state.torBoxEnabled,
-            realDebridEnabled = state.realDebridEnabled,
-        )
-    }
-
-    private companion object {
-        const val SCRAPER_SEARCH_TIMEOUT_MS = 15_000L
+        /**
+         * The holder hands a catalogue result over once and is then cleared. Coming
+         * back to the same detail entry (re-selecting its tab, or returning from
+         * Sources) loads the same id again, so the book already shown is reused
+         * instead of the page turning into "Book not found".
+         */
+        fun pendingCatalogueItem(
+            handedOver: LibraryItemEntity?,
+            shown: LibraryItemEntity?,
+            shownForItemId: Long?,
+            requestedItemId: Long,
+        ): LibraryItemEntity? = handedOver ?: shown?.takeIf { shownForItemId == requestedItemId }
     }
 }

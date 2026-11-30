@@ -27,16 +27,56 @@ object ManagedStorageRoots {
     fun imports(filesDir: File): File = File(filesDir, IMPORTS)
 
     fun artwork(filesDir: File): File = File(filesDir, ARTWORK)
+
+    /**
+     * Bytes held by books on this device: downloads plus imported files.
+     * Counting downloads alone showed "0 B used" for a library of imports
+     * (WAR-48).
+     */
+    fun bookBytes(filesDir: File): Long =
+        listOf(downloads(filesDir), imports(filesDir)).sumOf(::bytesUnder)
+
+    /**
+     * A book whose files are all copies of something the user imported. Those
+     * can't be downloaded again, so storage screens never offer to delete them.
+     */
+    fun isImported(paths: List<String>, filesDir: File): Boolean {
+        if (paths.isEmpty()) return false
+        val root = runCatching { imports(filesDir).canonicalFile.toPath() }.getOrNull() ?: return false
+        return paths.all { path ->
+            runCatching { File(path).canonicalFile.toPath().startsWith(root) }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * Files in the downloads folder that no library item points at, such as
+     * an earlier copy left behind when a book was downloaded again. Unfinished
+     * `.part` files are left out: they belong to a transfer.
+     */
+    fun unlinkedDownloads(filesDir: File, linkedPaths: Collection<String>): List<File> {
+        val linked = linkedPaths.mapNotNull { runCatching { File(it).canonicalPath }.getOrNull() }.toSet()
+        return downloads(filesDir).walkTopDown()
+            .filter { it.isFile && !(it.name.startsWith(".") && it.name.endsWith(".part")) }
+            .filter { file -> runCatching { file.canonicalPath }.getOrNull() !in linked }
+            .toList()
+    }
+
+    fun bytesUnder(dir: File): Long =
+        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 }
 
 @Singleton
 class StorageManager @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-    suspend fun totalDownloadSizeBytes(): Long = withContext(Dispatchers.IO) {
-        downloadsDir().walkTopDown()
-            .filter { it.isFile }
-            .sumOf { it.length() }
+    /** Everything the Storage screen lists: downloaded and imported books. */
+    suspend fun totalBookSizeBytes(): Long = withContext(Dispatchers.IO) {
+        ManagedStorageRoots.bookBytes(context.filesDir)
+    }
+
+    /** Path and size of each file in the downloads folder that no book points at. */
+    suspend fun unlinkedDownloads(linkedPaths: Collection<String>): List<Pair<String, Long>> = withContext(Dispatchers.IO) {
+        ManagedStorageRoots.unlinkedDownloads(context.filesDir, linkedPaths).map { it.absolutePath to it.length() }
     }
 
     suspend fun fileSizeBytes(absolutePath: String?): Long = withContext(Dispatchers.IO) {

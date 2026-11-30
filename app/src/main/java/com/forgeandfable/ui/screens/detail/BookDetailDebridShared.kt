@@ -118,6 +118,8 @@ internal fun downloadObservationUnchanged(
     old.downloadStatus == new.downloadStatus &&
         old.downloadProgress == new.downloadProgress &&
         old.downloadError == new.downloadError &&
+        old.retryCount == new.retryCount &&
+        old.downloadCancellationRequested == new.downloadCancellationRequested &&
         old.localFilePath == new.localFilePath &&
         old.localPartPaths == new.localPartPaths
 
@@ -128,6 +130,10 @@ internal fun applyObservedDownload(
     val current = state.item ?: return state
     return state.copy(
         item = current.mergeDownloadState(stored),
+        sourceActionMessage = state.sourceActionMessage.takeUnless { it == DOWNLOAD_QUEUED_MESSAGE },
+        sourceAddingId = state.sourceAddingId.takeUnless {
+            it == stored.sourceId && stored.downloadStatus in setOf(DownloadStatus.FAILED, DownloadStatus.DOWNLOADED, DownloadStatus.PAUSED, DownloadStatus.NONE)
+        },
         downloadProgress = DownloadProgressDisplay.fractionOrNull(
             stored.downloadStatus,
             stored.downloadProgress,

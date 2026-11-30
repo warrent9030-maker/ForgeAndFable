@@ -16,6 +16,7 @@ import com.forgeandfable.data.repository.DebridAudioProvider
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.DownloadStatus
 import com.forgeandfable.domain.model.MediaType
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -101,7 +102,7 @@ class AudiobookStreamingHttpIntegrationTest {
         }
         val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
         recovery.beginExplicitLoad(call.refreshDescriptor)
-        assertTrue(recovery.recover(httpError(401), playWhenReady = true))
+        assertEquals(PlaybackRecoveryOutcome.RECOVERED, recovery.recover(httpError(401), playWhenReady = true))
         assertEquals(listOf("part-one", "part-two"), loadedPlaylist)
         assertEquals(listOf("/part-1.m4b", "/part-2.m4b"), listOf(server.takeRequest().path, server.takeRequest().path))
         assertEquals(call.seekToMs, seekPosition)
@@ -145,12 +146,12 @@ class AudiobookStreamingHttpIntegrationTest {
         val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
         recovery.beginExplicitLoad(initial.refreshDescriptor)
         val error = httpError(initialResponse)
-        assertTrue(recovery.recover(error, playWhenReady = true))
+        assertEquals(PlaybackRecoveryOutcome.RECOVERED, recovery.recover(error, playWhenReady = true))
         assertEquals(listOf("200:refreshed-audio"), loaded)
         assertEquals("/expired.m4b", server.takeRequest().path)
         assertEquals("/fresh.m4b", server.takeRequest().path)
         assertEquals(2, resolutions)
-        assertTrue(!recovery.recover(error, playWhenReady = true))
+        assertEquals(PlaybackRecoveryOutcome.NOT_ELIGIBLE, recovery.recover(error, playWhenReady = true))
         assertEquals(2, resolutions)
     }
 
@@ -184,11 +185,11 @@ class AudiobookStreamingHttpIntegrationTest {
         val recovery = ForgePlayerManager.createPlayerErrorRecoveryControllerForTest(port)
         recovery.beginExplicitLoad(descriptor)
         val error = httpError(403)
-        assertTrue(recovery.recover(error, playWhenReady = false))
+        assertEquals(PlaybackRecoveryOutcome.RECOVERED, recovery.recover(error, playWhenReady = false))
         assertEquals(listOf(403), loadedCodes)
         assertEquals("/still-expired.m4b", server.takeRequest().path)
         assertEquals(1, refreshResolutions)
-        assertTrue(!recovery.recover(error, playWhenReady = false))
+        assertEquals(PlaybackRecoveryOutcome.NOT_ELIGIBLE, recovery.recover(error, playWhenReady = false))
         assertEquals(listOf(403), loadedCodes)
     }
 
@@ -200,6 +201,7 @@ class AudiobookStreamingHttpIntegrationTest {
         AudiobookPlaybackCoordinator(resolver, { UserSettingsEntity() }, { progress }, { calls += it }, { false })
     private fun audioResponse(body: String) = MockResponse().setResponseCode(200).setHeader("Content-Type", "audio/mp4").setBody(body)
     private fun tokens() = object : TokenProvider {
+        override val tokenChanges = flowOf(0L)
         override suspend fun getToken(): String = "token"
         override suspend fun saveToken(token: String) = Unit
         override suspend fun clearToken() = Unit

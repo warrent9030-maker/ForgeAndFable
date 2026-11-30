@@ -2,17 +2,23 @@ package com.forgeandfable.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -25,13 +31,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.forgeandfable.data.local.entity.BookmarkEntity
 import com.forgeandfable.data.local.entity.HighlightEntity
+import com.forgeandfable.domain.reader.HighlightColor
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
@@ -50,8 +59,13 @@ fun BookmarkSheet(
     onSaveBookmarkNote: (BookmarkEntity, String) -> Unit,
     onDeleteBookmark: (Long) -> Unit,
     onAddHighlight: (String, String) -> Unit = { _, _ -> },
-    onSaveHighlightNote: (HighlightEntity, String) -> Unit = { _, _ -> },
     onDeleteHighlight: (Long) -> Unit = {},
+    /** Pages that cannot select text (PDF) keep the typed-in highlight form. */
+    manualHighlightEntry: Boolean = true,
+    onJumpToHighlight: (HighlightEntity) -> Unit = {},
+    onEditHighlight: (HighlightEntity) -> Unit = {},
+    onShareHighlights: () -> Unit = {},
+    onSaveHighlights: () -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var highlightText by remember { mutableStateOf("") }
@@ -116,41 +130,89 @@ fun BookmarkSheet(
 
             if (allowHighlights) {
                 Spacer(Modifier.height(18.dp))
-                Text(
-                    "Highlights",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = OnSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = highlightText,
-                    onValueChange = { highlightText = it },
-                    label = { Text("Selected text") },
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = highlightNote,
-                    onValueChange = { highlightNote = it },
-                    label = { Text("Note") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(
-                    enabled = highlightText.isNotBlank(),
-                    onClick = {
-                        onAddHighlight(highlightText, highlightNote)
-                        highlightText = ""
-                        highlightNote = ""
-                    },
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Save Highlight")
+                    Text(
+                        "Highlights",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = OnSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (highlights.isNotEmpty()) {
+                        Box {
+                            var exportMenuOpen by remember { mutableStateOf(false) }
+                            TextButton(onClick = { exportMenuOpen = true }) {
+                                Text("Export highlights")
+                            }
+                            DropdownMenu(
+                                expanded = exportMenuOpen,
+                                onDismissRequest = { exportMenuOpen = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Share as Markdown") },
+                                    onClick = {
+                                        exportMenuOpen = false
+                                        onShareHighlights()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Save Markdown file") },
+                                    onClick = {
+                                        exportMenuOpen = false
+                                        onSaveHighlights()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (manualHighlightEntry) {
+                    OutlinedTextField(
+                        value = highlightText,
+                        onValueChange = { highlightText = it },
+                        label = { Text("Selected text") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = highlightNote,
+                        onValueChange = { highlightNote = it },
+                        label = { Text("Note") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(
+                        enabled = highlightText.isNotBlank(),
+                        onClick = {
+                            onAddHighlight(highlightText, highlightNote)
+                            highlightText = ""
+                            highlightNote = ""
+                        },
+                    ) {
+                        Text("Save Highlight")
+                    }
+                } else if (highlights.isEmpty()) {
+                    Text(
+                        "Press and hold text in the book, then choose Highlight or Add note.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OnSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceContainerLow)
+                            .padding(12.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
                 }
                 highlights.forEach { highlight ->
                     HighlightRow(
                         highlight = highlight,
-                        onSaveNote = { note -> onSaveHighlightNote(highlight, note) },
+                        onJump = { onJumpToHighlight(highlight) },
+                        onEdit = { onEditHighlight(highlight) },
                         onDelete = { onDeleteHighlight(highlight.id) },
                     )
                     Spacer(Modifier.height(8.dp))
@@ -201,42 +263,64 @@ private fun BookmarkRow(
 @Composable
 private fun HighlightRow(
     highlight: HighlightEntity,
-    onSaveNote: (String) -> Unit,
+    onJump: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var note by remember(highlight.id, highlight.note) { mutableStateOf(highlight.note) }
-    Column(
+    val swatch = HighlightColor.fromId(highlight.color).swatchColor()
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(SurfaceContainerLow)
-            .padding(12.dp),
+            .height(IntrinsicSize.Min),
     ) {
-        Text(
-            highlight.selectedText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = OnSurface,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
+        Box(
+            Modifier
+                .width(4.dp)
+                .fillMaxHeight()
+                .background(swatch),
         )
-        Text(
-            highlight.locator,
-            style = MaterialTheme.typography.bodySmall,
-            color = OnSurfaceVariant,
-        )
-        OutlinedTextField(
-            value = note,
-            onValueChange = { note = it },
-            label = { Text("Note") },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row {
-            TextButton(onClick = { onSaveNote(note) }) {
-                Text("Save Note", color = Primary)
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                highlight.selectedText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                highlightPositionLabel(highlight),
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+            if (highlight.note.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    highlight.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurface,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            TextButton(onClick = onDelete) {
-                Text("Delete", color = MaterialTheme.colorScheme.error)
+            Row {
+                TextButton(onClick = onJump) { Text("Jump") }
+                TextButton(onClick = onEdit) { Text("Edit", color = Primary) }
+                TextButton(onClick = onDelete) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }
 }
+
+private fun highlightPositionLabel(highlight: HighlightEntity): String =
+    if (highlight.locator.startsWith("page:")) {
+        "Page ${highlight.pageNumber}"
+    } else {
+        "Chapter ${highlight.chapterIndex + 1}"
+    }
+
+/** Opaque swatch colour for a highlight, shared by the notes list and the editor. */
+internal fun HighlightColor.swatchColor(): Color = Color(("FF" + swatchHex.removePrefix("#")).toLong(16))

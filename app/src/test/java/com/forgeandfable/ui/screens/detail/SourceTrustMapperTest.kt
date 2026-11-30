@@ -21,6 +21,32 @@ class SourceTrustMapperTest {
     }
 
     @Test
+    fun epubResultOutranksTheSameBookAsAzw3OrMobi() {
+        val target = item("Dune", "Frank Herbert")
+        val epub = item("Dune", "Frank Herbert", size = 100)
+        val azw3 = epub.copy(format = MediaFormat.AZW3, sourceId = "azw3")
+        val mobi = epub.copy(format = MediaFormat.MOBI, sourceId = "mobi")
+
+        val ranked = SourceTrustMapper.rank(target, listOf(azw3, mobi, epub))
+
+        assertEquals(listOf(MediaFormat.EPUB, MediaFormat.MOBI, MediaFormat.AZW3), ranked.map { it.format })
+    }
+
+    /** The preference is a nudge: a cached Kindle copy still beats an uncached EPUB. */
+    @Test
+    fun formatPreferenceDoesNotOverrideACachedSource() {
+        val target = item("Dune", "Frank Herbert")
+        val uncachedEpub = item("Dune", "Frank Herbert", size = 100).copy(description = "Not cached")
+        val cachedAzw3 = item("Dune", "Frank Herbert", sourceId = "k", size = 100)
+            .copy(format = MediaFormat.AZW3, description = "Real-Debrid cached")
+
+        assertTrue(
+            SourceTrustMapper.score(target, cachedAzw3, realDebridEnabled = true) >
+                SourceTrustMapper.score(target, uncachedEpub, realDebridEnabled = true),
+        )
+    }
+
+    @Test
     fun collapseDuplicatesKeepsDistinctFilesOnly() {
         val first = item("Book", "Author", sourceId = "same", size = 100)
         val duplicate = item("Book", "Author", sourceId = "same", size = 100)
@@ -56,6 +82,49 @@ class SourceTrustMapperTest {
         )
 
         assertTrue(SourceTrustMapper.score(target, high) > SourceTrustMapper.score(target, low))
+    }
+
+    @Test
+    fun rankPutsTheCachedCopyFirstWithinTheTopTier() {
+        val target = item("Project Hail Mary", "Andy Weir")
+        val uncached = item("Project Hail Mary", "Andy Weir", sourceId = "a", size = 100).copy(
+            description = "Not cached",
+        )
+        val cached = item("Project Hail Mary", "Andy Weir", sourceId = "b", size = 100).copy(
+            description = "TorBox cached",
+        )
+        val titleOnly = item("Project Hail Mary", "Someone Else", sourceId = "c", size = 100).copy(
+            description = "TorBox cached",
+        )
+
+        val ranked = SourceTrustMapper.rank(
+            target,
+            listOf(titleOnly, uncached, cached),
+            torBoxEnabled = true,
+        )
+
+        assertEquals(listOf(cached, uncached, titleOnly), ranked)
+    }
+
+    @Test
+    fun rankKeepsEveryResultEvenWhenNothingMatches() {
+        val target = item("Project Hail Mary", "Andy Weir")
+        val items = listOf(
+            item("Unrelated", "Nobody", sourceId = "x"),
+            item("Also Unrelated", "Unknown", sourceId = "y"),
+        )
+
+        assertEquals(items.toSet(), SourceTrustMapper.rank(target, items).toSet())
+        assertEquals(items.size, SourceTrustMapper.rank(target, items).size)
+    }
+
+    @Test
+    fun rankUsesTrustScoreWhenTheBookHasNoAuthor() {
+        val target = item("Dune", "")
+        val plain = item("Dune", "Frank Herbert", sourceId = "a")
+        val cached = item("Dune", "Frank Herbert", sourceId = "b").copy(description = "TorBox cached")
+
+        assertEquals(listOf(cached, plain), SourceTrustMapper.rank(target, listOf(plain, cached), torBoxEnabled = true))
     }
 
     private fun item(

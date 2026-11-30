@@ -89,6 +89,7 @@ object DownloadQueueControlPolicy {
 
     fun isVisibleInQueue(status: DownloadStatus): Boolean =
         status in setOf(
+            DownloadStatus.FAILED,
             DownloadStatus.QUEUED,
             DownloadStatus.WAITING,
             DownloadStatus.READY,

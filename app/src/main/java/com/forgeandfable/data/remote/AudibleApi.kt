@@ -250,7 +250,9 @@ class AudibleApi(
             keywords = keywords,
         )
 
-        val body = httpGet(url) ?: return emptyList()
+        // A dropped connection or an HTTP error is a failure, not an empty
+        // catalogue; returning no rows here read as "No results found" offline.
+        val body = httpGet(url) ?: throw IOException("the catalogue didn't respond")
         val response = json.decodeFromString<AudibleCatalogResponse>(body)
         return response.products
             ?.filter { isValidASIN(it.asin) && !it.title.isNullOrBlank() }

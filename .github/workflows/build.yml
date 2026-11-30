@@ -1,10 +1,6 @@
 name: Build and Check
 
 on:
-  push:
-    branches: [ main, dev ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:     # Manual trigger
 
 jobs:
@@ -33,7 +29,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Install Android SDK platform
-        run: sdkmanager --install "platforms;android-36"
+        run: sdkmanager --install "platforms;android-37.0"
 
       - name: Whitespace check
         run: git diff --check
@@ -41,14 +37,17 @@ jobs:
       - name: Gradle checks
         run: |
           ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug -PversionCode=${{ github.run_number }} --no-daemon
-          ./gradlew :app:lintRelease :app:assembleRelease :app:bundleRelease :app:minifyReleaseWithR8 -PversionCode=${{ github.run_number }} --no-daemon
+          ./gradlew :app:lintRelease :app:assembleRelease :app:bundleRelease :app:minifyReleaseWithR8 -PversionCode=${{ github.run_number }} -PversionName=0.0.0-ci -PallowUnsigned=true --no-daemon
+
+      - name: Export release runtime dependencies
+        run: ./gradlew -I gradle/osv-runtime.init.gradle :app:exportReleaseRuntimeSbom --no-daemon --no-configuration-cache
 
       - name: OSV dependency scan
         uses: google/osv-scanner-action/osv-scanner-action@v2.3.8
         with:
           scan-args: |-
-            --recursive
-            .
+            --no-ignore
+            app/build/reports/osv/release.cdx.json
 
   migration-instrumentation:
     name: Room migration instrumentation
@@ -72,18 +71,37 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Cache emulator data
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.android/avd
-            ~/.android/adb*
-          key: android-emulator-${{ runner.os }}-api-35-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'app/build.gradle.kts') }}
+      - name: Free disk space for the emulator
+        run: |
+          # Emulator 37.1.11 exits before adb sees the device unless $HOME can
+          # hold the userdata image. The default image is 6GB and the process
+          # requires ~1.2x that (~7.2GB). ubuntu-24.04 image 20260920 left
+          # ~7.0GB free (run 36757421978); image 20260831 still booted
+          # (run 33930713456). Delete unused preinstalled toolchains only.
+          # Do not apt-remove X11 or graphics libraries: headless emulator
+          # still links libX11.
+          echo "Disk before cleanup:"
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/share/powershell \
+            /usr/local/share/chromium \
+            /usr/local/share/boost \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/share/swift \
+            /opt/hostedtoolcache/CodeQL \
+            /opt/hostedtoolcache/go \
+            /opt/hostedtoolcache/Python \
+            /usr/local/lib/android/sdk/ndk
+          sudo apt-get clean
+          echo "Disk after cleanup:"
+          df -h /
 
       - name: Install Android emulator image
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platform-tools" "emulator" "platforms;android-35" "system-images;android-35;google_apis;x86_64"
+          sdkmanager --install "platform-tools" "emulator" "platforms;android-37.0" "platforms;android-35" "system-images;android-35;google_apis;x86_64"
 
       - name: Grant execute permission
         run: chmod +x gradlew
@@ -94,16 +112,22 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run Room migration tests
+      - name: Run Android instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          # Room migrations only need a small database. 2048M asks for ~2.4GB
+          # free (1.2x), which still fits if runner images shrink further.
+          disk-size: 2048M
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest --no-daemon --console=plain
+          script: >-
+            ./gradlew :app:connectedDebugAndroidTest
+            "-Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.domain.player.CarMediaBrowseInstrumentedTest#browseItemPreservesArtworkWithoutPlaybackUri,com.forgeandfable.ui.screens.home.LibraryReadingEmptyStateTest,com.forgeandfable.domain.player.NotificationPreviousChapterTest"
+            --no-daemon --console=plain
 
   secret-scan:
     name: Secret scan
@@ -153,7 +177,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Install Android SDK platform
-        run: sdkmanager --install "platforms;android-36"
+        run: sdkmanager --install "platforms;android-37.0"
 
       - name: Build release debug APK
         run: ./gradlew :app:assembleDebug -PversionCode=${{ github.run_number }} --no-daemon

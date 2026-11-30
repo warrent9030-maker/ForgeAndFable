@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.repository.LibraryRepository
+import com.forgeandfable.domain.search.LibrarySearchTiming
+import com.forgeandfable.security.SensitiveDataRedactor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
@@ -54,7 +56,7 @@ class SearchViewModel @Inject constructor(
             return
         }
         searchJob = viewModelScope.launch {
-            delay(300)
+            delay(LibrarySearchTiming.DEBOUNCE_MS)
             search(normalized)
         }
     }
@@ -101,7 +103,7 @@ class SearchViewModel @Inject constructor(
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            android.util.Log.w("SearchViewModel", "Search failed", e)
+            android.util.Log.w("SearchViewModel", "Search failed: ${SensitiveDataRedactor.describeError(e)}")
             _uiState.value = _uiState.value.copy(isSearching = false)
         }
     }

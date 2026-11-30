@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.settings
 
+import com.forgeandfable.data.localimport.LocalFileImportMetadata
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
@@ -117,12 +118,7 @@ fun DownloadsSettingsScreen(
             viewModel = viewModel,
             onImportFiles = {
                 importLauncher.launch(
-                    arrayOf(
-                        "application/epub+zip",
-                        "application/pdf",
-                        "audio/*",
-                        "application/octet-stream",
-                    ),
+                    LocalFileImportMetadata.PICKER_MIME_TYPES,
                 )
             },
         )
@@ -131,9 +127,10 @@ fun DownloadsSettingsScreen(
             storage = uiState.storageState,
             onScan = viewModel::scanStorage,
             onClearAll = viewModel::showClearAllConfirmation,
-            onClearSingle = viewModel::clearSingleDownload,
+            onClearSingle = viewModel::requestClearSingleDownload,
             onRepairAll = viewModel::showRepairAllConfirmation,
             onRepairSingle = viewModel::repairMissingDownloadRecord,
+            onRemoveUnlinked = viewModel::requestRemoveUnlinkedFiles,
         )
         SettingsSaveButton(uiState = uiState, onSave = viewModel::saveSettings)
     }
@@ -143,6 +140,22 @@ fun DownloadsSettingsScreen(
             storage = uiState.storageState,
             onDismiss = viewModel::dismissRepairAllConfirmation,
             onConfirm = viewModel::repairMissingDownloadRecords,
+        )
+    }
+    uiState.storageState.pendingClearItemId
+        ?.let { id -> uiState.storageState.downloadedItems.firstOrNull { it.id == id } }
+        ?.let { item ->
+            RemoveDownloadDialog(
+                item = item,
+                onDismiss = viewModel::dismissClearSingleDownload,
+                onConfirm = viewModel::confirmClearSingleDownload,
+            )
+        }
+    if (uiState.storageState.showRemoveUnlinkedConfirmation) {
+        RemoveUnlinkedFilesDialog(
+            storage = uiState.storageState,
+            onDismiss = viewModel::dismissRemoveUnlinkedFiles,
+            onConfirm = viewModel::removeUnlinkedFiles,
         )
     }
     if (uiState.storageState.showClearAllConfirmation) {
@@ -176,6 +189,7 @@ fun BackupSettingsScreen(
                     arrayOf("application/gzip", "application/octet-stream", "*/*"),
                 )
             },
+            onRestoreAutomaticBackup = viewModel::restoreFromAutomaticBackup,
             onDismissMessage = viewModel::clearBackupMessage,
         )
     }
@@ -204,6 +218,8 @@ fun PrivacySettingsScreen(onNavigateBack: () -> Unit) {
             PrivacyLine("Remote URLs and provider file identifiers")
             SettingsRowDivider()
             PrivacyLine("Local file paths from this device")
+            SettingsRowDivider()
+            PrivacyLine("Book files — imports and downloads stay on the device they were added to")
         }
 
         Spacer(Modifier.height(16.dp))
@@ -302,7 +318,7 @@ internal fun goalsSummary(uiState: SettingsUiState): String {
 }
 
 internal fun backupSummary(uiState: SettingsUiState): String {
-    val last = uiState.backupState.lastBackupAt ?: return "No backup yet"
+    val last = uiState.backupState.lastBackupAt ?: return "No manual backup yet"
     val days = TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - last)
     return when {
         days <= 0L -> "Last backup today"

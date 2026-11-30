@@ -5,12 +5,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -47,8 +50,13 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.automirrored.filled.RotateLeft
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Forward30
+import com.forgeandfable.domain.player.PlaybackControlPolicy
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
@@ -92,6 +100,9 @@ fun ForgeEmptyState(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    accentColor: Color = Primary,
+    contentColor: Color = OnSurface,
+    secondaryContentColor: Color = OnSurfaceVariant,
 ) {
     Column(
         modifier = modifier
@@ -99,13 +110,13 @@ fun ForgeEmptyState(
             .padding(vertical = 32.dp, horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = null, tint = Primary, modifier = Modifier.size(40.dp))
+        Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(40.dp))
         Spacer(Modifier.height(10.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, color = OnSurface, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.titleMedium, color = contentColor, fontWeight = FontWeight.Bold)
         Text(
             subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = OnSurfaceVariant,
+            color = secondaryContentColor,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 4.dp),
         )
@@ -141,6 +152,9 @@ fun ForgeErrorState(
     message: String,
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
+    accentColor: Color = Primary,
+    contentColor: Color = OnSurface,
+    secondaryContentColor: Color = OnSurfaceVariant,
 ) {
     ForgeEmptyState(
         icon = Icons.Filled.ErrorOutline,
@@ -149,6 +163,9 @@ fun ForgeErrorState(
         actionLabel = if (onRetry != null) "Retry" else null,
         onAction = onRetry,
         modifier = modifier,
+        accentColor = accentColor,
+        contentColor = contentColor,
+        secondaryContentColor = secondaryContentColor,
     )
 }
 
@@ -226,6 +243,40 @@ fun ForgeBottomNavBar(
 
 private val NavPillHeight = 64.dp
 private val NavPillRadius = 26.dp
+
+/** Bottom bar on phones; a side rail once the window is wide enough to spare the width. */
+object NavigationLayout {
+    const val RAIL_MIN_WIDTH_DP = 600
+
+    fun useRail(windowWidthDp: Int): Boolean = windowWidthDp >= RAIL_MIN_WIDTH_DP
+}
+
+/** [ForgeBottomNavBar]'s destinations as a vertical rail, for wide windows. */
+@Composable
+fun ForgeNavigationRail(
+    selected: BottomNavDestination,
+    onSelect: (BottomNavDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .background(SurfaceContainer.copy(alpha = 0.94f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        BottomNavDestination.entries.forEach { dest ->
+            ForgeBottomNavItem(
+                destination = dest,
+                isSelected = dest == selected,
+                onClick = { onSelect(dest) },
+            )
+        }
+    }
+}
 
 @Composable
 private fun ForgeBottomNavItem(
@@ -698,6 +749,22 @@ enum class ProviderStatus { ACTIVE, TESTING, WARNING, ERROR, DISABLED }
 object MiniPlayerVisibility {
     fun shouldShow(isPlaying: Boolean, durationMs: Long, hasTitle: Boolean = false): Boolean =
         isPlaying || durationMs > 0L || hasTitle
+
+    /** Below this width the skip buttons give way so the title and subtitle stay readable. */
+    val COMPACT_WIDTH = 360.dp
+
+    /**
+     * One line, time left first: the ellipsis then cuts the chapter name, never
+     * the time, and there is no separator left dangling when either is missing.
+     */
+    fun subtitleLine(subtitle: String, trailingSubtitle: String?, statusMessage: String?): String {
+        statusMessage?.takeIf { it.isNotBlank() }?.let { return it }
+        return listOf(trailingSubtitle.orEmpty(), subtitle)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString(" · ")
+    }
 }
 
 @Composable
@@ -707,21 +774,25 @@ fun MiniPlayer(
     progressFraction: Float,   // 0f … 1f
     isPlaying: Boolean,
     onPlayPauseClick: () -> Unit,
-    onReplay10Click: () -> Unit,
-    onForward10Click: () -> Unit,
+    onReplayClick: () -> Unit,
+    onForwardClick: () -> Unit,
     modifier: Modifier = Modifier,
+    rewindSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
+    forwardSeconds: Int = PlaybackControlPolicy.DEFAULT_SECONDS,
+    statusMessage: String? = null,
     trailingSubtitle: String? = null,
     coverUrl: String? = null,
     onClick: () -> Unit = {},
     onCloseClick: (() -> Unit)? = null,
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .background(SurfaceContainer),
     ) {
+        val compact = maxWidth < MiniPlayerVisibility.COMPACT_WIDTH
         Column {
             // Progress bar
             Box(
@@ -763,36 +834,29 @@ fun MiniPlayer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    val line = MiniPlayerVisibility.subtitleLine(subtitle, trailingSubtitle, statusMessage)
+                    if (line.isNotEmpty()) {
                         Text(
-                            text = subtitle,
+                            text = line,
                             style = MaterialTheme.typography.bodySmall,
                             color = OnSurface.copy(alpha = 0.7f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (!trailingSubtitle.isNullOrBlank()) {
-                            Text(
-                                text = " · $trailingSubtitle",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = OnSurface.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
                 }
 
                 Spacer(Modifier.width(4.dp))
 
-                MiniPlayerIconButton(
-                    icon = Icons.Filled.Replay10,
-                    contentDescription = "Replay 10s",
-                    onClick = onReplay10Click,
-                )
+                if (!compact) {
+                    MiniPlayerIconButton(
+                        icon = MiniPlayerSeekIcons.replay(rewindSeconds),
+                        contentDescription = PlaybackControlPolicy.accessibilityLabel("Replay", rewindSeconds),
+                        onClick = onReplayClick,
+                    )
 
-                Spacer(Modifier.width(2.dp))
+                    Spacer(Modifier.width(2.dp))
+                }
 
                 // Play / Pause
                 Box(
@@ -811,13 +875,15 @@ fun MiniPlayer(
                     )
                 }
 
-                Spacer(Modifier.width(2.dp))
+                if (!compact) {
+                    Spacer(Modifier.width(2.dp))
 
-                MiniPlayerIconButton(
-                    icon = Icons.Filled.Forward10,
-                    contentDescription = "Forward 10s",
-                    onClick = onForward10Click,
-                )
+                    MiniPlayerIconButton(
+                        icon = MiniPlayerSeekIcons.forward(forwardSeconds),
+                        contentDescription = PlaybackControlPolicy.accessibilityLabel("Forward", forwardSeconds),
+                        onClick = onForwardClick,
+                    )
+                }
 
                 if (onCloseClick != null) {
                     Spacer(Modifier.width(2.dp))
@@ -829,6 +895,25 @@ fun MiniPlayer(
                 }
             }
         }
+    }
+}
+
+/**
+ * The numbered skip icons only exist for some intervals. For the rest fall
+ * back to the plain circular arrow rather than show a number that is not the
+ * interval the button actually skips by.
+ */
+private object MiniPlayerSeekIcons {
+    fun replay(seconds: Int): ImageVector = when (PlaybackControlPolicy.validSeconds(seconds)) {
+        10 -> Icons.Filled.Replay10
+        30 -> Icons.Filled.Replay30
+        else -> Icons.AutoMirrored.Filled.RotateLeft
+    }
+
+    fun forward(seconds: Int): ImageVector = when (PlaybackControlPolicy.validSeconds(seconds)) {
+        10 -> Icons.Filled.Forward10
+        30 -> Icons.Filled.Forward30
+        else -> Icons.AutoMirrored.Filled.RotateRight
     }
 }
 

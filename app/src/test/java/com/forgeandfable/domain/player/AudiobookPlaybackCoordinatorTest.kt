@@ -188,6 +188,29 @@ class AudiobookPlaybackCoordinatorTest {
     }
 
     @Test
+    fun `finished book starts again from the beginning instead of resuming at its end`() = runTest {
+        val path = "/books/finished.m4b"
+        val source = item(id = 41, sourceId = "local").copy(
+            localFilePath = path,
+            audiobookDeliveryOverride = AudiobookDeliveryPreference.DOWNLOAD_FIRST.storageValue,
+        )
+        val player = RecordingPlayer()
+        val coordinator = coordinator(
+            progress = ProgressEntity(
+                libraryItemId = source.id,
+                progress = 1.0,
+                positionMs = 3_600_000L,
+                isCompleted = true,
+            ),
+            player = player,
+            localPathExists = { it == path },
+        )
+
+        assertEquals(AudiobookPlaybackResult.Started, coordinator.playDefault(source))
+        assertEquals(0L, player.calls.single().seekToMs)
+    }
+
+    @Test
     fun `download first uses aligned local paths retained in provider part metadata`() = runTest {
         val paths = listOf("/books/provider-01.mp3", "/books/provider-02.mp3")
         val durations = listOf(30_000L, 40_000L)
@@ -326,7 +349,7 @@ class AudiobookPlaybackCoordinatorTest {
     }
 
     @Test
-    fun `provider unavailable no longer stops ranked selection and local fallback remains last`() = runTest {
+    fun `stream first plays a downloaded copy without resolving any remote candidate`() = runTest {
         val failure = AudiobookStreamResult.ProviderUnavailable("TorBox")
         val localPath = "/target/local.m4b"
         val target = item(99, "target").copy(localFilePath = localPath)
@@ -335,7 +358,7 @@ class AudiobookPlaybackCoordinatorTest {
         val coordinator = coordinator(resolver = resolver, player = player, localPathExists = { it == localPath })
 
         assertEquals(AudiobookPlaybackResult.Started, coordinator.playDefault(target, listOf(item(100, "rank-1"), item(101, "rank-2"))))
-        assertEquals(listOf("rank-1", "rank-2"), resolver.resolvedIds)
+        assertEquals(emptyList<String>(), resolver.resolvedIds)
         assertEquals(listOf(localPath), player.calls.single().urls)
     }
 
@@ -348,7 +371,7 @@ class AudiobookPlaybackCoordinatorTest {
     }
 
     @Test
-    fun `stream first falls back to target local media only after all remote candidates are structurally ineligible`() = runTest {
+    fun `stream first local playback preserves multipart order durations and progress`() = runTest {
         val localPaths = listOf("/target/part-01.mp3", "/target/part-02.mp3")
         val target = item(id = 60, sourceId = "target").copy(
             title = "Target title",
@@ -376,12 +399,51 @@ class AudiobookPlaybackCoordinatorTest {
                 listOf(item(61, "rank-1"), item(62, "rank-2")),
             ),
         )
-        assertEquals(listOf("rank-1", "rank-2"), resolver.resolvedIds)
+        assertEquals(emptyList<String>(), resolver.resolvedIds)
         val call = player.calls.single()
         assertEquals(localPaths, call.urls)
+        assertEquals(listOf(1_000L, 2_000L), call.partDurationsMs)
         assertEquals("Target title", call.title)
         assertEquals(target.id, call.libraryItemId)
         assertEquals(1_500L, call.seekToMs)
+    }
+
+    @Test
+    fun `stream first still streams when the downloaded copy is incomplete`() = runTest {
+        val present = "/target/part-01.mp3"
+        val target = item(id = 63, sourceId = "target").copy(
+            localPartPaths = DebridAudioParts.encodeLocalPaths(listOf(present, "/target/part-02.mp3")),
+        )
+        val resolver = RecordingResolver(mapOf("target" to playable("https://audio/target.m4b")))
+        val player = RecordingPlayer()
+        val coordinator = coordinator(resolver = resolver, player = player, localPathExists = { it == present })
+
+        assertEquals(AudiobookPlaybackResult.Started, coordinator.playDefault(target))
+        assertEquals(listOf("https://audio/target.m4b"), player.calls.single().urls)
+    }
+
+    @Test
+    fun `position mirrored from a linked edition is projected onto the known duration`() = runTest {
+        val paths = listOf("/books/a-01.mp3", "/books/a-02.mp3")
+        // Provider items often have no stored duration, so the mirror wrote 0 ms.
+        val source = item(id = 64, sourceId = "local").copy(
+            localPartPaths = DebridAudioParts.encodeLocalPaths(paths),
+            localPartDurationsMs = DebridAudioParts.encodeLocalDurations(listOf(60_000L, 40_000L)),
+        )
+        val player = RecordingPlayer()
+        val coordinator = coordinator(
+            progress = ProgressEntity(
+                libraryItemId = source.id,
+                progress = 0.55,
+                positionMs = 0L,
+                mirroredFromItemId = 7L,
+            ),
+            player = player,
+            localPathExists = { it in paths },
+        )
+
+        assertEquals(AudiobookPlaybackResult.Started, coordinator.playDefault(source))
+        assertEquals(55_000L, player.calls.single().seekToMs)
     }
 
     @Test
@@ -454,7 +516,7 @@ class AudiobookPlaybackCoordinatorTest {
     }
 
     @Test
-    fun `prepare default stream first falls back to available local media`() = runTest {
+    fun `prepare default stream first prefers available local media`() = runTest {
         val local = "/books/local.m4b"
         val source = item(id = 102, sourceId = "unsupported").copy(localFilePath = local)
         val resolver = RecordingResolver(mapOf("unsupported" to AudiobookStreamResult.UnsupportedSource))
@@ -463,7 +525,7 @@ class AudiobookPlaybackCoordinatorTest {
         val result = coordinator.prepareDefault(source)
 
         assertEquals(listOf(local), (result as AudiobookPreparationResult.Ready).preparation.urls)
-        assertEquals(listOf("unsupported"), resolver.resolvedIds)
+        assertEquals(emptyList<String>(), resolver.resolvedIds)
     }
 
     @Test
@@ -479,7 +541,8 @@ class AudiobookPlaybackCoordinatorTest {
 
     @Test
     fun `car browse policy preserves metadata without requiring a playable uri`() {
-        val source = item(id = 104, sourceId = "remote")
+        // The JVM's Uri.parse stub returns null; CarMediaBrowseInstrumentedTest covers artwork on Android.
+        val source = item(id = 104, sourceId = "remote").copy(coverUrl = null)
 
         val mediaItem = CarBrowseMediaPolicy.build(source)
 

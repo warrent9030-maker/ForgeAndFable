@@ -1,5 +1,6 @@
 package com.forgeandfable.ui.screens.player
 
+import com.forgeandfable.domain.player.EqualizerSetting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.forgeandfable.data.local.entity.BookmarkEntity
@@ -8,6 +9,7 @@ import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.SleepTimerPreset
+import com.forgeandfable.domain.player.VolumeBoost
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -21,14 +23,24 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.forgeandfable.domain.player.UpNextPreferences
+import com.forgeandfable.domain.player.UpNextPolicy
+import com.forgeandfable.domain.player.UpNextController
+
+/** The book that will follow the one playing; [isPick] when chosen with "Play next". */
+data class NextUpPreview(val title: String, val isPick: Boolean)
 
 @HiltViewModel
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerViewModel @Inject constructor(
     private val playerManager: ForgePlayerManager,
     private val libraryRepository: LibraryRepository,
+    private val upNextController: UpNextController,
+    private val upNextPreferences: UpNextPreferences,
 ) : ViewModel() {
     val playbackState = playerManager.playbackState
+    private val _nextUp = MutableStateFlow<NextUpPreview?>(null)
+    val nextUp: StateFlow<NextUpPreview?> = _nextUp.asStateFlow()
     private val _bookmarks = MutableStateFlow<List<BookmarkEntity>>(emptyList())
     val bookmarks: StateFlow<List<BookmarkEntity>> = _bookmarks.asStateFlow()
     private val _bookmarkAddedEvent = MutableSharedFlow<Unit>()
@@ -37,7 +49,33 @@ class PlayerViewModel @Inject constructor(
 
     val shakeResetEvent = playerManager.shakeResetEvent
 
+    fun cancelUpNext() = upNextController.cancel()
+
+    fun playUpNextNow() = upNextController.playNow()
+
+    fun clearPlayNext() {
+        upNextPreferences.explicitNextId = null
+        refreshNextUp()
+    }
+
+    private fun refreshNextUp() {
+        viewModelScope.launch {
+            val current = playbackState.value.libraryItemId?.let { libraryRepository.getById(it) }
+            val pick = upNextPreferences.explicitNextId
+            _nextUp.value = current?.let {
+                UpNextPolicy.nextBook(it, libraryRepository.getAllItems(), pick, upNextPreferences.continueSeries)
+            }?.let { NextUpPreview(it.title, isPick = it.id == pick) }
+        }
+    }
+
     init {
+        viewModelScope.launch {
+            // Also when a countdown starts, ends or fails: a "Play next" pick is
+            // used up at that point and the preview must stop showing it.
+            playbackState.map { Triple(it.libraryItemId, it.upNext == null, it.upNextError) }
+                .distinctUntilChanged()
+                .collect { refreshNextUp() }
+        }
         // Audit fix B5/B10: previous code started a new nested launch for
         // each libraryItemId change without cancelling the previous one,
         // leaking a flow collector per book switch. Using flatMapLatest on
@@ -98,6 +136,18 @@ class PlayerViewModel @Inject constructor(
 
     fun setSleepTimer(preset: SleepTimerPreset) {
         playerManager.setSleepTimer(preset)
+    }
+
+    fun setVolumeBoost(boost: VolumeBoost) {
+        playerManager.setVolumeBoost(boost)
+    }
+
+    fun setEqualizer(setting: EqualizerSetting) {
+        playerManager.setEqualizer(setting)
+    }
+
+    fun toggleSkipSilence() {
+        playerManager.setSkipSilence(!playbackState.value.skipSilence)
     }
 
     fun addBookmark(note: String = "") {

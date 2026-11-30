@@ -3,9 +3,7 @@ package com.forgeandfable.ui.screens.sources
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
-import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.di.PublicApiClient
 import com.forgeandfable.domain.model.ScraperStatus
@@ -17,7 +15,6 @@ import com.forgeandfable.domain.sync.SyncWorker
 import com.forgeandfable.security.SensitiveDataRedactor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.forgeandfable.ui.screens.detail.SourceErrorPresenter
-import com.forgeandfable.ui.screens.settings.DebridDownloadProviderSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,8 +33,6 @@ import javax.inject.Inject
 data class SourcesUiState(
     val isLoading: Boolean = true,
     val providers: List<ScraperConfigEntity> = emptyList(),
-    val isTorBoxEnabled: Boolean = false,
-    val isRealDebridEnabled: Boolean = false,
     val error: String? = null,
     val inputError: String? = null,
     val successMessage: String? = null,
@@ -66,7 +61,6 @@ object PendingScraperDeletion {
 class SourcesViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val scraperConfigRepository: ScraperConfigRepository,
-    private val userSettingsDao: UserSettingsDao,
     @PublicApiClient private val okHttpClient: OkHttpClient,
     private val scraperEngine: ScraperEngine,
 ) : ViewModel() {
@@ -79,14 +73,6 @@ class SourcesViewModel @Inject constructor(
     private var pendingDeleteJob: Job? = null
 
     init {
-        // Load persisted settings
-        viewModelScope.launch {
-            val settings = userSettingsDao.get() ?: UserSettingsEntity()
-            _uiState.value = _uiState.value.copy(
-                isTorBoxEnabled = settings.torBoxEnabled,
-                isRealDebridEnabled = settings.realDebridEnabled,
-            )
-        }
         // Observe scrapers
         viewModelScope.launch {
             scraperConfigRepository.observeAll().collect { providers ->
@@ -101,40 +87,6 @@ class SourcesViewModel @Inject constructor(
                 )
                 maybeAutoRetestErrorProviders(visible)
             }
-        }
-    }
-
-    fun toggleTorBox(enabled: Boolean) {
-        val (torBox, realDebrid) = DebridDownloadProviderSelection.toggleTorBox(
-            enabled = enabled,
-            currentRealDebridEnabled = _uiState.value.isRealDebridEnabled,
-        )
-        _uiState.value = _uiState.value.copy(
-            isTorBoxEnabled = torBox,
-            isRealDebridEnabled = realDebrid,
-            error = null,
-            successMessage = if (torBox) "TorBox enabled" else "TorBox disabled",
-        )
-        viewModelScope.launch {
-            val existing = userSettingsDao.get() ?: UserSettingsEntity()
-            userSettingsDao.upsert(existing.copy(torBoxEnabled = torBox, realDebridEnabled = realDebrid))
-        }
-    }
-
-    fun toggleRealDebrid(enabled: Boolean) {
-        val (torBox, realDebrid) = DebridDownloadProviderSelection.toggleRealDebrid(
-            enabled = enabled,
-            currentTorBoxEnabled = _uiState.value.isTorBoxEnabled,
-        )
-        _uiState.value = _uiState.value.copy(
-            isTorBoxEnabled = torBox,
-            isRealDebridEnabled = realDebrid,
-            error = null,
-            successMessage = if (realDebrid) "Real-Debrid enabled" else "Real-Debrid disabled",
-        )
-        viewModelScope.launch {
-            val existing = userSettingsDao.get() ?: UserSettingsEntity()
-            userSettingsDao.upsert(existing.copy(torBoxEnabled = torBox, realDebridEnabled = realDebrid))
         }
     }
 

@@ -9,14 +9,24 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import com.forgeandfable.domain.search.BookSearchRanking
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Wraps [OpenLibraryApi] and maps responses to [LibraryItemEntity]
  * records tagged with [ContentSource.OPEN_LIBRARY].
  */
-class OpenLibraryRepository(
+class OpenLibraryRepository internal constructor(
     private val openLibraryApi: OpenLibraryApi,
+    /** Ranking is CPU work; callers such as Discover search from the main thread. */
+    private val rankingDispatcher: CoroutineDispatcher,
+    private val scoreResult: (OpenLibrarySearchResult, String, Set<String>) -> Int,
 ) {
+    constructor(
+        openLibraryApi: OpenLibraryApi,
+        rankingDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(openLibraryApi, rankingDispatcher, ::openLibraryQualityScore)
 
     /**
      * Search Open Library by title and optional author.
@@ -30,7 +40,9 @@ class OpenLibraryRepository(
     ): Result<List<LibraryItemEntity>> = runCatching {
         val results = openLibraryApi.search(query, author).getOrThrow()
 
-        val ranked = rankOpenLibraryResultsForSearch(query, results).map { result ->
+        val ranked = withContext(rankingDispatcher) {
+            rankOpenLibraryResultsForSearch(query, results, scoreResult)
+        }.map { result ->
             if (fetchDescriptions && result.workKey != null) {
                 result.copy(
                     description = openLibraryApi.fetchDescription(result.workKey)
@@ -40,7 +52,7 @@ class OpenLibraryRepository(
                 result
             }
         }
-        mapOpenLibrarySearchResultsToLibraryItems(ranked)
+        withContext(rankingDispatcher) { mapOpenLibrarySearchResultsToLibraryItems(ranked) }
     }
 
     /** Trending ebooks via Open Library search sort=trending. */
@@ -180,6 +192,7 @@ private fun List<String>.joinToGenreString(): String =
 internal fun rankOpenLibraryResultsForSearch(
     query: String,
     results: List<OpenLibrarySearchResult>,
+    scoreResult: (OpenLibrarySearchResult, String, Set<String>) -> Int = ::openLibraryQualityScore,
 ): List<OpenLibrarySearchResult> {
     val organizedResults = organizeOpenLibraryResultsForSearch(query, results)
     val dominantAuthors = BookSearchRanking.inferDominantAuthors(
@@ -193,8 +206,25 @@ internal fun rankOpenLibraryResultsForSearch(
             )
         },
     )
-    return organizedResults.sortedWith(openLibraryComparator(query, dominantAuthors))
+    // Each score and sort key is computed once up front. Computing them inside
+    // the comparator ran every regex O(n log n) times and blocked the UI (WAR-46).
+    return organizedResults
+        .map { result ->
+            RankedOpenLibraryResult(
+                result = result,
+                score = scoreResult(result, query, dominantAuthors),
+                titleKey = result.title.normalizedForBookSearch(),
+            )
+        }
+        .sortedWith(compareByDescending<RankedOpenLibraryResult> { it.score }.thenBy { it.titleKey })
+        .map { it.result }
 }
+
+private class RankedOpenLibraryResult(
+    val result: OpenLibrarySearchResult,
+    val score: Int,
+    val titleKey: String,
+)
 
 internal fun OpenLibrarySearchResult.openLibrarySourceId(): String =
     editionKey
@@ -212,7 +242,11 @@ private fun organizeOpenLibraryResultsForSearch(
         .groupBy { it.workClusterKey() }
         .values
         .map { cluster ->
-            cluster.maxWithOrNull(openLibraryRepresentativeComparator(query)) ?: cluster.first()
+            if (cluster.size == 1) {
+                cluster.first()
+            } else {
+                cluster.maxWithOrNull(openLibraryRepresentativeComparator(query)) ?: cluster.first()
+            }
         }
 }
 
@@ -232,8 +266,10 @@ private fun OpenLibrarySearchResult.workClusterKey(): String {
 private fun openLibraryRepresentativeComparator(
     query: String,
 ): Comparator<OpenLibrarySearchResult> {
+    // Scored once per result, not once per comparison.
+    val scores = HashMap<OpenLibrarySearchResult, Int>()
     return compareBy<OpenLibrarySearchResult> {
-        openLibraryRepresentativeScore(query, it)
+        scores.getOrPut(it) { openLibraryRepresentativeScore(query, it) }
     }.thenBy {
         // Prefer stable work identifiers over edition-only placeholders inside a cluster.
         !it.workKey.isNullOrBlank()
@@ -276,16 +312,7 @@ private fun openLibraryRepresentativeScore(
     ).sum()
 }
 
-private fun openLibraryComparator(
-    query: String,
-    dominantAuthors: Set<String>,
-): Comparator<OpenLibrarySearchResult> {
-    return compareByDescending<OpenLibrarySearchResult> { result ->
-        openLibraryQualityScore(result, query, dominantAuthors)
-    }.thenBy { it.title.normalizedForBookSearch() }
-}
-
-private fun openLibraryQualityScore(
+internal fun openLibraryQualityScore(
     result: OpenLibrarySearchResult,
     query: String,
     dominantAuthors: Set<String>,

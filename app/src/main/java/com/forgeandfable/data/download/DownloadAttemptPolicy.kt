@@ -28,10 +28,10 @@ object DownloadAttemptPolicy {
      * permanent so we don't waste attempts fighting a genuinely broken URL.
      */
     fun isTransientDownloadError(throwable: Throwable): Boolean {
-        // Network-level failures are always worth another attempt.
-        if (throwable is IOException) return true
-
         val message = throwable.message?.lowercase().orEmpty()
+        // Storage and permission failures require user action even though they are I/O errors.
+        if (message.contains("enospc") || message.contains("no space left") || message.contains("permission denied")) return false
+        if (throwable is IOException) return true
 
         // Substring cues reused from SourceErrorPresenter so the wording the repositories
         // already produce keeps classifying consistently.
@@ -60,8 +60,12 @@ object DownloadAttemptPolicy {
      */
     fun isRetryEligible(item: LibraryItemEntity): Boolean =
         item.downloadStatus == DownloadStatus.FAILED &&
+            !item.downloadCancellationRequested &&
             item.localFilePath.isNullOrBlank() &&
             item.retryCount < MAX_AUTO_RETRY_ATTEMPTS
+
+    fun failureRetryCount(current: Int, error: Throwable): Int =
+        if (isTransientDownloadError(error)) current else MAX_AUTO_RETRY_ATTEMPTS
 
     /** Whether the budget is exhausted and the item should be shown as a hard failure. */
     fun isExhausted(item: LibraryItemEntity): Boolean =

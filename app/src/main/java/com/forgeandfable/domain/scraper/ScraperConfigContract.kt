@@ -49,6 +49,25 @@ import kotlinx.serialization.Serializable
  *   }
  * }
  * ```
+ *
+ * --- Templates ---
+ * `path`, `params`, and `body` values may embed placeholders, which are filled
+ * per request. Headers are sent literally — no substitution runs on them.
+ *
+ * - `{query}` / `{QUERY}` — the search text the user typed, or the book title
+ *   when a search runs from a book's detail page.
+ * - `{title}` / `{TITLE}` — the same value as `{query}`, unless the engine was
+ *   given a distinct title by the caller.
+ * - `{author}` / `{AUTHOR}` — reserved; always substituted with an empty
+ *   string. The author is used to rank results, never to fill a request.
+ *
+ * --- Scheduled sync ---
+ * The periodic sync calls `search` with an empty query for every active
+ * source, then inserts every item the endpoint returns (deduplicated by
+ * source + source id, bounded by `pagination.maxPages` and
+ * `pagination.maxTotalItems`). A source meant for sync should return a
+ * sensible result set for an empty query — a "recent items" style endpoint —
+ * rather than erroring or mirroring its whole catalogue.
  */
 @Serializable
 data class ScraperContract(

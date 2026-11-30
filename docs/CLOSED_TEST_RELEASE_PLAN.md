@@ -324,7 +324,7 @@ Ebook/Kindle export is valuable but secondary to audiobook play + download for t
 
 ### DATA
 
-- [ ] Fresh install opens (schema 28)
+- [ ] Fresh install opens (schema 29)
 - [ ] Upgrade from a recent debug alpha (if any tester has one) migrates rather than wipes
 - [ ] Process death during playback does not lose more than ~10s of progress
 - [ ] Backup restore refuses newer schema; merge keeps local files

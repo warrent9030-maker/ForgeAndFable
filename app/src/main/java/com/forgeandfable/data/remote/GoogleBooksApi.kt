@@ -36,7 +36,8 @@ class GoogleBooksApi(
         val queryString = params.entries.joinToString("&") {
             "${it.key}=${it.value.encodeUrl()}"
         }
-        val body = httpGet("$BASE_URL?$queryString") ?: return@runCatching emptyList()
+        // No body means the request failed; an empty list would read as "no results".
+        val body = httpGet("$BASE_URL?$queryString") ?: throw IOException("the catalogue didn't respond")
         json.decodeFromString<GoogleBooksResponse>(body).items.orEmpty()
     }
 

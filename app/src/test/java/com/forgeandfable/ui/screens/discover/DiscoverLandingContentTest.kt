@@ -5,6 +5,8 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DiscoverLandingContentTest {
@@ -63,6 +65,36 @@ class DiscoverLandingContentTest {
         assertEquals(ebookRated, rows.highlyRated)
         assertEquals("Popular Ebooks", rows.popularTitle)
         assertEquals("Search ebooks…", rows.searchPlaceholder)
+    }
+
+    @Test
+    fun offlineAudiobookCatalogueRetitlesPopularAsOfflineSuggestions() {
+        val rows = resolveDiscoverLandingRows(
+            filter = SearchMediaFilter.AUDIOBOOKS,
+            audiobookPopular = listOf(item("Sample", MediaType.AUDIOBOOK)),
+            ebookPopular = emptyList(),
+            audiobookNewReleases = emptyList(),
+            ebookNewReleases = emptyList(),
+            audiobookCatalogueOffline = true,
+        )
+
+        assertEquals(OFFLINE_SUGGESTIONS_TITLE, rows.popularTitle)
+        assertTrue(rows.catalogueOffline)
+    }
+
+    @Test
+    fun offlineFlagOnlyAppliesToItsOwnFilter() {
+        val rows = resolveDiscoverLandingRows(
+            filter = SearchMediaFilter.EBOOKS,
+            audiobookPopular = emptyList(),
+            ebookPopular = listOf(item("Live", MediaType.EBOOK)),
+            audiobookNewReleases = emptyList(),
+            ebookNewReleases = emptyList(),
+            audiobookCatalogueOffline = true,
+        )
+
+        assertEquals("Popular Ebooks", rows.popularTitle)
+        assertFalse(rows.catalogueOffline)
     }
 
     private fun item(title: String, mediaType: MediaType): LibraryItemEntity =

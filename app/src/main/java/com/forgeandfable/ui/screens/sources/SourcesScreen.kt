@@ -21,8 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,13 +37,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.unit.sp
 import com.forgeandfable.data.local.entity.ScraperConfigEntity
 import com.forgeandfable.domain.model.ScraperStatus
 import com.forgeandfable.ui.components.ForgeTopAppBar
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Rocket
@@ -58,7 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.forgeandfable.ui.components.ProviderCard
 import com.forgeandfable.ui.components.ProviderStatus
-import com.forgeandfable.ui.components.ToggleCard
+import com.forgeandfable.ui.screens.opds.OpdsCatalogueSection
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.forgeandfable.ui.screens.settings.RealDebridProviderSection
 import com.forgeandfable.ui.screens.settings.SettingsGroupHeader
@@ -84,18 +81,13 @@ fun SourcesScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToTorBoxQueue: () -> Unit,
     onNavigateToRealDebridQueue: () -> Unit,
+    onOpenOpdsCatalogue: (catalogueId: String) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     // Provider credentials moved here from Settings; they are still owned by
     // SettingsViewModel, which is the single writer for those keys.
     val settingsViewModel: SettingsViewModel = hiltViewModel()
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(settingsState.saveSuccess) {
-        if (settingsState.saveSuccess) {
-            kotlinx.coroutines.delay(2000)
-            settingsViewModel.clearSaveConfirmation()
-        }
-    }
     val scrollState = rememberScrollState()
     val focusManager = LocalFocusManager.current
     var scraperInput by remember { mutableStateOf("") }
@@ -164,66 +156,27 @@ fun SourcesScreen(
                 // screen they appear on changes.
                 SettingsGroupHeader("Debrid providers")
                 TorBoxProviderSection(uiState = settingsState, viewModel = settingsViewModel)
-                Spacer(Modifier.height(20.dp))
-                RealDebridProviderSection(uiState = settingsState, viewModel = settingsViewModel)
-                Spacer(Modifier.height(14.dp))
-                Button(
-                    onClick = settingsViewModel::saveSettings,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    enabled = !settingsState.isSaving &&
-                        !settingsState.isTestingTorBoxConnection &&
-                        !settingsState.isTestingRealDebridConnection,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PrimaryContainer,
-                        contentColor = SurfaceDim,
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Text(
-                        text = when {
-                            settingsState.isSaving -> "Saving…"
-                            settingsState.saveSuccess -> "Saved"
-                            else -> "Save provider keys"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                SettingsGroupHeader("Providers")
-
-                // ── TorBox toggle ─────────────────────────────────
-                ToggleCard(
-                    icon = Icons.Filled.Cloud,
-                    title = "TorBox Connection",
-                    subtitle = "Browse & add from your TorBox library",
-                    isChecked = uiState.isTorBoxEnabled,
-                    onCheckedChange = { viewModel.toggleTorBox(it) },
-                )
-                if (uiState.isTorBoxEnabled) {
+                if (settingsState.torBoxEnabled) {
                     Spacer(Modifier.height(10.dp))
                     TorBoxQueueCard(
-                        enabled = uiState.isTorBoxEnabled,
+                        enabled = true,
                         onClick = onNavigateToTorBoxQueue,
                     )
                 }
                 Spacer(Modifier.height(24.dp))
-
-                // ── Real-Debrid toggle ─────────────────────────────
-                ToggleCard(
-                    icon = Icons.Filled.CloudDownload,
-                    title = "Real-Debrid Connection",
-                    subtitle = "Browse & add from your Real-Debrid library",
-                    isChecked = uiState.isRealDebridEnabled,
-                    onCheckedChange = { viewModel.toggleRealDebrid(it) },
-                )
-                if (uiState.isRealDebridEnabled) {
+                RealDebridProviderSection(uiState = settingsState, viewModel = settingsViewModel)
+                if (settingsState.realDebridEnabled) {
                     Spacer(Modifier.height(10.dp))
                     RealDebridQueueCard(
-                        enabled = uiState.isRealDebridEnabled,
+                        enabled = true,
                         onClick = onNavigateToRealDebridQueue,
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+
+                // ── OPDS catalogues ──────────────────────────────
+                SettingsGroupHeader("OPDS catalogues")
+                OpdsCatalogueSection(onOpenCatalogue = { onOpenOpdsCatalogue(it.id) })
                 Spacer(Modifier.height(24.dp))
 
                 SourcesFeedback(
@@ -301,7 +254,12 @@ fun SourcesScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        Text("➕", fontSize = 20.sp)
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = SurfaceDim,
+                            modifier = Modifier.size(20.dp),
+                        )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             if (uiState.isAddingProvider) "Adding Provider…" else "Add Provider",
@@ -322,29 +280,30 @@ fun SourcesScreen(
                 )
                 Spacer(Modifier.height(12.dp))
 
-                val canSync = uiState.providers.any { it.isActive }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (canSync) SurfaceContainerLow else SurfaceContainer)
-                        .clickable(enabled = canSync) { viewModel.syncNow() }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
+                if (uiState.providers.isNotEmpty()) {
+                    val canSync = uiState.providers.any { it.isActive }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (canSync) SurfaceContainerLow else SurfaceContainer)
+                            .clickable(enabled = canSync) { viewModel.syncNow() }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (canSync) "Sync Now" else "Add an active provider to sync",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (canSync) OnSurface else OnSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                } else {
+                    // The one empty state; a disabled Sync button said the same thing again.
                     Text(
-                        if (canSync) "Sync Now" else "Add an active provider to sync",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (canSync) OnSurface else OnSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-
-                if (uiState.providers.isEmpty()) {
-                    Text(
-                        "No providers configured yet. Add one above.",
+                        "No custom sources yet. Paste a URL or JSON above to add one.",
                         style = MaterialTheme.typography.bodySmall,
                         color = OnSurface.copy(alpha = 0.7f),
                         modifier = Modifier.padding(vertical = 24.dp),

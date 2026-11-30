@@ -46,6 +46,31 @@ class ManagedDownloadCleanupTest {
     }
 
     @Test
+    fun removesImportedCopiesWhenTheImportsDirectoryIsManaged() {
+        val parent = Files.createTempDirectory("forge-cleanup-imports").toFile()
+        val downloads = parent.resolve("downloads").apply { mkdirs() }
+        val imports = parent.resolve("imports").apply { mkdirs() }
+        val first = imports.resolve("book-01.mp3").apply { writeText("one") }
+        val second = imports.resolve("book-02.mp3").apply { writeText("two") }
+        val outside = parent.resolve("user-owned.m4b").apply { writeText("audio") }
+        try {
+            val item = item(
+                localPath = first.absolutePath,
+                partPaths = com.forgeandfable.data.repository.DebridAudioParts.encodeLocalPaths(
+                    listOf(first.absolutePath, second.absolutePath, outside.absolutePath),
+                ),
+            )
+
+            assertEquals(2, ManagedDownloadCleanup.deleteFilesForItem(item, listOf(downloads, imports)))
+            assertFalse(first.exists())
+            assertFalse(second.exists())
+            assertTrue(outside.exists())
+        } finally {
+            parent.deleteRecursively()
+        }
+    }
+
+    @Test
     fun canonicalPathCheckRejectsTraversalOutsideManagedDirectory() {
         val parent = Files.createTempDirectory("forge-cleanup-traversal").toFile()
         val root = parent.resolve("downloads").apply { mkdirs() }
