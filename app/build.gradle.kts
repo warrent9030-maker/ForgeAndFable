@@ -299,7 +299,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("com.squareup.retrofit2:converter-kotlinx-serialization:3.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.11.0")
-    implementation("com.google.guava:guava:33.7.2-android") // GHSA-xxph-c9ww-hj94
+    implementation("com.google.guava:guava:33.8.0-android") // GHSA-xxph-c9ww-hj94
 
     // ═══ Coil (Image Loading) ═════════════════════════════════
     implementation("io.coil-kt:coil-compose:2.7.0")
@@ -326,7 +326,7 @@ dependencies {
     // ═══ Testing ═══════════════════════════════════════════════
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-    testImplementation("org.mockito:mockito-core:5.18.0")
+    testImplementation("org.mockito:mockito-core:5.25.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     // Plain SQLite for the library query-plan test: Room needs an Android
     // SQLite, so the search query's cost is measured against the exported
