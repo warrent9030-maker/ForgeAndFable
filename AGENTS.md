@@ -9,7 +9,7 @@ Forge & Fable is a local-first Android audiobook and ebook app built with Kotlin
 3. `docs/privacy-policy.md` describes current data handling.
 4. `docs/provider-outages.md` is the support playbook for TorBox, Real-Debrid, catalogue, and scraper failures.
 
-`ARCHITECTURE.md`, `CODEX_AUDIT.md`, and `new_features.md` are historical/reference records. They must not override `PROJECT_MAP.md` or current source code.
+`docs/archive/ARCHITECTURE.md`, `docs/archive/CODEX_AUDIT.md`, and `docs/archive/new_features.md` are historical/reference records. They must not override `PROJECT_MAP.md` or current source code.
 
 ## Where things live
 

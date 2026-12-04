@@ -1,10 +1,6 @@
 # Forge & Fable public docs
 
-This folder is the GitHub Pages source for a Play Store privacy-policy URL.
-
-The ForgeAndFable GitHub repository is **private**. GitHub Pages is not enabled (`has_pages: false`), and `https://warrent9030-maker.github.io/ForgeAndFable/` returns 404. Play Console needs a **public** HTTPS page; a private GitHub blob or Pages URL that requires login will not work for users or reviewers.
-
-If Play Console already points at a public policy hosted elsewhere, leave it. Only enable Pages here if the repo (or a public docs fork) can serve an unauthenticated page.
+This folder is the GitHub Pages source for the Play Store privacy-policy URL.
 
 ## Enable Pages
 
@@ -17,4 +13,12 @@ If Play Console already points at a public policy hosted elsewhere, leave it. On
 
 Paste that HTTPS URL into Play Console → App content → Privacy policy.
 
-Do not use a GitHub blob/markdown URL as the Play policy link.
+Do not use a GitHub blob or markdown URL as the Play policy link. If Play Console already points at a public policy hosted elsewhere, leave it.
+
+## What is in this folder
+
+- `index.md` - short landing page linking to the privacy policy.
+- `privacy-policy.md` - the public privacy policy for Google Play.
+- `provider-outages.md` - support and incident handling when TorBox, Real-Debrid, catalogues, or scrapers are down.
+- `CHANGELOG.md` - what changed, newest first.
+- `plans/`, `superpowers/`, `design/` - dated historical working material. See `archive/README.md` for what is current and what is historical.
