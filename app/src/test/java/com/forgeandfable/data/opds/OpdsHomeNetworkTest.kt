@@ -82,6 +82,15 @@ class OpdsHomeNetworkTest {
     }
 
     @Test
+    fun `a host too long to fit a DNS name fails closed`() {
+        // A multi-label .local name ~120 chars hex-encodes past 253 octets.
+        val longHost = "a".repeat(60) + "." + "b".repeat(55) + ".local"
+        val url = "http://placeholder/opds".toHttpUrl().newBuilder().host(longHost).build()
+
+        assertTrue(runCatching { OpdsHomeNetwork.tunnel(url) }.exceptionOrNull() is NotHomeNetworkException)
+    }
+
+    @Test
     fun `a home server is reached over http with its own Host header and the sign-in`() = runBlocking {
         server.enqueue(atom("""<feed xmlns="http://www.w3.org/2005/Atom"><title>Home</title></feed>"""))
         val url = server.url("/opds").newBuilder().host("calibre").build()
