@@ -1,6 +1,6 @@
 # Forge & Fable current project map
 
-This is the authoritative quick orientation for the current application. Read it before older audits or broad design notes. `ARCHITECTURE.md`, `CODEX_AUDIT.md`, and `new_features.md` contain historical context and may describe superseded designs.
+This is the authoritative quick orientation for the current application. Read it before older audits or broad design notes. `docs/archive/ARCHITECTURE.md`, `docs/archive/CODEX_AUDIT.md`, and `docs/archive/new_features.md` contain historical context and may describe superseded designs.
 
 ## Build and entry points
 

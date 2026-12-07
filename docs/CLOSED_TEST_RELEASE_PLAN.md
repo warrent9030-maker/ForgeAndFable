@@ -149,10 +149,10 @@ Important stability, UX, compatibility, and the billing path. None of these shou
 
 ### P1-7. Store listing assets are not Play-ready in-repo
 
-- **Problem:** Adaptive icon exists in the app, but Play still needs a 512×512 high-res icon, a 1024×500 feature graphic, and at least two phone screenshots uploaded in Console. Root `screenshot1.jpg` / `screenshot2.jpg` are informal device shots (including historical raw error text that `SourceErrorPresenter` now hides).
-- **Evidence:** `app/src/main/res/mipmap-anydpi/ic_launcher.xml`; `drawable-nodpi/ic_launcher_foreground.png` (1024×1024 foreground); repo-root screenshots.
+- **Problem:** Adaptive icon exists in the app, but Play still needs a 512×512 high-res icon, a 1024×500 feature graphic, and at least two phone screenshots uploaded in Console. The old root `screenshot1.jpg` / `screenshot2.jpg` were informal device shots (including historical raw error text that `SourceErrorPresenter` now hides). They were removed from the repo in Dec 2026 during the open-source tidy-up.
+- **Evidence:** `app/src/main/res/mipmap-anydpi/ic_launcher.xml`; `drawable-nodpi/ic_launcher_foreground.png` (1024×1024 foreground); the old repo-root screenshots (removed Dec 2026).
 - **Why it matters:** Closed-test store listing cannot be saved without these Console assets.
-- **Recommended fix:** Capture current-UI phone screenshots (Home, Library, Player, Discover) on a physical device or emulator; export 512 icon and 1024×500 feature graphic; upload in Console. Do not treat the old root JPGs as listing assets.
+- **Recommended fix:** Capture current-UI phone screenshots (Home, Library, Player, Discover) on a physical device or emulator; export 512 icon and 1024×500 feature graphic; upload in Console. Do not treat the old root JPGs as listing assets. They have been removed from the repo.
 - **Estimated complexity:** Operator / design, not engineering.
 - **Blocks closed testing:** **Yes as Console work**, not as a code fix.
 

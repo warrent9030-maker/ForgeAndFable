@@ -452,7 +452,7 @@ Retrofit (Network Responses)
 
 - **`PROJECT_MAP.md`** ← Authoritative current architecture (read this for detailed flows)
 - **`BUILD.md`** ← Build commands, Windows/device/emulator setup
-- **`ARCHITECTURE.md`** ← Historical reference; broad design principles
+- **`docs/archive/ARCHITECTURE.md`** ← Historical reference; broad design principles
 - **`docs/privacy-policy.md`** ← Data handling, backup sanitization, compliance
 - **`README.md`** ← High-level features and quick start
 - **`TODO.md`** ← Deferred work and future improvements
