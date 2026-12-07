@@ -7,7 +7,7 @@
 - An Android device or emulator for instrumentation tests.
 - Git.
 
-The Gradle wrapper is committed and currently uses Gradle 9.9.1. Do not regenerate it as part of a normal build. Configure `local.properties` with the SDK path appropriate to the machine, or set `ANDROID_HOME`/`ANDROID_SDK_ROOT` for command-line builds.
+The Gradle wrapper is committed; `gradle/wrapper/gradle-wrapper.properties` is the source of truth for its version. Do not regenerate it as part of a normal build. Configure `local.properties` with the SDK path appropriate to the machine, or set `ANDROID_HOME`/`ANDROID_SDK_ROOT` for command-line builds.
 
 ## Local commands
 
