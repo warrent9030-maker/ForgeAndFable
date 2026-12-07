@@ -121,6 +121,16 @@ With a booted API 35+ emulator or connected device:
 
 The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. The local merge gate runs this class against a running emulator/device; the manual-only workflow retains a dedicated API 35 emulator job.
 
+Run the WorkManager download recovery tests on a clean test install with validated Wi-Fi and no debrid credentials:
+
+```bash
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.domain.download.DebridWorkRecoveryTest \
+  --no-daemon --console=plain
+```
+
+The tests use real Room and WorkManager, including the first 30-second backoff. They do not contact a debrid provider.
+
 ## Android Auto
 
 Forge & Fable is a media browse app. Android Auto renders Google’s media template from `PlaybackService`, not the phone Compose UI.
