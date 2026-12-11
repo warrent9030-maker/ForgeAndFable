@@ -258,7 +258,7 @@ hilt {
 
 dependencies {
     // ═══ Compose BOM ═══════════════════════════════════════════
-    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
@@ -281,8 +281,8 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.10.2")
 
     // ═══ Hilt (DI) ═════════════════════════════════════════════
-    implementation("com.google.dagger:hilt-android:2.60.1")
-    ksp("com.google.dagger:hilt-android-compiler:2.60.1")
+    implementation("com.google.dagger:hilt-android:2.61")
+    ksp("com.google.dagger:hilt-android-compiler:2.61")
     implementation("androidx.hilt:hilt-navigation-compose:1.4.0")
     ksp("androidx.hilt:hilt-compiler:1.4.0")
 
@@ -299,7 +299,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("com.squareup.retrofit2:converter-kotlinx-serialization:3.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.11.0")
-    implementation("com.google.guava:guava:33.7.2-android") // GHSA-xxph-c9ww-hj94
+    implementation("com.google.guava:guava:33.8.0-android") // GHSA-xxph-c9ww-hj94
 
     // ═══ Coil (Image Loading) ═════════════════════════════════
     implementation("io.coil-kt:coil-compose:2.7.0")
@@ -326,7 +326,7 @@ dependencies {
     // ═══ Testing ═══════════════════════════════════════════════
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-    testImplementation("org.mockito:mockito-core:5.18.0")
+    testImplementation("org.mockito:mockito-core:5.25.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     // Plain SQLite for the library query-plan test: Room needs an Android
     // SQLite, so the search query's cost is measured against the exported
