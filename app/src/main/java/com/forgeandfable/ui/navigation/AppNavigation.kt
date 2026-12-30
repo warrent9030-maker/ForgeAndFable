@@ -381,7 +381,7 @@ fun AppNavigation(
             PeopleBrowseScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onPersonClick = { kind, name -> navController.navigate("person/$kind/${Uri.encode(name)}") },
+                onPersonClick = { kind, name -> navController.navigate(Routes.personDetailRoute(kind, name)) },
             )
         }
 
