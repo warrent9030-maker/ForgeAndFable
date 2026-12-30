@@ -7,7 +7,9 @@ import com.forgeandfable.domain.model.MediaType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+import java.time.zone.ZoneRules
 import kotlin.math.roundToInt
 
 data class StatsSummary(
@@ -181,11 +183,7 @@ object StatsCalculator {
                 val cursor = Instant.ofEpochMilli(cursorMs).atZone(zoneId)
                 val date = cursor.toLocalDate()
                 if (date.isAfter(today)) break
-                val nextHourMs = cursor.truncatedTo(ChronoUnit.HOURS)
-                    .plusHours(1)
-                    .toInstant()
-                    .toEpochMilli()
-                if (nextHourMs <= cursorMs) break
+                val nextHourMs = nextHourBoundaryMs(cursor, cursorMs, zoneId) ?: break
                 val sliceEndMs = minOf(endMs, nextHourMs)
                 val durationMs = sliceEndMs - cursorMs
                 if (durationMs > 0L && !date.isBefore(firstDay)) {
@@ -203,6 +201,41 @@ object StatsCalculator {
             }
         }
         return bestHour
+    }
+
+    private fun nextHourBoundaryMs(
+        cursor: ZonedDateTime,
+        cursorMs: Long,
+        zoneId: ZoneId,
+    ): Long? {
+        val rules = zoneId.rules
+        val transitionMs = rules.nextTransition(cursor.toInstant())
+            ?.instant
+            ?.toEpochMilli()
+            ?.takeIf { it > cursorMs }
+        val wallClockBoundaryMs = nextWallClockHourBoundaryMs(cursor, cursorMs, rules)
+        return listOfNotNull(transitionMs, wallClockBoundaryMs).minOrNull()
+    }
+
+    private fun nextWallClockHourBoundaryMs(
+        cursor: ZonedDateTime,
+        cursorMs: Long,
+        rules: ZoneRules,
+    ): Long? {
+        var localBoundary = cursor.toLocalDateTime()
+            .truncatedTo(ChronoUnit.HOURS)
+            .plusHours(1)
+        while (true) {
+            val offsets = rules.getValidOffsets(localBoundary)
+            if (offsets.isNotEmpty()) {
+                val candidateMs = offsets
+                    .map { offset -> localBoundary.toInstant(offset).toEpochMilli() }
+                    .filter { instantMs -> instantMs > cursorMs }
+                    .minOrNull()
+                if (candidateMs != null) return candidateMs
+            }
+            localBoundary = localBoundary.plusHours(1)
+        }
     }
 
     private fun safeEndMs(startMs: Long, durationMs: Long): Long =

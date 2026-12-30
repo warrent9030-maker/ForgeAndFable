@@ -178,7 +178,8 @@ fun StatsScreen(
                     summary.totalListeningMs == 0L &&
                     summary.totalPagesRead == 0 &&
                     summary.activeDays == 0 &&
-                    summary.completedCount == 0
+                    summary.completedCount == 0 &&
+                    summary.inProgressCount == 0
                 if (isEmptyState) {
                     EmptyStatsHero(
                         onStartSession = onNavigateToSearch,

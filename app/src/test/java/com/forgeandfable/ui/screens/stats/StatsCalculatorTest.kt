@@ -11,7 +11,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 class StatsCalculatorTest {
 
@@ -33,6 +35,15 @@ class StatsCalculatorTest {
         assertEquals(0, stats.librarySize)
         assertEquals(7, stats.chartDays.size)
         assertEquals(List(7) { 0f }, stats.chartDays.map { it.normalizedValue })
+    }
+
+    @Test
+    fun minutesRoundedUpRoundsPositiveDurationsUp() {
+        assertEquals(0, (-1L).minutesRoundedUp())
+        assertEquals(0, 0L.minutesRoundedUp())
+        assertEquals(1, 1L.minutesRoundedUp())
+        assertEquals(1, 60_000L.minutesRoundedUp())
+        assertEquals(2, 60_001L.minutesRoundedUp())
     }
 
     @Test
@@ -490,6 +501,54 @@ class StatsCalculatorTest {
         )
 
         assertEquals(4, stats.peakListeningHour)
+    }
+
+    @Test
+    fun peakListeningHourHandlesLordHoweFallBackHalfHourTransition() {
+        val lordHowe = ZoneId.of("Australia/Lord_Howe")
+        val dstToday = LocalDate.of(2026, 4, 5)
+        val startMs = LocalDateTime.of(2026, 4, 5, 1, 45)
+            .toInstant(ZoneOffset.ofHoursMinutes(10, 30))
+            .toEpochMilli()
+
+        val stats = calculate(
+            items = emptyList(),
+            sessions = listOf(
+                ListeningSessionEntity(
+                    libraryItemId = 1L,
+                    startedAt = startMs,
+                    durationMs = minutes(90),
+                ),
+            ),
+            today = dstToday,
+            zoneId = lordHowe,
+        )
+
+        assertEquals(2, stats.peakListeningHour)
+    }
+
+    @Test
+    fun peakListeningHourHandlesLordHoweSpringForwardHalfHourTransition() {
+        val lordHowe = ZoneId.of("Australia/Lord_Howe")
+        val dstToday = LocalDate.of(2026, 10, 4)
+        val startMs = LocalDateTime.of(2026, 10, 4, 1, 45)
+            .toInstant(ZoneOffset.ofHoursMinutes(10, 30))
+            .toEpochMilli()
+
+        val stats = calculate(
+            items = emptyList(),
+            sessions = listOf(
+                ListeningSessionEntity(
+                    libraryItemId = 1L,
+                    startedAt = startMs,
+                    durationMs = minutes(90),
+                ),
+            ),
+            today = dstToday,
+            zoneId = lordHowe,
+        )
+
+        assertEquals(3, stats.peakListeningHour)
     }
 
     @Test
