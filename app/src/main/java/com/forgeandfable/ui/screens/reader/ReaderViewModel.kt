@@ -392,7 +392,7 @@ class ReaderViewModel @Inject constructor(
             ReaderNavigation.clampChapter(progress?.chapterIndex ?: 0, parsed.chapters.size)
         }
         val chapter = parsed.chapters[chapterIndex]
-        _uiState.value = _uiState.value.copy(
+        val nextState = _uiState.value.copy(
             chapterIndex = chapterIndex,
             totalChapters = parsed.chapters.size,
             chapterTitle = chapter.title,
@@ -420,8 +420,8 @@ class ReaderViewModel @Inject constructor(
             isLoading = false,
             error = null,
         )
-        _uiState.value = _uiState.value.copy(
-            epubCss = pageCss(settings, isRtl = parsed.isRightToLeft),
+        _uiState.value = nextState.copy(
+            epubCss = pageCss(settings, isRtl = parsed.isRightToLeft, state = nextState),
         )
         saveProgress()
     }
@@ -666,7 +666,7 @@ class ReaderViewModel @Inject constructor(
                 userSettingsDao.upsert(updated)
                 _uiState.update {
                     it.copy(
-                        epubCss = pageCss(updated),
+                        epubCss = pageCss(updated, state = it),
                         // The reload should keep the reader's place, not jump back to a highlight.
                         epubScrollTarget = null,
                     )
@@ -711,9 +711,9 @@ class ReaderViewModel @Inject constructor(
 
     private fun pageCss(
         settings: UserSettingsEntity,
-        isRtl: Boolean = _uiState.value.epubIsRtl,
+        state: ReaderUiState = _uiState.value,
+        isRtl: Boolean = state.epubIsRtl,
     ): String {
-        val state = _uiState.value
         return readerCssProvider.generateCss(
             settings = settings.copy(
                 fontSize = state.fontSize,
