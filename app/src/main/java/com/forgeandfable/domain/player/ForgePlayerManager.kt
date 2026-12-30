@@ -239,7 +239,7 @@ class ForgePlayerManager @Inject constructor(
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var equalizer: android.media.audiofx.Equalizer? = null
     private var loudnessNormalizationEnabled = true
-    private var sessionStartMs: Long = 0L
+    private val sessionTracker = ListeningSessionTracker()
     private var shakeWindowStart: Int? = null  // cached from settings
     private var shakeWindowEnd: Int? = null    // cached from settings
     private var fadeOutAtChapterEnd: Boolean = false
@@ -343,7 +343,9 @@ class ForgePlayerManager @Inject constructor(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _playbackState.value = _playbackState.value.copy(isPlaying = isPlaying)
                 if (isPlaying) {
-                    sessionStartMs = System.currentTimeMillis()
+                    _playbackState.value.libraryItemId?.let { itemId ->
+                        persistSession(sessionTracker.onPlayStarted(itemId))
+                    }
                     startProgressTicker()
                     startBedtimeTimerIfDue()
                     val state = _playbackState.value
@@ -892,6 +894,7 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun stop() {
+        flushListeningSession()
         streamRefreshJobs.cancelForExplicitLoad()
         streamRefreshSession.beginExplicitLoad(null)
         currentMediaUrls = emptyList()
@@ -1142,6 +1145,7 @@ class ForgePlayerManager @Inject constructor(
     }
 
     fun release() {
+        val pendingSession = sessionTracker.flush()
         resumeJob?.cancel()
         cancelFade()
         stopProgressTicker()
@@ -1153,6 +1157,11 @@ class ForgePlayerManager @Inject constructor(
         equalizer = null
         scope.cancel()
         exoPlayer.release()
+        if (pendingSession != null) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                insertListeningSession(pendingSession)
+            }
+        }
     }
 
     fun updateChapterTitles(chapterTitles: List<PlayerChapter>) {
@@ -1165,30 +1174,29 @@ class ForgePlayerManager @Inject constructor(
     // \u2500\u2500 Private \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
 
     private fun flushListeningSession() {
-        val itemId = _playbackState.value.libraryItemId ?: return
-        val start = sessionStartMs
-        if (start <= 0L) return
-        val now = System.currentTimeMillis()
-        val durationMs = now - start
-        if (durationMs < 5_000L) return // ignore sessions < 5s
-        sessionStartMs = 0L
+        persistSession(sessionTracker.flush())
+    }
+
+    private fun persistSession(session: ListeningSessionEntity?) {
+        if (session == null) return
         scope.launch {
             withContext(Dispatchers.IO) {
-                // The book may have been removed while it was playing; the
-                // session row would then fail its foreign key.
-                runCatching {
-                    listeningSessionDao.insert(
-                        ListeningSessionEntity(
-                            libraryItemId = itemId,
-                            startedAt = start,
-                            durationMs = durationMs,
-                        ),
-                    )
-                }.onFailure { error ->
-                    if (error is kotlinx.coroutines.CancellationException) throw error
-                    android.util.Log.w("ForgePlayerManager", "Skipped listening session for item $itemId: ${SensitiveDataRedactor.describeError(error)}")
-                }
+                insertListeningSession(session)
             }
+        }
+    }
+
+    private suspend fun insertListeningSession(session: ListeningSessionEntity) {
+        // The book may have been removed while it was playing; the
+        // session row would then fail its foreign key.
+        runCatching {
+            listeningSessionDao.insert(session)
+        }.onFailure { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            android.util.Log.w(
+                "ForgePlayerManager",
+                "Skipped listening session for item ${session.libraryItemId}: ${SensitiveDataRedactor.describeError(error)}",
+            )
         }
     }
 

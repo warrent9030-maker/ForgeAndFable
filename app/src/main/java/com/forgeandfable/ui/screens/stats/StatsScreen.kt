@@ -174,7 +174,11 @@ fun StatsScreen(
                     summary.weeklyListeningMs == 0L &&
                     summary.weeklyPagesRead == 0 &&
                     summary.dailyPagesRead == 0 &&
-                    summary.dailyListeningMs == 0L
+                    summary.dailyListeningMs == 0L &&
+                    summary.totalListeningMs == 0L &&
+                    summary.totalPagesRead == 0 &&
+                    summary.activeDays == 0 &&
+                    summary.completedCount == 0
                 if (isEmptyState) {
                     EmptyStatsHero(
                         onStartSession = onNavigateToSearch,
@@ -652,9 +656,6 @@ private fun StatsBadgeUi.icon() =
         StatsBadgeType.ActiveDays -> Icons.Outlined.Timeline
         StatsBadgeType.InProgress -> Icons.Outlined.BookmarkBorder
     }
-
-private fun Long.minutesRoundedUp(): Int =
-    if (this <= 0L) 0 else ((this + 59_999L) / 60_000L).toInt()
 
 @Composable
 private fun PeakListeningCard(peakLabel: String) {

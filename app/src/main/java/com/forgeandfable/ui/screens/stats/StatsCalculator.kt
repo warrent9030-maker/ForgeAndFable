@@ -1,17 +1,18 @@
 package com.forgeandfable.ui.screens.stats
 
 import com.forgeandfable.data.local.dao.LibraryWithProgress
-import com.forgeandfable.data.local.entity.LibraryItemEntity
+import com.forgeandfable.data.local.entity.ListeningSessionEntity
 import com.forgeandfable.data.local.entity.ProgressEntity
 import com.forgeandfable.domain.model.MediaType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 data class StatsSummary(
     val currentStreakDays: Int = 0,
+    val longestStreakDays: Int = 0,
     val dailyListeningMs: Long = 0L,
     val dailyPagesRead: Int = 0,
     val weeklyListeningMs: Long = 0L,
@@ -51,98 +52,208 @@ data class ActivityChartDay(
     val normalizedValue: Float,
 )
 
+internal fun Long.minutesRoundedUp(): Int =
+    if (this <= 0L) 0 else ((this + 59_999L) / 60_000L).toInt()
+
 object StatsCalculator {
 
     fun calculate(
         items: List<LibraryWithProgress>,
-        today: LocalDate,
-        zoneId: ZoneId,
-        peakHour: Int = -1,
+        sessions: List<ListeningSessionEntity> = emptyList(),
+        today: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        peakHour: Int? = null,
     ): StatsSummary {
-        val activity = items.mapNotNull { item ->
-            item.activityDate(zoneId)?.let { date -> item to date }
+        val dailyMsByDate = splitSessionsByLocalDate(sessions, today, zoneId)
+        val ebookActivity = items.mapNotNull { item ->
+            item.ebookActivityDate(zoneId)?.let { date -> EbookActivity(date, item.pagesRead()) }
         }
-        val activityDates = activity.map { it.second }.toSet()
-        val weekStart = today.minusDays(6)
-        val weeklyItems = activity.filter { (_, date) -> date >= weekStart && date <= today }
-        val dailyItems = activity.filter { (_, date) -> date == today }
+        val ebookPagesByDate = ebookActivity
+            .groupBy { it.date }
+            .mapValues { (_, activity) -> activity.sumOf { it.pages } }
 
-        val totalListeningMs = items.sumOf { it.listeningMs() }
-        val totalPagesRead = items.sumOf { it.pagesRead() }
-        val completedCount = items.count { it.isCompleted() }
+        val weekStart = today.minusDays(6)
+        val dailySessionMs = dailyMsByDate[today] ?: 0L
+        val weeklySessionMs = dailyMsByDate
+            .filterKeys { date -> date >= weekStart && date <= today }
+            .values
+            .sum()
+        val totalListeningMs = dailyMsByDate.values.sum()
+        val weeklyEbookActivity = ebookActivity.filter { it.date >= weekStart && it.date <= today }
+
+        val activeDates = buildSet {
+            dailyMsByDate.forEach { (date, durationMs) ->
+                if (durationMs > 0L && !date.isAfter(today)) add(date)
+            }
+            ebookActivity.forEach { activity ->
+                if (!activity.date.isAfter(today)) add(activity.date)
+            }
+        }
 
         val chartRaw = (0L..6L).map { offset ->
             val date = weekStart.plusDays(offset)
-            val rawValue = weeklyItems
-                .filter { (_, activeDate) -> activeDate == date }
-                .sumOf { (item, _) -> item.activityUnits() }
+            val rawValue = (dailyMsByDate[date] ?: 0L) / 60_000.0 +
+                (ebookPagesByDate[date] ?: 0)
             date to rawValue
         }
         val maxRaw = chartRaw.maxOfOrNull { it.second } ?: 0.0
+        val resolvedPeakHour = peakHour ?: calculatePeakListeningHour(sessions, today, zoneId)
 
         return StatsSummary(
-            currentStreakDays = calculateCurrentStreak(activityDates, today),
-            dailyListeningMs = dailyItems.sumOf { (item, _) -> item.listeningMs() },
-            dailyPagesRead = dailyItems.sumOf { (item, _) -> item.pagesRead() },
-            weeklyListeningMs = weeklyItems.sumOf { (item, _) -> item.listeningMs() },
-            weeklyPagesRead = weeklyItems.sumOf { (item, _) -> item.pagesRead() },
+            currentStreakDays = calculateCurrentStreak(activeDates, today),
+            longestStreakDays = calculateLongestStreak(activeDates),
+            dailyListeningMs = dailySessionMs,
+            dailyPagesRead = ebookPagesByDate[today] ?: 0,
+            weeklyListeningMs = weeklySessionMs,
+            weeklyPagesRead = weeklyEbookActivity.sumOf { it.pages },
             chartDays = chartRaw.map { (date, rawValue) ->
                 ActivityChartDay(
                     date = date,
                     label = date.dayOfWeek.name.first().toString(),
                     rawValue = rawValue,
-                    normalizedValue = if (maxRaw > 0.0) (rawValue / maxRaw).toFloat() else 0f,
+                    normalizedValue = if (maxRaw > 0.0) {
+                        (rawValue / maxRaw).toFloat().coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    },
                 )
             },
             librarySize = items.size,
-            completedCount = completedCount,
+            completedCount = items.count { it.isCompleted() },
             inProgressCount = items.count { it.isInProgress() },
             totalListeningMs = totalListeningMs,
-            totalPagesRead = totalPagesRead,
-            activeDays = activityDates.size,
-            peakListeningHour = peakHour,
+            totalPagesRead = items.sumOf { it.pagesRead() },
+            activeDays = activeDates.size,
+            peakListeningHour = resolvedPeakHour,
         )
     }
 
-    private fun calculateCurrentStreak(activityDates: Set<LocalDate>, today: LocalDate): Int {
+    private data class EbookActivity(
+        val date: LocalDate,
+        val pages: Int,
+    )
+
+    private fun splitSessionsByLocalDate(
+        sessions: List<ListeningSessionEntity>,
+        today: LocalDate,
+        zoneId: ZoneId,
+    ): Map<LocalDate, Long> {
+        val dailyMsByDate = mutableMapOf<LocalDate, Long>()
+        for (session in sessions) {
+            if (session.startedAt <= 0L || session.durationMs <= 0L) continue
+            val endMs = safeEndMs(session.startedAt, session.durationMs)
+            var cursorMs = session.startedAt
+            while (cursorMs < endMs) {
+                val date = Instant.ofEpochMilli(cursorMs).atZone(zoneId).toLocalDate()
+                if (date.isAfter(today)) break
+                val nextDayStartMs = date.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+                if (nextDayStartMs <= cursorMs) break
+                val sliceEndMs = minOf(endMs, nextDayStartMs)
+                val durationMs = sliceEndMs - cursorMs
+                if (durationMs > 0L) {
+                    val existing = dailyMsByDate[date] ?: 0L
+                    dailyMsByDate[date] = if (durationMs > Long.MAX_VALUE - existing) {
+                        Long.MAX_VALUE
+                    } else {
+                        existing + durationMs
+                    }
+                }
+                cursorMs = sliceEndMs
+            }
+        }
+        return dailyMsByDate
+    }
+
+    private fun calculatePeakListeningHour(
+        sessions: List<ListeningSessionEntity>,
+        today: LocalDate,
+        zoneId: ZoneId,
+    ): Int {
+        val firstDay = today.minusDays(29)
+        val windowStartMs = firstDay.atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val hourTotals = LongArray(24)
+        for (session in sessions) {
+            if (session.startedAt <= 0L || session.durationMs <= 0L) continue
+            val endMs = safeEndMs(session.startedAt, session.durationMs)
+            if (endMs <= windowStartMs) continue
+            var cursorMs = maxOf(session.startedAt, windowStartMs)
+            while (cursorMs < endMs) {
+                val cursor = Instant.ofEpochMilli(cursorMs).atZone(zoneId)
+                val date = cursor.toLocalDate()
+                if (date.isAfter(today)) break
+                val nextHourMs = cursor.truncatedTo(ChronoUnit.HOURS)
+                    .plusHours(1)
+                    .toInstant()
+                    .toEpochMilli()
+                if (nextHourMs <= cursorMs) break
+                val sliceEndMs = minOf(endMs, nextHourMs)
+                val durationMs = sliceEndMs - cursorMs
+                if (durationMs > 0L && !date.isBefore(firstDay)) {
+                    hourTotals[cursor.hour] += durationMs
+                }
+                cursorMs = sliceEndMs
+            }
+        }
+        var bestHour = -1
+        var bestTotalMs = 0L
+        for (hour in hourTotals.indices) {
+            if (hourTotals[hour] > bestTotalMs) {
+                bestTotalMs = hourTotals[hour]
+                bestHour = hour
+            }
+        }
+        return bestHour
+    }
+
+    private fun safeEndMs(startMs: Long, durationMs: Long): Long =
+        if (durationMs > Long.MAX_VALUE - startMs) Long.MAX_VALUE else startMs + durationMs
+
+    private fun calculateCurrentStreak(activeDates: Set<LocalDate>, today: LocalDate): Int {
         val startDate = when {
-            today in activityDates -> today
-            today.minusDays(1) in activityDates -> today.minusDays(1)
+            today in activeDates -> today
+            today.minusDays(1) in activeDates -> today.minusDays(1)
             else -> return 0
         }
 
         var streak = 0
         var cursor = startDate
-        while (cursor in activityDates) {
+        while (cursor in activeDates) {
             streak += 1
             cursor = cursor.minusDays(1)
         }
         return streak
     }
 
-    private fun LibraryWithProgress.activityDate(zoneId: ZoneId): LocalDate? {
-        val progressTimestamp = progress?.takeIf { it.hasMeaningfulProgress() }?.lastUpdatedAt
-        val timestamp = progressTimestamp ?: item.lastOpenedAt
-        return timestamp?.let { Instant.ofEpochMilli(it).atZone(zoneId).toLocalDate() }
+    private fun calculateLongestStreak(activeDates: Set<LocalDate>): Int {
+        if (activeDates.isEmpty()) return 0
+        val sorted = activeDates.sorted()
+        var longest = 1
+        var run = 1
+        for (index in 1 until sorted.size) {
+            if (sorted[index] == sorted[index - 1].plusDays(1)) {
+                run += 1
+            } else {
+                run = 1
+            }
+            if (run > longest) longest = run
+        }
+        return longest
     }
 
-    private fun ProgressEntity.hasMeaningfulProgress(): Boolean =
-        progress > 0.0 || currentPage > 0 || positionMs > 0L || isCompleted
-
-    private fun LibraryWithProgress.listeningMs(): Long {
-        if (item.mediaType != MediaType.AUDIOBOOK) return 0L
-        val progress = progress ?: return 0L
-        return when {
-            progress.positionMs > 0L -> progress.positionMs
-            item.durationMs > 0L && progress.progress > 0.0 ->
-                (item.durationMs * progress.progress.coerceIn(0.0, 1.0)).roundToLong()
-            else -> 0L
-        }.coerceAtLeast(0L)
+    private fun LibraryWithProgress.ebookActivityDate(zoneId: ZoneId): LocalDate? {
+        if (item.mediaType != MediaType.EBOOK) return null
+        val progress = progress ?: return null
+        if (progress.mirroredFromItemId != null) return null
+        if (progress.lastUpdatedAt <= 0L) return null
+        val pages = pagesRead()
+        val hasMeaningfulReading = pages > 0 || progress.progress > 0.0 || progress.isCompleted
+        if (!hasMeaningfulReading) return null
+        return Instant.ofEpochMilli(progress.lastUpdatedAt).atZone(zoneId).toLocalDate()
     }
 
     private fun LibraryWithProgress.pagesRead(): Int {
         if (item.mediaType != MediaType.EBOOK) return 0
-        val progress = progress ?: return 0
+        val progress = nonMirroredProgress() ?: return 0
         return when {
             progress.currentPage > 0 -> progress.currentPage
             item.pageCount > 0 && progress.progress > 0.0 ->
@@ -151,17 +262,15 @@ object StatsCalculator {
         }.coerceAtLeast(0)
     }
 
-    private fun LibraryWithProgress.activityUnits(): Double =
-        when (item.mediaType) {
-            MediaType.EBOOK -> pagesRead().toDouble()
-            MediaType.AUDIOBOOK -> listeningMs() / 3_600_000.0
-        }
+    private fun LibraryWithProgress.nonMirroredProgress(): ProgressEntity? =
+        progress?.takeIf { it.mirroredFromItemId == null }
 
     private fun LibraryWithProgress.isCompleted(): Boolean =
-        item.isFinished || progress?.isCompleted == true
+        item.isFinished || nonMirroredProgress()?.isCompleted == true
 
-    private fun LibraryWithProgress.isInProgress(): Boolean =
-        !isCompleted() &&
-            progress != null &&
+    private fun LibraryWithProgress.isInProgress(): Boolean {
+        val progress = nonMirroredProgress() ?: return false
+        return !isCompleted() &&
             (progress.progress > 0.0 || progress.currentPage > 0 || progress.positionMs > 0L)
+    }
 }
