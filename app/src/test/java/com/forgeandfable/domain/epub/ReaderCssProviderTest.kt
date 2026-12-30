@@ -4,6 +4,7 @@ import com.forgeandfable.data.local.entity.UserSettingsEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.roundToInt
 
 class ReaderCssProviderTest {
     @Test
@@ -141,6 +142,69 @@ class ReaderCssProviderTest {
         assertEquals(ReaderTheme.entries.size, ReaderTheme.entries.map { it.id }.toSet().size)
         assertEquals(ReaderMargin.entries.size, ReaderMargin.entries.map { it.id }.toSet().size)
         assertEquals(ReaderLineSpacing.entries.size, ReaderLineSpacing.entries.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun fontFamilyStorageValuesRoundTripAndAreUnique() {
+        ReaderFontFamily.entries.forEach { family ->
+            assertEquals(family, ReaderFontFamily.fromStorageValue(family.storageValue))
+        }
+        assertEquals(ReaderFontFamily.entries.size, ReaderFontFamily.entries.map { it.storageValue }.toSet().size)
+    }
+
+    @Test
+    fun fontFamilyFromStorageValueHandlesCaseWhitespaceAndFallbacks() {
+        assertEquals(ReaderFontFamily.INTER, ReaderFontFamily.fromStorageValue(null))
+        assertEquals(ReaderFontFamily.INTER, ReaderFontFamily.fromStorageValue("inter"))
+        assertEquals(ReaderFontFamily.INTER, ReaderFontFamily.fromStorageValue("  INTER  "))
+        assertEquals(ReaderFontFamily.LITERATA, ReaderFontFamily.fromStorageValue("Literata"))
+        assertEquals(ReaderFontFamily.LITERATA, ReaderFontFamily.fromStorageValue("  literata "))
+        assertEquals(ReaderFontFamily.SYSTEM, ReaderFontFamily.fromStorageValue("system"))
+        assertEquals(ReaderFontFamily.SYSTEM, ReaderFontFamily.fromStorageValue("  SYStEm "))
+        assertEquals(ReaderFontFamily.SYSTEM, ReaderFontFamily.fromStorageValue("Comic Sans"))
+    }
+
+    @Test
+    fun everyFontFamilyProducesDistinctCssWithItsExpectedStack() {
+        val provider = ReaderCssProvider()
+        val cssByFamily = ReaderFontFamily.entries.associateWith { family ->
+            provider.generateCss(UserSettingsEntity(fontFamily = family.storageValue))
+        }
+        ReaderFontFamily.entries.forEach { family ->
+            val css = cssByFamily.getValue(family)
+            assertTrue(css.contains("font-family: ${family.cssStack} !important"))
+        }
+        assertEquals(ReaderFontFamily.entries.size, cssByFamily.values.toSet().size)
+    }
+
+    @Test
+    fun fontSizeBoundsAndClampMatchTheReaderStepper() {
+        assertEquals(12, ReaderFontSize.MIN)
+        assertEquals(28, ReaderFontSize.MAX)
+        assertEquals(16, ReaderFontSize.DEFAULT)
+        assertEquals(12, ReaderFontSize.clamp(4))
+        assertEquals(12, ReaderFontSize.clamp(12))
+        assertEquals(20, ReaderFontSize.clamp(20))
+        assertEquals(28, ReaderFontSize.clamp(28))
+        assertEquals(28, ReaderFontSize.clamp(42))
+    }
+
+    @Test
+    fun sliderStepsMapCleanlyToEveryIntegerFontSize() {
+        val ticks = (0..(ReaderFontSize.SLIDER_STEPS + 1)).map { step ->
+            val span = (ReaderFontSize.MAX - ReaderFontSize.MIN).toFloat()
+            val position = ReaderFontSize.MIN + step * span / (ReaderFontSize.SLIDER_STEPS + 1)
+            position.roundToInt()
+        }
+        assertEquals((ReaderFontSize.MIN..ReaderFontSize.MAX).toList(), ticks)
+        assertEquals(ticks.size, ticks.toSet().size)
+    }
+
+    @Test
+    fun generateCssClampsOutOfRangeFontSizes() {
+        val provider = ReaderCssProvider()
+        assertTrue(provider.generateCss(UserSettingsEntity(fontSize = 4)).contains("font-size: 12px !important"))
+        assertTrue(provider.generateCss(UserSettingsEntity(fontSize = 99)).contains("font-size: 28px !important"))
     }
 
     @Test

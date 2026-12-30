@@ -304,7 +304,7 @@ internal fun playbackSummary(uiState: SettingsUiState): String =
         "skip ${uiState.rewindSeconds}s / ${uiState.forwardSeconds}s"
 
 internal fun readingSummary(uiState: SettingsUiState): String =
-    "${uiState.fontFamily} · ${uiState.fontSize}sp"
+    "${uiState.fontFamily.label} · ${uiState.fontSize}sp"
 
 internal fun goalsSummary(uiState: SettingsUiState): String {
     val minutes = uiState.dailyMinutesGoalText.toIntOrNull() ?: 0

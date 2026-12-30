@@ -52,6 +52,34 @@ enum class ReaderLineSpacing(val id: String, val label: String, val lineHeight: 
     }
 }
 
+enum class ReaderFontFamily(
+    val storageValue: String,
+    val label: String,
+    val cssStack: String,
+) {
+    INTER("Inter", "Inter", "'Inter', system-ui, sans-serif"),
+    LITERATA("Literata", "Literata", "'Literata', Georgia, serif"),
+    SYSTEM("System", "System", "system-ui, -apple-system, sans-serif");
+
+    companion object {
+        fun fromStorageValue(value: String?): ReaderFontFamily = when (value?.trim()?.lowercase()) {
+            null -> INTER
+            "inter" -> INTER
+            "literata" -> LITERATA
+            else -> SYSTEM
+        }
+    }
+}
+
+object ReaderFontSize {
+    const val MIN = 12
+    const val MAX = 28
+    const val DEFAULT = 16
+    const val SLIDER_STEPS = (MAX - MIN) - 1
+
+    fun clamp(size: Int): Int = size.coerceIn(MIN, MAX)
+}
+
 @Singleton
 class ReaderCssProvider @Inject constructor() {
     fun generateCss(
@@ -81,8 +109,8 @@ class ReaderCssProvider @Inject constructor() {
         margin: ReaderMargin = ReaderMargin.NORMAL,
         lineSpacing: ReaderLineSpacing = ReaderLineSpacing.NORMAL,
     ): String {
-        val fontSize = settings.fontSize.coerceIn(12, 28)
-        val fontStack = fontStackFor(settings.fontFamily)
+        val fontSize = ReaderFontSize.clamp(settings.fontSize)
+        val fontStack = ReaderFontFamily.fromStorageValue(settings.fontFamily).cssStack
         return """
             :root { color-scheme: $colorScheme; }
             $FONT_FACES
@@ -112,17 +140,6 @@ class ReaderCssProvider @Inject constructor() {
               color: $textColor !important;
             }
         """.trimIndent()
-    }
-
-    /**
-     * Maps a stored font-family preference to a concrete CSS font stack. Only the
-     * faces actually bundled in assets/fonts are referenced by name; anything else
-     * (including the "System" option) falls back to the platform serif/sans.
-     */
-    private fun fontStackFor(preference: String): String = when (preference.trim().lowercase()) {
-        "literata" -> "'Literata', Georgia, serif"
-        "inter" -> "'Inter', system-ui, sans-serif"
-        else -> "system-ui, -apple-system, sans-serif"
     }
 
     private companion object {

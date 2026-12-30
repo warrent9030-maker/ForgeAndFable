@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -26,11 +28,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.forgeandfable.domain.epub.ReaderFontFamily
 import com.forgeandfable.domain.epub.ReaderLineSpacing
 import com.forgeandfable.domain.epub.ReaderMargin
 import com.forgeandfable.domain.epub.ReaderTheme
+import com.forgeandfable.ui.theme.ArchiveSans
+import com.forgeandfable.ui.theme.Literata
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.PrimaryContainer
@@ -45,9 +51,12 @@ internal fun ReaderPageStyleSheet(
     theme: ReaderTheme,
     margin: ReaderMargin,
     lineSpacing: ReaderLineSpacing,
+    fontFamily: ReaderFontFamily,
     onTheme: (ReaderTheme) -> Unit,
     onMargin: (ReaderMargin) -> Unit,
     onLineSpacing: (ReaderLineSpacing) -> Unit,
+    onFontFamily: (ReaderFontFamily) -> Unit,
+    showFontFamily: Boolean = true,
     tapToTurn: Boolean,
     volumeKeysTurn: Boolean,
     onTapToTurn: (Boolean) -> Unit,
@@ -63,6 +72,7 @@ internal fun ReaderPageStyleSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
         ) {
@@ -77,9 +87,12 @@ internal fun ReaderPageStyleSheet(
                 theme = theme,
                 margin = margin,
                 lineSpacing = lineSpacing,
+                fontFamily = fontFamily,
                 onTheme = onTheme,
                 onMargin = onMargin,
                 onLineSpacing = onLineSpacing,
+                onFontFamily = onFontFamily,
+                showFontFamily = showFontFamily,
                 unselectedColor = SurfaceContainerHigh,
             )
             Spacer(Modifier.height(16.dp))
@@ -117,11 +130,26 @@ internal fun ReaderPageStyleOptions(
     theme: ReaderTheme,
     margin: ReaderMargin,
     lineSpacing: ReaderLineSpacing,
+    fontFamily: ReaderFontFamily,
     onTheme: (ReaderTheme) -> Unit,
     onMargin: (ReaderMargin) -> Unit,
     onLineSpacing: (ReaderLineSpacing) -> Unit,
+    onFontFamily: (ReaderFontFamily) -> Unit,
+    showFontFamily: Boolean = true,
     unselectedColor: Color = SurfaceContainer,
 ) {
+    if (showFontFamily) {
+        PresetRow(
+            "Font family",
+            ReaderFontFamily.entries,
+            fontFamily,
+            ReaderFontFamily::label,
+            onFontFamily,
+            unselectedColor,
+            optionFontFamily = { fontFamilyPreview(it) },
+        )
+        Spacer(Modifier.height(12.dp))
+    }
     PresetRow("Theme", ReaderTheme.entries, theme, ReaderTheme::label, onTheme, unselectedColor)
     Spacer(Modifier.height(12.dp))
     PresetRow("Margins", ReaderMargin.entries, margin, ReaderMargin::label, onMargin, unselectedColor)
@@ -136,6 +164,12 @@ internal fun ReaderPageStyleOptions(
     )
 }
 
+private fun fontFamilyPreview(family: ReaderFontFamily): FontFamily = when (family) {
+    ReaderFontFamily.INTER -> ArchiveSans
+    ReaderFontFamily.LITERATA -> Literata
+    ReaderFontFamily.SYSTEM -> FontFamily.Default
+}
+
 @Composable
 private fun <T> PresetRow(
     title: String,
@@ -144,6 +178,7 @@ private fun <T> PresetRow(
     label: (T) -> String,
     onSelect: (T) -> Unit,
     unselectedColor: Color,
+    optionFontFamily: (T) -> FontFamily? = { null },
 ) {
     Text(
         title,
@@ -168,7 +203,9 @@ private fun <T> PresetRow(
             ) {
                 Text(
                     label(option),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = optionFontFamily(option)?.let { preview ->
+                        MaterialTheme.typography.labelMedium.copy(fontFamily = preview)
+                    } ?: MaterialTheme.typography.labelMedium,
                     color = if (isSelected) SurfaceDim else OnSurface,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,

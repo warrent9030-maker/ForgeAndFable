@@ -78,6 +78,7 @@ import com.forgeandfable.ui.components.ForgeErrorState
 import com.forgeandfable.ui.components.PdfPageView
 import com.forgeandfable.ui.components.epubHighlightsJson
 import com.forgeandfable.ui.components.epubSpeakingJson
+import com.forgeandfable.domain.epub.ReaderFontSize
 import com.forgeandfable.domain.epub.ReaderTheme
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
@@ -468,9 +469,12 @@ fun ReaderScreen(
             theme = uiState.readerTheme,
             margin = uiState.readerMargin,
             lineSpacing = uiState.readerLineSpacing,
+            fontFamily = uiState.fontFamily,
             onTheme = viewModel::setReaderTheme,
             onMargin = viewModel::setReaderMargin,
             onLineSpacing = viewModel::setReaderLineSpacing,
+            onFontFamily = viewModel::setFontFamily,
+            showFontFamily = uiState.chapterContent.isNotBlank(),
             tapToTurn = uiState.tapToTurn,
             volumeKeysTurn = uiState.volumeKeysTurn,
             onTapToTurn = viewModel::setTapToTurn,
@@ -672,7 +676,7 @@ private fun ReaderControlPill(
                     ReaderControlButton(
                         icon = Icons.Filled.Remove,
                         contentDescription = "Smaller text",
-                        enabled = true,
+                        enabled = fontSize > ReaderFontSize.MIN,
                         onClick = onSmallerFont,
                     )
                     Text(
@@ -684,7 +688,7 @@ private fun ReaderControlPill(
                     ReaderControlButton(
                         icon = Icons.Filled.Add,
                         contentDescription = "Larger text",
-                        enabled = true,
+                        enabled = fontSize < ReaderFontSize.MAX,
                         onClick = onLargerFont,
                     )
                 }
