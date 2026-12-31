@@ -162,6 +162,8 @@ GitHub Actions (`.github/workflows/build.yml` and `semgrep.yml`) are manual-only
 
 CI does not hold the Play upload key. Its release job passes `-PallowUnsigned=true` and explicit version numbers, so the bundle it builds is unsigned and never uploaded, and `verifyReleaseBundle` reports that. No signing key or password belongs in this repository.
 
+The manual Play closed-track **draft-only** workflow is documented in [docs/play-closed-draft.md](docs/play-closed-draft.md). It requires separately approved setup and upload authorization; ordinary CI does not upload to Play.
+
 ## Network and local development
 
 Release builds disable cleartext traffic. Remote audiobook playback requires HTTPS; debug builds permit only loopback/emulator-host HTTP through the playback policy for local development. Local filesystem playback is independent of this network setting.
