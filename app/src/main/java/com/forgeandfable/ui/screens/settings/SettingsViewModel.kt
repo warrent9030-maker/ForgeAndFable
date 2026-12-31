@@ -15,6 +15,7 @@ import com.forgeandfable.data.backup.SnapshotSummary
 import com.forgeandfable.data.localimport.LocalImportScheduler
 import com.forgeandfable.data.localimport.LocalImportSummary
 import com.forgeandfable.data.localimport.LocalImportWorker
+import com.forgeandfable.data.local.dao.ListeningSessionDao
 import com.forgeandfable.data.local.dao.UserSettingsDao
 import com.forgeandfable.data.local.entity.UserSettingsEntity
 import com.forgeandfable.data.remote.auth.DebridProviderKey
@@ -47,6 +48,7 @@ import com.forgeandfable.domain.readaloud.ReadAloudPreferences
 import com.forgeandfable.domain.readaloud.ReadAloudVoice
 import com.forgeandfable.ui.screens.reader.ReaderThemePreferences
 import com.forgeandfable.ui.screens.stats.StatsCalculator
+import com.forgeandfable.ui.screens.stats.minutesRoundedUp
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.text.SimpleDateFormat
@@ -238,6 +240,7 @@ class SettingsViewModel @Inject constructor(
     private val realDebridRepository: RealDebridRepository,
     private val localImportScheduler: LocalImportScheduler,
     private val libraryRepository: LibraryRepository,
+    private val listeningSessionDao: ListeningSessionDao,
     private val storageManager: StorageManager,
     private val backupExportUseCase: BackupExportUseCase,
     private val backupImportUseCase: BackupImportUseCase,
@@ -465,14 +468,15 @@ class SettingsViewModel @Inject constructor(
 
     fun suggestGoalDefaults() {
         viewModelScope.launch {
+            val currentZone = ZoneId.systemDefault()
             val summary = StatsCalculator.calculate(
                 items = libraryRepository.observeAll().first(),
-                today = LocalDate.now(ZoneId.systemDefault()),
-                zoneId = ZoneId.systemDefault(),
+                sessions = listeningSessionDao.getAllSync(),
+                today = LocalDate.now(currentZone),
+                zoneId = currentZone,
             )
             val weeklyPages = summary.weeklyPagesRead.takeIf { it > 0 } ?: 140
-            val weeklyMinutes = ((summary.weeklyListeningMs + 59_999L) / 60_000L)
-                .toInt()
+            val weeklyMinutes = summary.weeklyListeningMs.minutesRoundedUp()
                 .takeIf { it > 0 }
                 ?: 210
             _uiState.value = _uiState.value.copy(
