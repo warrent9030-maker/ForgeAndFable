@@ -21,6 +21,8 @@ import com.forgeandfable.domain.epub.EpubParser
 import com.forgeandfable.domain.epub.EpubTocEntry
 import com.forgeandfable.domain.epub.spineToc
 import com.forgeandfable.domain.epub.ReaderCssProvider
+import com.forgeandfable.domain.epub.ReaderFontFamily
+import com.forgeandfable.domain.epub.ReaderFontSize
 import com.forgeandfable.domain.epub.ReaderLineSpacing
 import com.forgeandfable.domain.epub.ReaderMargin
 import com.forgeandfable.domain.epub.ReaderTheme
@@ -57,6 +59,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -76,7 +80,8 @@ data class ReaderUiState(
     val epubScrollFraction: Double = 0.0,
     val epubScrollRequestId: Long = 0L,
     val epubIsRtl: Boolean = false,
-    val fontSize: Int = 16,
+    val fontSize: Int = ReaderFontSize.DEFAULT,
+    val fontFamily: ReaderFontFamily = ReaderFontFamily.INTER,
     val readerTheme: ReaderTheme = ReaderTheme.DARK,
     val readerMargin: ReaderMargin = ReaderMargin.NORMAL,
     val readerLineSpacing: ReaderLineSpacing = ReaderLineSpacing.NORMAL,
@@ -165,6 +170,7 @@ class ReaderViewModel @Inject constructor(
     private var pdfPendingPage: Int? = null
     private var pdfRenderJob: Job? = null
     private var searchJob: Job? = null
+    private val typographySaveMutex = Mutex()
     // Built off the main thread on the first search and reused; a reload clears it.
     @Volatile private var searchableChapters: List<SearchableChapter>? = null
 
@@ -386,12 +392,11 @@ class ReaderViewModel @Inject constructor(
             ReaderNavigation.clampChapter(progress?.chapterIndex ?: 0, parsed.chapters.size)
         }
         val chapter = parsed.chapters[chapterIndex]
-        _uiState.value = _uiState.value.copy(
+        val nextState = _uiState.value.copy(
             chapterIndex = chapterIndex,
             totalChapters = parsed.chapters.size,
             chapterTitle = chapter.title,
             chapterContent = chapter.html,
-            epubCss = pageCss(settings, isRtl = parsed.isRightToLeft),
             epubBaseUrl = parsed.resourceBaseUrl,
             epubResourceDirectory = parsed.resourceDirectory,
             epubChapterHref = chapter.href,
@@ -407,12 +412,16 @@ class ReaderViewModel @Inject constructor(
                 toc.firstOrNull { it.chapterIndex == position }?.title
                     ?: spineChapter.title.replace(Regex("""\s+"""), " ").trim()
             },
-            fontSize = settings.fontSize,
+            fontSize = ReaderFontSize.clamp(settings.fontSize),
+            fontFamily = ReaderFontFamily.fromStorageValue(settings.fontFamily),
             currentPage = 0,
             totalPages = 0,
             pdfBitmap = null,
             isLoading = false,
             error = null,
+        )
+        _uiState.value = nextState.copy(
+            epubCss = pageCss(settings, isRtl = parsed.isRightToLeft, state = nextState),
         )
         saveProgress()
     }
@@ -624,18 +633,45 @@ class ReaderViewModel @Inject constructor(
      */
     fun adjustFontSize(delta: Int) {
         val state = _uiState.value
-        val newSize = (state.fontSize + delta).coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE)
+        val newSize = ReaderFontSize.clamp(state.fontSize + delta)
         if (newSize == state.fontSize) return
+        _uiState.update { it.copy(fontSize = newSize) }
+        persistTypographyAndRestyle()
+    }
+
+    /**
+     * Switches the reflowable reader's typeface immediately, persists it, and
+     * reloads the stylesheet while keeping the current scroll position.
+     */
+    fun setFontFamily(fontFamily: ReaderFontFamily) {
+        if (fontFamily == _uiState.value.fontFamily) return
+        _uiState.update { it.copy(fontFamily = fontFamily) }
+        persistTypographyAndRestyle()
+    }
+
+    /**
+     * Saves the latest typography state and regenerates the stylesheet. Saves
+     * are serialised so rapid size and family taps cannot overwrite each other
+     * with an older snapshot of the settings row.
+     */
+    private fun persistTypographyAndRestyle() {
         viewModelScope.launch {
-            val settings = userSettingsDao.get() ?: UserSettingsEntity()
-            val updated = settings.copy(fontSize = newSize)
-            userSettingsDao.upsert(updated)
-            _uiState.value = _uiState.value.copy(
-                fontSize = newSize,
-                epubCss = pageCss(updated),
-                // The reload should keep the reader's place, not jump back to a highlight.
-                epubScrollTarget = null,
-            )
+            typographySaveMutex.withLock {
+                val settings = userSettingsDao.get() ?: UserSettingsEntity()
+                val latest = _uiState.value
+                val updated = settings.copy(
+                    fontSize = ReaderFontSize.clamp(latest.fontSize),
+                    fontFamily = latest.fontFamily.storageValue,
+                )
+                userSettingsDao.upsert(updated)
+                _uiState.update {
+                    it.copy(
+                        epubCss = pageCss(updated, state = it),
+                        // The reload should keep the reader's place, not jump back to a highlight.
+                        epubScrollTarget = null,
+                    )
+                }
+            }
         }
     }
 
@@ -675,11 +711,14 @@ class ReaderViewModel @Inject constructor(
 
     private fun pageCss(
         settings: UserSettingsEntity,
-        isRtl: Boolean = _uiState.value.epubIsRtl,
+        state: ReaderUiState = _uiState.value,
+        isRtl: Boolean = state.epubIsRtl,
     ): String {
-        val state = _uiState.value
         return readerCssProvider.generateCss(
-            settings = settings,
+            settings = settings.copy(
+                fontSize = state.fontSize,
+                fontFamily = state.fontFamily.storageValue,
+            ),
             direction = if (isRtl) "rtl" else "ltr",
             theme = state.readerTheme,
             margin = state.readerMargin,
@@ -1046,8 +1085,6 @@ class ReaderViewModel @Inject constructor(
     }
 
     private companion object {
-        const val MIN_FONT_SIZE = 12
-        const val MAX_FONT_SIZE = 28
         const val EPUB_PARSE_TIMEOUT_MS = 30_000L
         const val MOBI_PARSE_TIMEOUT_MS = 30_000L
         const val PROGRESS_SAVE_DEBOUNCE_MS = 750L

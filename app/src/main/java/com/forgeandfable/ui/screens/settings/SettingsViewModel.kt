@@ -37,6 +37,8 @@ import com.forgeandfable.domain.player.ForgePlayerManager
 import com.forgeandfable.domain.player.PlaybackSpeedResolver
 import com.forgeandfable.domain.player.ResumeRewindResolver
 import com.forgeandfable.domain.export.KindleEmailValidator
+import com.forgeandfable.domain.epub.ReaderFontFamily
+import com.forgeandfable.domain.epub.ReaderFontSize
 import com.forgeandfable.domain.epub.ReaderLineSpacing
 import com.forgeandfable.domain.epub.ReaderMargin
 import com.forgeandfable.domain.epub.ReaderTheme
@@ -70,8 +72,8 @@ data class SettingsUiState(
     val resumeRewindSeconds: Int = ResumeRewindResolver.DEFAULT_SECONDS,
     val rewindSeconds: Int = 10,
     val forwardSeconds: Int = 10,
-    val fontSize: Int = 16,
-    val fontFamily: String = "Inter",
+    val fontSize: Int = ReaderFontSize.DEFAULT,
+    val fontFamily: ReaderFontFamily = ReaderFontFamily.INTER,
     val readerTheme: ReaderTheme = ReaderTheme.DARK,
     val readerMargin: ReaderMargin = ReaderMargin.NORMAL,
     val readerLineSpacing: ReaderLineSpacing = ReaderLineSpacing.NORMAL,
@@ -284,8 +286,8 @@ class SettingsViewModel @Inject constructor(
                 resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(normalized.resumeRewindSeconds),
                 rewindSeconds = playerManager.rewindSeconds(),
                 forwardSeconds = playerManager.forwardSeconds(),
-                fontSize = normalized.fontSize,
-                fontFamily = normalized.fontFamily,
+                fontSize = ReaderFontSize.clamp(normalized.fontSize),
+                fontFamily = ReaderFontFamily.fromStorageValue(normalized.fontFamily),
                 dailyPageGoalText = normalized.dailyPageGoal.toString(),
                 dailyMinutesGoalText = normalized.dailyMinutesGoal.toString(),
                 weeklyPageGoalText = normalized.weeklyPageGoal.toString(),
@@ -411,10 +413,10 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun updateFontSize(size: Int) {
-        _uiState.value = _uiState.value.copy(fontSize = size)
+        _uiState.value = _uiState.value.copy(fontSize = ReaderFontSize.clamp(size))
     }
 
-    fun updateFontFamily(family: String) {
+    fun updateFontFamily(family: ReaderFontFamily) {
         _uiState.value = _uiState.value.copy(fontFamily = family)
     }
 
@@ -558,8 +560,8 @@ class SettingsViewModel @Inject constructor(
                 val entity = normalizeDownloadProvider((existing ?: UserSettingsEntity()).copy(
                     playbackSpeed = PlaybackSpeedResolver.settingsSpeed(state.playbackSpeed),
                     resumeRewindSeconds = ResumeRewindResolver.settingsSeconds(state.resumeRewindSeconds),
-                    fontSize = state.fontSize,
-                    fontFamily = state.fontFamily,
+                    fontSize = ReaderFontSize.clamp(state.fontSize),
+                    fontFamily = state.fontFamily.storageValue,
                     dailyPageGoal = state.dailyPageGoalText.toIntOrNull() ?: existing?.dailyPageGoal ?: 0,
                     dailyMinutesGoal = state.dailyMinutesGoalText.toIntOrNull() ?: existing?.dailyMinutesGoal ?: 0,
                     weeklyPageGoal = state.weeklyPageGoalText.toIntOrNull() ?: existing?.weeklyPageGoal ?: 0,

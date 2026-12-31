@@ -1,11 +1,8 @@
 package com.forgeandfable.ui.screens.settings
 
-import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,18 +44,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.forgeandfable.domain.epub.ReaderFontSize
 import com.forgeandfable.domain.player.PlaybackUx
 import com.forgeandfable.domain.player.ResumeRewindResolver
 import com.forgeandfable.ui.screens.reader.ReaderPageStyleOptions
 import com.forgeandfable.ui.theme.OnSurface
 import com.forgeandfable.ui.theme.OnSurfaceVariant
 import com.forgeandfable.ui.theme.Primary
-import com.forgeandfable.ui.theme.PrimaryContainer
 import com.forgeandfable.ui.theme.SurfaceContainer
 import com.forgeandfable.ui.theme.SurfaceContainerHigh
 import com.forgeandfable.ui.theme.SurfaceContainerHighest
-import com.forgeandfable.ui.theme.SurfaceDim
 import java.util.Locale
+import kotlin.math.roundToInt
 
 internal const val TorBoxKeyFieldTag = "TorBoxKeyField"
 internal const val TorBoxSaveButtonTag = "TorBoxSaveButton"
@@ -416,10 +413,10 @@ internal fun ReadingSettingsSection(
         color = OnSurfaceVariant,
     )
     Slider(
-        value = uiState.fontSize.toFloat(),
-        onValueChange = { viewModel.updateFontSize(it.toInt()) },
-        valueRange = 12f..24f,
-        steps = 12,
+        value = ReaderFontSize.clamp(uiState.fontSize).toFloat(),
+        onValueChange = { viewModel.updateFontSize(it.roundToInt()) },
+        valueRange = ReaderFontSize.MIN.toFloat()..ReaderFontSize.MAX.toFloat(),
+        steps = ReaderFontSize.SLIDER_STEPS,
         modifier = Modifier.fillMaxWidth(),
         colors = SliderDefaults.colors(
             thumbColor = Primary,
@@ -430,49 +427,15 @@ internal fun ReadingSettingsSection(
 
     Spacer(Modifier.height(12.dp))
 
-    // Font family picker (simplified)
-    Text(
-        "Font Family",
-        style = MaterialTheme.typography.labelMedium,
-        color = OnSurfaceVariant,
-        modifier = Modifier.padding(bottom = 4.dp),
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        listOf("Inter", "Literata", "System").forEach { font ->
-            val isSelected = font == uiState.fontFamily
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (isSelected) PrimaryContainer else SurfaceContainer
-                    )
-                    .clickable { viewModel.updateFontFamily(font) }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    font,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) SurfaceDim else OnSurface,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                )
-            }
-        }
-    }
-
-    Spacer(Modifier.height(12.dp))
-
     ReaderPageStyleOptions(
         theme = uiState.readerTheme,
         margin = uiState.readerMargin,
         lineSpacing = uiState.readerLineSpacing,
+        fontFamily = uiState.fontFamily,
         onTheme = viewModel::updateReaderTheme,
         onMargin = viewModel::updateReaderMargin,
         onLineSpacing = viewModel::updateReaderLineSpacing,
+        onFontFamily = viewModel::updateFontFamily,
     )
 
     Spacer(Modifier.height(16.dp))
