@@ -103,6 +103,15 @@ android {
             applicationIdSuffix = ".debug"
             signingConfig = signingConfigs.getByName("debug")
         }
+        // What the baseline profile is generated against: the release build,
+        // R8 and resource shrinking included, signed with the committed debug
+        // key so the benchmark instrumentation can target it. Never shipped.
+        create("benchmark") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {

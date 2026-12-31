@@ -14,6 +14,7 @@ keystore.properties
 # App build outputs
 app/build/
 app/release/
+baselineprofile/build/
 *.apk
 *.aab
 
@@ -32,3 +33,4 @@ forgeandfableicon.png
 .codex
 .android-sdk/
 .gradle-home/
+__pycache__/

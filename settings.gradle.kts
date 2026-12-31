@@ -22,3 +22,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "ForgeAndFable"
 include(":app")
+// Instrumentation-only module that generates this app's baseline profile. It
+// never adds to the APK; see docs/CI_VERIFICATION.md.
+include(":baselineprofile")
