@@ -31,6 +31,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -49,6 +50,7 @@ class NotificationActionsInstrumentedTest {
     private lateinit var notifications: DownloadNotificationManager
     private var wifiEnabled = false
     private var dataEnabled = false
+    private var seeded = false
     private var browser: MediaBrowser? = null
     private var audio: java.io.File? = null
     private var activity: ActivityScenario<MainActivity>? = null
@@ -60,6 +62,8 @@ class NotificationActionsInstrumentedTest {
         shell("svc wifi disable")
         shell("svc data disable")
         database = Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME).build()
+        assumeTrue(ids.all { runBlocking { database.libraryItemDao().getById(it) == null } })
+        seeded = true
         notifications = DownloadNotificationManager(context)
         notifications.createChannels()
         ids.forEach { seed(it) }
@@ -67,19 +71,24 @@ class NotificationActionsInstrumentedTest {
 
     @After
     fun tearDown() {
-        instrumentation.runOnMainSync { browser?.run { stop(); clearMediaItems(); release() } }
-        activity?.close()
-        ids.forEach { id ->
-            WorkManager.getInstance(context).cancelUniqueWork(DebridDownloadRetryWorker.workName(id))
-                .result.get(10, TimeUnit.SECONDS)
-            notifications.cancelItem(id)
-            runBlocking { database.libraryItemDao().deleteById(id) }
+        try {
+            instrumentation.runOnMainSync { browser?.run { stop(); clearMediaItems(); release() } }
+            activity?.close()
+            if (seeded) {
+                ids.forEach { id ->
+                    WorkManager.getInstance(context).cancelUniqueWork(DebridDownloadRetryWorker.workName(id))
+                        .result.get(10, TimeUnit.SECONDS)
+                    if (::notifications.isInitialized) notifications.cancelItem(id)
+                    if (::database.isInitialized) runBlocking { database.libraryItemDao().deleteById(id) }
+                }
+            }
+            if (::notifications.isInitialized) notifications.cancelSummary()
+            if (::database.isInitialized) database.close()
+            audio?.delete()
+        } finally {
+            if (wifiEnabled) shell("svc wifi enable")
+            if (dataEnabled) shell("svc data enable")
         }
-        notifications.cancelSummary()
-        database.close()
-        audio?.delete()
-        if (wifiEnabled) shell("svc wifi enable")
-        if (dataEnabled) shell("svc data enable")
     }
 
     @Test
@@ -102,13 +111,15 @@ class NotificationActionsInstrumentedTest {
             ).get(10, TimeUnit.SECONDS).isNotEmpty()
         }
         assertFalse(item(id).downloadCancellationRequested)
-        action(paused, "Cancel").actionIntent.send()
+        eventually { titles(posted(id)) == listOf("Pause", "Cancel") }
+        action(posted(id), "Cancel").actionIntent.send()
         eventually { item(id).downloadCancellationRequested && !isPosted(id) }
         assertEquals(DownloadStatus.NONE, item(id).downloadStatus)
         assertEquals(0f, item(id).downloadProgress)
         assertEquals(DownloadStatus.DOWNLOADING, item(ids.last()).downloadStatus)
     }
 
+    /** ACTION_PAUSE_ALL pauses all active downloads in the DB and does not resume pre-existing downloads afterward. */
     @Test
     fun summaryPauseAllPausesBothDownloadsWithoutCancelling() {
         notifications.notifySummary(ids.map(::state))
