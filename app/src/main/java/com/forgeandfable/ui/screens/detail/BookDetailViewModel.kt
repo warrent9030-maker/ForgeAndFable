@@ -26,7 +26,7 @@ import com.forgeandfable.domain.player.AudiobookPlaybackCoordinator
 import com.forgeandfable.domain.player.AudiobookPlaybackResult
 import com.forgeandfable.domain.player.AudiobookStreamResult
 import com.forgeandfable.domain.player.CachedDebridStreamPolicy
-import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.domain.player.PlaybackControl
 import com.forgeandfable.domain.player.toUserMessage
 import com.forgeandfable.domain.scraper.ScraperEngine
 import com.forgeandfable.domain.search.isCurrentSearch
@@ -71,7 +71,7 @@ class BookDetailViewModel @Inject constructor(
     private val tokenProvider: TokenProvider,
     private val userSettingsDao: UserSettingsDao,
     private val downloadNetworkPolicy: DownloadNetworkPolicy,
-    private val playerManager: ForgePlayerManager,
+    private val playerManager: PlaybackControl,
     private val audiobookPlaybackCoordinator: AudiobookPlaybackCoordinator,
     private val chapterRepository: ChapterRepository,
     private val selectedItemHolder: SelectedItemHolder,
@@ -243,7 +243,8 @@ class BookDetailViewModel @Inject constructor(
             )
 
             // 1. Try loading from library (it's a saved item)
-            val item = libraryRepository.getById(itemId)
+            val item = itemId.takeIf { it != SelectedItemHolder.CATALOGUE_ITEM_ID }
+                ?.let { libraryRepository.getById(it) }
             if (item != null) {
                 val mediaFilter = selectedItemHolder.searchMediaFilter
                 selectedItemHolder.searchMediaFilter = null // consume

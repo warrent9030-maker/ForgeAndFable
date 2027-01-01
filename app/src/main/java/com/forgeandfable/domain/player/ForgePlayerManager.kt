@@ -144,7 +144,7 @@ class ForgePlayerManager @Inject constructor(
     private val volumeBoostPreferences: VolumeBoostPreferences,
     private val bedtimeSleepTimer: BedtimeSleepTimer,
     private val equalizerPreferences: EqualizerPreferences,
-) {
+) : PlaybackControl {
 
     /**
      * A blank state carrying the user's persisted control preferences. Every
@@ -160,7 +160,7 @@ class ForgePlayerManager @Inject constructor(
     )
 
     private val _playbackState = MutableStateFlow(preferredBlankState())
-    val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
+    override val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressTicker: Job? = null
     private var sleepTimerJob: Job? = null
@@ -893,7 +893,7 @@ class ForgePlayerManager @Inject constructor(
         }
     }
 
-    fun stop() {
+    override fun stop() {
         flushListeningSession()
         streamRefreshJobs.cancelForExplicitLoad()
         streamRefreshSession.beginExplicitLoad(null)
@@ -914,7 +914,7 @@ class ForgePlayerManager @Inject constructor(
         _playbackState.value = preferredBlankState().copy(playbackSpeed = playbackSpeed)
     }
 
-    fun togglePlayPause() {
+    override fun togglePlayPause() {
         // Matches the icon: an ended book shows Play, and play() restarts it.
         if (_playbackState.value.showsPauseButton) pause() else play()
     }
@@ -929,7 +929,7 @@ class ForgePlayerManager @Inject constructor(
         updateProgressIfReady()
     }
 
-    fun seekBy(offsetMs: Long) {
+    override fun seekBy(offsetMs: Long) {
         val current = currentBookPositionMs()
         val total = totalBookDurationMs()
         val requested = current + offsetMs

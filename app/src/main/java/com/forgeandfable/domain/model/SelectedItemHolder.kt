@@ -20,4 +20,15 @@ class SelectedItemHolder @Inject constructor() {
     /** The media type filter used during discover search. Null means auto-detect from item. */
     @Volatile
     var searchMediaFilter: String? = null
+
+    companion object {
+        /**
+         * Detail route id for a catalogue result that is not in the library.
+         * Room ids start at 1, so this never matches a saved book.
+         */
+        const val CATALOGUE_ITEM_ID = -1L
+
+        fun detailRouteId(item: LibraryItemEntity): Long =
+            item.id.takeIf { it > 0 } ?: CATALOGUE_ITEM_ID
+    }
 }
