@@ -1,6 +1,7 @@
 package com.forgeandfable.domain.download
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -970,7 +971,8 @@ class DebridDownloadRetryWorker @AssistedInject constructor(
     }
 
     companion object {
-        private const val WORK_NAME = "debrid_download_retry"
+        @VisibleForTesting
+        internal const val WORK_NAME = "debrid_download_retry"
         private const val KEY_ITEM_ID = "item_id"
         private const val KEY_ERROR = "error"
         private const val PROGRESS_NOTIFY_INTERVAL_MS = 500L
