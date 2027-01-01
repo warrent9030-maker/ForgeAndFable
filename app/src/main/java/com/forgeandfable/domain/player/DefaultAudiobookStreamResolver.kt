@@ -15,8 +15,8 @@ import com.forgeandfable.data.repository.TorBoxSourceType
 import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
-import com.forgeandfable.security.SensitiveDataRedactor
 import kotlinx.coroutines.CancellationException
+import retrofit2.HttpException
 import javax.inject.Inject
 
 fun interface TorBoxAudioGateway {
@@ -78,6 +78,19 @@ internal fun alignRealDebridResolutions(
     if (fileIds.isEmpty() || fileIds.any { it !in byId }) return null
     return fileIds.map { byId.getValue(it) }
 }
+
+/**
+ * A safe log line for provider stream failures: exception class names plus numeric
+ * Retrofit HTTP status codes. Arbitrary exception messages are omitted so provider
+ * tokens, signed URLs, response bodies, and book filenames cannot reach Logcat.
+ */
+internal fun streamFailureLogLine(error: Throwable): String =
+    generateSequence(error) { it.cause }
+        .joinToString(" <- ") { cause ->
+            val type = cause::class.java.simpleName.ifBlank { "Throwable" }
+            val statusCode = (cause as? HttpException)?.code()
+            if (statusCode == null) type else "$type($statusCode)"
+        }
 
 class DefaultAudiobookStreamResolver internal constructor(
     private val tokenProvider: TokenProvider,
@@ -283,7 +296,7 @@ class DefaultAudiobookStreamResolver internal constructor(
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (error: Exception) {
-        Log.w(TAG, "Provider stream resolution failed: ${SensitiveDataRedactor.describeError(error)}")
+        Log.w(TAG, "Provider stream resolution failed: ${streamFailureLogLine(error)}")
         AudiobookStreamResult.ResolutionFailed("Unable to resolve audiobook audio.")
     }
 
