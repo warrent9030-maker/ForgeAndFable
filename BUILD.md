@@ -119,7 +119,7 @@ With a booted API 35+ emulator or connected device:
   --no-daemon --console=plain
 ```
 
-The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. The local merge gate runs this class against a running emulator/device; the manual-only workflow retains a dedicated API 35 emulator job.
+The migration tests use the exported Room schemas in `app/schemas/` and cover v20→latest, v23→v24, v24→v25, v25→v26, v26→v27, and v27→v28. The local merge gate runs this class against a running emulator/device; the manual-only workflow retains a dedicated API 35 emulator job that also runs `com.forgeandfable.data.storage.FileProviderSharingTest` and the other device coverage classes.
 
 ## Android Auto
 
@@ -156,7 +156,7 @@ Sideload Google’s [Media Controller Test](https://developer.android.com/media/
 
 ## CI and release
 
-The local merge checks are described above. Both the local script and the manual build workflow scan a Gradle-generated CycloneDX SBOM of the app's resolved release runtime classpath, including transitive Maven modules. The scan does not include Gradle plugins, KSP processors, or test-only dependencies.
+The local merge checks are described above; the manual build workflow's API 35 emulator job runs the instrumentation checks, including Room migration tests, FileProvider sharing tests, car artwork, Library Reading empty state, and notification actions. Both the local script and the manual build workflow scan a Gradle-generated CycloneDX SBOM of the app's resolved release runtime classpath, including transitive Maven modules. The scan does not include Gradle plugins, KSP processors, or test-only dependencies.
 
 GitHub Actions (`.github/workflows/build.yml` and `semgrep.yml`) are manual-only via `workflow_dispatch` while Actions spending is unavailable. Their jobs are retained for future use. Pushes and pull requests no longer trigger them, and Semgrep is no longer scheduled. The push-to-main dated debug alpha release no longer runs automatically; its retained job is push-only and will not publish on manual dispatch either. A debug APK is for testing, not a production-signed release.
 

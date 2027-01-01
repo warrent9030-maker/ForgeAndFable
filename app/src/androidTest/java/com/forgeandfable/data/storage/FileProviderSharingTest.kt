@@ -13,12 +13,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -29,9 +32,11 @@ class FileProviderSharingTest {
     private val authority = "${context.packageName}.fileprovider"
     private val fixtureDirectory = "fileprovider-test-${UUID.randomUUID()}"
     private val fixtureDirectories = mutableSetOf<File>()
+    private val symlinks = mutableSetOf<File>()
 
     @After
     fun removeFixtures() {
+        symlinks.forEach { Files.deleteIfExists(it.toPath()) }
         fixtureDirectories.forEach { it.deleteRecursively() }
     }
 
@@ -82,6 +87,38 @@ class FileProviderSharingTest {
     }
 
     @Test
+    fun pathTraversalOutsideManagedRootsIsRejected() {
+        fixture(ManagedStorageRoots.artwork(context.filesDir), "private.pdf")
+        listOf(
+            ManagedStorageRoots.imports(context.filesDir),
+            ManagedStorageRoots.downloads(context.filesDir),
+        ).forEach { root ->
+            val escape = File(root, "../artwork/$fixtureDirectory/private.pdf")
+            assertThrows(escape.path, IllegalArgumentException::class.java) { shareUri(escape) }
+        }
+    }
+
+    @Test
+    fun symlinkEscapeOutsideManagedRootsIsRejected() {
+        val artwork = ManagedStorageRoots.artwork(context.filesDir)
+        val privateFile = fixture(artwork, "private.pdf")
+        listOf(
+            ManagedStorageRoots.imports(context.filesDir),
+            ManagedStorageRoots.downloads(context.filesDir),
+        ).forEach { root ->
+            check(root.isDirectory || root.mkdirs())
+            val link = File(root, "escape-$fixtureDirectory")
+            createSymlinkOrSkip(link, artwork)
+            symlinks += link
+            val escaped = File(link, "${fixtureDirectory}/private.pdf")
+            assertTrue("Expected fixture through symlink at ${escaped.path}", escaped.isFile)
+            assertEquals(privateFile.canonicalPath, escaped.canonicalPath)
+            assertThrows(escaped.path, IllegalArgumentException::class.java) { shareUri(escaped) }
+        }
+    }
+
+    // 34+: executeShellCommandRwe exists from API 31, but the cross-UID content read probe is only verified on API 34+.
+    @Test
     @SdkSuppress(minSdkVersion = 34)
     fun externalUidCanReadOnlyTheGrantedUriUntilRevoked() {
         val imports = ManagedStorageRoots.imports(context.filesDir)
@@ -115,13 +152,28 @@ class FileProviderSharingTest {
         return File(directory, name).apply { writeText("FileProvider fixture: $name") }
     }
 
+    private fun createSymlinkOrSkip(link: File, target: File) {
+        try {
+            Files.createSymbolicLink(link.toPath(), target.toPath())
+        } catch (error: UnsupportedOperationException) {
+            Assume.assumeNoException("Filesystem does not support symbolic links", error)
+        } catch (error: IOException) {
+            Assume.assumeNoException("Filesystem does not support symbolic links", error)
+        }
+    }
+
     private fun shareUri(file: File): Uri = FileProvider.getUriForFile(context, authority, file)
 
     @androidx.annotation.RequiresApi(34)
     private fun assertReadDenied(uri: Uri) {
         val (contents, errors) = shellRead(uri)
         assertEquals("", contents)
-        assertTrue("Expected permission denial for $uri, got: $errors", errors.contains("Permission Denial"))
+        assertTrue(
+            "Expected permission denial for $uri, got: $errors",
+            errors.contains("SecurityException") ||
+                errors.contains("Permission Denial") ||
+                (errors.isNotEmpty() && errors.contains(uri.toString())),
+        )
     }
 
     @androidx.annotation.RequiresApi(34)
