@@ -119,14 +119,14 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          # Room migrations only need a small database. 2048M asks for ~2.4GB
+          # These tests only need a small database and fixtures. 2048M asks for ~2.4GB
           # free (1.2x), which still fits if runner images shrink further.
           disk-size: 2048M
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect
           disable-animations: true
           script: >-
             ./gradlew :app:connectedDebugAndroidTest
-            "-Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.domain.player.CarMediaBrowseInstrumentedTest#browseItemPreservesArtworkWithoutPlaybackUri,com.forgeandfable.ui.screens.home.LibraryReadingEmptyStateTest,com.forgeandfable.domain.player.NotificationPreviousChapterTest"
+            "-Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.domain.player.CarMediaBrowseInstrumentedTest#browseItemPreservesArtworkWithoutPlaybackUri,com.forgeandfable.ui.screens.home.LibraryReadingEmptyStateTest,com.forgeandfable.domain.player.NotificationPreviousChapterTest,com.forgeandfable.data.storage.FileProviderSharingTest"
             --no-daemon --console=plain
 
   secret-scan:
