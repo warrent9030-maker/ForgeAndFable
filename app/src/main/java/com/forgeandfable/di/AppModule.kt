@@ -37,6 +37,8 @@ import com.forgeandfable.data.repository.OpenLibraryRepository
 import com.forgeandfable.data.repository.RealDebridRepository
 import com.forgeandfable.data.repository.ScraperConfigRepository
 import com.forgeandfable.data.repository.TorBoxRepository
+import com.forgeandfable.domain.player.ForgePlayerManager
+import com.forgeandfable.domain.player.PlaybackControl
 import com.forgeandfable.domain.epub.EpubLibParser
 import com.forgeandfable.domain.epub.EpubParser
 import com.forgeandfable.domain.mobi.Mobi6Parser
@@ -259,6 +261,10 @@ object AppModule {
     @Singleton
     fun provideChapterRepository(chapterDao: ChapterDao): ChapterRepository =
         ChapterRepository(chapterDao)
+
+    @Provides
+    @Singleton
+    fun providePlaybackControl(playerManager: ForgePlayerManager): PlaybackControl = playerManager
 
     @Provides
     @Singleton
