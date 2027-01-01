@@ -48,6 +48,12 @@ object SensitiveDataRedactor {
     private val urlUserInfoPattern = Regex(
         "(?i)(https?://)[^\\s/@:]+:[^\\s/@]+@",
     )
+    private val jsonInputPattern = Regex(
+        "(?is)JSON\\s+input\\s*:.*",
+    )
+    private val urlPattern = Regex(
+        "(?i)https?://\\S+",
+    )
 
     /** Returns null when [value] is not safe to retain as a durable URL. */
     fun retainSafeUrl(value: String?): String? {
@@ -87,10 +93,12 @@ object SensitiveDataRedactor {
 
     /** Redacts credentials in human-readable errors without logging or returning the value. */
     fun redactMessage(value: String?): String? = value
+        ?.let { jsonInputPattern.replace(it, "JSON input: [REDACTED]") }
         ?.let { queryAccessBearingPattern.replace(it, "$1[REDACTED]") }
         ?.let { bearerPattern.replace(it, "$1[REDACTED]") }
         ?.let { basicPattern.replace(it, "$1[REDACTED]") }
         ?.let { urlUserInfoPattern.replace(it, "$1[REDACTED]@") }
+        ?.let { urlPattern.replace(it, "[URL]") }
 
     fun containsCredentialPattern(value: String): Boolean =
         bearerPattern.containsMatchIn(value) ||

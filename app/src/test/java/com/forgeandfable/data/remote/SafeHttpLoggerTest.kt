@@ -11,7 +11,7 @@ class SafeHttpLoggerTest {
         val result = SafeHttpLogger.redact(input)
         assertFalse(result.contains("secret-token"))
         assertFalse(result.contains("secret-header"))
-        assertTrue(result.contains("token=<redacted>"))
+        assertTrue(result.contains("[URL]"))
         assertTrue(result.contains("Bearer <redacted>"))
     }
 }

@@ -1,5 +1,6 @@
 package com.forgeandfable.domain.player
 
+import android.util.Log
 import com.forgeandfable.BuildConfig
 import com.forgeandfable.data.local.entity.LibraryItemEntity
 import com.forgeandfable.data.remote.auth.DebridProviderKey
@@ -15,6 +16,7 @@ import com.forgeandfable.domain.model.ContentSource
 import com.forgeandfable.domain.model.MediaFormat
 import com.forgeandfable.domain.model.MediaType
 import kotlinx.coroutines.CancellationException
+import retrofit2.HttpException
 import javax.inject.Inject
 
 fun interface TorBoxAudioGateway {
@@ -76,6 +78,19 @@ internal fun alignRealDebridResolutions(
     if (fileIds.isEmpty() || fileIds.any { it !in byId }) return null
     return fileIds.map { byId.getValue(it) }
 }
+
+/**
+ * A safe log line for provider stream failures: exception class names plus numeric
+ * Retrofit HTTP status codes. Arbitrary exception messages are omitted so provider
+ * tokens, signed URLs, response bodies, and book filenames cannot reach Logcat.
+ */
+internal fun streamFailureLogLine(error: Throwable): String =
+    generateSequence(error) { it.cause }
+        .joinToString(" <- ") { cause ->
+            val type = cause::class.java.simpleName.ifBlank { "Throwable" }
+            val statusCode = (cause as? HttpException)?.code()
+            if (statusCode == null) type else "$type($statusCode)"
+        }
 
 class DefaultAudiobookStreamResolver internal constructor(
     private val tokenProvider: TokenProvider,
@@ -280,11 +295,13 @@ class DefaultAudiobookStreamResolver internal constructor(
         block()
     } catch (cancellation: CancellationException) {
         throw cancellation
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        Log.w(TAG, "Provider stream resolution failed: ${streamFailureLogLine(error)}")
         AudiobookStreamResult.ResolutionFailed("Unable to resolve audiobook audio.")
     }
 
     companion object {
+        private const val TAG = "AudiobookStreamResolver"
         private val AUDIO_FORMATS = setOf(MediaFormat.MP3, MediaFormat.M4B, MediaFormat.M4A, MediaFormat.OGG, MediaFormat.AAC, MediaFormat.FLAC)
         private val AUDIO_EXTS = setOf(".mp3", ".m4b", ".m4a", ".ogg", ".aac", ".flac", ".wav")
     }

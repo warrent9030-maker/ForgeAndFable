@@ -14,9 +14,14 @@ import com.forgeandfable.domain.model.MediaType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.HttpException
+import retrofit2.Response
+import java.net.SocketTimeoutException
 
 class DefaultAudiobookStreamResolverTest {
     private val torCalls = mutableListOf<Triple<TorBoxSourceType, Int, Int>>()
@@ -208,6 +213,78 @@ class DefaultAudiobookStreamResolverTest {
         val descriptor = StreamRefreshDescriptor(StreamRefreshDescriptor.SourceType.REAL_DEBRID, "t", listOf("1", "x"))
         assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().refresh(descriptor))
         assertEquals(AudiobookStreamResult.NoPlayableAudio, resolver().refresh(descriptor.copy(fileIds = listOf("1", "1"))))
+    }
+
+    @Test fun `stream failure log line omits bare token messages`() {
+        val line = streamFailureLogLine(IllegalStateException("rd-secret"))
+
+        assertTrue(line.contains("IllegalStateException"))
+        assertFalse(line.contains("rd-secret"))
+    }
+
+    @Test fun `stream failure log line omits query token urls`() {
+        val line = streamFailureLogLine(IllegalStateException("https://x.test/requestdl?token=abc"))
+
+        assertTrue(line.contains("IllegalStateException"))
+        assertFalse(line.contains("https://x.test/requestdl"))
+        assertFalse(line.contains("x.test"))
+        assertFalse(line.contains("token"))
+        assertFalse(line.contains("abc"))
+    }
+
+    @Test fun `stream failure log line omits json input bodies`() {
+        val error = IllegalArgumentException(
+            """Unexpected JSON token: JSON input: {"download":"https://h.download.real-debrid.com/d/ABC/book.m4b"}""",
+        )
+        val line = streamFailureLogLine(error)
+
+        assertTrue(line.contains("IllegalArgumentException"))
+        assertFalse(line.contains("ABC"))
+        assertFalse(line.contains("book.m4b"))
+        assertFalse(line.contains("real-debrid.com"))
+        assertFalse(line.contains("JSON input"))
+    }
+
+    @Test fun `stream failure log line includes http status codes but not response bodies`() {
+        val unauthorized = streamFailureLogLine(
+            HttpException(Response.error<String>(401, "body token=unauth-secret".toResponseBody())),
+        )
+        assertTrue(unauthorized.contains("HttpException(401)"))
+        assertFalse(unauthorized.contains("body"))
+        assertFalse(unauthorized.contains("unauth-secret"))
+
+        val rateLimited = streamFailureLogLine(
+            HttpException(Response.error<String>(429, "body token=rate-secret".toResponseBody())),
+        )
+        assertTrue(rateLimited.contains("HttpException(429)"))
+        assertFalse(rateLimited.contains("body"))
+        assertFalse(rateLimited.contains("rate-secret"))
+    }
+
+    @Test fun `stream failure log line keeps cause class chain without messages`() {
+        val wrappedHttp = streamFailureLogLine(
+            IllegalStateException(
+                "Real-Debrid did not return a link for Secret Book.m4b",
+                HttpException(Response.error<String>(429, "body token=rate-secret".toResponseBody())),
+            ),
+        )
+        assertTrue(wrappedHttp.contains("IllegalStateException"))
+        assertTrue(wrappedHttp.contains("HttpException(429)"))
+        assertFalse(wrappedHttp.contains("Real-Debrid"))
+        assertFalse(wrappedHttp.contains("Secret Book.m4b"))
+        assertFalse(wrappedHttp.contains("rate-secret"))
+
+        val wrappedTimeout = streamFailureLogLine(
+            IllegalStateException(
+                "rd-secret",
+                SocketTimeoutException("https://h.download.real-debrid.com/d/ABC/book.m4b"),
+            ),
+        )
+        assertTrue(wrappedTimeout.contains("IllegalStateException"))
+        assertTrue(wrappedTimeout.contains("SocketTimeoutException"))
+        assertFalse(wrappedTimeout.contains("rd-secret"))
+        assertFalse(wrappedTimeout.contains("ABC"))
+        assertFalse(wrappedTimeout.contains("book.m4b"))
     }
 
     @Test fun providerExceptionsSanitizedAndCancellationPropagates() = runTest {
