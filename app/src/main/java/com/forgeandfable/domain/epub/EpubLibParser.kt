@@ -396,7 +396,8 @@ class EpubLibParser @Inject constructor() : EpubParser {
 
 /** Resolves [href] (fragment dropped) against a zip directory, collapsing `.` and `..`. */
 internal fun resolveEpubPath(baseDir: String, href: String): String {
-    val decoded = URLDecoder.decode(href.substringBefore('#'), StandardCharsets.UTF_8.name())
+    val encodedPath = href.substringBefore('#').replace("+", "%2B")
+    val decoded = URLDecoder.decode(encodedPath, StandardCharsets.UTF_8.name())
     val raw = if (baseDir.isBlank()) decoded else "$baseDir$decoded"
     val parts = raw.split('/').fold(mutableListOf<String>()) { acc, part ->
         when (part) {

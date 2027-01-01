@@ -197,6 +197,86 @@ class EpubLibParserTest {
     }
 
     @Test
+    fun parseResolvesLiteralPlusInChapterPath() = runBlocking {
+        val file = createEpub(
+            "plus.epub",
+            chapters = listOf(
+                "Text/chapter+one.xhtml" to "<html><body><h1>Plus One</h1><p>Literal plus</p></body></html>",
+            ),
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Success)
+        val chapter = (result as EpubParseResult.Success).chapters.single()
+        assertEquals("OEBPS/Text/chapter+one.xhtml", chapter.href)
+        assertEquals("Plus One", chapter.title)
+        assertTrue(chapter.html.contains("Literal plus"))
+    }
+
+    @Test
+    fun parseDecodesPercentEncodedChapterPath() = runBlocking {
+        val file = createEpub(
+            "encoded.epub",
+            chapters = listOf(
+                "Text/chapter+one café.xhtml" to "<html><body><h1>Café</h1><p>Encoded</p></body></html>",
+            ),
+            manifestHrefOverrides = mapOf(
+                "Text/chapter+one café.xhtml" to "Text/chapter%2Bone%20caf%C3%A9.xhtml",
+            ),
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Success)
+        val chapter = (result as EpubParseResult.Success).chapters.single()
+        assertEquals("OEBPS/Text/chapter+one café.xhtml", chapter.href)
+        assertEquals("Café", chapter.title)
+        assertTrue(chapter.html.contains("Encoded"))
+    }
+
+    @Test
+    fun parseKeepsLiteralPlusAndSpaceChaptersDistinct() = runBlocking {
+        val file = createEpub(
+            "distinct.epub",
+            chapters = listOf(
+                "Text/chapter+one.xhtml" to "<html><body><h1>Plus</h1></body></html>",
+                "Text/chapter one.xhtml" to "<html><body><h1>Space</h1></body></html>",
+            ),
+        )
+
+        val result = EpubLibParser().parse(file.absolutePath)
+
+        assertTrue(result is EpubParseResult.Success)
+        val chapters = (result as EpubParseResult.Success).chapters
+        assertEquals(
+            listOf("OEBPS/Text/chapter+one.xhtml", "OEBPS/Text/chapter one.xhtml"),
+            chapters.map { it.href },
+        )
+        assertEquals(listOf("Plus", "Space"), chapters.map { it.title })
+    }
+
+    @Test
+    fun resolveEpubPathPreservesLiteralPlusAndDecodesEscapes() {
+        assertEquals(
+            "OEBPS/Text/chapter+one.xhtml",
+            resolveEpubPath("OEBPS/", "Text/chapter+one.xhtml"),
+        )
+        assertEquals(
+            "OEBPS/Text/chapter+one.xhtml",
+            resolveEpubPath("OEBPS/", "Text/chapter%2Bone.xhtml"),
+        )
+        assertEquals(
+            "OEBPS/Text/chapter one.xhtml",
+            resolveEpubPath("OEBPS/", "Text/chapter%20one.xhtml"),
+        )
+        assertEquals(
+            "OEBPS/Text/chapter+one.xhtml",
+            resolveEpubPath("OEBPS/", "Text/chapter+one.xhtml#section-2"),
+        )
+    }
+
+    @Test
     fun pathContainmentRejectsSiblingWithMatchingStringPrefix() {
         val root = Path.of("/tmp/epub/book-123")
         val sibling = Path.of("/tmp/epub/book-123-evil/payload")
@@ -346,6 +426,7 @@ class EpubLibParserTest {
         extraManifest: String = "",
         extraFiles: List<Pair<String, String>> = emptyList(),
         spineAttributes: String = "",
+        manifestHrefOverrides: Map<String, String> = emptyMap(),
     ): File {
         val file = temp.newFile(name)
         ZipOutputStream(file.outputStream()).use { zip ->
@@ -362,7 +443,8 @@ class EpubLibParserTest {
                 """.trimIndent(),
             )
             val manifestItems = chapters.mapIndexed { index, (href, _) ->
-                """<item id="c$index" href="$href" media-type="application/xhtml+xml"/>"""
+                val manifestHref = manifestHrefOverrides[href] ?: href
+                """<item id="c$index" href="$manifestHref" media-type="application/xhtml+xml"/>"""
             }.joinToString("\n")
             val spineItems = chapters.indices.joinToString("\n") { index ->
                 """<itemref idref="c$index"/>"""
