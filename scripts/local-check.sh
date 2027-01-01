@@ -43,9 +43,9 @@ echo "== Unsigned release lint, APK, AAB, R8 =="
   -PversionCode=5 -PversionName=1.0.0 -PallowUnsigned=true --no-daemon --console=plain
 
 if "$run_migrations"; then
-  echo "== Room migration and car artwork instrumentation =="
+  echo "== Room migration, car artwork and reader-flow instrumentation =="
   ./gradlew :app:connectedDebugAndroidTest \
-    "-Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.domain.player.CarMediaBrowseInstrumentedTest#browseItemPreservesArtworkWithoutPlaybackUri" \
+    "-Pandroid.testInstrumentationRunnerArguments.class=com.forgeandfable.data.local.AppDatabaseMigrationTest,com.forgeandfable.domain.player.CarMediaBrowseInstrumentedTest#browseItemPreservesArtworkWithoutPlaybackUri,com.forgeandfable.ui.screens.reader.ReaderFlowsInstrumentedTest" \
     --no-daemon --console=plain
 fi
 
