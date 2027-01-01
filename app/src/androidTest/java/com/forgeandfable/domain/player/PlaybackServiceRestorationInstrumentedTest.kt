@@ -7,13 +7,16 @@ import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.forgeandfable.ForgeAndFableApp
 import com.forgeandfable.MainActivity
 import com.forgeandfable.data.local.AppDatabase
 import com.forgeandfable.data.local.entity.LibraryItemEntity
@@ -26,35 +29,45 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
  * Drives Media3 service restoration against the real [PlaybackService]: a
  * controller or headset Play with nothing loaded resumes the last audiobook
- * (onPlaybackResumption), and the service being destroyed and recreated keeps
- * the singleton player's book and position.
+ * (onPlaybackResumption), a cold start's restorePersistedPlayback() drops a
+ * finished descriptor, and the service being destroyed and recreated keeps the
+ * singleton player's book and position.
  *
  * Seeds and cleans up its own rows and a generated WAV file under the app's
  * managed downloads, so run it on a disposable device rather than one holding
- * a real library.
+ * a real library. Before any write it assumes none of its fixture ids exist in
+ * the device's database, and cleanup only removes rows this test inserted.
  */
 @RunWith(AndroidJUnit4::class)
 class PlaybackServiceRestorationInstrumentedTest {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context get() = instrumentation.targetContext
+    private val playerManager: ForgePlayerManager
+        get() = (context.applicationContext as ForgeAndFableApp).playerManager
 
     private lateinit var database: AppDatabase
     private lateinit var audio: File
     private val controllers = mutableListOf<MediaController>()
+    private val insertedIds = mutableSetOf<Long>()
+    private var savedDescriptor: PlaybackDescriptor? = null
+    private var descriptorTouched = false
 
     private var app: ActivityScenario<MainActivity>? = null
 
@@ -62,12 +75,25 @@ class PlaybackServiceRestorationInstrumentedTest {
     private val audiobookId = nextId
     private val olderAudiobookId = nextId + 1
     private val ebookId = (nextId + 2).also { nextId += 10 }
+    private val fixtureIds = listOf(audiobookId, olderAudiobookId, ebookId)
     private val savedPositionMs = 20_000L
 
     @Before
     fun setUp() {
         database = Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME).build()
-        audio = File(context.filesDir, "downloads/instrumented-restoration.wav").also { writeSilentWav(it, AUDIO_SECONDS) }
+        val existing = runBlocking {
+            fixtureIds.filter { id ->
+                database.libraryItemDao().getById(id) != null || database.progressDao().getByItemId(id) != null
+            }
+        }
+        assumeTrue(
+            "Fixture ids $existing already exist in this device's database; refusing to touch its library",
+            existing.isEmpty(),
+        )
+        val downloads = File(context.filesDir, "downloads").apply { mkdirs() }
+        audio = File.createTempFile("instrumented-restoration-", ".wav", downloads)
+            .also { writeSilentWav(it, AUDIO_SECONDS) }
+        snapshotAndClearDescriptor()
         val controller = connect()
         // Start every test from an empty session, as after a cold start with nothing restored.
         onMain {
@@ -75,32 +101,42 @@ class PlaybackServiceRestorationInstrumentedTest {
             controller.clearMediaItems()
         }
         eventually("player cleared") { controller.mediaItemCount == 0 }
-        clearDescriptor()
     }
 
     @After
     fun tearDown() {
-        controllers.firstOrNull()?.let { controller ->
-            runCatching {
-                onMain {
-                    controller.pause()
-                    controller.stop()
-                    controller.clearMediaItems()
+        try {
+            if (controllers.isNotEmpty()) {
+                runCatching {
+                    onMain {
+                        controllers.first().pause()
+                        controllers.first().stop()
+                        controllers.first().clearMediaItems()
+                    }
                 }
+                onMain { controllers.forEach { it.release() } }
+                controllers.clear()
+            }
+            app?.close()
+            app = null
+        } finally {
+            try {
+                if (::database.isInitialized) {
+                    if (insertedIds.isNotEmpty()) {
+                        runBlocking {
+                            insertedIds.toList().forEach { id ->
+                                database.progressDao().deleteByItemId(id)
+                                database.libraryItemDao().deleteById(id)
+                            }
+                        }
+                    }
+                    database.close()
+                }
+            } finally {
+                if (::audio.isInitialized) audio.delete()
+                if (descriptorTouched) restoreDescriptor()
             }
         }
-        onMain { controllers.forEach { it.release() } }
-        controllers.clear()
-        app?.close()
-        app = null
-        if (::database.isInitialized) {
-            runBlocking {
-                listOf(audiobookId, olderAudiobookId, ebookId).forEach { database.libraryItemDao().deleteById(it) }
-            }
-            database.close()
-        }
-        if (::audio.isInitialized) audio.delete()
-        clearDescriptor()
     }
 
     @Test
@@ -137,7 +173,7 @@ class PlaybackServiceRestorationInstrumentedTest {
     fun resumptionSkipsANewerEbookForTheLastAudiobook() {
         seedAudiobook(olderAudiobookId, "Older Audiobook", positionMs = savedPositionMs, updatedAt = newest() - 60_000L)
         runBlocking {
-            database.libraryItemDao().insert(item(ebookId, "Newer Ebook").copy(mediaType = MediaType.EBOOK, format = MediaFormat.EPUB, localFilePath = null))
+            insertItem(item(ebookId, "Newer Ebook").copy(mediaType = MediaType.EBOOK, format = MediaFormat.EPUB, localFilePath = null))
             database.progressDao().upsert(ProgressEntity(libraryItemId = ebookId, progress = 0.5, currentPage = 10, lastUpdatedAt = newest()))
         }
         val controller = controllers.first()
@@ -151,16 +187,55 @@ class PlaybackServiceRestorationInstrumentedTest {
     }
 
     @Test
-    fun aFinishedLastBookIsNotRestarted() {
+    fun emptyPlayerPlayWithFinishedLastBookLoadsNothing() {
         seedAudiobook(audiobookId, "Finished Book", positionMs = 0L, updatedAt = newest(), completed = true)
         val controller = controllers.first()
+        val (listener, everLoaded) = watchForItemLoads(controller)
+        try {
+            onMain { controller.play() }
 
-        onMain { controller.play() }
+            // Long enough for CarMediaSessionCallback's 10 s resumption timeout to elapse.
+            SystemClock.sleep(RESUMPTION_WINDOW_MS)
+            onMain {
+                controller.removeListener(listener)
+                assertFalse("a finished book must never be loaded, even transiently", everLoaded.get())
+                assertEquals("a finished book must not be loaded", 0, controller.mediaItemCount)
+                assertFalse(controller.isPlaying)
+            }
+        } finally {
+            runCatching { onMain { controller.removeListener(listener) } }
+        }
+    }
 
-        SystemClock.sleep(NOTHING_HAPPENS_MS)
-        onMain {
-            assertEquals("a finished book must not be loaded", 0, controller.mediaItemCount)
-            assertFalse(controller.isPlaying)
+    @Test
+    fun coldStartRestoreDoesNotLoadAPersistedCompletedDescriptor() {
+        seedAudiobook(audiobookId, "Finished Cold Start Book", positionMs = 0L, updatedAt = newest(), completed = true)
+        val descriptors = PlaybackDescriptorStore(context)
+        descriptors.write(
+            PlaybackDescriptor(
+                libraryItemId = audiobookId,
+                urls = listOf(audio.absolutePath),
+                title = "Finished Cold Start Book",
+                author = "Restoration Author",
+                positionMs = 0L,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        val controller = controllers.first()
+        val (listener, everLoaded) = watchForItemLoads(controller)
+        try {
+            playerManager.restorePersistedPlayback()
+
+            eventually("persisted finished descriptor is handled") { descriptors.read() == null || everLoaded.get() }
+            onMain {
+                controller.removeListener(listener)
+                assertFalse("a persisted completed descriptor must never be loaded", everLoaded.get())
+                assertEquals("a finished book must not be restored on cold start", 0, controller.mediaItemCount)
+                assertFalse(controller.isPlaying)
+            }
+            assertNull("a finished book's persisted descriptor is cleared", descriptors.read())
+        } finally {
+            runCatching { onMain { controller.removeListener(listener) } }
         }
     }
 
@@ -190,6 +265,7 @@ class PlaybackServiceRestorationInstrumentedTest {
         onMain {
             assertEquals("Recreated Book", second.mediaMetadata.title?.toString())
             assertEquals(Player.STATE_READY, second.playbackState)
+            assertFalse("recreated player must stay paused until Play is sent", second.playWhenReady)
             val restoredAt = second.currentPosition
             assertTrue("position moved from $pausedAt to $restoredAt across service recreation", abs(restoredAt - pausedAt) <= 1_000)
         }
@@ -204,7 +280,7 @@ class PlaybackServiceRestorationInstrumentedTest {
     // ── helpers ──────────────────────────────────────────────────
 
     private fun seedAudiobook(id: Long, title: String, positionMs: Long, updatedAt: Long, completed: Boolean = false) = runBlocking {
-        database.libraryItemDao().insert(item(id, title))
+        insertItem(item(id, title))
         database.progressDao().upsert(
             ProgressEntity(
                 libraryItemId = id,
@@ -214,6 +290,11 @@ class PlaybackServiceRestorationInstrumentedTest {
                 isCompleted = completed,
             ),
         )
+    }
+
+    private suspend fun insertItem(entity: LibraryItemEntity) {
+        database.libraryItemDao().insert(entity)
+        insertedIds += entity.id
     }
 
     private fun item(id: Long, title: String) = LibraryItemEntity(
@@ -262,8 +343,32 @@ class PlaybackServiceRestorationInstrumentedTest {
             .firstOrNull { it.service.className == PlaybackService::class.java.name }
             ?.foreground
 
-    private fun clearDescriptor() {
-        context.getSharedPreferences("playback_descriptor", Context.MODE_PRIVATE).edit().clear().commit()
+    private fun snapshotAndClearDescriptor() {
+        val descriptors = PlaybackDescriptorStore(context)
+        savedDescriptor = descriptors.read()
+        descriptors.clear()
+        descriptorTouched = true
+    }
+
+    private fun restoreDescriptor() {
+        val descriptors = PlaybackDescriptorStore(context)
+        descriptors.clear()
+        savedDescriptor?.let { descriptors.write(it) }
+    }
+
+    private fun watchForItemLoads(controller: MediaController): Pair<Player.Listener, AtomicBoolean> {
+        val everLoaded = AtomicBoolean(false)
+        val listener = object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (controller.mediaItemCount > 0) everLoaded.set(true)
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem != null || controller.mediaItemCount > 0) everLoaded.set(true)
+            }
+        }
+        onMain { controller.addListener(listener) }
+        return listener to everLoaded
     }
 
     private fun eventually(what: String, timeoutMs: Long = 20_000L, condition: () -> Boolean) {
@@ -289,7 +394,6 @@ class PlaybackServiceRestorationInstrumentedTest {
 
     /** 8 kHz, 8-bit mono PCM silence: playable by ExoPlayer's WAV extractor and small. */
     private fun writeSilentWav(file: File, seconds: Long) {
-        file.parentFile?.mkdirs()
         val sampleRate = 8_000
         val dataSize = (sampleRate * seconds).toInt()
         RandomAccessFile(file, "rw").use { out ->
@@ -308,6 +412,6 @@ class PlaybackServiceRestorationInstrumentedTest {
     private companion object {
         var nextId = 9_301L
         const val AUDIO_SECONDS = 120L
-        const val NOTHING_HAPPENS_MS = 3_000L
+        const val RESUMPTION_WINDOW_MS = 12_000L
     }
 }
